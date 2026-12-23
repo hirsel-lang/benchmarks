@@ -1,0 +1,161 @@
+pub type Claims: send {
+    user: i64,
+    username: String
+}
+
+pub type Refusal: key = MissingToken | InvalidToken | InvalidPayload
+
+pub type Field: send = Absent | Text(String) | Number(u64) | Other
+
+fn read_member(s: String, mut c: std.json.Cursor) -> Result[Field, std.json.Error] {
+    match std.json.peek(s, c)? {
+        JsonString => {
+            let mut out = string.new()
+            std.json.read_string(mut out, s, mut c)?
+            Ok(Text(take out))
+        },
+        JsonNumber => {
+            let from = std.json.cursor_offset(c)
+            std.json.skip_value(s, mut c)?
+            let text = string.slice(s, from, std.json.cursor_offset(c))
+            let parsed: Result[u64, ParseError] = int.parse(text)
+            match parsed {
+                Ok(n) => Ok(Number(n)),
+                Error(_) => Ok(Other),
+            }
+        },
+        _ => {
+            std.json.skip_value(s, mut c)?
+            Ok(Other)
+        },
+    }
+}
+
+/// Reads one member of a JSON document. A document that is not an object has no members.
+pub fn member(s: String, name: String) -> Result[Field, std.json.Error] {
+    std.json.decode(
+        s,
+        fn(s: String, mut c: std.json.Cursor) -> Result[Field, std.json.Error] {
+            let mut found: Field = Absent
+            if std.json.peek(s, c)? != JsonObject {
+                std.json.skip_value(s, mut c)?
+                return Ok(take found)
+            }
+            std.json.visit_object(
+                s,
+                mut c,
+                fn(
+                    key: String,
+                    s: String,
+                    mut c: std.json.Cursor,
+                ) -> Result[std.json.VisitControl, std.json.Error] {
+                    if key == name {
+                        found = read_member(s, mut c)?
+                    } else {
+                        std.json.skip_value(s, mut c)?
+                    }
+                    Ok(Continue)
+                },
+            )?
+            Ok(take found)
+        },
+    )
+}
+
+fn segment(part: Bytes) -> Option[String] {
+    let mut raw: Bytes = list.with_capacity(list.len(part))
+    if !std.base64.decode_url_unpadded(mut raw, part) {
+        return None
+    }
+    match string.from_utf8(take raw) {
+        Ok(take text) => Some(take text),
+        Error(_) => None,
+    }
+}
+
+fn dot(b: Bytes, from: u64) -> Option[u64] noalloc {
+    let mut at = from
+    while at < list.len(b) {
+        if b[at] == b'.' {
+            return Some(at)
+        }
+        at += 1
+    }
+    None
+}
+
+/// Parses a decimal integer greater than zero that fits SQLite's row id.
+pub fn positive(text: String) -> Option[i64] noalloc {
+    let digits = string.as_bytes(text)
+    if list.len(digits) == 0 || list.len(digits) > 19 {
+        return None
+    }
+    let mut n: u64 = 0
+    for d in digits {
+        if d < b'0' || d > b'9' {
+            return None
+        }
+        n = n * 10 + int.widen(d - b'0')
+    }
+    if n == 0 || n > 9223372036854775807 {
+        return None
+    }
+    Some(int.narrow(n))
+}
+
+/// Checks an HS256 token on every call: signature, algorithm, then expiry and claims.
+pub fn check(
+    key: Secret[Bytes],
+    header: Option[View[Bytes]],
+    now_s: u64,
+) -> Result[Claims, Refusal] {
+    let Some(raw) = header else {
+        return Error(MissingToken)
+    }
+    if !std.list.starts_with(raw, b"Bearer ") {
+        return Error(MissingToken)
+    }
+    let jwt = list.slice(raw, 7, list.len(raw))
+    let Some(first) = dot(jwt, 0) else {
+        return Error(InvalidToken)
+    }
+    let Some(second) = dot(jwt, first + 1) else {
+        return Error(InvalidToken)
+    }
+    if dot(jwt, second + 1) != None {
+        return Error(InvalidToken)
+    }
+    let mut tag: Bytes = list.with_capacity(48)
+    if list.len(jwt) - second != 44
+        || !std.base64.decode_url_unpadded(mut tag, list.slice(jwt, second + 1, list.len(jwt))) {
+        return Error(InvalidToken)
+    }
+    match secret.verify_hmac_sha256(key, list.slice(jwt, 0, second), tag) {
+        Ok(true) => {},
+        _ => return Error(InvalidToken),
+    }
+    let Some(take head) = segment(list.slice(jwt, 0, first)) else {
+        return Error(InvalidToken)
+    }
+    match member(head, "alg") {
+        Ok(Text(alg)) if alg == "HS256" => {},
+        _ => return Error(InvalidToken),
+    }
+    let Some(take payload) = segment(list.slice(jwt, first + 1, second)) else {
+        return Error(InvalidToken)
+    }
+    match member(payload, "exp") {
+        Ok(Number(exp)) if exp > now_s => {},
+        _ => return Error(InvalidToken),
+    }
+    let Ok(Text(sub)) = member(payload, "sub") else {
+        return Error(InvalidPayload)
+    }
+    let Some(user) = positive(sub) else {
+        return Error(InvalidPayload)
+    }
+    let Ok(Text(take username)) = member(payload, "username") else {
+        return Error(InvalidPayload)
+    }
+    Ok(Claims(user: user, username: take username))
+}

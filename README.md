@@ -1,0 +1,10 @@
+# Hirsel benchmarks
+
+Benchmarks written in [Hirsel](https://github.com/hirsel-lang/hirsel). Each suite has its own
+directory with pinned dependencies and the commands to reproduce it.
+
+| Suite | Measures |
+|---|---|
+| [twelve-dollar-server](twelve-dollar-server/) | A JSON API over SQLite on one virtual CPU, from the $12 server challenge |
+
+Licensed under [MIT](LICENSE).

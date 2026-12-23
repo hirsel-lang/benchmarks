@@ -1,0 +1,26 @@
+pkg_v1.Package(
+    name: "local/twelve_dollar_server",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main"), ("database.hirsel", "database"), ("token.hirsel", "token")],
+    dependencies: [
+        (
+            "sqlite",
+            Path(package: "hirsel.ai/sqlite", major: 1, path: "..", authority: [Dir, Foreign]),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
+    program: Some(Program(
+        grants: Some([
+            Clock,
+            Dir("."),
+            Env(["SQLITE_PATH", "HOST", "PORT", "JWT_SECRET"]),
+            Foreign("hirsel.ai/sqlite@1/sqlite/Sqlite"),
+            Net(Listen(cidr: "0.0.0.0/0", first_port: 1, last_port: 65535)),
+            Stderr,
+            Tasks,
+        ]),
+    )),
+    build: Some(Build(root_limit: Some(1610612736))),
+)

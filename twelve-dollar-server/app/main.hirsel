@@ -1,0 +1,338 @@
+const CONNECTIONS: u64 = 16000
+
+const QUEUE: u64 = 16384
+
+const BODY_LIMIT: u64 = 500
+
+type Client: send {
+    jobs: Sender[database.Job],
+    key: Secret[Bytes],
+    clock: Clock,
+    started_ns: u64
+}
+
+type Reply = Result[std.http.Outcome, std.http.HandlerError]
+
+fn json(status: u16, take body: Bytes) -> Reply {
+    let mut r = std.http.response(status, take body, false)?
+    std.http.content_type(mut r, ApplicationJson)?
+    Ok(Reply(take r))
+}
+
+fn refuse(status: u16, message: String) -> Reply {
+    let mut b = std.json.builder()
+    std.json.begin_object(mut b)
+    std.json.builder_field_str(mut b, "error", message)
+    std.json.end_object(mut b)
+    json(status, string.into_bytes(std.json.finish_builder(take b)))
+}
+
+fn internal() -> Reply {
+    refuse(500, "internal server error")
+}
+
+fn ask(c: Client, take work: database.Work) -> database.Answer waits {
+    let (tx, rx): (Sender[database.Answer], Receiver[database.Answer]) = channel.new(1)
+    if let Error(_) = channel.send(c.jobs, database.Job(work: take work, reply: take tx)) {
+        return Failed(string.from("database closed"))
+    }
+    match channel.receive(rx) {
+        Ok(take a) => take a,
+        Error(_) => Failed(string.from("database closed")),
+    }
+}
+
+fn health(
+    _req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    c: Client,
+) -> Reply waits {
+    let found = ask(c, Ping)
+    let mut b = std.json.builder()
+    std.json.begin_object(mut b)
+    let status: u16 = match found {
+        Alive => {
+            std.json.builder_field_str(mut b, "status", "ok")
+            std.json.builder_field_str(mut b, "db", "ok")
+            std.json.builder_field_u64(
+                mut b,
+                "uptime_s",
+                (host.mono_ns(c.clock) - c.started_ns) / 1000000000,
+            )
+            200
+        },
+        Failed(message) => {
+            std.json.builder_field_str(mut b, "status", "degraded")
+            std.json.builder_field_str(mut b, "db", "unreachable")
+            std.json.builder_field_str(mut b, "error", message)
+            503
+        },
+        _ => return internal(),
+    }
+    std.json.end_object(mut b)
+    json(status, string.into_bytes(std.json.finish_builder(take b)))
+}
+
+fn feed(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply waits {
+    match ask(c, Feed) {
+        Document(take body) => json(200, take body),
+        _ => internal(),
+    }
+}
+
+fn post_id(req: std.http.Request) -> Option[i64] noalloc {
+    token.positive(std.http.capture(req, "id")?)
+}
+
+fn read_post(
+    req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    c: Client,
+) -> Reply waits {
+    let Some(id) = post_id(req) else {
+        return refuse(400, "invalid post id")
+    }
+    match ask(c, Post(id)) {
+        Document(take body) => json(200, take body),
+        Missing => refuse(404, "post not found"),
+        _ => internal(),
+    }
+}
+
+fn authorize(req: std.http.Request, c: Client) -> Result[token.Claims, token.Refusal] {
+    token.check(c.key, std.http.field(req, b"authorization"), host.wall_ms(c.clock) / 1000)
+}
+
+fn unauthorized(e: token.Refusal) -> Reply {
+    refuse(
+        401,
+        match e {
+            MissingToken => "missing bearer token",
+            InvalidToken => "invalid or expired token",
+            InvalidPayload => "invalid token payload",
+        },
+    )
+}
+
+fn characters(s: String) -> u64 noalloc {
+    let mut n: u64 = 0
+    let mut at: u64 = 0
+    while let Some((_, next)) = string.next_scalar(s, at) {
+        n += 1
+        at = next
+    }
+    n
+}
+
+fn create(
+    req: std.http.Request,
+    _r: Region,
+    mut out: std.http.Responder,
+    c: Client,
+) -> Reply waits {
+    let claims = match authorize(req, c) {
+        Ok(take k) => take k,
+        Error(e) => return unauthorized(e),
+    }
+    let mut raw: Bytes = list.new()
+    if let Error(e) = std.http.read_body(mut out, mut raw) {
+        return Ok(Reply(std.http.response(e.status, list.new(), e.close)?))
+    }
+    let Ok(take text) = string.from_utf8(take raw) else {
+        return refuse(400, "malformed JSON body")
+    }
+    let body = match token.member(text, "body") {
+        Ok(Text(take t)) => take t,
+        Ok(_) => return refuse(400, "body is required"),
+        Error(_) => return refuse(400, "malformed JSON body"),
+    }
+    let kept = string.from(std.string.trim(body))
+    if string.is_empty(kept) {
+        return refuse(400, "body is required")
+    }
+    if characters(kept) > BODY_LIMIT {
+        return refuse(400, "body must be at most 500 characters")
+    }
+    match ask(c, Create(claims.user, clone(kept))) {
+        Created(id, at) => {
+            let mut b = std.json.builder()
+            std.json.begin_object(mut b)
+            std.json.builder_field_object(mut b, "post")
+            std.json.builder_field_i64(mut b, "id", id)
+            std.json.builder_field_str(mut b, "body", kept)
+            std.json.builder_field_str(mut b, "created_at", at)
+            std.json.builder_field_str(mut b, "author", claims.username)
+            std.json.builder_field_u64(mut b, "like_count", 0)
+            std.json.end_object(mut b)
+            std.json.end_object(mut b)
+            json(201, string.into_bytes(std.json.finish_builder(take b)))
+        },
+        _ => internal(),
+    }
+}
+
+fn like(req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply waits {
+    let claims = match authorize(req, c) {
+        Ok(take k) => take k,
+        Error(e) => return unauthorized(e),
+    }
+    let Some(id) = post_id(req) else {
+        return refuse(400, "invalid post id")
+    }
+    match ask(c, Like(claims.user, id)) {
+        Liked(already) => {
+            let mut b = std.json.builder()
+            std.json.begin_object(mut b)
+            std.json.builder_field_bool(mut b, "liked", true)
+            std.json.builder_field_bool(mut b, "already_liked", already)
+            std.json.builder_field_i64(mut b, "post_id", id)
+            std.json.end_object(mut b)
+            json(
+                if already {
+                    200
+                } else {
+                    201
+                },
+                string.into_bytes(std.json.finish_builder(take b)),
+            )
+        },
+        Missing => refuse(404, "post not found"),
+        _ => internal(),
+    }
+}
+
+fn unknown(
+    _req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    _c: Client,
+) -> Reply waits {
+    refuse(404, "not found")
+}
+
+fn routes() -> std.router.Router[Client] {
+    let mut b: std.router.Builder[Client] = std.router.builder()
+    let _ = std.router.add(mut b, "GET", "/health", std.router.raw(health))
+    let _ = std.router.add(mut b, "GET", "/feed", std.router.raw(feed))
+    let _ = std.router.add(mut b, "GET", "/posts/{id}", std.router.raw(read_post))
+    let _ = std.router.add(mut b, "POST", "/posts", std.router.raw(create))
+    let _ = std.router.add(mut b, "POST", "/posts/{id}/like", std.router.raw(like))
+    for method in ["GET", "POST"] {
+        let _ = std.router.add(mut b, method, "/", std.router.raw(unknown))
+        let _ = std.router.add(mut b, method, "/{path...}", std.router.raw(unknown))
+    }
+    result.unwrap(std.router.build(take b))
+}
+
+fn config() -> std.http.Config {
+    let mut c = std.http.defaults()
+    c.sockets_max = CONNECTIONS
+    c.http_max = CONNECTIONS
+    c.conns_max = CONNECTIONS
+    c.ip_sockets_max = CONNECTIONS
+    c.idle_ms = 120000
+    c.head_max = 4096
+    c.pipeline_max = 4096
+    c.body_inline = 4096
+    c.body_max = 16384
+    c.handler_bytes = 65536
+    c
+}
+
+fn variable(e: Env, name: String, fallback: String) -> String {
+    match env.get(e, name) {
+        Ok(Some(value)) => string.from(value),
+        _ => string.from(fallback),
+    }
+}
+
+fn leaf(path: String) -> String {
+    let b = string.as_bytes(path)
+    let mut from = list.len(b)
+    while from > 0 && b[from - 1] != b'/' {
+        from -= 1
+    }
+    string.from(string.slice(path, from, list.len(b)))
+}
+
+pub fn main(
+    e: Env,
+    net: Net,
+    data: Dir,
+    f: Foreign[sqlite.Sqlite],
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+) -> Result[(), Exit] waits {
+    let started_ns = host.mono_ns(clock)
+    let Ok(
+        jwt_secret,
+    ) = secret.seal(string.into_bytes(variable(e, "JWT_SECRET", "")), "verify") else {
+        let _ = stderr.write(err, "JWT_SECRET is missing or unusable\n")
+        return Error(Exit(status: 2))
+    }
+    let Ok(ip) = std.net.parse_ip(variable(e, "HOST", "127.0.0.1")) else {
+        let _ = stderr.write(err, "HOST is not an IP address\n")
+        return Error(Exit(status: 2))
+    }
+    let parsed: Result[u16, ParseError] = int.parse(variable(e, "PORT", "3000"))
+    let Ok(port) = parsed else {
+        let _ = stderr.write(err, "PORT is not a port number\n")
+        return Error(Exit(status: 2))
+    }
+    let (jobs_tx, jobs_rx): (Sender[database.Job], Receiver[database.Job]) = channel.new(QUEUE)
+    let (opened_tx, opened_rx): (Sender[Option[String]], Receiver[Option[String]]) = channel.new(1)
+    let owner = database.Owner(
+        f: f,
+        dir: data,
+        name: leaf(variable(e, "SQLITE_PATH", "feed.db")),
+        clock: clock,
+        jobs: take jobs_rx,
+        opened: take opened_tx,
+    )
+    let _database = task.spawn(tasks, bytes 16777216, take owner, database.run)
+    match channel.receive(opened_rx) {
+        Ok(None) => {},
+        Ok(Some(message)) => {
+            let _ = stderr.write(err, "SQLite: \(message)\n")
+            return Error(Exit(status: 1))
+        },
+        Error(_) => return Error(Exit(status: 1)),
+    }
+    let (listener, _) = match host.listen(net, Addr(ip: ip, port: port), 4096) {
+        Ok(take l) => take l,
+        Error(_) => {
+            let _ = stderr.write(err, "cannot listen on HOST:PORT\n")
+            return Error(Exit(status: 1))
+        },
+    }
+    let mut listeners: List[Listener] = list.with_capacity(1)
+    list.push(mut listeners, take listener)
+    let make: scoped[view] fn() -> Client = fn() -> Client {
+        Client(
+            jobs: channel.sender(jobs_tx),
+            key: secret.share(jwt_secret),
+            clock: clock,
+            started_ns: started_ns,
+        )
+    }
+    match std.http.serve_with_factory(
+        take listeners,
+        clock,
+        tasks,
+        err,
+        config(),
+        routes(),
+        bytes[Client] + 256,
+        make,
+        None,
+    ) {
+        Ok(()) => Ok(()),
+        Error(_) => {
+            let _ = stderr.write(err, "the HTTP server stopped\n")
+            Error(Exit(status: 1))
+        },
+    }
+}

@@ -1,0 +1,30 @@
+{
+  "hirsel": {
+    "release": "bootstrap-f6e2ac89",
+    "commit": "f6e2ac89b4da869aef02d0296c840e1c55c27980",
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-f6e2ac89/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1"
+  },
+  "sqlite_package": {
+    "repository": "https://github.com/hirsel-lang/sqlite",
+    "commit": "dc9e8ba698019044a24a4b954e9e988f406db680"
+  },
+  "sqlite": {
+    "version": "3.54.1",
+    "url": "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
+    "sha3_256": "92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30"
+  },
+  "glibc_headers": {
+    "url": "https://archive.debian.org/debian/pool/main/g/glibc/libc6-dev_2.28-10+deb10u1_amd64.deb",
+    "sha256": "76b8413920d91a9a4289f99839933d0d30095e0ec12b05bb4f1a7f27e5ef4a55"
+  },
+  "linux_headers": {
+    "url": "https://archive.debian.org/debian/pool/main/l/linux/linux-libc-dev_4.19.249-2_amd64.deb",
+    "sha256": "c512f30f5abe413464b79ed23b54958df8cc104446c3ae93d83d28e23728a571"
+  },
+  "challenge": {
+    "repository": "https://github.com/arjaythedev/twelve-dollar-server-challenge",
+    "commit": "b2a8f20fe7a09b468aecd1796794099af6b93da4",
+    "checks": 42
+  }
+}
