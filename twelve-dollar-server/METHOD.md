@@ -33,6 +33,16 @@ load generator to other CPUs. Requests use the loopback interface, so there is n
 delay. The CPU may be much faster than the droplet's, and other programs may be running on the
 machine.
 
+## What the pinned Hirsel release adds
+
+Every figure includes these costs and limits of the release in [pins.json](pins.json):
+
+- A C call that may wait goes through a helper thread when the program has other tasks. Every
+  SQLite call here is declared as one that may wait, because it can read the disk, so each one
+  pays for two thread switches.
+- The program can wait on at most 4,096 sockets. The server refuses connections above 4,000.
+- The scheduler's work to queue a task grows with the number of open connections.
+
 ## Metrics
 
 | Name | Meaning |

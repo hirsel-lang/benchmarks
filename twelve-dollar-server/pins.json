@@ -7,7 +7,7 @@
   },
   "sqlite_package": {
     "repository": "https://github.com/hirsel-lang/sqlite",
-    "commit": "dc9e8ba698019044a24a4b954e9e988f406db680"
+    "commit": "4578e1e9279c3a154eda749b0edbbc61bee4d91b"
   },
   "sqlite": {
     "version": "3.54.1",
