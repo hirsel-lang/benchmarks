@@ -22,6 +22,9 @@ the challenge's database and runs its unmodified `test/run.sh`. Everything goes 
 Set `LLVM_PREFIX` if LLVM is outside `/usr`, for example `LLVM_PREFIX=/usr/lib/llvm-21`, and
 `PORT` if 3000 is in use. `make server` builds `target/server` alone.
 
+`make bench` runs the challenge's load test on your machine. [METHOD.md](METHOD.md) explains the
+settings and the receipt it writes.
+
 ## How it works
 
 - [app/main.hirsel](app/main.hirsel) serves HTTP/1.1 with `std.http` and has the five routes.
@@ -36,8 +39,9 @@ The server caches no responses, rows or token checks. The SQLite source is unpat
 used through [hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite). `make` compiles it
 instead of using that package's compiled archive.
 
-The server accepts 4,000 connections at a time and answers more with 503. The pinned Hirsel release
-can wait on at most 4,096 sockets.
+The server closes a connection after one second without a request. Users pause for seconds between
+requests, so few of them hold a connection at any moment. It accepts 4,000 connections at a time
+and answers more with 503, because the pinned Hirsel release can wait on at most 4,096 sockets.
 
 The challenge's signing key is 23 bytes, shorter than `std.jwt` accepts for HS256, so this
 server checks tokens itself with the standard library's HMAC.

@@ -1,10 +1,18 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: server check
+.PHONY: server check bench
 
 LLVM_PREFIX ?= /usr
 PORT ?= 3000
+
+# make bench
+USERS ?= 2500
+RAMP_UP ?= 60s
+HOLD ?= 5m
+SERVER_CPU ?= 0
+LOAD_CPUS ?= 1-$(shell expr $$(nproc --all) - 1)
+RESULT ?= $(OUT)/bench/result
 
 pin = $(shell jq -er '$(1)' pins.json)
 OUT := $(CURDIR)/target
@@ -93,3 +101,49 @@ check: $(OUT)/submission.ok
 	git -C $(CHALLENGE) diff --quiet HEAD
 	PORT=$(PORT) bash $(CHALLENGE)/test/run.sh $(SUBMISSION) | tee $(OUT)/check.log
 	grep -qx 'passed=$(call pin,.challenge.checks) failed=0' $(OUT)/check.log
+
+$(OUT)/download/k6.tar.gz: pins.json
+	$(call fetch,$(call pin,.k6.url),$(call pin,.k6.sha256))
+
+$(OUT)/k6: $(OUT)/download/k6.tar.gz
+	tar -xzf $< -C $(OUT) --strip-components=1 --wildcards '*/k6'
+	touch $@
+
+# One run of the challenge's load script. The server gets one CPU and 2 GB on this machine.
+bench: $(OUT)/submission.ok $(OUT)/k6
+	git -C $(CHALLENGE) diff --quiet HEAD
+	mkdir -p $(OUT)/bench $(RESULT)
+	run=$$(mktemp -d $(OUT)/bench/run.XXXXXX)
+	unit=twelve-dollar-$$(basename $$run)
+	cp --reflink=auto $(CHALLENGE)/seed/feed.db $$run/feed.db
+	load1=$$(cut -d' ' -f1 /proc/loadavg)
+	systemd-run --user --quiet --collect --unit=$$unit -p CPUAffinity=$(SERVER_CPU) \
+	  -p MemoryMax=2G -p MemorySwapMax=0 -p LimitNOFILE=65535 \
+	  -E JWT_SECRET=twelve-dollar-challenge -E HOST=127.0.0.1 -E PORT=$(PORT) \
+	  -E SQLITE_PATH=$$run/feed.db bash $(SUBMISSION)/start.sh
+	trap 'systemctl --user stop $$unit 2>/dev/null || true' EXIT
+	curl --retry 10 --retry-delay 1 --retry-connrefused -fs -o $$run/health.json http://127.0.0.1:$(PORT)/health
+	systemctl --user is-active --quiet $$unit
+	ulimit -n "$$(ulimit -Hn)"
+	status=0
+	taskset -c $(LOAD_CPUS) $(OUT)/k6 run --quiet --no-usage-report \
+	  -e BASE_URL=http://127.0.0.1:$(PORT) -e VUS=$(USERS) -e RAMP_UP=$(RAMP_UP) -e DURATION=$(HOLD) \
+	  --summary-export=$(RESULT)/k6.json $(CHALLENGE)/bench/load.js > $$run/k6.log 2>&1 || status=$$?
+	systemctl --user show $$unit -p ActiveState -p MemoryPeak -p CPUUsageNSec \
+	  | jq -Rn '[inputs / "=" | {(.[0]): (.[1] | tonumber? // .)}] | add' > $(RESULT)/server.json
+	raw=$$(for f in k6.json server.json; do
+	  jq -n --arg path $$f --arg sha256 "$$(sha256sum < $(RESULT)/$$f | cut -d' ' -f1)" \
+	    --argjson bytes "$$(stat -c %s $(RESULT)/$$f)" '$$ARGS.named'
+	done | jq -s .)
+	dirty=true
+	if git diff --quiet HEAD -- .; then dirty=false; fi
+	jq -n -f receipt.jq --slurpfile pins pins.json --slurpfile k6 $(RESULT)/k6.json \
+	  --slurpfile server $(RESULT)/server.json --argjson raw "$$raw" --argjson status $$status \
+	  --argjson users $(USERS) --arg ramp $(RAMP_UP) --arg hold $(HOLD) \
+	  --arg server_cpu '$(SERVER_CPU)' --arg load_cpus '$(LOAD_CPUS)' --argjson load1 $$load1 \
+	  --arg cpu "$$(sed -n 's/^model name[^:]*: //p' /proc/cpuinfo | head -n 1)" \
+	  --argjson cpus "$$(nproc --all)" --arg kernel "$$(uname -r)" \
+	  --argjson memory "$$(awk '/^MemTotal/ {printf "%d", $$2 * 1024}' /proc/meminfo)" \
+	  --arg storage "$$(findmnt -no FSTYPE -T $(OUT))" --arg commit "$$(git rev-parse HEAD)" \
+	  --argjson dirty $$dirty --arg now "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" > $(RESULT)/receipt.json
+	jq '{case, qualified, refusals, metrics: (.metrics | map_values(.value))}' $(RESULT)/receipt.json

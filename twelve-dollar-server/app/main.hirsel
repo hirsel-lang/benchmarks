@@ -1,6 +1,9 @@
 /// The pinned toolchain parks at most 4096 sockets, and a listener that cannot park ends the server.
 const CONNECTIONS: u64 = 4000
 
+/// People pause for seconds between requests, so idle connections close to make room for others.
+const IDLE_MS: u64 = 1000
+
 const QUEUE: u64 = 16384
 
 const BODY_LIMIT: u64 = 500
@@ -233,7 +236,7 @@ fn config() -> std.http.Config {
     c.http_max = CONNECTIONS
     c.conns_max = CONNECTIONS
     c.ip_sockets_max = CONNECTIONS
-    c.idle_ms = 120000
+    c.idle_ms = IDLE_MS
     c.head_max = 4096
     c.pipeline_max = 4096
     c.body_inline = 4096
