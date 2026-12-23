@@ -1,4 +1,5 @@
-const CONNECTIONS: u64 = 16000
+/// The pinned toolchain parks at most 4096 sockets, and a listener that cannot park ends the server.
+const CONNECTIONS: u64 = 4000
 
 const QUEUE: u64 = 16384
 

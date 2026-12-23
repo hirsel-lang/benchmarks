@@ -36,6 +36,9 @@ The server caches no responses, rows or token checks. The SQLite source is unpat
 used through [hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite). `make` compiles it
 instead of using that package's compiled archive.
 
+The server accepts 4,000 connections at a time and answers more with 503. The pinned Hirsel release
+can wait on at most 4,096 sockets.
+
 The challenge's signing key is 23 bytes, shorter than `std.jwt` accepts for HS256, so this
 server checks tokens itself with the standard library's HMAC.
 
