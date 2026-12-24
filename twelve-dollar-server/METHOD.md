@@ -65,7 +65,8 @@ and `rust-axum-tbsvttr` (Rust 1.93.0). All four ran on one 8-CPU AMD EPYC virtua
 pass the challenge's 42 checks.
 
 The main-branch compiler is commit `c14addfea7` plus the change that landed as `43a84320c6`. The app
-is at `b789017`. [runs.json](results/comparison/runs.json) has every run. These runs didn't use
+is at `b789017`, whose SQLite package hands every query to a helper thread. The app has since moved
+to a package that runs short reads without one. [runs.json](results/comparison/runs.json) has every run. These runs didn't use
 `make bench`, so they have no qualifying receipt.
 
 CPU time per request at 10,000 users, the mean of two one-minute holds in the order A, B, B, A:
@@ -123,11 +124,13 @@ defaults stay at 4,000 connections and 250 ms.
 
 ## What the pinned Hirsel release adds
 
-Every figure includes these costs and limits of the release in [pins.json](pins.json):
+Every figure above includes these costs and limits of the release in [pins.json](pins.json):
 
 - A C call that may wait goes through a helper thread when the program has other tasks. Every
-  SQLite call here is declared as one that may wait, because it can read the disk. The release
-  wakes every idle helper for each call, so a request costs about five thread switches.
+  SQLite call was declared as one that may wait, because it can read the disk. The release
+  wakes every idle helper for each call, so a request cost about five thread switches. The SQLite
+  package that the app uses now makes this call for writes, for reads that are long or need the
+  disk, and for one short read in many.
 - The scheduler's work to queue a task grows with the number of open connections.
 - To accept a connection, `std.http` looks at every slot, and there are `MAX_CONNECTIONS` of them.
 - The kernel's work to map memory grows with the number of open connections, because each one's
@@ -140,7 +143,8 @@ Every figure includes these costs and limits of the release in [pins.json](pins.
   just sending its next request can take that as the answer.
 
 These make idle connections expensive, so the defaults close them after 250 ms. Hirsel's main branch
-has fixed all six, and no release has the fixes yet. A request still costs two thread switches there.
+has fixed all six, and no release has the fixes yet. A call that goes through a helper still costs
+two thread switches there.
 
 ## Metrics
 

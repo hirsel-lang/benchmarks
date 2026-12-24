@@ -4,8 +4,8 @@ pkg_v1.Lock(
         ("hirsel.ai/sqlite@1", LockRow(
             kind: Published(
                 version: "1.0.2",
-                root: "sha256:e77c70e201e66f2acd1971125ed5446b156ec32d4303ed64f7b70e1bfa009beb",
-                source: Git(url: "https://github.com/hirsel-lang/sqlite", rev: "4578e1e9279c3a154eda749b0edbbc61bee4d91b"),
+                root: "sha256:15b01f766c8bb3306008d034b5d4bb66ec1f2ef9738bc1bf43d2dac60084744e",
+                source: Git(url: "https://github.com/hirsel-lang/sqlite", rev: "d90f996975058f1cfb74b6c0c4104a77edf9989d"),
             ),
             edges: [],
         )),
