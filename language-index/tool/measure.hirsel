@@ -73,7 +73,10 @@ fn launched(h: Host, cpu: u64, observer: List[String], l: Launch) -> Result[Ran,
         list.push(mut words, clone(word))
     }
     let ran = run(h, "/usr/bin/taskset", words, "", Some(launch_environment()), 20)?
-    if !succeeded(ran) || ran.stdout != string.as_bytes(l.expected) {
+    if !succeeded(ran) {
+        return Error("\(l.program) failed for task \(l.task): \(string.lossy_utf8(ran.stderr))")
+    }
+    if ran.stdout != string.as_bytes(l.expected) {
         return Error("\(l.program) gave a wrong answer for task \(l.task)")
     }
     Ok(take ran)
