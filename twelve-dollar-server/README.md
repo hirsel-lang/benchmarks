@@ -19,6 +19,8 @@ hirsel build app --release --locked -o server
 ```
 
 Without an installed Hirsel, `make hirsel` downloads the pinned release to `target/hirsel/hirsel`.
+That release crashes while fetching the dependency if the `hosts` line of `/etc/nsswitch.conf` names
+`mdns4_minimal`, as desktop Ubuntu's does.
 
 The server needs the challenge's database. `make database` creates one and puts a copy in
 `target/data`:
