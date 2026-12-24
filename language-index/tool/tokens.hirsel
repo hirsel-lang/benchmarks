@@ -1,0 +1,196 @@
+// Counts source tokens as upstream does, with three published byte-pair vocabularies.
+// Source text here is ASCII without apostrophes, which is all the splitting rules cover.
+
+const APOSTROPHE: u8 = 39
+
+pub type Vocabulary {
+    name: String,
+    ranks: Map[Bytes, u64]
+}
+
+fn is_letter(b: u8) -> bool {
+    b >= b'a' && b <= b'z' || b >= b'A' && b <= b'Z'
+}
+
+fn is_upper(b: u8) -> bool {
+    b >= b'A' && b <= b'Z'
+}
+
+fn is_line_end(b: u8) -> bool {
+    b == b'\n' || b == b'\r'
+}
+
+fn is_blank(b: u8) -> bool {
+    is_space(b) || is_line_end(b)
+}
+
+fn is_mark(b: u8) -> bool {
+    !is_letter(b) && !is_digit(b) && !is_blank(b)
+}
+
+fn run_end(s: Bytes, from: u64, holds: fn(u8) -> bool) -> u64 {
+    let mut i = from
+    while i < list.len(s) && holds(s[i]) {
+        i += 1
+    }
+    i
+}
+
+// The last vocabulary splits camel case: capitals start a word and never end one.
+fn letters_end(name: String, s: Bytes, from: u64) -> u64 {
+    if name != "o200k_base" {
+        return run_end(s, from, is_letter)
+    }
+    let mut i = run_end(s, from, is_upper)
+    while i < list.len(s) && is_letter(s[i]) && !is_upper(s[i]) {
+        i += 1
+    }
+    i
+}
+
+fn blank_end(name: String, s: Bytes, from: u64) -> u64 {
+    let end = run_end(s, from, is_blank)
+    if name != "o200k_base" && end == list.len(s) {
+        return end
+    }
+    if name != "p50k_base" {
+        let mut i = end
+        while i > from {
+            if is_line_end(s[i - 1]) {
+                return i
+            }
+            i -= 1
+        }
+    }
+    if end == list.len(s) || end == from + 1 {
+        end
+    } else {
+        end - 1
+    }
+}
+
+fn piece_end(name: String, s: Bytes, from: u64) -> u64 {
+    let size = list.len(s)
+    let first = s[from]
+    let old = name == "p50k_base"
+    let joins = if old {
+        first == b' '
+    } else {
+        !is_line_end(first) && !is_letter(first) && !is_digit(first)
+    }
+    let start = if joins {
+        from + 1
+    } else {
+        from
+    }
+    if start < size && is_letter(s[start]) {
+        return letters_end(name, s, start)
+    }
+    let word = if first == b' ' {
+        from + 1
+    } else {
+        from
+    }
+    if old && word < size && is_digit(s[word]) {
+        return run_end(s, word, is_digit)
+    }
+    if is_digit(first) {
+        return std.order.min(run_end(s, from, is_digit), from + 3)
+    }
+    if word < size && is_mark(s[word]) {
+        let mut end = run_end(s, word, is_mark)
+        while !old
+            && end < size
+            && (is_line_end(s[end]) || name == "o200k_base" && s[end] == b'/') {
+            end += 1
+        }
+        return end
+    }
+    blank_end(name, s, from)
+}
+
+fn merged(ranks: Map[Bytes, u64], piece: Bytes) -> u64 {
+    if option.is_some(map.get(ranks, piece)) {
+        return 1
+    }
+    let mut cuts: List[u64] = list.new()
+    for i in 0 .. list.len(piece) + 1 {
+        list.push(mut cuts, i)
+    }
+    loop {
+        let mut best: Option[(u64, u64)] = None
+        for i in 2 .. list.len(cuts) {
+            let Some(rank) = map.get(ranks, list.slice(piece, cuts[i - 2], cuts[i])) else {
+                continue
+            }
+            let is_better = match best {
+                Some((lowest, _)) => rank < lowest,
+                None => true,
+            }
+            if is_better {
+                best = Some((rank, i - 1))
+            }
+        }
+        let Some((_, at)) = best else {
+            return list.len(cuts) - 1
+        }
+        let size = list.len(cuts)
+        list.copy_within(mut cuts, at + 1, at, size - at - 1)
+        list.truncate(mut cuts, size - 1)
+    }
+}
+
+pub fn count_tokens(v: Vocabulary, text: String) -> Result[u64, String] {
+    let s = string.as_bytes(text)
+    for b in s {
+        if b >= 128 || b == APOSTROPHE {
+            return Error("the token counter covers ASCII text without apostrophes")
+        }
+    }
+    let mut at = 0u64
+    let mut total = 0u64
+    while at < list.len(s) {
+        let end = piece_end(v.name, s, at)
+        total += merged(v.ranks, list.slice(s, at, end))
+        at = end
+    }
+    Ok(total)
+}
+
+/// Reads one vocabulary, fetching it when it is absent, and refuses any other content.
+pub fn vocabulary(h: Host, pin: VocabularyPin) -> Result[Vocabulary, String] waits {
+    let path = "target/\(pin.name).tiktoken"
+    if result.is_err(std.dir.stat(h.root, path)) {
+        let _ = step(h, "curl", ["-fsSL", "-o", clone(path), clone(pin.url)], "", 300)?
+    }
+    let text = read_file(h.root, path)?
+    if std.digest.sha256_hex(string.as_bytes(text)) != pin.sha256 {
+        return Error("\(path) does not match its pin; delete it and run again")
+    }
+    let mut ranks: Map[Bytes, u64] = map.new()
+    let mut at = 0u64
+    while let Some((line, next)) = std.string.next_line(text, at) {
+        at = next
+        let Some((encoded, rank)) = std.string.split_once(line, " ") else {
+            continue
+        }
+        let mut word: Bytes = list.new()
+        if !std.base64.decode(mut word, string.as_bytes(encoded)) {
+            return Error("\(path) has an unreadable line")
+        }
+        let rank: u64 = int.parse(rank) ?=> |_| "\(path) has an unreadable rank"
+        map.insert(mut ranks, take word, rank)
+    }
+    Ok(Vocabulary(name: clone(pin.name), ranks: take ranks))
+}
+
+/// The text of the function that answers `task`, up to its closing brace.
+pub fn kernel_text(source: String, opening: String) -> Result[View[String], String] in source {
+    let Some(start) = std.string.find(source, 0, opening) else {
+        return Error("no `\(opening)` in the source")
+    }
+    let Some(end) = std.string.find(source, start, "\n}\n") else {
+        return Error("`\(opening)` does not end")
+    }
+    Ok(string.slice(source, start, end + 2))
+}

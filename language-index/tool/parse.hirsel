@@ -1,0 +1,364 @@
+// Parses a kernel into a tree. Both published styles share this one grammar.
+
+pub type Expr =
+    Number(i64)
+    | Local(String)
+    | Length
+    | Byte(Box[Expr])
+    | Cell(String, Box[Expr])
+    | Negate(Box[Expr])
+    | Binary(String, Box[Expr], Box[Expr])
+
+pub type Stmt =
+    Table(String, u64)
+    | Let(String, Expr)
+    | Update(String, String, Expr)
+    | Store(String, Expr, String, Expr)
+    | While(Expr, List[Stmt])
+    | If(Expr, List[Stmt], List[Stmt])
+    | Return(Expr)
+
+pub type Input: key = Integer | Text
+
+pub type Kernel {
+    name: String,
+    input: Input,
+    parameter: String,
+    body: List[Stmt]
+}
+
+type Reader {
+    style: Style,
+    tokens: List[Token],
+    at: u64,
+    input: Input,
+    parameter: String,
+    known: List[String]
+}
+
+pub fn level(op: String) -> u64 {
+    match op {
+        "||" => 1,
+        "&&" => 2,
+        "==" => 3,
+        "!=" => 3,
+        "<" => 3,
+        "<=" => 3,
+        ">" => 3,
+        ">=" => 3,
+        "+" => 4,
+        "-" => 4,
+        "*" => 5,
+        "/" => 5,
+        "%" => 5,
+        _ => 0,
+    }
+}
+
+fn describe(t: Option[View[Token]]) -> String {
+    match t {
+        None => "the end of the file",
+        Some(Number(n)) => "\(n)",
+        Some(Name(name)) => clone(name),
+        Some(Sign(sign)) => clone(sign),
+        Some(Open) => "a block",
+        Some(Close) => "the end of a block",
+        Some(End) => "the end of a statement",
+    }
+}
+
+fn next_is(r: Reader, t: Token) -> bool {
+    match list.get(r.tokens, r.at) {
+        Some(found) => found == t,
+        None => false,
+    }
+}
+
+fn accept(mut r: Reader, t: Token) -> bool {
+    let found = next_is(r, t)
+    if found {
+        r.at += 1
+    }
+    found
+}
+
+fn expect(mut r: Reader, t: Token) -> Result[(), String] {
+    let wanted = describe(Some(view t))
+    if accept(mut r, t) {
+        return Ok(())
+    }
+    Error("expected \(wanted), found \(describe(list.get(r.tokens, r.at)))")
+}
+
+fn name(mut r: Reader) -> Result[String, String] {
+    let found = match list.get(r.tokens, r.at) {
+        Some(Name(found)) => clone(found),
+        other => return Error("expected a name, found \(describe(other))"),
+    }
+    r.at += 1
+    Ok(take found)
+}
+
+fn number(mut r: Reader) -> Result[i64, String] {
+    let found = match list.get(r.tokens, r.at) {
+        Some(Number(found)) => found,
+        other => return Error("expected a number, found \(describe(other))"),
+    }
+    r.at += 1
+    Ok(found)
+}
+
+fn is_known(r: Reader, wanted: String) -> bool {
+    for known in r.known {
+        if known == wanted {
+            return true
+        }
+    }
+    false
+}
+
+fn local(r: Reader, found: String) -> Result[(), String] {
+    if is_known(r, found) {
+        return Ok(())
+    }
+    Error("\(found) is used before it has a value")
+}
+
+fn index(mut r: Reader) -> Result[Expr, String] {
+    expect(mut r, Sign("["))?
+    let at = expression(mut r, 1)?
+    expect(mut r, Sign("]"))?
+    Ok(take at)
+}
+
+fn primary(mut r: Reader) -> Result[Expr, String] {
+    if accept(mut r, Sign("-")) {
+        return Ok(Negate(box.new(primary(mut r)?)))
+    }
+    if accept(mut r, Sign("(")) {
+        let inner = expression(mut r, 1)?
+        expect(mut r, Sign(")"))?
+        return Ok(take inner)
+    }
+    if let Some(Number(n)) = list.get(r.tokens, r.at) {
+        let value = n
+        r.at += 1
+        return Ok(Number(value))
+    }
+    let found = name(mut r)?
+    if found == length_name(r.style) && next_is(r, Sign("(")) {
+        r.at += 1
+        if r.input != Text {
+            return Error("an integer has no length")
+        }
+        let text = Name(clone(r.parameter))
+        expect(mut r, text)?
+        expect(mut r, Sign(")"))?
+        return Ok(Length)
+    }
+    if next_is(r, Sign("[")) {
+        if r.input == Text && found == r.parameter {
+            return Ok(Byte(box.new(index(mut r)?)))
+        }
+        local(r, found)?
+        let at = index(mut r)?
+        return Ok(Cell(take found, box.new(take at)))
+    }
+    local(r, found)?
+    Ok(Local(take found))
+}
+
+fn length_name(style: Style) -> String {
+    match style {
+        Braces => "strlen",
+        Indented => "len",
+    }
+}
+
+fn operator(r: Reader) -> Option[String] {
+    match list.get(r.tokens, r.at) {
+        Some(Sign(sign)) if level(sign) > 0 => Some(clone(sign)),
+        _ => None,
+    }
+}
+
+fn expression(mut r: Reader, least: u64) -> Result[Expr, String] {
+    let mut left = primary(mut r)?
+    while let Some(take op) = operator(r) {
+        let binds = level(op)
+        if binds < least {
+            break
+        }
+        r.at += 1
+        let right = expression(mut r, binds + 1)?
+        let before = take left
+        left = Binary(take op, box.new(take before), box.new(take right))
+    }
+    Ok(take left)
+}
+
+fn block(mut r: Reader) -> Result[List[Stmt], String] {
+    if r.style == Indented {
+        expect(mut r, Sign(":"))?
+    }
+    expect(mut r, Open)?
+    let outer = list.len(r.known)
+    let mut body: List[Stmt] = list.new()
+    while !accept(mut r, Close) {
+        list.push(mut body, statement(mut r)?)
+    }
+    list.truncate(mut r.known, outer)
+    Ok(take body)
+}
+
+fn branch(mut r: Reader) -> Result[Stmt, String] {
+    let test = expression(mut r, 1)?
+    let yes = block(mut r)?
+    let mut no: List[Stmt] = list.new()
+    if accept(mut r, Name("else")) {
+        if accept(mut r, Name("if")) {
+            list.push(mut no, branch(mut r)?)
+        } else {
+            no = block(mut r)?
+        }
+    }
+    Ok(If(take test, take yes, take no))
+}
+
+fn table(mut r: Reader, take found: String) -> Result[Stmt, String] {
+    let size = number(mut r)?
+    expect(mut r, Sign("]"))?
+    expect(mut r, End)?
+    list.push(mut r.known, clone(found))
+    Ok(Table(take found, int.narrow(size)))
+}
+
+fn declare(mut r: Reader, take found: String) -> Result[Stmt, String] {
+    if is_known(r, found) || found == r.parameter {
+        return Error("\(found) is declared twice")
+    }
+    if r.style == Braces && accept(mut r, Sign("[")) {
+        return table(mut r, take found)
+    }
+    expect(mut r, Sign("="))?
+    if r.style == Indented && accept(mut r, Sign("[")) {
+        expect(mut r, Number(0))?
+        expect(mut r, Sign("]"))?
+        expect(mut r, Sign("*"))?
+        let size = number(mut r)?
+        expect(mut r, End)?
+        list.push(mut r.known, clone(found))
+        return Ok(Table(take found, int.narrow(size)))
+    }
+    let value = expression(mut r, 1)?
+    expect(mut r, End)?
+    list.push(mut r.known, clone(found))
+    Ok(Let(take found, take value))
+}
+
+fn assigned(mut r: Reader) -> Result[(String, Expr), String] {
+    if accept(mut r, Sign("++")) {
+        return Ok(("+=", Number(1)))
+    }
+    if accept(mut r, Sign("--")) {
+        return Ok(("-=", Number(1)))
+    }
+    for op in ["=", "+=", "-=", "*=", "/="] {
+        if accept(mut r, Sign(clone(op))) {
+            return Ok((clone(op), expression(mut r, 1)?))
+        }
+    }
+    Error("expected an assignment, found \(describe(list.get(r.tokens, r.at)))")
+}
+
+fn statement(mut r: Reader) -> Result[Stmt, String] {
+    if accept(mut r, Name("while")) {
+        let test = expression(mut r, 1)?
+        return Ok(While(take test, block(mut r)?))
+    }
+    if accept(mut r, Name("if")) {
+        return branch(mut r)
+    }
+    if accept(mut r, Name("return")) {
+        let value = expression(mut r, 1)?
+        expect(mut r, End)?
+        return Ok(Return(take value))
+    }
+    if r.style == Braces && accept(mut r, Name("long")) {
+        let found = name(mut r)?
+        return declare(mut r, take found)
+    }
+    let found = name(mut r)?
+    if r.style == Indented && !is_known(r, found) {
+        return declare(mut r, take found)
+    }
+    local(r, found)?
+    if next_is(r, Sign("[")) {
+        let at = index(mut r)?
+        let (take op, take value) = assigned(mut r)?
+        expect(mut r, End)?
+        return Ok(Store(take found, take at, take op, take value))
+    }
+    let (take op, take value) = assigned(mut r)?
+    expect(mut r, End)?
+    Ok(Update(take found, take op, take value))
+}
+
+fn kernel(mut r: Reader) -> Result[Kernel, String] {
+    let found = match r.style {
+        Braces => {
+            expect(mut r, Name("static"))?
+            expect(mut r, Name("long"))?
+            let found = name(mut r)?
+            expect(mut r, Sign("("))?
+            if accept(mut r, Name("long")) {
+                r.input = Integer
+            } else {
+                expect(mut r, Name("const"))?
+                expect(mut r, Name("char"))?
+                expect(mut r, Sign("*"))?
+                r.input = Text
+            }
+            let parameter = name(mut r)?
+            r.parameter = take parameter
+            take found
+        },
+        Indented => {
+            expect(mut r, Name("def"))?
+            let found = name(mut r)?
+            expect(mut r, Sign("("))?
+            let parameter = name(mut r)?
+            r.parameter = take parameter
+            r.input = if r.parameter == "s" {
+                Text
+            } else {
+                Integer
+            }
+            take found
+        },
+    }
+    expect(mut r, Sign(")"))?
+    list.clear(mut r.known)
+    if r.input == Integer {
+        list.push(mut r.known, clone(r.parameter))
+    }
+    let body = block(mut r) ?=> |why| "\(found): \(why)"
+    Ok(Kernel(name: take found, input: r.input, parameter: clone(r.parameter), body: take body))
+}
+
+/// Every kernel `text` defines, in order. Anything outside the grammar is refused.
+pub fn kernels(style: Style, text: String) -> Result[List[Kernel], String] {
+    let mut r = Reader(
+        style: style,
+        tokens: tokens(style, text)?,
+        at: 0,
+        input: Integer,
+        parameter: "",
+        known: list.new(),
+    )
+    let mut found: List[Kernel] = list.new()
+    while r.at < list.len(r.tokens) {
+        list.push(mut found, kernel(mut r)?)
+    }
+    Ok(take found)
+}

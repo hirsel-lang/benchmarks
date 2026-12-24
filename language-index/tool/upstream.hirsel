@@ -1,0 +1,68 @@
+// The pinned checkout, the kernels read from it, and the suite built from them.
+
+pub const UPSTREAM: String = "target/upstream"
+
+/// Fetches the pinned commit, or confirms that the checkout already holds it unchanged.
+pub fn fetch(h: Host, pin: IndexPin) -> Result[(), String] waits {
+    if result.is_err(std.dir.stat(h.root, "\(UPSTREAM)/.git")) {
+        step(h, "git", ["init", "-q", clone(UPSTREAM)], "", 60)?
+        step(
+            h,
+            "git",
+            ["fetch", "-q", "--depth", "1", clone(pin.repository), clone(pin.commit)],
+            UPSTREAM,
+            600,
+        )?
+        let _ = step(h, "git", ["checkout", "-q", "--detach", "FETCH_HEAD"], UPSTREAM, 60)?
+    }
+    let head = step(h, "git", ["rev-parse", "HEAD"], UPSTREAM, 60)?
+    if std.string.trim_ascii(head) != pin.commit {
+        return Error("\(UPSTREAM) is not at the pinned commit; delete it and run again")
+    }
+    step(h, "git", ["clean", "-qfdx"], UPSTREAM, 60)?
+    if step(h, "git", ["status", "--porcelain"], UPSTREAM, 60)? != "" {
+        return Error("\(UPSTREAM) has local changes; delete it and run again")
+    }
+    Ok(())
+}
+
+/// Every kernel in task order. A task has its own C program or a function in programs.py.
+pub fn read_kernels(root: Dir, tasks: List[String]) -> Result[List[Kernel], String] waits {
+    let programs = read_file(root, "\(UPSTREAM)/evaluation/matched/programs.py")?
+    let shared = kernels(Indented, programs) ?=> |why| "programs.py: \(why)"
+    let mut found: List[Kernel] = list.new()
+    for task in tasks {
+        let before = list.len(found)
+        for k in shared {
+            if k.name == task {
+                list.push(mut found, clone(k))
+            }
+        }
+        if list.len(found) > before {
+            continue
+        }
+        let text = read_file(root, "\(UPSTREAM)/evaluation/field/programs/\(task)/main.c")?
+        let Some(start) = std.string.find(text, 0, "static long solve(") else {
+            return Error("\(task): no solve function")
+        }
+        let Some(end) = std.string.find(text, start, "int main(") else {
+            return Error("\(task): no main function")
+        }
+        let own = kernels(Braces, string.slice(text, start, end)) ?=> |why| "\(task): \(why)"
+        let mut k = clone(own[0])
+        k.name = clone(task)
+        list.push(mut found, take k)
+    }
+    Ok(take found)
+}
+
+/// Writes the kernels as Hirsel, formats them and builds the release suite.
+pub fn build_suite(h: Host, hirsel: String, tasks: List[String]) -> Result[(), String] waits {
+    let kernels = read_kernels(h.root, tasks)?
+    step(h, "rm", ["-rf", "target/suite"], "", 60)?
+    step(h, "cp", ["-R", "suite", "target/suite"], "", 60)?
+    write_file(h.root, "target/suite/kernels.hirsel", module(kernels))?
+    step(h, hirsel, ["fmt", "target/suite"], "", 60)?
+    step(h, hirsel, ["build", "--release", "target/suite", "-o", "target/hirsel-suite"], "", 600)?
+    say(h, "built \(list.len(kernels)) kernels from the pinned definitions")
+}

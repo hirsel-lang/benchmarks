@@ -1,0 +1,89 @@
+const USAGE: String =
+    "usage: language-index check|measure [--hirsel PATH] [--seed TEXT] [--cpu N] [--rounds N]"
+
+type Options {
+    command: String,
+    hirsel: String,
+    seed: String,
+    cpu: u64,
+    rounds: u64
+}
+
+fn count(value: String) -> Result[u64, String] {
+    let n: u64 = int.parse(value) ?=> |_| "not a count: \(value)"
+    Ok(n)
+}
+
+fn options(argv: Args) -> Result[Options, String] {
+    let Some(command) = args.get(argv, 0) else {
+        return Error(clone(USAGE))
+    }
+    let mut o = Options(
+        command: clone(command),
+        hirsel: "hirsel",
+        seed: "hirsel-1",
+        cpu: 0,
+        rounds: 8,
+    )
+    if command != "check" && command != "measure" {
+        return Error(clone(USAGE))
+    }
+    let mut i = 1u64
+    while i < args.len(argv) {
+        let (Some(name), Some(value)) = (args.get(argv, i), args.get(argv, i + 1)) else {
+            return Error(clone(USAGE))
+        }
+        match name {
+            "--hirsel" => {
+                o.hirsel = clone(value)
+            },
+            "--seed" => {
+                o.seed = clone(value)
+            },
+            "--cpu" => {
+                o.cpu = count(value)?
+            },
+            "--rounds" => {
+                o.rounds = count(value)?
+            },
+            _ => return Error(clone(USAGE)),
+        }
+        i += 2
+    }
+    if o.rounds == 0 {
+        return Error("--rounds needs at least one round")
+    }
+    Ok(take o)
+}
+
+fn execute(h: Host, argv: Args) -> Result[(), String] waits {
+    let o = options(argv)?
+    let pins = pins(h.root)?
+    fetch(h, pins.index)?
+    let frame = frame(h.root, "\(UPSTREAM)/data/runs/\(pins.index.archive).json.gz")?
+    build_suite(h, o.hirsel, frame.tasks)?
+    let held = held_out(h.root, "\(UPSTREAM)/data/checks/\(pins.index.archive).json.gz")?
+    check(h, o.hirsel, frame, held, o.seed)?
+    if o.command == "measure" {
+        measure(h, o.hirsel, pins, frame.tasks, o.cpu, o.rounds)?
+    }
+    Ok(())
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    host_exec: HostExec,
+) -> Result[(), Exit] waits {
+    let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: host_exec)
+    execute(h, argv)
+        ?=> |why| {
+            let _ = stderr.write(err, "language-index: \(why)\n")
+            Exit(status: 1)
+        }
+    Ok(())
+}

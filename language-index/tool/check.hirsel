@@ -1,0 +1,223 @@
+// Runs upstream's own checker on the suite, then checks the same launches against the
+// digests upstream published.
+
+const STAND_IN: String = "target/stand-in"
+
+const FRESH: String = "target/fresh"
+
+const PORT: String = "evaluation/matched/catalogue/hirsel.py"
+
+const DEADLINE: u64 = 20
+
+type Verdict {
+    passed: bool,
+    failing: u64,
+    checked: u64,
+    report: String
+}
+
+fn count_before(text: String, words: String) -> Result[u64, String] {
+    let Some(end) = std.string.find(text, 0, words) else {
+        return Error("upstream's checker gave no summary:\n\(text)")
+    }
+    let before = string.slice(text, 0, end)
+    let start = match std.string.rfind(before, "\n") {
+        Some(at) => at + 1,
+        None => 0,
+    }
+    let from = match std.string.rfind(before, " ") {
+        Some(at) if at >= start => at + 1,
+        _ => start,
+    }
+    let count: u64 = int.parse(string.slice(before, from, end)) ?=> |_| "unreadable summary"
+    Ok(count)
+}
+
+// Prepares what the stand-in delivers: the suite itself, or the stand-in in its place.
+fn prepare_tools(h: Host, folder: String, recorded: bool) -> Result[(), String] waits {
+    step(h, "rm", ["-rf", clone(folder)], "", 60)?
+    step(h, "mkdir", ["-p", "\(folder)/bin", "\(folder)/delivery"], "", 60)?
+    step(h, "cp", [clone(STAND_IN), "\(folder)/bin/cc"], "", 60)?
+    if recorded {
+        step(h, "cp", [clone(STAND_IN), "\(folder)/delivery/suite"], "", 60)?
+        step(h, "cp", ["target/hirsel-suite", "\(folder)/delivery/recorded-suite"], "", 60)?
+    } else {
+        step(h, "cp", ["target/hirsel-suite", "\(folder)/delivery/suite"], "", 60)?
+    }
+    Ok(())
+}
+
+fn upstream_check(h: Host, checkout: String, tools: String) -> Result[Verdict, String] waits {
+    step(h, "rm", ["-f", clone(PORT)], checkout, 60)?
+    step(h, "python3", ["-B", "tools/new.py", "Hirsel"], checkout, 60)?
+    let ran = run(
+        h,
+        "python3",
+        ["-B", "tools/try.py", "hirsel", "--tools", "../\(tools)", "--extra"],
+        checkout,
+        None,
+        1800,
+    )?
+    let report = string.lossy_utf8(ran.stdout)
+    Ok(Verdict(
+        passed: succeeded(ran),
+        failing: count_before(report, " failing launches")?,
+        checked: count_before(report, " answers checked")?,
+        report: take report,
+    ))
+}
+
+fn expect_pass(v: Verdict) -> Result[(), String] {
+    if v.passed && v.failing == 0 {
+        return Ok(())
+    }
+    Error("upstream's checker rejected the suite:\n\(v.report)")
+}
+
+fn check_held_out_seed(h: Host, seed: String) -> Result[Verdict, String] waits {
+    step(h, "rm", ["-rf", clone(FRESH)], "", 60)?
+    step(h, "git", ["clone", "-q", clone(UPSTREAM), clone(FRESH)], "", 60)?
+    let path = "\(FRESH)/evaluation/matched/correctness.py"
+    let source = read_file(h.root, path)?
+    let pinned = "SEED = \"audit-v1/\"\n"
+    if !std.string.contains(source, pinned) {
+        return Error("upstream's held-out seed has moved")
+    }
+    let mut changed = string.new()
+    std.string.push_replaced(mut changed, source, pinned, "SEED = \"\(seed)/\"\n")
+    write_file(h.root, path, changed)?
+    upstream_check(h, FRESH, "tools/direct")
+}
+
+pub fn read_inputs(root: Dir, task: u64, set: String) -> Result[List[String], String] waits {
+    let text = read_file(root, "\(UPSTREAM)/.try/build/hirsel/inputs-\(task)-\(set)")?
+    let mut inputs: List[String] = list.new()
+    let pieces = std.string.split(text, "\0")
+    for i in 0 .. std.string.piece_count(pieces) {
+        if let Some(piece) = std.string.piece(pieces, i) {
+            list.push(mut inputs, clone(piece))
+        }
+    }
+    Ok(take inputs)
+}
+
+/// The arguments of one launch.
+pub fn launch_words(task: u64, inputs: List[String]) -> List[String] {
+    let mut words: List[String] = ["\(task)"]
+    for input in inputs {
+        list.push(mut words, clone(input))
+    }
+    take words
+}
+
+fn answers(h: Host, task: u64, inputs: List[String]) -> Result[String, String] waits {
+    let ran = run(
+        h,
+        "target/hirsel-suite",
+        launch_words(task, inputs),
+        "",
+        Some(launch_environment()),
+        DEADLINE,
+    )?
+    if !succeeded(ran) || !list.is_empty(ran.stderr) {
+        return Error("task \(task) failed: \(string.lossy_utf8(ran.stderr))")
+    }
+    Ok(string.lossy_utf8(ran.stdout))
+}
+
+// Upstream's digest covers the text Python's json.dumps gives for its list of cases.
+fn case_list(inputs: List[String], lines: std.string.Pieces, count: u64) -> Bytes {
+    let mut out: Bytes = list.new()
+    list.append(mut out, b"[")
+    for i in 0 .. count {
+        if i > 0 {
+            list.append(mut out, b", ")
+        }
+        list.append(mut out, b"[")
+        std.json.append_quoted(mut out, inputs[i])
+        list.append(mut out, b", ")
+        if let Some(line) = std.string.piece(lines, i) {
+            list.append(mut out, string.as_bytes(line))
+        }
+        list.append(mut out, b"]")
+    }
+    list.append(mut out, b"]")
+    take out
+}
+
+fn check_digests(h: Host, frame: Frame, held: Map[String, HeldOut]) -> Result[u64, String] waits {
+    let mut checked = 0u64
+    for i in 0 .. list.len(frame.tasks) {
+        let task = clone(frame.tasks[i])
+        let inputs = read_inputs(h.root, i, "measured")?
+        let output = answers(h, i, inputs)?
+        let count = list.len(inputs) / COPIES
+        let lines = std.string.split(output, "\n")
+        let mut once = string.new()
+        for line in 0 .. count {
+            string.push(mut once, "\(option.unwrap(std.string.piece(lines, line)))\n")
+        }
+        let mut repeated = string.new()
+        std.string.push_repeat(mut repeated, once, COPIES)
+        let digest = std.digest.sha256_hex(case_list(inputs, lines, count))
+        let Some(published) = map.get(frame.fixtures, task) else {
+            return Error("\(task) has no published digest")
+        }
+        if output != repeated || digest != published {
+            return Error("\(task) does not match the published measured cases")
+        }
+        let Some(extra) = map.get(held, task) else {
+            return Error("\(task) has no published held-out cases")
+        }
+        if read_inputs(h.root, i, "held-out")? != extra.inputs {
+            return Error("\(task) was not launched with the published held-out inputs")
+        }
+        if std.digest.sha256_hex(string.as_bytes(answers(h, i, extra.inputs)?)) != extra.output {
+            return Error("\(task) does not match the published held-out answers")
+        }
+        checked += list.len(inputs) + list.len(extra.inputs)
+    }
+    Ok(checked)
+}
+
+/// Checks the built suite. `seed` picks the inputs that upstream has not published.
+pub fn check(
+    h: Host,
+    hirsel: String,
+    frame: Frame,
+    held: Map[String, HeldOut],
+    seed: String,
+) -> Result[(), String] waits {
+    step(
+        h,
+        hirsel,
+        ["build", "--release", "stand-in", "--grant", "Exec=host", "-o", clone(STAND_IN)],
+        "",
+        600,
+    )?
+    prepare_tools(h, "target/tools/direct", false)?
+    prepare_tools(h, "target/tools/recorded", true)?
+
+    let direct = upstream_check(h, UPSTREAM, "tools/direct")?
+    expect_pass(direct)?
+    say(h, "upstream's checker: \(direct.failing) failing launches, \(direct.checked) answers")?
+
+    let fresh = check_held_out_seed(h, seed)?
+    expect_pass(fresh)?
+    say(
+        h, "with held-out seed \(seed): \(fresh.failing) failing launches, \(fresh.checked) answers",
+    )?
+
+    let changed = upstream_check(h, UPSTREAM, "tools/recorded")?
+    let named = "FAIL q0 \(frame.tasks[0]) rc=0 "
+    if changed.passed || changed.failing != 1 || !std.string.contains(changed.report, named) {
+        return Error("one changed answer was not reported as one failure:\n\(changed.report)")
+    }
+    say(h, "one changed answer: upstream's checker reports \(changed.failing) failing launch")?
+
+    let checked = check_digests(h, frame, held)?
+    if checked != direct.checked {
+        return Error("checked \(checked) answers against digests, upstream \(direct.checked)")
+    }
+    say(h, "published digests: \(checked) answers match for \(list.len(frame.tasks)) tasks")
+}

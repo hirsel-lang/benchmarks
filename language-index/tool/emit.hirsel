@@ -1,0 +1,242 @@
+// Writes a parsed kernel as Hirsel.
+
+// The conditions a kernel states about bytes hold for u8 as they do for a widened byte.
+fn is_byte(e: Expr) -> bool {
+    match e {
+        Byte(_) => true,
+        Number(n) => n >= 0 && n <= 255,
+        Binary("%", left, right) => reads_byte(left) && is_byte(right) && !reads_byte(right),
+        Binary("/", left, right) => reads_byte(left) && is_byte(right) && !reads_byte(right),
+        _ => false,
+    }
+}
+
+fn reads_byte(e: Expr) -> bool {
+    match e {
+        Byte(_) => true,
+        Binary(_, left, _) => is_byte(e) && reads_byte(left),
+        _ => false,
+    }
+}
+
+// Whether `e` fixes the type of a literal or conversion beside it.
+fn is_typed(e: Expr) -> bool {
+    match e {
+        Local(_) => true,
+        Cell(_, _) => true,
+        Negate(inner) => is_typed(inner),
+        Binary(_, left, right) => is_typed(left) || is_typed(right),
+        _ => false,
+    }
+}
+
+fn write_index(mut out: String, k: Kernel, at: Expr) {
+    match at {
+        Number(n) => string.push(mut out, "[\(n)]"),
+        _ => {
+            string.push(mut out, "[int.narrow(")
+            write_expr(mut out, k, at, 0, !is_typed(at))
+            string.push(mut out, ")]")
+        },
+    }
+}
+
+fn write_byte(mut out: String, k: Kernel, e: Expr) {
+    match e {
+        Byte(at) => {
+            string.push(mut out, "v\(k.parameter)")
+            write_index(mut out, k, at)
+        },
+        Binary(op, left, right) => {
+            write_byte(mut out, k, left)
+            string.push(mut out, " \(op) ")
+            write_byte(mut out, k, right)
+        },
+        _ => write_expr(mut out, k, e, 0, false),
+    }
+}
+
+// `bare` asks for one literal to carry its type, where nothing beside `e` fixes it.
+fn write_expr(mut out: String, k: Kernel, e: Expr, outer: u64, bare: bool) {
+    match e {
+        Number(n) => string.push(
+            mut out,
+            if bare {
+                "\(n)i64"
+            } else {
+                "\(n)"
+            },
+        ),
+        Local(found) => string.push(mut out, "v\(found)"),
+        Length => string.push(mut out, "int.narrow(list.len(v\(k.parameter)))"),
+        Byte(_) => {
+            string.push(mut out, "int.widen(")
+            write_byte(mut out, k, e)
+            string.push(mut out, ")")
+        },
+        Cell(found, at) => {
+            string.push(mut out, "v\(found)")
+            write_index(mut out, k, at)
+        },
+        Negate(inner) => {
+            string.push(mut out, "-")
+            write_expr(mut out, k, inner, 6, bare)
+        },
+        Binary(op, left, right) => {
+            let binds = level(op)
+            if binds < outer {
+                string.push(mut out, "(")
+            }
+            if binds == 3
+                && is_byte(left)
+                && is_byte(right)
+                && (reads_byte(left) || reads_byte(right)) {
+                write_byte(mut out, k, left)
+                string.push(mut out, " \(op) ")
+                write_byte(mut out, k, right)
+            } else {
+                let untyped = binds == 3 && !is_typed(e) || binds > 3 && bare
+                let on_right = match right {
+                    Number(_) => true,
+                    _ => false,
+                }
+                write_expr(mut out, k, left, binds, untyped && !on_right)
+                string.push(mut out, " \(op) ")
+                write_expr(mut out, k, right, binds + 1, untyped && on_right)
+            }
+            if binds < outer {
+                string.push(mut out, ")")
+            }
+        },
+    }
+}
+
+fn stores(body: List[Stmt], from: u64, wanted: String) -> bool {
+    for i in from .. list.len(body) {
+        let found = match body[i] {
+            Update(name, _, _) => name == wanted,
+            Store(name, _, _, _) => name == wanted,
+            While(_, inner) => stores(inner, 0, wanted),
+            If(_, yes, no) => stores(yes, 0, wanted) || stores(no, 0, wanted),
+            _ => false,
+        }
+        if found {
+            return true
+        }
+    }
+    false
+}
+
+fn binding(body: List[Stmt], at: u64, found: String) -> String {
+    if stores(body, at + 1, found) {
+        "let mut v\(found)"
+    } else {
+        "let v\(found)"
+    }
+}
+
+fn write_branch(mut out: String, k: Kernel, test: Expr, yes: List[Stmt], no: List[Stmt]) {
+    string.push(mut out, "if ")
+    write_expr(mut out, k, test, 0, false)
+    string.push(mut out, " {\n")
+    write_block(mut out, k, yes, false)
+    string.push(mut out, "}")
+    if list.is_empty(no) {
+        string.push(mut out, "\n")
+        return
+    }
+    string.push(mut out, " else ")
+    if list.len(no) == 1 {
+        if let If(inner, inner_yes, inner_no) = no[0] {
+            write_branch(mut out, k, inner, inner_yes, inner_no)
+            return
+        }
+    }
+    string.push(mut out, "{\n")
+    write_block(mut out, k, no, false)
+    string.push(mut out, "}\n")
+}
+
+fn write_block(mut out: String, k: Kernel, body: List[Stmt], is_function: bool) {
+    let size = list.len(body)
+    for i in 0 .. size {
+        match body[i] {
+            Table(found, length) => {
+                string.push(
+                    mut out, "\(binding(body, i, found)): Inline[i64, \(length)] = [0; \(length)]\n",
+                )
+            },
+            Let(found, value) => {
+                string.push(mut out, binding(body, i, found))
+                string.push(
+                    mut out,
+                    if is_typed(value) {
+                        " = "
+                    } else {
+                        ": i64 = "
+                    },
+                )
+                write_expr(mut out, k, value, 0, false)
+                string.push(mut out, "\n")
+            },
+            Update(found, op, value) => {
+                string.push(mut out, "v\(found) \(op) ")
+                write_expr(mut out, k, value, 0, false)
+                string.push(mut out, "\n")
+            },
+            Store(found, at, op, value) => {
+                string.push(mut out, "v\(found)")
+                write_index(mut out, k, at)
+                string.push(mut out, " \(op) ")
+                write_expr(mut out, k, value, 0, false)
+                string.push(mut out, "\n")
+            },
+            While(test, inner) => {
+                string.push(mut out, "while ")
+                write_expr(mut out, k, test, 0, false)
+                string.push(mut out, " {\n")
+                write_block(mut out, k, inner, false)
+                string.push(mut out, "}\n")
+            },
+            If(test, yes, no) => write_branch(mut out, k, test, yes, no),
+            Return(value) => {
+                if !is_function || i + 1 < size {
+                    string.push(mut out, "return ")
+                }
+                write_expr(mut out, k, value, 0, false)
+                string.push(mut out, "\n")
+            },
+        }
+    }
+}
+
+fn write_kernel(mut out: String, k: Kernel, task: u64) {
+    let input = match k.input {
+        Integer => "i64",
+        Text => "Bytes",
+    }
+    string.push(mut out, "\n// \(k.name)\nfn q\(task)(v\(k.parameter): \(input)) -> i64 {\n")
+    write_block(mut out, k, k.body, true)
+    string.push(mut out, "}\n")
+}
+
+/// The module that holds every kernel and picks one by its task number.
+pub fn module(kernels: List[Kernel]) -> String {
+    let mut out = "// Generated from the pinned kernel definitions by `language-index emit`.\n"
+    for task in 0 .. list.len(kernels) {
+        write_kernel(mut out, kernels[task], task)
+    }
+    string.push(
+        mut out,
+        "\npub fn answer(task: u64, input: String) -> Result[i64, String] {\nOk(match task {\n",
+    )
+    for task in 0 .. list.len(kernels) {
+        let input = match kernels[task].input {
+            Integer => "integer(input)?",
+            Text => "string.as_bytes(input)",
+        }
+        string.push(mut out, "\(task) => q\(task)(\(input)),\n")
+    }
+    string.push(mut out, "_ => return Error(\"no task \\(task)\"),\n})\n}\n")
+    take out
+}

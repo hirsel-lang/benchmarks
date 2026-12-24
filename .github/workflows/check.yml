@@ -26,3 +26,21 @@ jobs:
           sudo apt-get update
           sudo apt-get install -y sqlite3
       - run: make -C twelve-dollar-server -j --output-sync=target check sqlite
+
+  language-index:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: language-index
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - run: |
+          mkdir -p target/hirsel
+          curl -fsSL --retry 3 "$(jq -r .hirsel.url pins.json)" -o target/hirsel.tar.gz
+          echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c
+          tar -xzf target/hirsel.tar.gz -C target/hirsel
+      - run: target/hirsel/hirsel build --release tool --grant Exec=host -o target/language-index
+      - run: target/language-index check --hirsel target/hirsel/hirsel --seed "$GITHUB_SHA"

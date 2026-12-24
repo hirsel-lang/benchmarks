@@ -1,0 +1,538 @@
+// Times the suite beside upstream's C program on one machine, with upstream's own timer
+// and memory reader. The numbers describe that machine and are not official scores.
+
+const C_ROOT: String = "target/upstream/build/c"
+
+const METER: String = "target/upstream/build/meter"
+
+const PEAK: String = "target/upstream/build/peak"
+
+const HIRSEL_SUITE: String = "target/hirsel-suite"
+
+const STARTUP_ROUNDS: u64 = 40
+
+const COMPILE_ROUNDS: u64 = 5
+
+const COLD_CACHE: String = "target/cold"
+
+pub type Sample: plain {
+    elapsed_ns: u64,
+    cpu_us: u64
+}
+
+type Launch {
+    program: String,
+    task: u64,
+    inputs: List[String],
+    expected: String
+}
+
+type Side {
+    elapsed_ns: u64,
+    cpu_us: u64,
+    peak_kib: u64,
+    instructions: Option[u64]
+}
+
+fn median(xs: List[u64]) -> u64 {
+    let mut sorted = clone(xs)
+    list.sort_ordered(mut sorted)
+    let size = list.len(sorted)
+    if size % 2 == 1 {
+        sorted[size / 2]
+    } else {
+        int.midpoint(sorted[size / 2 - 1], sorted[size / 2])
+    }
+}
+
+fn trailer(stderr: Bytes, mark: String) -> Result[List[u64], String] {
+    let text = string.lossy_utf8(stderr)
+    let Some((before, after)) = std.string.split_once(text, mark) else {
+        return Error("no reading from upstream's meter: \(text)")
+    }
+    if before != "" {
+        return Error("a program wrote to standard error: \(before)")
+    }
+    let mut numbers: List[u64] = list.new()
+    let words = std.string.split(std.string.trim_ascii(after), " ")
+    for i in 0 .. std.string.piece_count(words) {
+        let word = option.unwrap(std.string.piece(words, i))
+        let n: u64 = int.parse(word) ?=> |_| "unreadable meter output: \(after)"
+        list.push(mut numbers, n)
+    }
+    Ok(take numbers)
+}
+
+fn launched(h: Host, cpu: u64, observer: List[String], l: Launch) -> Result[Ran, String] waits {
+    let mut words: List[String] = ["-c", "\(cpu)"]
+    for word in observer {
+        list.push(mut words, clone(word))
+    }
+    list.push(mut words, clone(l.program))
+    for word in launch_words(l.task, l.inputs) {
+        list.push(mut words, clone(word))
+    }
+    let ran = run(h, "/usr/bin/taskset", words, "", Some(launch_environment()), 20)?
+    if !succeeded(ran) || ran.stdout != string.as_bytes(l.expected) {
+        return Error("\(l.program) gave a wrong answer for task \(l.task)")
+    }
+    Ok(take ran)
+}
+
+fn sample(h: Host, cpu: u64, l: Launch) -> Result[Sample, String] waits {
+    let n = trailer(launched(h, cpu, [clone(METER)], l)?.stderr, "\nKERN_TIME ")?
+    if list.len(n) != 10 || n[9] != 0 {
+        return Error("\(l.program) failed under upstream's meter")
+    }
+    Ok(Sample(elapsed_ns: n[1] - n[0], cpu_us: n[3] + n[4]))
+}
+
+fn peak(h: Host, cpu: u64, l: Launch) -> Result[u64, String] waits {
+    let n = trailer(launched(h, cpu, [clone(PEAK)], l)?.stderr, "\nKERN_PEAK ")?
+    if list.len(n) != 4 || n[3] != 0 {
+        return Error("\(l.program) failed under upstream's memory reader")
+    }
+    Ok(n[0])
+}
+
+// None where the machine does not count instructions.
+fn instructions(h: Host, cpu: u64, l: Launch) -> Option[u64] waits {
+    let observer: List[String] = ["perf", "stat", "-x,", "-e", "instructions:u", "--"]
+    let ran = match launched(h, cpu, observer, l) {
+        Ok(take ran) => take ran,
+        Error(_) => return None,
+    }
+    let text = string.lossy_utf8(ran.stderr)
+    let mut total = 0u64
+    let mut at = 0u64
+    while let Some((line, next)) = std.string.next_line(text, at) {
+        at = next
+        if let Some((count, _)) = std.string.split_once(line, ",") {
+            total += result.unwrap_or(int.parse(count), 0)
+        }
+    }
+    if total == 0 {
+        None
+    } else {
+        Some(total)
+    }
+}
+
+fn side(h: Host, cpu: u64, l: Launch, samples: List[Sample]) -> Result[Side, String] waits {
+    let mut elapsed: List[u64] = list.new()
+    let mut used: List[u64] = list.new()
+    for s in samples {
+        list.push(mut elapsed, s.elapsed_ns)
+        list.push(mut used, s.cpu_us)
+    }
+    Ok(Side(
+        elapsed_ns: median(elapsed),
+        cpu_us: median(used),
+        peak_kib: peak(h, cpu, l)?,
+        instructions: instructions(h, cpu, l),
+    ))
+}
+
+// Alternates which program goes first, so drift falls on both.
+fn pair(
+    h: Host,
+    cpu: u64,
+    task: u64,
+    inputs: List[String],
+    expected: String,
+    rounds: u64,
+) -> Result[(Side, Side), String] waits {
+    let c = Launch(
+        program: "\(C_ROOT)/suite",
+        task: task,
+        inputs: clone(inputs),
+        expected: clone(expected),
+    )
+    let own = Launch(
+        program: clone(HIRSEL_SUITE),
+        task: task,
+        inputs: clone(inputs),
+        expected: clone(expected),
+    )
+    let mut c_samples: List[Sample] = list.new()
+    let mut own_samples: List[Sample] = list.new()
+    for round in 0 .. rounds {
+        if round % 2 == 0 {
+            list.push(mut c_samples, sample(h, cpu, c)?)
+            list.push(mut own_samples, sample(h, cpu, own)?)
+        } else {
+            list.push(mut own_samples, sample(h, cpu, own)?)
+            list.push(mut c_samples, sample(h, cpu, c)?)
+        }
+    }
+    Ok((side(h, cpu, c, c_samples)?, side(h, cpu, own, own_samples)?))
+}
+
+// The median of several compiles, each without a cache.
+fn compile_cost(h: Host, name: String, args: List[String]) -> Result[Sample, String] waits {
+    let mut elapsed: List[u64] = list.new()
+    let mut used: List[u64] = list.new()
+    for _ in 0 .. COMPILE_ROUNDS {
+        step(h, "rm", ["-rf", clone(COLD_CACHE)], "", 60)?
+        let ran = run(h, METER, args, "", None, 600)?
+        let text = string.lossy_utf8(ran.stderr)
+        let Some((_, after)) = std.string.rsplit_once(text, "\nKERN_TIME ") else {
+            return Error("\(name) gave no compile time: \(text)")
+        }
+        let n = trailer(string.into_bytes("\nKERN_TIME \(after)"), "\nKERN_TIME ")?
+        if n[9] != 0 {
+            return Error("\(name) did not compile: \(text)")
+        }
+        list.push(mut elapsed, n[1] - n[0])
+        list.push(mut used, n[3] + n[4])
+    }
+    Ok(Sample(elapsed_ns: median(elapsed), cpu_us: median(used)))
+}
+
+fn file_size(root: Dir, path: String) -> Result[u64, String] waits {
+    let found = std.dir.stat(root, path) ?=> |_| "cannot read \(path)"
+    Ok(found.size)
+}
+
+// Upstream's counts for its C program, by task and then for the whole file.
+fn published_tokens(root: Dir, tasks: u64) -> Result[List[List[u64]], String] waits {
+    let text = read_file(root, "\(UPSTREAM)/evaluation/matched/tokens.json")?
+    let mut rows: List[List[u64]] = list.new()
+    let mut complete: List[u64] = list.new()
+    std.json.decode(
+        text,
+        fn(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            read_member(
+                s,
+                mut c,
+                "records",
+                fn(records, mut at) {
+                    read_member(
+                        records,
+                        mut at,
+                        "C",
+                        fn(record, mut inner) {
+                            std.json.visit_object(
+                                record,
+                                mut inner,
+                                fn(key, body, mut last) {
+                                    match key {
+                                        "complete" => {
+                                            complete = read_counts(body, mut last)?
+                                        },
+                                        "tasks" => std.json.visit_object(
+                                            body,
+                                            mut last,
+                                            fn(_, counts, mut end) {
+                                                list.push(mut rows, read_counts(counts, mut end)?)
+                                                Ok(Continue)
+                                            },
+                                        )?,
+                                        _ => std.json.skip_value(body, mut last)?,
+                                    }
+                                    Ok(Continue)
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        },
+    )
+        ?=> |_| "upstream's tokens.json is not readable"
+    if list.len(rows) != tasks {
+        return Error("upstream's tokens.json covers \(list.len(rows)) tasks")
+    }
+    list.push(mut rows, take complete)
+    Ok(take rows)
+}
+
+fn read_counts(s: String, mut c: std.json.Cursor) -> Result[List[u64], std.json.Error] {
+    let mut counts: List[u64] = list.new()
+    std.json.visit_array(
+        s,
+        mut c,
+        fn(_, item, mut at) {
+            list.push(mut counts, std.json.read_u64(item, mut at)?)
+            Ok(Continue)
+        },
+    )?
+    Ok(take counts)
+}
+
+fn count_all(vocabularies: List[Vocabulary], text: String) -> Result[List[u64], String] {
+    let mut counts: List[u64] = list.new()
+    for v in vocabularies {
+        list.push(mut counts, count_tokens(v, text)?)
+    }
+    Ok(take counts)
+}
+
+type Sources {
+    c: List[List[u64]],
+    hirsel: List[List[u64]]
+}
+
+// The counter must first reproduce every count upstream published for the C program.
+fn source_tokens(h: Host, pins: List[VocabularyPin], tasks: u64) -> Result[Sources, String] waits {
+    let mut vocabularies: List[Vocabulary] = list.new()
+    for pin in pins {
+        list.push(mut vocabularies, vocabulary(h, pin)?)
+    }
+    let c_text = read_file(h.root, "\(C_ROOT)/Suite.c")?
+    let kernels = read_file(h.root, "target/suite/kernels.hirsel")?
+    let mut c: List[List[u64]] = list.new()
+    let mut own: List[List[u64]] = list.new()
+    for task in 0 .. tasks {
+        list.push(mut c, count_all(vocabularies, kernel_text(c_text, "static long q\(task)(")?)?)
+        list.push(mut own, count_all(vocabularies, kernel_text(kernels, "fn q\(task)(")?)?)
+    }
+    list.push(mut c, count_all(vocabularies, c_text)?)
+    let driver = read_file(h.root, "target/suite/main.hirsel")?
+    list.push(mut own, count_all(vocabularies, "\(driver)\(kernels)")?)
+    if c != published_tokens(h.root, tasks)? {
+        return Error("the token counter does not reproduce upstream's counts for C")
+    }
+    Ok(Sources(c: take c, hirsel: take own))
+}
+
+type Allocations {
+    count: u64,
+    size: u64
+}
+
+fn read_allocations(report: String) -> Result[Allocations, String] {
+    let mut numbers: Map[String, u64] = map.new()
+    std.json.decode(
+        report,
+        fn(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            read_member(
+                s,
+                mut c,
+                "result",
+                fn(body, mut at) {
+                    read_member(
+                        body,
+                        mut at,
+                        "quality",
+                        fn(quality, mut inner) {
+                            std.json.visit_object(
+                                quality,
+                                mut inner,
+                                fn(key, value, mut last) {
+                                    match key {
+                                        "mem_records" | "mem_frees" | "mem_allocated_bytes" => {
+                                            map.insert(
+                                                mut numbers,
+                                                clone(key),
+                                                std.json.read_u64(value, mut last)?,
+                                            )
+                                        },
+                                        _ => std.json.skip_value(value, mut last)?,
+                                    }
+                                    Ok(Continue)
+                                },
+                            )
+                        },
+                    )
+                },
+            )
+        },
+    )
+        ?=> |_| "the memory profile is not readable"
+    let (
+        Some(records),
+        Some(frees),
+        Some(size),
+    ) = (
+        map.get(numbers, "mem_records"),
+        map.get(numbers, "mem_frees"),
+        map.get(numbers, "mem_allocated_bytes"),
+    ) else {
+        return Error("the memory profile has no allocation counts")
+    }
+    Ok(Allocations(count: records - frees, size: size))
+}
+
+// Counted by Hirsel's exact memory profile in launches of their own, so counting
+// slows no timed launch. The C program calls no allocator of its own.
+fn allocations(h: Host, hirsel: String, tasks: u64) -> Result[List[Allocations], String] waits {
+    let mut runs: List[List[String]] = list.new()
+    let mut reads: List[List[String]] = list.new()
+    for task in 0 .. tasks {
+        let path = "target/profiles/\(task).hprof"
+        let mut words: List[
+            String,
+        ] = ["prof", "run", "target/suite", "--release", "--mem=exact", "--out", clone(path), "--"]
+        for word in launch_words(task, read_inputs(h.root, task, "measured")?) {
+            list.push(mut words, clone(word))
+        }
+        list.push(mut runs, take words)
+        list.push(mut reads, ["prof", "peak-mem", take path, "--json", "--limit", "1"])
+    }
+    step(h, "rm", ["-rf", "target/profiles"], "", 60)?
+    step(h, "mkdir", ["target/profiles"], "", 60)?
+    run_each(h, hirsel, runs, 900)?
+    let mut found: List[Allocations] = list.new()
+    for ran in run_each(h, hirsel, reads, 900)? {
+        list.push(mut found, read_allocations(string.lossy_utf8(ran.stdout))?)
+    }
+    Ok(take found)
+}
+
+fn numbers_json(xs: List[u64]) -> String {
+    let mut out = "["
+    for i in 0 .. list.len(xs) {
+        string.push(
+            mut out,
+            if i == 0 {
+                "\(xs[i])"
+            } else {
+                ",\(xs[i])"
+            },
+        )
+    }
+    string.push(mut out, "]")
+    take out
+}
+
+fn side_json(s: Side, tokens: List[u64], allocated: Option[Allocations]) -> String {
+    let counted = match s.instructions {
+        Some(n) => "\(n)",
+        None => "null",
+    }
+    let own = match allocated {
+        Some(a) => ",\"allocations\":\(a.count),\"allocated_bytes\":\(a.size)",
+        None => "",
+    }
+    "{\"elapsed_ns\":\(s.elapsed_ns),\"cpu_us\":\(s.cpu_us),\"peak_kib\":\(s.peak_kib),\"instructions_u\":\(counted),\"tokens\":\(numbers_json(tokens))\(own)}"
+}
+
+fn compiled_json(cost: Sample, size: u64) -> String {
+    "{\"elapsed_ns\":\(cost.elapsed_ns),\"cpu_us\":\(cost.cpu_us),\"binary_bytes\":\(size)}"
+}
+
+type Totals {
+    elapsed_ns: u64,
+    cpu_us: u64,
+    peak_kib: List[u64],
+    instructions: u64,
+    tokens: u64
+}
+
+fn no_totals() -> Totals {
+    Totals(elapsed_ns: 0, cpu_us: 0, peak_kib: list.new(), instructions: 0, tokens: 0)
+}
+
+fn add(mut t: Totals, s: Side, tokens: List[u64]) {
+    t.elapsed_ns += s.elapsed_ns
+    t.cpu_us += s.cpu_us
+    list.push(mut t.peak_kib, s.peak_kib)
+    t.instructions += option.unwrap_or(s.instructions, 0)
+    t.tokens += tokens[0]
+}
+
+fn summary(name: String, startup: Side, t: Totals, compiled: Sample, size: u64) -> String {
+    "\(name): startup \(startup.elapsed_ns / 1000) us; all tasks \(t.elapsed_ns / 1000) us elapsed, \(t.cpu_us) us CPU, \(t.instructions / 1000) thousand instructions; median peak \(median(t.peak_kib)) KiB; \(t.tokens) o200k tokens; compile \(compiled.elapsed_ns / 1000000) ms; binary \(size) bytes"
+}
+
+fn first_line(text: String) -> String {
+    match std.string.split_once(text, "\n") {
+        Some((line, _)) => clone(std.string.trim_ascii(line)),
+        None => clone(std.string.trim_ascii(text)),
+    }
+}
+
+fn processor(listing: String) -> String {
+    match std.string.split_once(listing, "Model name:") {
+        Some((_, after)) => first_line(after),
+        None => "unknown",
+    }
+}
+
+fn quoted(text: String) -> String {
+    let mut out: Bytes = list.new()
+    std.json.append_quoted(mut out, text)
+    string.lossy_utf8(out)
+}
+
+fn machine_json(h: Host) -> Result[String, String] waits {
+    let kernel = first_line(step(h, "uname", ["-srm"], "", 60)?)
+    let model = processor(step(h, "lscpu", [], "", 60)?)
+    let gcc = first_line(step(h, "gcc", ["--version"], "", 60)?)
+    Ok("{\"processor\":\(quoted(model)),\"kernel\":\(quoted(kernel)),\"gcc\":\(quoted(gcc))}")
+}
+
+/// Builds upstream's C program, then measures both programs task by task.
+pub fn measure(
+    h: Host,
+    hirsel: String,
+    pins: Pins,
+    tasks: List[String],
+    cpu: u64,
+    rounds: u64,
+) -> Result[(), String] waits {
+    step(h, "rm", ["-rf", "target/upstream-local"], "", 60)?
+    step(h, "mkdir", ["-p", "target/upstream-local"], "", 60)?
+    step(
+        h,
+        "python3",
+        ["-B", "-m", "evaluation.matched.local", "--check", "--results", "../upstream-local"],
+        UPSTREAM,
+        600,
+    )?
+    let count = list.len(tasks)
+    let sources = source_tokens(h, pins.vocabularies, count)?
+
+    let c_build = compile_cost(
+        h,
+        "gcc",
+        ["/usr/bin/env", "gcc", "-O3", "\(C_ROOT)/Suite.c", "-o", "target/c-suite"],
+    )?
+    let here = step(h, "pwd", [], "", 60)?
+    let cache = "\(std.string.trim_ascii(here))/\(COLD_CACHE)"
+    let own_build = compile_cost(
+        h,
+        "hirsel",
+        [
+            "/usr/bin/env", "XDG_CACHE_HOME=\(cache)",
+            clone(hirsel),
+            "build",
+            "--release",
+            "--no-remote-cache",
+            "target/suite",
+            "-o",
+            "target/uncached-suite",
+        ],
+    )?
+    let c_size = file_size(h.root, "\(C_ROOT)/suite")?
+    let own_size = file_size(h.root, HIRSEL_SUITE)?
+
+    let allocated = allocations(h, hirsel, count)?
+
+    let (c_start, own_start) = pair(h, cpu, 0, ["123"], "28\n", STARTUP_ROUNDS)?
+    let mut c_total = no_totals()
+    let mut own_total = no_totals()
+    let mut ratios: List[u64] = list.new()
+    let mut rows = string.new()
+    for i in 0 .. count {
+        let inputs = read_inputs(h.root, i, "measured")?
+        let expected = answers(h, i, inputs)?
+        let (c, own) = pair(h, cpu, i, inputs, expected, rounds)?
+        add(mut c_total, c, sources.c[i])
+        add(mut own_total, own, sources.hirsel[i])
+        list.push(mut ratios, own.elapsed_ns * 1000 / c.elapsed_ns)
+        string.push(
+            mut rows, "\(if i == 0 { "" } else { ",\n" }){\"task\":\"\(tasks[i])\",\"c\":\(side_json(c, sources.c[i], None)),\"hirsel\":\(side_json(own, sources.hirsel[i], Some(allocated[i])))}",
+        )
+    }
+    write_file(
+        h.root,
+        "target/measurements.json", "{\"kind\":\"local\",\"machine\":\(machine_json(h)?),\"hirsel\":\(quoted(pins.hirsel.release)),\"index\":\(quoted(pins.index.commit)),\n\"rounds\":\(rounds),\"cpu\":\(cpu),\n\"startup\":{\"c\":\(side_json(c_start, sources.c[count], None)),\"hirsel\":\(side_json(own_start, sources.hirsel[count], None))},\n\"compile\":{\"c\":\(compiled_json(c_build, c_size)),\"hirsel\":\(compiled_json(own_build, own_size))},\n\"tasks\":[\n\(rows)\n]}\n",
+    )?
+    say(h, "local measurements on CPU \(cpu), \(rounds) rounds; these are not official scores")?
+    say(h, summary("C", c_start, c_total, c_build, c_size))?
+    say(h, summary("Hirsel", own_start, own_total, own_build, own_size))?
+    say(h, "median Hirsel/C elapsed ratio: \(median(ratios)) per thousand")?
+    say(h, "wrote target/measurements.json")
+}

@@ -1,0 +1,24 @@
+// Integers are i64 with the default checks: overflow, division by zero, a lossy
+// conversion or an index outside its bounds stops the program. The program is built
+// with `hirsel build --release` and no other option. Bytes stay u8 until a kernel does
+// arithmetic with them.
+
+fn integer(input: String) -> Result[i64, String] {
+    let value: i64 = int.parse(input) ?=> |_| "not an integer: \(input)"
+    Ok(value)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), String] waits {
+    let Some(first) = args.get(argv, 0) else {
+        return Error("the first argument is a task number")
+    }
+    let task: u64 = int.parse(first) ?=> |_| "not a task number: \(first)"
+    let mut lines = string.new()
+    for i in 1 .. args.len(argv) {
+        if let Some(input) = args.get(argv, i) {
+            string.push(mut lines, "\(answer(task, input)?)\n")
+        }
+    }
+    stdout.write(out, lines) ?=> |_| "cannot write the answers"
+    Ok(())
+}

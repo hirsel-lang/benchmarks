@@ -1,0 +1,169 @@
+// Reads the task order and the answer digests out of upstream's published archives.
+
+const ARCHIVE_MAX: u64 = 67108864
+
+/// Upstream repeats each measured case this often in one launch.
+pub const COPIES: u64 = 4
+
+/// Digests of the measured cases: per task, SHA-256 of the JSON list of
+/// `[["input", answer], ...]` that upstream's reference produced.
+pub type Frame {
+    tasks: List[String],
+    fixtures: Map[String, String]
+}
+
+/// One task's held-out inputs and the SHA-256 of the lines a correct program prints.
+pub type HeldOut {
+    inputs: List[String],
+    output: String
+}
+
+fn unpack(root: Dir, path: String) -> Result[String, String] waits {
+    let mut packed: Bytes = list.new()
+    std.file.read(root, mut packed, path) ?=> |_| "cannot read \(path)"
+    let mut text: Bytes = list.new()
+    std.flate.decode(mut text, Gzip, packed, ARCHIVE_MAX) ?=> |_| "cannot unpack \(path)"
+    Ok(string.from_utf8(take text) ?=> |_| "\(path) is not UTF-8")
+}
+
+fn read_member(
+    s: String,
+    mut c: std.json.Cursor,
+    wanted: String,
+    read: scoped fn(String, mut std.json.Cursor) -> Result[(), std.json.Error],
+) -> Result[(), std.json.Error] {
+    std.json.visit_object(
+        s,
+        mut c,
+        fn(key, text, mut at) {
+            if key == wanted {
+                read(text, mut at)?
+            } else {
+                std.json.skip_value(text, mut at)?
+            }
+            Ok(Continue)
+        },
+    )
+}
+
+fn read_text(s: String, mut c: std.json.Cursor) -> Result[String, std.json.Error] {
+    let mut out = string.new()
+    std.json.read_string(mut out, s, mut c)?
+    Ok(take out)
+}
+
+/// The run archive's task order and measured-case digests.
+pub fn frame(root: Dir, path: String) -> Result[Frame, String] waits {
+    let text = unpack(root, path)?
+    let mut tasks: List[String] = list.new()
+    let mut fixtures: Map[String, String] = map.new()
+    std.json.decode(
+        text,
+        fn(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            read_member(
+                s,
+                mut c,
+                "protocol",
+                fn(protocol, mut at) {
+                    std.json.visit_object(
+                        protocol,
+                        mut at,
+                        fn(key, body, mut inner) {
+                            match key {
+                                "families" => std.json.visit_object(
+                                    body,
+                                    mut inner,
+                                    fn(task, value, mut last) {
+                                        list.push(mut tasks, clone(task))
+                                        std.json.skip_value(value, mut last)?
+                                        Ok(Continue)
+                                    },
+                                )?,
+                                "fixtures" => std.json.visit_object(
+                                    body,
+                                    mut inner,
+                                    fn(task, value, mut last) {
+                                        map.insert(
+                                            mut fixtures,
+                                            clone(task),
+                                            read_text(value, mut last)?,
+                                        )
+                                        Ok(Continue)
+                                    },
+                                )?,
+                                _ => std.json.skip_value(body, mut inner)?,
+                            }
+                            Ok(Continue)
+                        },
+                    )
+                },
+            )
+        },
+    )
+        ?=> |_| "\(path) has no readable protocol"
+    if list.is_empty(tasks) {
+        return Error("\(path) names no tasks")
+    }
+    Ok(Frame(tasks: take tasks, fixtures: take fixtures))
+}
+
+fn read_held_out(s: String, mut c: std.json.Cursor) -> Result[HeldOut, std.json.Error] {
+    let mut inputs: List[String] = list.new()
+    let mut output = string.new()
+    std.json.visit_object(
+        s,
+        mut c,
+        fn(key, body, mut at) {
+            match key {
+                "inputs" => std.json.visit_array(
+                    body,
+                    mut at,
+                    fn(_, item, mut inner) {
+                        list.push(mut inputs, read_text(item, mut inner)?)
+                        Ok(Continue)
+                    },
+                )?,
+                "results" => read_member(
+                    body,
+                    mut at,
+                    "C",
+                    fn(value, mut inner) {
+                        output = read_text(value, mut inner)?
+                        Ok(())
+                    },
+                )?,
+                _ => std.json.skip_value(body, mut at)?,
+            }
+            Ok(Continue)
+        },
+    )?
+    Ok(HeldOut(inputs: take inputs, output: take output))
+}
+
+/// The check archive's held-out inputs and answer digests, by task.
+pub fn held_out(root: Dir, path: String) -> Result[Map[String, HeldOut], String] waits {
+    let text = unpack(root, path)?
+    let mut found: Map[String, HeldOut] = map.new()
+    std.json.decode(
+        text,
+        fn(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            read_member(
+                s,
+                mut c,
+                "checks",
+                fn(checks, mut at) {
+                    std.json.visit_object(
+                        checks,
+                        mut at,
+                        fn(task, body, mut inner) {
+                            map.insert(mut found, clone(task), read_held_out(body, mut inner)?)
+                            Ok(Continue)
+                        },
+                    )
+                },
+            )
+        },
+    )
+        ?=> |_| "\(path) has no readable checks"
+    Ok(take found)
+}

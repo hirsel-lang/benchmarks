@@ -1,0 +1,99 @@
+// Lets upstream's checker launch the Hirsel suite. A port there is a Python module that
+// writes C and names a compiler, so this program takes the compiler's place and
+// delivers the finished suite instead of building the C file it is given.
+//
+// In the recording pass it also takes the suite's place: it runs the suite, keeps the
+// inputs of each launch, and changes one answer that the checker has to reject.
+
+const DELIVERY: String = "../../tools/Hirsel/delivery/."
+
+fn read_all(take pipe: ReadHalf) -> Result[Bytes, String] waits {
+    let mut from = take pipe
+    let mut data: Bytes = list.new()
+    loop {
+        list.reserve(mut data, 65536)
+        let count = host.recv_bounded(mut from, mut data, 65536, Never)
+            ?=> |_| "cannot read the program's output"
+        if count == 0 {
+            return Ok(take data)
+        }
+    }
+}
+
+fn run(host_exec: HostExec, program: String, args: List[String]) -> Result[Bytes, String] waits {
+    let mut words: List[Bytes] = list.new()
+    for arg in args {
+        list.push(mut words, string.into_bytes(clone(arg)))
+    }
+    let command = HostCommand(
+        args: take words,
+        inherit_env: true,
+        set: list.new(),
+        remove: list.new(),
+        cwd: "",
+        stdin: Null,
+        stdout: Pipe,
+        stderr: Inherited,
+        foreground: false,
+    )
+    let spawned = if std.string.contains(program, "/") {
+        exec.host_path(host_exec, program, command)
+    } else {
+        exec.host_search(host_exec, program, command)
+    }
+    let Spawned(take child, _, take out, _) = spawned ?=> |_| "cannot start \(program)"
+    let mut child = take child
+    let Some(take out) = take out else {
+        return Error("\(program) has no output pipe")
+    }
+    let data = read_all(take out)?
+    match exec.wait(mut child, Never) {
+        Ok(Exited(0)) => Ok(take data),
+        _ => Error("\(program) failed"),
+    }
+}
+
+// The checker launches each task twice: the measured cases, then the held-out ones.
+fn record(root: Dir, task: String, inputs: List[String]) -> Result[bool, String] waits {
+    let measured = "inputs-\(task)-measured"
+    let is_first = match std.dir.stat(root, measured) {
+        Ok(_) => false,
+        Error(_) => true,
+    }
+    let mut joined = string.new()
+    std.string.join(mut joined, inputs, "\0")
+    let path = if is_first { measured } else { "inputs-\(task)-held-out" }
+    std.file.write(root, path, string.as_bytes(joined)) ?=> |_| "cannot record \(path)"
+    Ok(is_first)
+}
+
+fn change_last(output: String) -> Result[String, String] {
+    let lines = std.string.trim_ascii(output)
+    let (before, last) = match std.string.rsplit_once(lines, "\n") {
+        Some((before, last)) => (before, last),
+        None => return Error("expected more than one answer"),
+    }
+    let answer: i64 = int.parse(last) ?=> |_| "not an answer: \(last)"
+    Ok("\(before)\n\(answer + 1)\n")
+}
+
+pub fn main(argv: Args, root: Dir, out: Stdout, host_exec: HostExec) -> Result[(), String] waits {
+    let mut words: List[String] = list.new()
+    for i in 0 .. args.len(argv) {
+        if let Some(word) = args.get(argv, i) {
+            list.push(mut words, clone(word))
+        }
+    }
+    if list.is_empty(words) {
+        return Error("expected a compiler's or a suite's arguments")
+    }
+    if words[0] == "-O2" {
+        run(host_exec, "cp", ["-R", DELIVERY, "."])?
+        return Ok(())
+    }
+    let is_measured = record(root, words[0], list.slice(words, 1, list.len(words)))?
+    let output = string.lossy_utf8(run(host_exec, "./recorded-suite", words)?)
+    let shown = if words[0] == "0" && is_measured { change_last(output)? } else { output }
+    stdout.write(out, shown) ?=> |_| "cannot write the answers"
+    Ok(())
+}
