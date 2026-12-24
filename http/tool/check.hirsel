@@ -19,8 +19,8 @@ fn validated(h: Host, p: Pins, test: Test, port: u16) -> Result[bool, String] wa
     Ok(succeeded(ran))
 }
 
-/// Half of it is room for 256 connections, on either side: a load with that many reserves 288 MiB.
-const JOB_BYTES: u64 = 1073741824
+/// A load with 256 connections reserves 288 MiB of it.
+const JOB_BYTES: u64 = 536870912
 
 /// A row at a low rate, with all its connections: too little room for them must not go unseen.
 fn small(r: Row, port: u16, pin: Inline[u8, 32]) -> Spec {
@@ -105,7 +105,7 @@ fn against(
         fault: fault,
         every: every,
     )
-    let mut served = task.spawn(h.tasks, bytes JOB_BYTES / 2, take faults, run_faults)
+    let mut served = task.spawn(h.tasks, bytes 67108864, take faults, run_faults)
     let found = if every == 1 {
         if validated(h, p, Plaintext, port)? {
             None
@@ -113,7 +113,10 @@ fn against(
             Some("TechEmpower's validator refuses it")
         }
     } else {
-        faulty(load(h, net, small(plain_row(Json), port, [0; 32]), None)?)
+        // All controls run at the same time, so each has only a few connections.
+        let mut few = small(plain_row(Json), port, [0; 32])
+        few.connections = 16
+        faulty(load(h, net, few, None)?)
     }
     task.cancel(mut served)
     let _ = task.join(take served)
@@ -310,6 +313,8 @@ fn check_all_secure(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String]
 pub fn check(h: Host, net: Net, port: u16) -> Result[(), String] waits {
     let p = pins(h)?
     prepare(h, p)?
+    // A server that an interrupted run left behind would answer in place of the new one.
+    stop_all(h)?
     let found = check_all(h, net, p, port)
     stop_all(h)?
     take found
