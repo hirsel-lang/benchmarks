@@ -6,6 +6,9 @@ const CONNECTIONS: u64 = 256
 /// The search stops when the highest rate that passed and the lowest that failed are this close.
 const CLOSE_PER_MILLE: u64 = 30
 
+/// How often a load is repeated until a run counts.
+const TRIES: u64 = 8
+
 const HOLD_MS: u64 = 5000
 
 const COMMON_MS: u64 = 10000
@@ -37,15 +40,15 @@ type Run: codec {
     kernel_instructions: Option[u64]
 }
 
-/// The result of one search. `limited` says that the generator, not the server, ended it. A rate of
-/// 0 means that no rate met the objective.
+/// The result of one search. It is not `decided` when rejected runs, not the server, ended it. A
+/// rate of 0 means that no rate met the objective.
 type Highest: codec {
     server: String,
     test: String,
     round: u64,
     rate: u64,
     goodput: u64,
-    limited: bool
+    decided: bool
 }
 
 type Memory: codec {
@@ -67,7 +70,8 @@ type Machine: codec {
     kernel: String,
     docker: String,
     load_before: String,
-    load_after: String
+    load_after: String,
+    stolen_per_mille: u64
 }
 
 type Settings: codec {
@@ -150,6 +154,33 @@ fn one(
     Ok(outcome)
 }
 
+/// Repeats a load until it passes once or fails twice. Rejected runs say nothing about the server.
+fn settled(
+    h: Host,
+    net: Net,
+    mut log: Log,
+    s: Server,
+    round: u64,
+    phase: String,
+    load_spec: Spec,
+    pid: u64,
+) -> Result[Outcome, String] waits {
+    let mut failed = false
+    for _ in 0 .. TRIES {
+        match one(h, net, mut log, s, round, phase, load_spec, pid)? {
+            Passed => return Ok(Passed),
+            Failed => {
+                if failed {
+                    return Ok(Failed)
+                }
+                failed = true
+            },
+            NotCounted => {},
+        }
+    }
+    Ok(NotCounted)
+}
+
 /// Finds the highest rate that passes a run of 5 s, starting from `guess`.
 fn highest(
     h: Host,
@@ -164,19 +195,16 @@ fn highest(
 ) -> Result[u64, String] waits {
     let mut low = 0u64
     let mut high: Option[u64] = None
-    let mut limited = false
+    let mut decided = true
     let mut rate = guess
     loop {
         let probe = spec(at, test, rate, 300, 1000)
-        let mut found = one(h, net, mut log, s, round, "search", probe, pid)?
-        if found == NotCounted {
-            found = one(h, net, mut log, s, round, "search", probe, pid)?
-        }
+        let found = settled(h, net, mut log, s, round, "search", probe, pid)?
         if found == Passed {
             low = rate
         } else {
             high = Some(rate)
-            limited = found == NotCounted
+            decided = found == Failed
         }
         match high {
             None => {
@@ -201,8 +229,16 @@ fn highest(
         if low == 0 {
             break
         }
-        let held = one(h, net, mut log, s, round, "hold", spec(at, test, low, 500, HOLD_MS), pid)?
-        limited = limited || held == NotCounted
+        let held = settled(
+            h,
+            net,
+            mut log,
+            s,
+            round,
+            "hold",
+            spec(at, test, low, 500, HOLD_MS),
+            pid,
+        )?
         if held == Passed {
             let last = log.runs[list.len(log.runs) - 1].report.measured.correct
             list.push(
@@ -213,13 +249,19 @@ fn highest(
                     round: round,
                     rate: low,
                     goodput: last * 1000 / HOLD_MS,
-                    limited: limited,
+                    decided: decided,
                 ),
             )
             return Ok(low)
         }
         let why = clone(log.runs[list.len(log.runs) - 1].verdict)
         say(h, "round \(round) \(server_name(s)) \(test_name(test)) for 5 s at \(low): \(why)")?
+        if held == NotCounted {
+            decided = false
+            low = 0
+            break
+        }
+        decided = true
         low = low * 97 / 100
     }
     list.push(
@@ -230,7 +272,7 @@ fn highest(
             round: round,
             rate: 0,
             goodput: 0,
-            limited: limited,
+            decided: decided,
         ),
     )
     Ok(0)
@@ -297,17 +339,26 @@ fn common(
     round: u64,
     rate: u64,
     pid: u64,
-) -> Result[(), String] waits {
+) -> Result[Outcome, String] waits {
     let counting = Counting(host: h, pid: pid, seconds: COMMON_MS / 1000 + 4)
     let counter = task.spawn(h.tasks, bytes 33554432, take counting, count_instructions)
-    one(h, net, mut log, s, round, "common", spec(at, test, rate, 1000, COMMON_MS), pid)?
+    let found = one(
+        h,
+        net,
+        mut log,
+        s,
+        round,
+        "common",
+        spec(at, test, rate, 1000, COMMON_MS),
+        pid,
+    )?
     let Ok((user, kernel)) = task.join(take counter) else {
         return Error("the instruction counter failed")
     }
     let last = list.len(log.runs) - 1
     log.runs[last].user_instructions = user
     log.runs[last].kernel_instructions = kernel
-    Ok(())
+    Ok(found)
 }
 
 fn median(values: List[u64]) -> u64 {
@@ -319,7 +370,7 @@ fn median(values: List[u64]) -> u64 {
 fn rates(log: Log, server: String, test: Test) -> List[u64] {
     let mut found: List[u64] = list.new()
     for x in log.highest {
-        if x.server == server && x.test == test_name(test) {
+        if x.server == server && x.test == test_name(test) && x.decided {
             list.push(mut found, x.goodput)
         }
     }
@@ -327,6 +378,9 @@ fn rates(log: Log, server: String, test: Test) -> List[u64] {
 }
 
 fn spread(values: List[u64]) -> String {
+    if list.is_empty(values) {
+        return "undecided"
+    }
     let mut v = clone(values)
     list.sort_ordered(mut v)
     "\(v[list.len(v) / 2]) (\(v[0]) to \(v[list.len(v) - 1]))"
@@ -344,6 +398,21 @@ fn turn(round: u64) -> List[Server] {
 fn load_average(h: Host) -> Result[String, String] waits {
     let text = step(h, "cat", ["/proc/loadavg"], "", 10)?
     Ok("\(piece(text, " ", 0)) \(piece(text, " ", 1)) \(piece(text, " ", 2))")
+}
+
+/// The time the hypervisor gave to others, and all time, over all CPUs since the machine started.
+fn stolen(h: Host) -> Result[(u64, u64), String] waits {
+    let line = piece(step(h, "cat", ["/proc/stat"], "", 10)?, "\n", 0)
+    let mut all = 0u64
+    let mut taken = 0u64
+    for i in 2u64 .. 10 {
+        let n: u64 = int.parse(piece(line, " ", i)) ?=> |_| "/proc gave no CPU times"
+        all += n
+        if i == 9 {
+            taken = n
+        }
+    }
+    Ok((taken, all))
 }
 
 fn after(text: String, label: String) -> String {
@@ -406,7 +475,11 @@ fn wrk2(h: Host, at: Placed, s: Server, test: Test, rate: u64) -> Result[CrossCh
 fn half_of_slowest(log: Log, test: Test) -> u64 {
     let mut least: Option[u64] = None
     for s in every_server() {
-        let m = median(rates(log, server_name(s), test))
+        let found = rates(log, server_name(s), test)
+        if list.is_empty(found) {
+            continue
+        }
+        let m = median(found)
         least = match least {
             Some(n) => Some(std.order.min(n, m)),
             None => Some(m),
@@ -417,6 +490,7 @@ fn half_of_slowest(log: Log, test: Test) -> u64 {
 
 fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] waits {
     let load_before = load_average(h)?
+    let (stolen_before, all_before) = stolen(h)?
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
     for round in 0 .. at.rounds {
         for s in turn(round) {
@@ -450,8 +524,13 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
     for round in 0 .. rounds {
         for s in turn(round) {
             let pid = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
-            common(h, net, mut log, at, s, Plaintext, round, plain, pid)?
-            common(h, net, mut log, at, s, Json, round, json, pid)?
+            for (test, rate) in [(Plaintext, plain), (Json, json)] {
+                for _ in 0 .. TRIES {
+                    if common(h, net, mut log, at, s, test, round, rate, pid)? != NotCounted {
+                        break
+                    }
+                }
+            }
             stop_server(h, s)?
         }
     }
@@ -469,10 +548,11 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
         for s in every_server() {
             let name = server_name(s)
             say(
-                h, "\(test_name(test)) \(name): \(spread(rates(log, name, test))) correct replies/s",
+                h, "\(test_name(test)) \(name): \(spread(rates(log, name, test))) correct replies/s, \(list.len(rates(log, name, test))) of \(at.rounds) rounds decided",
             )?
         }
     }
+    let (stolen_after, all_after) = stolen(h)?
     let listing = step(h, "lscpu", [], "", 60)?
     let cpus_online = step(h, "nproc", ["--all"], "", 60)?
     let Log(take runs, take highest, take memory) = take log
@@ -489,6 +569,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
             )),
             load_before: load_before,
             load_after: load_average(h)?,
+            stolen_per_mille: (stolen_after - stolen_before) * 1000 / (all_after - all_before),
         ),
         settings: Settings(
             connections: CONNECTIONS,

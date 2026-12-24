@@ -73,11 +73,13 @@ A run says nothing about a server, and is kept in the receipt as rejected, when:
 - the time the generator ran plus the time it was ready but had no CPU exceeds 80% of its CPUs
 - the generator itself sent more than 1% of the requests over 1 ms late
 
-The search repeats a rejected run once. If that is rejected too, the rate counts as not passed and
-the result is marked as limited by the generator.
+A rejected run is repeated, up to 8 runs. A run that counts but misses the objective is repeated once,
+so one disturbance of the machine does not end a search. This holds for every server. If all 8 are
+rejected, the round is undecided for that server: it is not in the median, and the results say how
+many rounds were decided. The common rate is repeated the same way until a run counts.
 
-A search that finds no rate is kept with a rate of 0. If that is a server's median, there is no
-common rate, and that part of the measurement is left out.
+A trial round on the measured machine showed that one repetition was too few there. The number was
+raised before the reported rounds; the objective and the reasons for rejection stayed as they were.
 
 ## Checks
 
