@@ -29,8 +29,8 @@ type Run: codec {
     kernel_instructions: Option[u64]
 }
 
-/// The runs of one round that count. `limited` says that the generator, not the server, ended the
-/// search.
+/// The result of one search. `limited` says that the generator, not the server, ended it. A rate of
+/// 0 means that no rate met the objective.
 type Highest: codec {
     server: String,
     test: String,
@@ -185,10 +185,14 @@ fn highest(
             },
         }
         if rate < 1000 {
-            return Error("\(server_name(s)) misses the objective at every rate")
+            low = 0
+            break
         }
     }
     for _ in 0u64 .. 12 {
+        if low == 0 {
+            break
+        }
         let held = one(h, net, mut log, s, round, "hold", spec(at, test, low, 500, HOLD_MS), pid)?
         limited = limited || held == NotCounted
         if held == Passed {
@@ -206,9 +210,22 @@ fn highest(
             )
             return Ok(low)
         }
+        let why = clone(log.runs[list.len(log.runs) - 1].verdict)
+        say(h, "round \(round) \(server_name(s)) \(test_name(test)) for 5 s at \(low): \(why)")?
         low = low * 97 / 100
     }
-    Error("\(server_name(s)) holds no rate for 5 s")
+    list.push(
+        mut log.highest,
+        Highest(
+            server: server_name(s),
+            test: test_name(test),
+            round: round,
+            rate: 0,
+            goodput: 0,
+            limited: limited,
+        ),
+    )
+    Ok(0)
 }
 
 fn peak_kib(h: Host, pid: u64) -> Result[u64, String] waits {
@@ -408,7 +425,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
                 let guess = if list.is_empty(earlier) {
                     20000
                 } else {
-                    median(earlier)
+                    std.order.max(median(earlier), 2000)
                 }
                 let found = highest(h, net, mut log, at, s, test, round, guess, pid)?
                 say(h, "round \(round) \(server_name(s)) \(test_name(test)): \(found) requests/s")?
@@ -423,7 +440,13 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
     let plain = half_of_slowest(log, Plaintext)
     let json = half_of_slowest(log, Json)
     say(h, "common rates: plaintext \(plain), json \(json)")?
-    for round in 0 .. at.rounds {
+    let comparable = plain > 0 && json > 0
+    let rounds = if comparable {
+        at.rounds
+    } else {
+        0
+    }
+    for round in 0 .. rounds {
         for s in turn(round) {
             let pid = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
             common(h, net, mut log, at, s, Plaintext, round, plain, pid)?
@@ -433,6 +456,9 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
     }
     let mut checks: List[CrossCheck] = list.new()
     for s in every_server() {
+        if !comparable {
+            break
+        }
         let _ = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
         list.push(mut checks, wrk2(h, at, s, Plaintext, plain, cpus)?)
         list.push(mut checks, wrk2(h, at, s, Json, json, cpus)?)

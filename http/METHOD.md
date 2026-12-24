@@ -76,6 +76,9 @@ A run says nothing about a server, and is kept in the receipt as rejected, when:
 The search repeats a rejected run once. If that is rejected too, the rate counts as not passed and
 the result is marked as limited by the generator.
 
+A search that finds no rate is kept with a rate of 0. If that is a server's median, there is no
+common rate, and that part of the measurement is left out.
+
 ## Checks
 
 `make check` runs TechEmpower's own validators, unchanged, and small exact loads against all three
