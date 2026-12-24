@@ -29,6 +29,7 @@ pkg_v1.Package(
         sources: [
             ("database_test.hirsel", "database"),
             ("health_test.hirsel", "main"),
+            ("token_test.hirsel", "token"),
             ("limits_test.hirsel", "limits"),
         ],
         root_limit: Some(17179869184),

@@ -1,0 +1,23 @@
+@test
+fn claims_validate_the_whole_object_and_use_the_last_value() {
+    let s =
+        "{\"username\":false,\"sub\":\"0\",\"exp\":2,\"extra\":[{},null],\"sub\":\"42\",\"user\\u006eame\":\"a\\tb\",\"exp\":4}"
+    let got = result.unwrap(claims(s, 3))
+    assert(got.user == 42 && got.username == "a\tb")
+    assert(refused(claims(s, 4), InvalidToken))
+    assert(refused(
+        claims("{\"exp\":4,\"sub\":\"42\",\"username\":\"a\",\"sub\":0}", 3),
+        InvalidPayload,
+    ))
+    assert(refused(
+        claims("{\"exp\":4,\"sub\":\"42\",\"username\":\"a\",\"extra\":[1,]}", 3),
+        InvalidToken,
+    ))
+}
+
+fn refused(r: Result[Claims, Refusal], expected: Refusal) -> bool {
+    match r {
+        Error(e) => e == expected,
+        Ok(_) => false,
+    }
+}
