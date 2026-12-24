@@ -48,7 +48,8 @@ fn number(argv: Args, i: u64, fallback: u64) -> Option[u64] {
     result.ok(n)
 }
 
-/// `server [PORT] [CONNECTIONS]`. Every other limit and timeout is std.http's default.
+/// `server [PORT] [CONNECTIONS] [IDLE_MS]`. What is left out is std.http's default, and so is every
+/// other limit and timeout.
 pub fn main(
     argv: Args,
     net: Net,
@@ -56,8 +57,13 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
 ) -> Result[(), Exit] waits {
-    let (Some(port), Some(connections)) = (number(argv, 0, 8080), number(argv, 1, 512)) else {
-        let _ = stderr.write(err, "usage: server [PORT] [CONNECTIONS]\n")
+    let mut c = std.http.defaults()
+    let (
+        Some(port),
+        Some(connections),
+        Some(idle_ms),
+    ) = (number(argv, 0, 8080), number(argv, 1, c.conns_max), number(argv, 2, c.idle_ms)) else {
+        let _ = stderr.write(err, "usage: server [PORT] [CONNECTIONS] [IDLE_MS]\n")
         return Error(Exit(status: 2))
     }
     if port > 65535 {
@@ -72,7 +78,7 @@ pub fn main(
         let _ = stderr.write(err, "cannot listen\n")
         return Error(Exit(status: 1))
     }
-    let mut c = std.http.defaults()
+    c.idle_ms = idle_ms
     c.sockets_max = connections
     c.http_max = connections
     c.conns_max = connections

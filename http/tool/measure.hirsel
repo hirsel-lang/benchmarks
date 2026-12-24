@@ -15,6 +15,12 @@ const HOLD_MS: u64 = 5000
 
 const COMMON_MS: u64 = 10000
 
+/// An overload lasts this long before it is measured. The first clients give up after 2 s, and only
+/// then does a server show what it keeps doing.
+const OVERLOAD_WARM_MS: u64 = 6000
+
+const OVERLOAD_MS: u64 = 5000
+
 /// A run counts only if the hypervisor took at most this much of the time of the server's CPU, and of
 /// the generator's.
 const STOLEN_PER_MILLE: u64 = 100
@@ -23,7 +29,9 @@ pub type Setup {
     protocols: List[Protocol],
     port: u16,
     server_cpu: u64,
-    rounds: u64
+    rounds: u64,
+    axum: bool,
+    limits: Limits
 }
 
 /// The CPUs the kernel lets the generator use. Each runs one unit of it.
@@ -34,6 +42,8 @@ type Placed {
     pin: Inline[u8, 32],
     port: u16,
     rounds: u64,
+    axum: bool,
+    limits: Limits,
     units: u64,
     generator: String
 }
@@ -93,6 +103,8 @@ type Machine: codec {
 type Settings: codec {
     server_cpus: String,
     generator_cpus: String,
+    /// What Hirsel's server was told: its defaults, or limits as wide as the peers'.
+    hirsel_limits: Limits,
     rounds: u64,
     p99_limit_ns: u64,
     on_time_ms: u64,
@@ -118,8 +130,8 @@ type Log {
     memory: List[Memory]
 }
 
-fn spec(at: Placed, r: Row, rate: u64, warm_ms: u64, measure_ms: u64) -> Spec {
-    row_spec(r, at.port, at.pin, rate, warm_ms, measure_ms, at.units)
+fn spec(at: Placed, s: Server, r: Row, rate: u64, warm_ms: u64, measure_ms: u64) -> Spec {
+    row_spec(r, port_of(s, at.port), at.pin, rate, warm_ms, measure_ms, at.units)
 }
 
 type Outcome: key = Passed | Failed | NotCounted | Disturbed
@@ -231,7 +243,7 @@ fn highest(
     let mut rate = guess
     if !resumes(s, r.protocol) && r.shape == Resuming {
         // One run shows that the server gives no session.
-        let probe = spec(at, r, r.least, 300, 1000)
+        let probe = spec(at, s, r, r.least, 300, 1000)
         let _ = one(h, net, mut log, at, s, r, round, "search", probe, pid)?
         let why = clone(log.runs[list.len(log.runs) - 1].verdict)
         list.push(
@@ -249,7 +261,7 @@ fn highest(
         return Ok(0)
     }
     loop {
-        let probe = spec(at, r, rate, 300, 1000)
+        let probe = spec(at, s, r, rate, 300, 1000)
         let found = settled(h, net, mut log, at, s, r, round, "search", probe, pid)?
         if found == Passed {
             low = rate
@@ -289,7 +301,7 @@ fn highest(
             r,
             round,
             "hold",
-            spec(at, r, low, 500, HOLD_MS),
+            spec(at, s, r, low, 500, HOLD_MS),
             pid,
         )?
         if held == Passed {
@@ -406,7 +418,7 @@ fn common(
         r,
         round,
         "common",
-        spec(at, r, rate, 1000, COMMON_MS),
+        spec(at, s, r, rate, 1000, COMMON_MS),
         pid,
     )?
     let Ok((user, kernel)) = task.join(take counter) else {
@@ -455,8 +467,8 @@ fn spread(values: List[u64]) -> String {
     "\(median(values)) (\(v[0]) to \(v[list.len(v) - 1]))"
 }
 
-fn turn(protocol: Protocol, round: u64) -> List[Server] {
-    let all = servers(protocol)
+fn turn(at: Placed, protocol: Protocol, round: u64) -> List[Server] {
+    let all = servers(protocol, at.axum)
     let mut order: List[Server] = list.new()
     for i in 0 .. list.len(all) {
         list.push(mut order, all[(i + round) % list.len(all)])
@@ -534,7 +546,7 @@ fn brief(text: String) -> String {
     }
 }
 
-fn wrk2(h: Host, at: Placed, r: Row, rate: u64) -> Result[String, String] waits {
+fn wrk2(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] waits {
     let here = step(h, "pwd", [], "", 10)?
     let scripts = "\(std.string.trim_ascii(here))/\(TFB)/toolset/wrk:/scripts:ro"
     let text = step(
@@ -553,7 +565,7 @@ fn wrk2(h: Host, at: Placed, r: Row, rate: u64) -> Result[String, String] waits 
             "-d20s", "-R\(rate)",
             "--latency",
             "-s",
-            "/scripts/pipeline.lua", "http://127.0.0.1:\(at.port)/\(test_name(r.test))",
+            "/scripts/pipeline.lua", "http://127.0.0.1:\(port_of(s, at.port))/\(test_name(r.test))",
             "--", "\(r.pipeline)",
         ],
         "",
@@ -586,9 +598,9 @@ fn paced(h: Host, at: Placed, r: Row, rate: u64) -> Result[String, String] waits
 }
 
 /// Half of the slowest server's median. Servers without a decided round do not count.
-fn half_of_slowest(log: Log, r: Row) -> u64 {
+fn half_of_slowest(at: Placed, log: Log, r: Row) -> u64 {
     let mut least: Option[u64] = None
-    for s in servers(r.protocol) {
+    for s in servers(r.protocol, at.axum) {
         let found = rates(log, s, r)
         if list.is_empty(found) {
             continue
@@ -618,8 +630,17 @@ fn search_all(
                     continue
                 }
                 // The servers follow each other closely, so a slow spell of the machine meets them all.
-                for s in turn(protocol, round) {
-                    let pid = start_server(h, net, p, s, protocol, at.port, at.server_cpu, 512)?
+                for s in turn(at, protocol, round) {
+                    let pid = start_server(
+                        h,
+                        net,
+                        p,
+                        s,
+                        protocol,
+                        at.port,
+                        at.server_cpu,
+                        at.limits,
+                    )?
                     let first = guess(log, s, r)
                     let found = highest(h, net, mut log, at, s, r, round, first, pid)?
                     say(h, "round \(round) \(server_name(s)) \(row_name(r)): \(found) requests/s")?
@@ -645,10 +666,10 @@ fn search_all(
 fn common_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
     for round in 1 .. at.rounds + 1 {
         for protocol in at.protocols {
-            for s in turn(protocol, round) {
-                let pid = start_server(h, net, p, s, protocol, at.port, at.server_cpu, 512)?
+            for s in turn(at, protocol, round) {
+                let pid = start_server(h, net, p, s, protocol, at.port, at.server_cpu, at.limits)?
                 for r in rows(protocol) {
-                    let rate = half_of_slowest(log, r)
+                    let rate = half_of_slowest(at, log, r)
                     if rate == 0 || list.is_empty(rates(log, s, r)) {
                         continue
                     }
@@ -674,6 +695,41 @@ fn common_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[()
     Ok(())
 }
 
+/// Every server at 1.5 and at 2 times its own median, and all at twice the slowest one's. A server
+/// starts anew for each run, since an overload can leave a backlog behind.
+fn overload_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
+    for round in 1 .. at.rounds + 1 {
+        for r in overloads() {
+            let mut usual = r
+            usual.connections = rows(Plain)[0].connections
+            for phase in ["overload 1.5 times", "overload 2 times", "overload shared"] {
+                for s in turn(at, Plain, round) {
+                    let own = rates(log, s, usual)
+                    if list.is_empty(own) {
+                        continue
+                    }
+                    let rate = match phase {
+                        "overload 1.5 times" => median(own) * 3 / 2,
+                        "overload 2 times" => median(own) * 2,
+                        _ => half_of_slowest(at, log, usual) * 4,
+                    }
+                    let pid = start_server(h, net, p, s, Plain, at.port, at.server_cpu, at.limits)?
+                    let load_spec = spec(at, s, r, rate, OVERLOAD_WARM_MS, OVERLOAD_MS)
+                    let mut left = TRIES_DISTURBED
+                    while left > 0
+                        && one(h, net, mut log, at, s, r, round, phase, load_spec, pid)?
+                            == Disturbed {
+                        left -= 1
+                    }
+                    stop_server(h, s, Plain)?
+                }
+            }
+        }
+        say(h, "overload round \(round) of \(at.rounds)")?
+    }
+    Ok(())
+}
+
 fn cross_check(
     h: Host,
     net: Net,
@@ -683,16 +739,16 @@ fn cross_check(
 ) -> Result[List[CrossCheck], String] waits {
     let mut checks: List[CrossCheck] = list.new()
     for protocol in at.protocols {
-        for s in servers(protocol) {
-            let _ = start_server(h, net, p, s, protocol, at.port, at.server_cpu, 512)?
+        for s in servers(protocol, at.axum) {
+            let _ = start_server(h, net, p, s, protocol, at.port, at.server_cpu, at.limits)?
             for r in rows(protocol) {
-                let rate = half_of_slowest(log, r)
-                // h2load cannot be told to resume every connection.
-                if rate == 0 || r.shape == Resuming {
+                let rate = half_of_slowest(at, log, r)
+                // wrk2 keeps its connections, and h2load cannot be told to resume every one.
+                if rate == 0 || r.shape == Resuming || (r.shape == Fresh && protocol == Plain) {
                     continue
                 }
                 let output = if protocol == Plain {
-                    wrk2(h, at, r, rate)?
+                    wrk2(h, at, s, r, rate)?
                 } else {
                     paced(h, at, r, rate)?
                 }
@@ -737,7 +793,11 @@ fn write_receipt(
     let listing = step(h, "lscpu", [], "", 60)?
     let cpus_online = step(h, "nproc", ["--all"], "", 60)?
     let mut versions: List[(String, String)] = list.new()
-    for name in ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"] {
+    let mut images: List[String] = ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"]
+    if at.axum {
+        list.push(mut images, "axum")
+    }
+    for name in images {
         list.push(mut versions, ("\(name) image", image_id(h, name)?))
     }
     let receipt = Receipt(
@@ -758,6 +818,7 @@ fn write_receipt(
         settings: Settings(
             server_cpus: "\(at.server_cpu)",
             generator_cpus: clone(at.generator),
+            hirsel_limits: at.limits,
             rounds: at.rounds,
             p99_limit_ns: P99_NS,
             on_time_ms: ON_TIME_MS,
@@ -787,10 +848,14 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
     search_all(h, net, p, at, mut log, since)?
     common_all(h, net, p, at, mut log)?
+    write_receipt(h, p, at, log, list.new(), since)?
+    if list.contains(at.protocols, Plain) {
+        overload_all(h, net, p, at, mut log)?
+    }
     let checks = cross_check(h, net, p, at, log)?
     for protocol in at.protocols {
         for r in rows(protocol) {
-            for s in servers(protocol) {
+            for s in servers(protocol, at.axum) {
                 let found = rates(log, s, r)
                 say(
                     h, "\(row_name(r)) \(server_name(s)): \(spread(found)) correct replies/s, \(list.len(found)) of \(at.rounds) rounds decided",
@@ -806,7 +871,7 @@ pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
     let generator = cpus_of(h, own_pid(h)?)?
     separate_cores(h, setup.server_cpu, generator)?
     let p = pins(h)?
-    prepare(h, p)?
+    prepare(h, p, setup.axum)?
     // A server that an interrupted run left behind would answer in place of the new one.
     stop_all(h)?
     let mut cpus = cpu_numbers(generator)?
@@ -819,6 +884,8 @@ pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
         server_cpu: setup.server_cpu,
         port: setup.port,
         rounds: setup.rounds,
+        axum: setup.axum,
+        limits: setup.limits,
         units: units,
         generator: generator,
     )

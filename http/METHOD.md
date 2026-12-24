@@ -4,15 +4,46 @@
 
 | Server | Source | Settings that matter |
 |---|---|---|
-| Hirsel `std.http` | [server/main.hirsel](server/main.hirsel) | One worker, 512 connections, otherwise the library's defaults |
+| Hirsel `std.http` | [server/main.hirsel](server/main.hirsel) | One worker, the library's defaults: 512 connections, idle ones closed after 60 s |
+| Axum on Hyper | TechEmpower's `axum` entry, unchanged, from its own lock file | One CPU, so one Tokio thread; `lto = "fat"`, one codegen unit, `-C target-cpu=native`, mimalloc |
 | Go `net/http` | TechEmpower's `go-std` entry, unchanged | One CPU, so `GOMAXPROCS` is 1; `GOAMD64=v3` as in its Dockerfile |
 | H2O | TechEmpower's `h2o` entry, unchanged | `-t1`, `-O3 -march=native` as in its Dockerfile, no database |
 
+The Axum entry's lock file and Dockerfile fix Axum 0.8.7, Hyper 1.8.1, hyper-util 0.1.18, Tokio 1.48.0
+and Rust 1.91. It serves HTTP/1 through Hyper with Nagle's algorithm off and flushes pipelined replies
+together. It always listens on port 8000. CI does not build it: `check --no-axum` leaves it out.
+
+The programs are built for different CPUs and take memory from different allocators. All of it is what
+the entry, or Hirsel's release build, does by itself:
+
+| Server | CPU target | Allocator |
+|---|---|---|
+| Hirsel | x86-64-v2; code with vectors also has a v3 version, chosen when the program starts | the one in Hirsel's runtime |
+| Axum | the machine that builds it (`native`) | mimalloc |
+| Go | x86-64-v3 | the one in Go's runtime |
+| H2O | the machine that builds it (`native`) | glibc, with H2O's own pools |
+
 [Other servers](#with-tls) answer over TLS.
 
+The four servers pass the same checks but do not send the same bytes:
+
+| Server | Besides status, type, length, server and date | `Content-Type` of `/plaintext` | Reply head, plaintext / JSON |
+|---|---|---|---:|
+| Hirsel | nothing | `text/plain` | 118 / 124 bytes |
+| Go | a newline after the JSON object | `text/plain` | 114 / 120 bytes |
+| H2O | `Connection: keep-alive` | `text/plain` | 139 / 145 bytes |
+| Axum | nothing | `text/plain; charset=utf-8` | 131 / 122 bytes |
+
+## Defaults and matched limits
+
+There are two comparisons, never mixed in one table. In the first every server has its defaults. In the
+second (`measure --matched`) Hirsel's server takes 4,096 connections and keeps idle ones for a day,
+because the programs of Go and Axum have no limit on either. The peers run the same in both. CPUs,
+memory and load are always the same.
+
 [pins.json](pins.json) fixes the compiler, the TechEmpower commit, wrk2, h2load and its libraries, the
-Python packages of the validators and the digest of each base image. The Dockerfiles also install Ubuntu packages, which
-are whatever Ubuntu serves on the day of the build. The receipt records the image IDs.
+Python packages of the validators and the digest of each base image. The Dockerfiles also install Ubuntu
+packages, which are whatever Ubuntu serves on the day of the build. The receipt records the image IDs.
 
 TechEmpower archived its project in March 2026. The pin is its last commit.
 
@@ -25,6 +56,9 @@ Everything uses the loopback interface of one machine.
 `/plaintext` is requested with 16 requests per batch on each connection, `/json` one at a time, with
 TechEmpower's request headers. Both use 256 connections, TechEmpower's lowest plaintext level and its
 second highest JSON level. `/json` encodes an object for every request.
+
+Two workloads are ours: `plaintext single`, without pipelining, and `json new connections`, where each
+request opens its own connection.
 
 The load differs from TechEmpower's. Theirs sends the next request when the last one is answered;
 this one sends on a schedule. So no number here compares with a TechEmpower result.
@@ -90,7 +124,8 @@ Every scheduled request ends in exactly one class:
 - correct but later
 - wrong
 - refused: status 429 or 503
-- ambiguous: sent, but the connection broke or 2 s passed without a reply
+- closed: sent, but the server ended the connection without a reply
+- given up: sent, but 2 s passed without a reply
 - never sent, because no connection was available within 2 s
 
 Every reply is checked: version, status, `Server`, `Date`, `Content-Type`, `Content-Length` and each
@@ -120,6 +155,18 @@ that first rate. The receipt has it, but no result uses it.
 All servers then get the same rate: half of the slowest server's median. Latency, CPU time and
 instructions come from these 10 s runs. `perf stat` counts the server's instructions from before the
 first request until after the last, warm-up included.
+
+## Overload
+
+Every server also gets more than it can answer: 1.5 and 2 times its own median, and then all get the
+same rate, twice the slowest server's median. The load lasts 6 s before 5 s are measured, because the
+first clients give up after 2 s and a server's lasting rate shows only after that. Each run starts a new
+server process.
+
+With 256 connections most of the backlog waits in the generator, so even a server that keeps its full
+speed answers late. With 4,096 connections nearly every request leaves on time and waits at the server.
+The results give correct replies within 100 ms, late ones, refusals, connections closed without a reply,
+requests given up and requests never sent as separate numbers.
 
 ## Rejected runs
 

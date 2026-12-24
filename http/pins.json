@@ -1,10 +1,10 @@
 {
   "hirsel": {
-    "release": "bootstrap-4fc037ac",
-    "commit": "4fc037ac2d4b2cfd4364f3c163a14176047f07fa",
-    "compiler": "5c938ff22fe856e5effc6cc139112e17ede42b0a00dd638ac92c57a5f58afc12",
-    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-4fc037ac/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
-    "sha256": "f322eee87edaff6a3b755334ac0e4b366bb0663721168bd46ad524aa42fd65ee"
+    "release": "bootstrap-09acc7dd",
+    "commit": "09acc7ddb8f6783b2ba08d6ecbf814e8910615a7",
+    "compiler": "63ab06de1f45c44c4c0da99c6ce579f49acb21951fe9fbf13c9090b53d0269cb",
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-09acc7dd/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "bbbbfdd0dbac58e3884334b5d1051c0c5d48664e60da7fcc210e50f3d764ec19"
   },
   "frameworkbenchmarks": {
     "repository": "https://github.com/TechEmpower/FrameworkBenchmarks",
@@ -27,6 +27,14 @@
     "commit": "e06a4e9d4e40880e396484c29db30413ac0ffaba"
   },
   "images": [
+    {
+      "name": "rust:1.91-slim-bookworm",
+      "digest": "sha256:8514999d4786ef12efe89239e86b3d0a021b94b9d35108c8efe6c79ca7dc1a65"
+    },
+    {
+      "name": "gcr.io/distroless/cc-debian12",
+      "digest": "sha256:e5d81ddde149641e2a9ba55be4545bc125c67de07508b03ba4c22e6eb0ded5aa"
+    },
     {
       "name": "golang:1.24.2",
       "digest": "sha256:30baaea08c5d1e858329c50f29fe381e9b7d7bced11a0f5f1f69a1504cdfbf5e"

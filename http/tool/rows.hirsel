@@ -1,5 +1,7 @@
 // The workloads: what is asked, over which protocol, and on what kind of connections.
 
+const CONNECTIONS: u64 = 256
+
 /// One workload. `connections` are open at the same time at most.
 pub type Row: cross {
     protocol: Protocol,
@@ -19,7 +21,7 @@ fn row(protocol: Protocol, test: Test, shape: Shape) -> Row {
         protocol: protocol,
         test: test,
         shape: shape,
-        connections: 256,
+        connections: CONNECTIONS,
         pipeline: match protocol {
             Plain | Http1 => pipeline(test),
             _ => 1,
@@ -46,9 +48,21 @@ fn many_streams(protocol: Protocol) -> Row {
     r
 }
 
+/// `plaintext` without pipelining, which TechEmpower does not have.
+fn one_at_a_time() -> Row {
+    let mut r = row(Plain, Plaintext, Kept)
+    r.pipeline = 1
+    r
+}
+
 pub fn rows(p: Protocol) -> List[Row] {
     match p {
-        Plain => [row(p, Plaintext, Kept), row(p, Json, Kept)],
+        Plain => [
+            row(p, Plaintext, Kept),
+            one_at_a_time(),
+            row(p, Json, Kept),
+            row(p, Json, Fresh),
+        ],
         Http1 => [
             row(p, Plaintext, Kept),
             row(p, Json, Kept),
@@ -59,11 +73,30 @@ pub fn rows(p: Protocol) -> List[Row] {
     }
 }
 
+/// What an overloaded server is asked. With 256 connections most of the backlog waits in the
+/// generator. With 4,096 nearly every request leaves on time and waits at the server.
+pub fn overloads() -> List[Row] {
+    let mut found: List[Row] = list.new()
+    for test in [Plaintext, Json] {
+        for connections in [CONNECTIONS, 4096u64] {
+            let mut r = row(Plain, test, Kept)
+            r.connections = connections
+            list.push(mut found, r)
+        }
+    }
+    take found
+}
+
 /// The name of a row in the receipt.
 pub fn row_name(r: Row) -> String {
     let test = test_name(r.test)
     if r.protocol == Plain {
-        return test
+        return match r.shape {
+            Kept if r.pipeline < pipeline(r.test) => "\(test) single",
+            Kept if r.connections > CONNECTIONS => "\(test) \(r.connections) connections",
+            Kept => test,
+            _ => "\(test) new connections",
+        }
     }
     let how = match r.shape {
         Kept if r.streams > 1 => " streams",

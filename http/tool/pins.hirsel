@@ -110,7 +110,14 @@ fn fetch_frameworks(h: Host, s: SourcePin) -> Result[(), String] waits {
     step(
         h,
         "git",
-        ["sparse-checkout", "set", "toolset", "frameworks/Go/go-std", "frameworks/C/h2o"],
+        [
+            "sparse-checkout",
+            "set",
+            "toolset",
+            "frameworks/Go/go-std",
+            "frameworks/C/h2o",
+            "frameworks/Rust/axum",
+        ],
         TFB,
         60,
     )?
@@ -273,13 +280,13 @@ fn sources(pinned_sources: List[(String, SourcePin)]) -> List[String] {
 
 /// Leaves the framework sources, the validators, the server images, the certificate, wrk2 and h2load
 /// ready to run.
-pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
+pub fn prepare(h: Host, p: Pins, axum: bool) -> Result[(), String] waits {
     same_hirsel(h, p.hirsel)?
     fetch_wheels(h, p)?
     fetch_frameworks(h, p.frameworkbenchmarks)?
     let h2o = "\(TFB)/frameworks/C/h2o"
     let h2o_bases: List[String] = ["buildpack-deps:26.04", "ubuntu:26.04"]
-    let images: List[
+    let mut images: List[
         (String, String, String, List[String], List[String]),
     ] = [
         ("go", "go.dockerfile", "\(TFB)/frameworks/Go/go-std", ["docker.io/golang:1.24.2"], []),
@@ -305,6 +312,17 @@ pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
             ]),
         ),
     ]
+    if axum {
+        list.push(
+            mut images,
+            (
+                "axum",
+                "axum.dockerfile", "\(TFB)/frameworks/Rust/axum",
+                ["docker.io/rust:1.91-slim-bookworm", "gcr.io/distroless/cc-debian12"],
+                [],
+            ),
+        )
+    }
     let mut builds: List[Task[Result[(), String]]] = list.new()
     for (name, file, cwd, bases, more) in images {
         let image = Image(

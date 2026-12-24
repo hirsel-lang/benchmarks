@@ -43,8 +43,8 @@ pub fn faulty(r: Report) -> Option[String] {
         if c.refused > 0 {
             return Some("\(c.refused) refused requests")
         }
-        if c.ambiguous > 0 {
-            return Some("\(c.ambiguous) requests without a reply")
+        if c.closed + c.gave_up > 0 {
+            return Some("\(c.closed + c.gave_up) requests without a reply")
         }
         if c.unsent > 0 {
             return Some("\(c.unsent) requests never sent")

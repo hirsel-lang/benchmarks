@@ -1,10 +1,12 @@
 // The servers under test. Each runs in a container with the same limits, one at a time per port.
 
-pub type Server: key + cross = Hirsel | Go | H2o
+pub type Server: key + cross = Hirsel | Go | H2o | Axum
 
-/// The servers that speak a protocol. Go's standard library has no HTTP/3.
-pub fn servers(p: Protocol) -> List[Server] {
+/// The servers that speak a protocol. Go's standard library has no HTTP/3, and TechEmpower's Axum
+/// program has no TLS. Axum takes part only where it was built.
+pub fn servers(p: Protocol, axum: bool) -> List[Server] {
     match p {
+        Plain if axum => [Hirsel, Go, H2o, Axum],
         Http3 => [Hirsel, H2o],
         _ => [Hirsel, Go, H2o],
     }
@@ -15,7 +17,33 @@ pub fn server_name(s: Server) -> String {
         Hirsel => "hirsel",
         Go => "go",
         H2o => "h2o",
+        Axum => "axum",
     }
+}
+
+/// Where a server listens when the benchmark uses `port`. TechEmpower's Axum program takes no port.
+pub fn port_of(s: Server, port: u16) -> u16 {
+    match s {
+        Axum => 8000,
+        _ => port,
+    }
+}
+
+/// What Hirsel's server is told. The peers' programs have no such settings: Go and Axum take any
+/// number of connections and never close an idle one.
+pub type Limits: codec + send + cross {
+    connections: u64,
+    idle_ms: u64
+}
+
+/// std.http's own defaults.
+pub fn default_limits() -> Limits {
+    Limits(connections: 512, idle_ms: 60000)
+}
+
+/// Limits that no workload here reaches, as in the peers' programs.
+pub fn matched_limits() -> Limits {
+    Limits(connections: 4096, idle_ms: 86400000)
 }
 
 /// Whether the server gives this generator sessions that a later connection can resume. Hirsel's
@@ -36,7 +64,7 @@ fn arguments(
     protocol: Protocol,
     here: String,
     port: u16,
-    sockets: u64,
+    limits: Limits,
 ) -> Result[List[String], String] {
     let word = protocol_word(protocol)
     let mut args: List[String] = list.new()
@@ -50,7 +78,7 @@ fn arguments(
         ) => [
             "--volume", "\(here)/target/server:/server:ro",
             pinned(p, "ubuntu:26.04")?,
-            "/server", "\(port)", "\(sockets)",
+            "/server", "\(port)", "\(limits.connections)", "\(limits.idle_ms)",
         ],
         (
             Hirsel,
@@ -61,9 +89,10 @@ fn arguments(
             "/tls",
             pinned(p, "ubuntu:26.04")?,
             "/server",
-            clone(word), "\(port)", "\(sockets)",
+            clone(word), "\(port)", "\(limits.connections)",
             "100",
         ],
+        (Axum, _) => ["http-bench-axum"],
         (Go, Plain) => ["http-bench-go", "./app", "-bind", "127.0.0.1:\(port)"],
         (
             Go,
@@ -158,7 +187,7 @@ pub fn start_server(
     protocol: Protocol,
     port: u16,
     cpu: u64,
-    sockets: u64,
+    limits: Limits,
 ) -> Result[u64, String] waits {
     stop_server(h, s, protocol)?
     let name = "\(server_name(s)) \(protocol_word(protocol))"
@@ -180,11 +209,11 @@ pub fn start_server(
         "2g",
         "--cpuset-cpus", "\(cpu)",
     ]
-    for a in arguments(p, s, protocol, string.from(std.string.trim_ascii(here)), port, sockets)? {
+    for a in arguments(p, s, protocol, string.from(std.string.trim_ascii(here)), port, limits)? {
         list.push(mut args, clone(a))
     }
     step(h, "docker", args, "", 60)?
-    if !accepts(h, net, protocol, port) {
+    if !accepts(h, net, protocol, port_of(s, port)) {
         return Error("\(name) does not accept connections")
     }
     let shown = step(
@@ -209,7 +238,7 @@ pub fn stop_server(h: Host, s: Server, protocol: Protocol) -> Result[(), String]
 
 pub fn stop_all(h: Host) -> Result[(), String] waits {
     for protocol in [Plain, Http1, Http2, Http3] {
-        for s in servers(protocol) {
+        for s in servers(protocol, true) {
             stop_server(h, s, protocol)?
         }
     }

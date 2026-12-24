@@ -35,4 +35,4 @@ jobs:
           tar -xzf target/hirsel.tar.gz -C target/hirsel
           echo "$PWD/target/hirsel" >> "$GITHUB_PATH"
       - run: hirsel build --release tool --grant Exec=host -o target/http-bench
-      - run: target/http-bench check
+      - run: target/http-bench check --no-axum

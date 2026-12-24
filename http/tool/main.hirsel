@@ -1,18 +1,37 @@
 const USAGE: String =
-    "usage: http-bench check [--port N]\n       http-bench measure --server-cpu N [--protocols plain|h1,h2,h3] [--rounds N] [--port N]\n       http-bench load PORT plaintext|json plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--protocols plain|h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench load PORT plaintext|json plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
 
 type Options {
     protocols: List[Protocol],
     port: u16,
     server_cpu: Option[u64],
-    rounds: u64
+    rounds: u64,
+    matched: bool,
+    axum: bool
 }
 
 fn options(argv: Args) -> Result[Options, String] {
-    let mut o = Options(protocols: [Plain], port: 28480, server_cpu: None, rounds: 5)
+    let mut o = Options(
+        protocols: [Plain],
+        port: 28480,
+        server_cpu: None,
+        rounds: 5,
+        matched: false,
+        axum: true,
+    )
     let mut i = 1u64
     while i < args.len(argv) {
         match word(argv, i) {
+            "--matched" => {
+                o.matched = true
+                i += 1
+                continue
+            },
+            "--no-axum" => {
+                o.axum = false
+                i += 1
+                continue
+            },
             "--port" => {
                 o.port = port(argv, i + 1)?
             },
@@ -115,7 +134,10 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
             let text = std.json.text(report) ?=> |_| "cannot write the report"
             say(h, "\(verdict(report))\n\(text)")
         },
-        "check" => check(h, net, options(argv)?.port),
+        "check" => {
+            let o = options(argv)?
+            check(h, net, o.port, o.axum)
+        },
         "measure" => {
             let o = options(argv)?
             let Some(server_cpu) = o.server_cpu else {
@@ -129,6 +151,12 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
                     port: o.port,
                     server_cpu: server_cpu,
                     rounds: o.rounds,
+                    axum: o.axum,
+                    limits: if o.matched {
+                        matched_limits()
+                    } else {
+                        default_limits()
+                    },
                 ),
             )
         },

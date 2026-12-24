@@ -1,13 +1,14 @@
 # HTTP
 
-[Hirsel](https://github.com/hirsel-lang/hirsel)'s standard HTTP server beside Go's `net/http` and
-[H2O](https://github.com/h2o/h2o), on two tests from
+[Hirsel](https://github.com/hirsel-lang/hirsel)'s standard HTTP server beside
+[Axum](https://github.com/tokio-rs/axum), Go's `net/http` and [H2O](https://github.com/h2o/h2o), on two
+tests from
 [TechEmpower's FrameworkBenchmarks](https://github.com/TechEmpower/FrameworkBenchmarks): `plaintext`,
 with 16 pipelined requests, and `json`, both over HTTP/1.1. The same two replies are also compared
 [with TLS](#with-tls), over HTTP/1.1, HTTP/2 and HTTP/3.
 
-**Status: local only.** These are not TechEmpower results and cannot be compared with them. The Go
-and H2O programs, their build settings and the validators are TechEmpower's, unchanged. The load
+**Status: local only.** These are not TechEmpower results and cannot be compared with them. The Axum,
+Go and H2O programs, their build settings and the validators are TechEmpower's, unchanged. The load
 generator is ours: it sends on a schedule and gives every request exactly one outcome.
 
 ## Check it
@@ -37,7 +38,8 @@ servers, and checks:
   a dropped reply, a 503, an overloaded generator, another certificate, and a server that falls back
   from HTTP/3 to HTTP/2 or from HTTP/2 to HTTP/1.1
 
-The first run takes 10 to 20 minutes, most of it building H2O twice and h2load.
+The first run takes 10 to 30 minutes, most of it building H2O twice, h2load and Axum. `check --no-axum`
+leaves Axum out.
 
 If `hirsel build` stops without a message, with exit status 136, look at `/etc/nsswitch.conf`: this
 Hirsel crashes when `mdns4_minimal` comes before `dns` under `hosts`.
@@ -47,6 +49,9 @@ Hirsel crashes when `mdns4_minimal` comes before `dns` under `hosts`.
 ```sh
 taskset -c 2-7 target/http-bench measure --server-cpu 0
 ```
+
+This compares the servers with their defaults. With `--matched`, Hirsel's server gets the same wide
+connection and idle limits as its peers.
 
 With TLS:
 

@@ -43,13 +43,15 @@ pub type Spec: cross {
     units: u64
 }
 
-/// Each scheduled request is counted in exactly one class.
+/// Each scheduled request is counted in exactly one class. `closed` ones were sent, and the server
+/// ended the connection without a reply. For `gave_up` ones the client stopped waiting.
 pub type Classes: codec + cross {
     correct: u64,
     late: u64,
     wrong: u64,
     refused: u64,
-    ambiguous: u64,
+    closed: u64,
+    gave_up: u64,
     unsent: u64
 }
 
@@ -108,11 +110,11 @@ pub type Report: codec {
 }
 
 fn no_classes() -> Classes {
-    Classes(correct: 0, late: 0, wrong: 0, refused: 0, ambiguous: 0, unsent: 0)
+    Classes(correct: 0, late: 0, wrong: 0, refused: 0, closed: 0, gave_up: 0, unsent: 0)
 }
 
 pub fn total(c: Classes) -> u64 {
-    c.correct + c.late + c.wrong + c.refused + c.ambiguous + c.unsent
+    c.correct + c.late + c.wrong + c.refused + c.closed + c.gave_up + c.unsent
 }
 
 fn add(mut into: Classes, c: Classes) {
@@ -120,7 +122,8 @@ fn add(mut into: Classes, c: Classes) {
     into.late += c.late
     into.wrong += c.wrong
     into.refused += c.refused
-    into.ambiguous += c.ambiguous
+    into.closed += c.closed
+    into.gave_up += c.gave_up
     into.unsent += c.unsent
 }
 
@@ -402,7 +405,11 @@ fn settle(l: Lane, mut t: Tally, verdict: Option[Verdict], due: u64, sent: u64, 
     let mut c = no_classes()
     match verdict {
         None => {
-            c.ambiguous = 1
+            if now < due + GIVE_UP {
+                c.closed = 1
+            } else {
+                c.gave_up = 1
+            }
         },
         Some(Refused) => {
             c.refused = 1
@@ -763,8 +770,10 @@ fn exchange(
     let mut left = l.spec.pipeline
     if let Error(written) = put(mut k, until) {
         let mut c = no_classes()
-        if written {
-            c.ambiguous = left
+        if written && host.mono_ns(l.clock) < due + GIVE_UP {
+            c.closed = left
+        } else if written {
+            c.gave_up = left
         } else {
             c.unsent = left
         }
