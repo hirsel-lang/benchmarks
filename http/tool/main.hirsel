@@ -1,5 +1,5 @@
 const USAGE: String =
-    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench burst --server-cpu N [--sockets N] [--rounds N] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]\n       http-bench burst-load PORT SOCKETS REQUESTS RATE UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
 
 type Options {
     suite: Suite,
@@ -8,7 +8,8 @@ type Options {
     server_cpu: Option[u64],
     rounds: u64,
     matched: bool,
-    axum: bool
+    axum: bool,
+    sockets: u64
 }
 
 fn options(argv: Args) -> Result[Options, String] {
@@ -20,6 +21,7 @@ fn options(argv: Args) -> Result[Options, String] {
         rounds: 5,
         matched: false,
         axum: true,
+        sockets: 10000,
     )
     let mut i = 1u64
     while i < args.len(argv) {
@@ -54,6 +56,9 @@ fn options(argv: Args) -> Result[Options, String] {
                     "vary" => Vary,
                     _ => return Error(clone(USAGE)),
                 }
+            },
+            "--sockets" => {
+                o.sockets = count(argv, i + 1)?
             },
             "--rounds" => {
                 o.rounds = count(argv, i + 1)?
@@ -145,6 +150,48 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
             let report = load(h, net, spec, server)?
             let text = std.json.text(report) ?=> |_| "cannot write the report"
             say(h, "\(verdict(report))\n\(text)")
+        },
+        "burst-load" => {
+            let b = Burst(
+                port: port(argv, 1)?,
+                sockets: count(argv, 2)?,
+                requests: count(argv, 3)?,
+                rate: count(argv, 4)?,
+                patience_ms: 30000,
+                idle_ms: 2000,
+                units: count(argv, 5)?,
+            )
+            let server = match args.get(argv, 6) {
+                Some(_) => Some(count(argv, 6)?),
+                None => None,
+            }
+            let report = burst(h, net, b, server)?
+            let format: std.json.Format[
+                BurstReport,
+            ] = std.json.interop(RejectUnknown) ?=> |_| "the report has no format"
+            let mut text = string.new()
+            std.json.push_typed(mut text, format, report) ?=> |_| "cannot write the report"
+            say(h, text)
+        },
+        "burst" => {
+            let o = options(argv)?
+            let Some(server_cpu) = o.server_cpu else {
+                return Error(clone(USAGE))
+            }
+            compare_bursts(
+                h,
+                net,
+                Setup(
+                    suite: Tests,
+                    protocols: [Plain],
+                    port: o.port,
+                    server_cpu: server_cpu,
+                    rounds: o.rounds,
+                    axum: o.axum,
+                    limits: open_limits(o.sockets, 1),
+                ),
+                o.sockets,
+            )
         },
         "check" => {
             let o = options(argv)?

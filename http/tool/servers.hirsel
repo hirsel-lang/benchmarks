@@ -46,17 +46,28 @@ pub fn port_of(s: Server, port: u16) -> u16 {
 /// number of connections and never close an idle one.
 pub type Limits: codec + send + cross {
     connections: u64,
-    idle_ms: u64
+    idle_ms: u64,
+    /// The memory limit of the server without TLS: 1 as its manifest says, or 40.
+    root_gib: u64
 }
 
 /// std.http's own defaults.
 pub fn default_limits() -> Limits {
-    Limits(connections: 512, idle_ms: 60000)
+    Limits(connections: 512, idle_ms: 60000, root_gib: 1)
 }
 
 /// Limits that no workload here reaches, as in the peers' programs.
 pub fn matched_limits() -> Limits {
-    Limits(connections: 4096, idle_ms: 86400000)
+    Limits(connections: 4096, idle_ms: 86400000, root_gib: 1)
+}
+
+/// The program in `target/` with this memory limit.
+pub fn plain_server(limits: Limits) -> String {
+    if limits.root_gib == 1 {
+        "server"
+    } else {
+        "server-\(limits.root_gib)g"
+    }
 }
 
 /// Whether the server gives this generator sessions that a later connection can resume. Hirsel's
@@ -66,7 +77,7 @@ pub fn resumes(s: Server, p: Protocol) -> bool {
 }
 
 /// The name carries this program's process id, so that two runs on one machine keep apart.
-fn container(h: Host, s: Server, p: Protocol) -> Result[String, String] waits {
+pub fn container(h: Host, s: Server, p: Protocol) -> Result[String, String] waits {
     Ok("http-bench-\(own_pid(h)?)-\(server_name(s))-\(protocol_word(p))")
 }
 
@@ -112,7 +123,7 @@ fn arguments(
             Hirsel,
             Plain,
         ) => [
-            "--volume", "\(here)/target/server:/server:ro",
+            "--volume", "\(here)/target/\(plain_server(limits)):/server:ro",
             pinned(p, "ubuntu:26.04")?,
             "/server", "\(port)", "\(limits.connections)", "\(limits.idle_ms)",
         ],

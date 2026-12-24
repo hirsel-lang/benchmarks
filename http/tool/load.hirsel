@@ -191,11 +191,11 @@ fn upper(at: u64) -> u64 noalloc {
     ((at % FINE + FINE + 1) << shift) - 1
 }
 
-fn percentile(t: Tally, scheduled: u64, per_mille: u64) -> Option[u64] {
+fn percentile(latency: List[u64], scheduled: u64, per_mille: u64) -> Option[u64] {
     let rank = (scheduled * per_mille + 999) / 1000
     let mut below = 0u64
     for i in 0 .. BUCKETS {
-        below += t.latency[i]
+        below += latency[i]
         if below >= rank && below > 0 {
             return Some(upper(i))
         }
@@ -1108,10 +1108,10 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         lost_connections: t.lost_connections,
         lagged: t.lagged,
         in_flight_milli: t.waited_ns / (s.measure_ms * 1000),
-        p50_ns: percentile(t, scheduled, 500),
-        p95_ns: percentile(t, scheduled, 950),
-        p99_ns: percentile(t, scheduled, 990),
-        p999_ns: percentile(t, scheduled, 999),
+        p50_ns: percentile(t.latency, scheduled, 500),
+        p95_ns: percentile(t.latency, scheduled, 950),
+        p99_ns: percentile(t.latency, scheduled, 990),
+        p999_ns: percentile(t.latency, scheduled, 999),
         generator_cpus: s.units,
         generator_cpu_ms: (ran_after - ran_before) / MS,
         generator_wait_ms: (waited_after - waited_before) / MS,

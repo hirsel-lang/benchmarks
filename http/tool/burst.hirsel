@@ -1,0 +1,680 @@
+// Many open sockets that all ask at once. The generator opens every socket and gets one reply on it, so
+// that it is an idle kept connection. When all are open, it sends the next request on each at the same
+// time. With several requests, each socket sends its next one as soon as the last is answered. With a
+// rate, the same requests leave evenly instead: the steady control.
+
+/// Later than any time of a run.
+const NEVER_NS: u64 = 9_000_000_000_000_000_000
+
+/// How long opening all sockets may take.
+const OPEN_LIMIT: u64 = 120 * SECOND
+
+/// Sockets that are being opened at the same time: fewer than any server's queue for new ones takes.
+const OPENING: u64 = 256
+
+/// The local ports of one address allow about 60,000 connections to one server.
+const MOST_SOCKETS: u64 = 50000
+
+/// The time between the last open socket and the readings before the burst.
+const SETTLE: u64 = SECOND / 2
+
+const SOCKET_BYTES: u64 = 16384
+
+const REPLY_ROOM: u64 = 1024
+
+const LINE_BYTES: u64 = 80
+
+pub type Burst: cross {
+    port: u16,
+    sockets: u64,
+    /// Requests on each socket.
+    requests: u64,
+    /// Requests a second over all sockets, or 0 for all at once.
+    rate: u64,
+    /// How long after it was due a request is given up.
+    patience_ms: u64,
+    /// How long nothing happens after the last reply, and again after the sockets close.
+    idle_ms: u64,
+    units: u64
+}
+
+/// The first line of the first refused and of the first wrong reply.
+pub type FirstLines: codec + cross {
+    refused: Option[String],
+    wrong: Option[String]
+}
+
+/// The server's resident memory. The kernel's memory for sockets is not in it.
+pub type Resident: codec {
+    before_kib: u64,
+    all_open_kib: u64,
+    peak_kib: u64,
+    idle_kib: u64,
+    closed_kib: u64
+}
+
+/// Times count from the start of opening, and for requests from the time the first was due.
+pub type BurstReport: codec {
+    sockets: u64,
+    requests: u64,
+    rate: u64,
+    opened: u64,
+    first_failure: Option[String],
+    first_open_ns: u64,
+    last_open_ns: u64,
+    /// The one request on each socket right after it opened. A socket without a right reply is closed
+    /// and takes no part in the burst: its requests there count as unsent.
+    primed: Classes,
+    /// `late` stays 0 here: a reply either comes or is given up.
+    answers: Classes,
+    /// Of the replies in `primed` and `answers`.
+    lines: FirstLines,
+    /// When the last socket sent its first request.
+    all_asked_ns: u64,
+    first_reply_ns: u64,
+    last_reply_ns: u64,
+    /// Sockets that could still be used after the last reply.
+    alive: u64,
+    p50_ns: Option[u64],
+    p99_ns: Option[u64],
+    p999_ns: Option[u64],
+    generator_cpus: u64,
+    /// The time from just before the first request until after the last reply, for which the
+    /// generator's and the server's CPU times are.
+    span_ms: u64,
+    generator_cpu_ms: u64,
+    generator_wait_ms: u64,
+    server_open_cpu_us: Option[u64],
+    server_cpu_us: Option[u64],
+    resident: Option[Resident]
+}
+
+type Opening: cross {
+    burst: Burst,
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    first: u64,
+    step: u64,
+    start: u64
+}
+
+type Tried: cross {
+    opened: u64,
+    primed: Classes,
+    lines: FirstLines,
+    failure: Option[String],
+    first_ns: u64,
+    last_ns: u64
+}
+
+type Opened: send {
+    sockets: List[Socket],
+    tried: Tried
+}
+
+fn none_tried() -> Tried {
+    Tried(
+        opened: 0,
+        primed: no_classes(),
+        lines: no_first_lines(),
+        failure: None,
+        first_ns: NEVER_NS,
+        last_ns: 0,
+    )
+}
+
+fn add_tried(mut into: Tried, t: Tried) {
+    into.opened += t.opened
+    add(mut into.primed, t.primed)
+    add_lines(mut into.lines, t.lines)
+    if option.is_none(into.failure) {
+        into.failure = clone(t.failure)
+    }
+    into.first_ns = order.min(into.first_ns, t.first_ns)
+    into.last_ns = order.max(into.last_ns, t.last_ns)
+}
+
+fn no_first_lines() -> FirstLines {
+    FirstLines(refused: None, wrong: None)
+}
+
+fn add_lines(mut into: FirstLines, more: FirstLines) {
+    if option.is_none(into.refused) {
+        into.refused = clone(more.refused)
+    }
+    if option.is_none(into.wrong) {
+        into.wrong = clone(more.wrong)
+    }
+}
+
+fn first_line(reply: Bytes) -> String {
+    let end = option.unwrap_or(std.list.find_bytes(reply, 0, b"\r\n"), list.len(reply))
+    string.lossy_utf8(list.slice(reply, 0, order.min(end, LINE_BYTES)))
+}
+
+/// Counts one request, and keeps the first line of a reply that was not right.
+fn count_reply(
+    mut into: Classes,
+    mut lines: FirstLines,
+    verdict: Option[Verdict],
+    reply: Bytes,
+    in_time: bool,
+) {
+    match verdict {
+        Some(Right) => {
+            into.correct += 1
+        },
+        Some(Refused) => {
+            into.refused += 1
+            add_lines(mut lines, FirstLines(refused: Some(first_line(reply)), wrong: None))
+        },
+        Some(Wrong) => {
+            into.wrong += 1
+            add_lines(mut lines, FirstLines(refused: None, wrong: Some(first_line(reply))))
+        },
+        None => {
+            if in_time {
+                into.closed += 1
+            } else {
+                into.gave_up += 1
+            }
+        },
+    }
+}
+
+fn open_some(take o: Opening) -> Opened waits {
+    let mut sockets: List[Socket] = list.new()
+    let mut t = none_tried()
+    let until: Until = At(o.clock, o.start + OPEN_LIMIT)
+    let mut check = seen(Plaintext)
+    let mut buf: Bytes = list.with_capacity(REPLY_ROOM)
+    let request = plaintext_request(o.burst.port)
+    let mut i = o.first
+    while i < o.burst.sockets {
+        match host.connect(o.net, std.net.localhost(o.burst.port), until) {
+            Ok(take s) => {
+                let now = host.mono_ns(o.clock) - o.start
+                t.opened += 1
+                t.first_ns = order.min(t.first_ns, now)
+                t.last_ns = order.max(t.last_ns, now)
+                let (take input, take output) = net.split(take s)
+                let mut input = take input
+                let mut output = take output
+                let by = host.mono_ns(o.clock) + GIVE_UP
+                let verdict = trade(
+                    mut input,
+                    mut output,
+                    request,
+                    mut check,
+                    mut buf,
+                    o.clock,
+                    At(o.clock, by),
+                )
+                let in_time = host.mono_ns(o.clock) < by
+                count_reply(mut t.primed, mut t.lines, verdict, buf, in_time)
+                if let Some(Right) = verdict {
+                    if let Ok(take whole) = net.join(take input, take output) {
+                        list.push(mut sockets, take whole)
+                    }
+                }
+            },
+            Error(why) => {
+                if option.is_none(t.failure) {
+                    t.failure = Some("socket \(i) did not open: \(net_word(why))")
+                }
+            },
+        }
+        i += o.step
+    }
+    Opened(sockets: take sockets, tried: take t)
+}
+
+fn net_word(e: NetError) -> String {
+    match e {
+        Refused => "refused",
+        Reset => "reset",
+        TimedOut => "timed out",
+        InUse => "no free local port",
+        Other(n) => "error \(n)",
+        _ => "not reachable",
+    }
+}
+
+fn open_share(take o: Opening) -> Opened waits {
+    let lanes = order.max(OPENING / o.step, 1)
+    let mut running: List[Task[Opened]] = list.new()
+    for n in 0 .. lanes {
+        let part = Opening(
+            burst: o.burst,
+            net: o.net,
+            clock: o.clock,
+            tasks: o.tasks,
+            first: o.first + n * o.step,
+            step: o.step * lanes,
+            start: o.start,
+        )
+        let room = (o.burst.sockets / (o.step * lanes) + 1) * 512 + 65536
+        list.push(mut running, task.spawn(o.tasks, bytes room, take part, open_some))
+    }
+    let mut sockets: List[Socket] = list.new()
+    let mut t = none_tried()
+    for take part in running {
+        match task.join(take part) {
+            Ok(take o) => {
+                let Opened(sockets: take some, tried: tried) = take o
+                for take s in some {
+                    list.push(mut sockets, take s)
+                }
+                add_tried(mut t, tried)
+            },
+            Error(Failed(take why)) => fail_causes(take why),
+            Error(Cancelled(take why)) => fail_causes(take why),
+        }
+    }
+    Opened(sockets: take sockets, tried: take t)
+}
+
+type Asking: send {
+    burst: Burst,
+    clock: Clock,
+    tasks: Tasks,
+    sockets: List[Socket],
+    first: u64,
+    step: u64,
+    go: u64
+}
+
+type Answered: cross {
+    /// How many sockets can still be used.
+    alive: u64,
+    answers: Classes,
+    lines: FirstLines,
+    asked: u64,
+    first_reply: u64,
+    last_reply: u64,
+    latency: List[u64]
+}
+
+type Asker: send {
+    burst: Burst,
+    clock: Clock,
+    socket: Socket,
+    index: u64,
+    go: u64
+}
+
+type Replies: send {
+    socket: Option[Socket],
+    answers: Classes,
+    lines: FirstLines,
+    asked: u64,
+    first_reply: u64,
+    last_reply: u64,
+    latency: List[u64]
+}
+
+/// All requests of one socket. After the first one without a right reply, the others stay unsent.
+fn ask_socket(take a: Asker) -> Replies waits {
+    let Asker(burst: b, clock, socket: take socket, index, go) = take a
+    let (take input, take output) = net.split(take socket)
+    let mut input = take input
+    let mut output = take output
+    let mut check = seen(Plaintext)
+    let mut buf: Bytes = list.with_capacity(REPLY_ROOM)
+    let request = plaintext_request(b.port)
+    let mut r = Replies(
+        socket: None,
+        answers: no_classes(),
+        lines: no_first_lines(),
+        asked: 0,
+        first_reply: NEVER_NS,
+        last_reply: 0,
+        latency: list.with_capacity(b.requests),
+    )
+    for n in 0 .. b.requests {
+        let due = if b.rate > 0 {
+            go + (n * b.sockets + index) * SECOND / b.rate
+        } else if n == 0 {
+            go
+        } else {
+            host.mono_ns(clock)
+        }
+        if host.mono_ns(clock) < due {
+            host.sleep_until(clock, due)
+        }
+        let until: Until = At(clock, due + b.patience_ms * MS)
+        if n == 0 {
+            r.asked = host.mono_ns(clock)
+        }
+        let verdict = trade(mut input, mut output, request, mut check, mut buf, clock, until)
+        let now = host.mono_ns(clock)
+        count_reply(mut r.answers, mut r.lines, verdict, buf, now < due + b.patience_ms * MS)
+        if let Some(Right) = verdict {
+            r.first_reply = order.min(r.first_reply, now)
+            r.last_reply = now
+            list.push(mut r.latency, now - due)
+            continue
+        }
+        r.answers.unsent += b.requests - n - 1
+        return take r
+    }
+    r.socket = result.ok(net.join(take input, take output))
+    take r
+}
+
+fn plaintext_request(port: u16) -> Bytes {
+    let (path, accept) = target(Plaintext, 0)
+    string.into_bytes(
+        "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(port)\r\nAccept: \(accept)\r\nConnection: keep-alive\r\n\r\n",
+    )
+}
+
+/// Sends one request and reads exactly one reply. None when the connection or the time ended first.
+fn trade(
+    mut input: ReadHalf,
+    mut output: WriteHalf,
+    request: Bytes,
+    mut check: Seen,
+    mut buf: Bytes,
+    clock: Clock,
+    until: Until,
+) -> Option[Verdict] waits {
+    list.clear(mut buf)
+    if let Error(_) = std.net.send_all(mut output, request, b"", until) {
+        return None
+    }
+    loop {
+        list.reserve(mut buf, REPLY_ROOM)
+        match host.recv_bounded(mut input, mut buf, REPLY_ROOM, until) {
+            Ok(0) | Error(_) => return None,
+            Ok(_) => {},
+        }
+        match next(mut check, buf, 0, 0, host.wall_ms(clock)) {
+            Partial => {},
+            Broken => return Some(Wrong),
+            // Bytes that nobody asked for make the reply wrong.
+            Whole(verdict, end) => return Some(
+                if end == list.len(buf) {
+                    verdict
+                } else {
+                    Wrong
+                },
+            ),
+        }
+    }
+}
+
+fn none_answered() -> Answered {
+    let mut latency: List[u64] = list.with_capacity(BUCKETS)
+    list.fill(mut latency, BUCKETS, 0)
+    Answered(
+        alive: 0,
+        answers: no_classes(),
+        lines: no_first_lines(),
+        asked: 0,
+        first_reply: NEVER_NS,
+        last_reply: 0,
+        latency: take latency,
+    )
+}
+
+/// Asks on every socket and returns those that are still open.
+fn ask_share(take a: Asking) -> (Answered, List[Socket]) waits {
+    let Asking(burst: b, clock, tasks, sockets: take sockets, first, step, go) = take a
+    let mut running: List[Task[Replies]] = list.new()
+    let mut index = first
+    for take s in sockets {
+        let one = Asker(burst: b, clock: clock, socket: take s, index: index, go: go)
+        let room = SOCKET_BYTES + 8 * b.requests
+        list.push(mut running, task.spawn(tasks, bytes room, take one, ask_socket))
+        index += step
+    }
+    let mut all = none_answered()
+    let mut open: List[Socket] = list.new()
+    for take one in running {
+        match task.join(take one) {
+            Ok(take r) => {
+                let Replies(
+                    socket: take socket,
+                    answers: answers,
+                    lines: lines,
+                    asked: asked,
+                    first_reply: first_reply,
+                    last_reply: last_reply,
+                    latency: take latency,
+                ) = take r
+                if let Some(take s) = socket {
+                    all.alive += 1
+                    list.push(mut open, take s)
+                }
+                add(mut all.answers, answers)
+                add_lines(mut all.lines, lines)
+                all.asked = order.max(all.asked, asked)
+                all.first_reply = order.min(all.first_reply, first_reply)
+                all.last_reply = order.max(all.last_reply, last_reply)
+                for ns in latency {
+                    all.latency[bucket(ns)] += 1
+                }
+            },
+            Error(Failed(take why)) => fail_causes(take why),
+            Error(Cancelled(take why)) => fail_causes(take why),
+        }
+    }
+    (take all, take open)
+}
+
+/// What a unit tells the main one. It gets back the time of the first request, and then the word to
+/// close its sockets.
+type Word: cross = AllOpen(tried: Tried, back: Client[u64]) | AllAnswered(Answered)
+
+/// One unit opens every `step`-th socket on one core, asks on them, and keeps them until it is told.
+fn hold_share(take o: Opening, take to: Client[Word]) waits {
+    let made: Result[(Client[u64], Inbox[u64]), Capacity] = conn.new(1, bytes 0)
+    let Ok((take back, take orders)) = made else {
+        return
+    }
+    let (b, clock, tasks, first, step) = (o.burst, o.clock, o.tasks, o.first, o.step)
+    let Opened(sockets: take sockets, tried: take tried) = open_share(take o)
+    let word = AllOpen(tried: take tried, back: take back)
+    if let Error(_) = conn.send(to, take word) {
+        return
+    }
+    let Ok(go) = conn.receive(orders) else {
+        return
+    }
+    let (
+        take all,
+        take open,
+    ) = ask_share(Asking(
+        burst: b,
+        clock: clock,
+        tasks: tasks,
+        sockets: take sockets,
+        first: first,
+        step: step,
+        go: go,
+    ))
+    if let Error(_) = conn.send(to, AllAnswered(take all)) {
+        return
+    }
+    let _ = conn.receive(orders)
+    drop(take open)
+}
+
+/// `VmRSS` or `VmHWM` of a process.
+fn resident(h: Host, pid: Option[u64], what: String) -> Result[u64, String] waits {
+    let Some(pid) = pid else {
+        return Ok(0)
+    }
+    let text = step(h, "cat", ["/proc/\(pid)/status"], "", 10)?
+    let line = after(text, "\(what):")
+    let kib: u64 = int.parse(piece(line, " ", 0)) ?=> |_| "/proc gave no memory of the server"
+    Ok(kib)
+}
+
+fn server_ns(h: Host, pid: Option[u64]) -> Result[u64, String] waits {
+    match pid {
+        Some(pid) => Ok(own_time(h, pid)?.0),
+        None => Ok(0),
+    }
+}
+
+pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstReport, String] waits {
+    if b.sockets == 0 || b.requests == 0 || b.units == 0 || b.sockets > MOST_SOCKETS {
+        return Error("a burst needs 1 to \(MOST_SOCKETS) sockets, requests and units")
+    }
+    let units = order.min(b.units, b.sockets)
+    let me = own_pid(h)?
+    let before_kib = resident(h, server, "VmRSS")?
+    let idle_ns = server_ns(h, server)?
+    let start = host.mono_ns(h.clock)
+    let made: Result[(Client[Word], Inbox[Word]), Capacity] = conn.new(units, bytes 4194304)
+    let Ok((take to, take words)) = made else {
+        return Error("cannot reach the units")
+    }
+    let mut running: List[Task[()]] = list.new()
+    for first in 0 .. units {
+        let share = Opening(
+            burst: b,
+            net: n,
+            clock: h.clock,
+            tasks: h.tasks,
+            first: first,
+            step: units,
+            start: start,
+        )
+        let room = (b.sockets / units + 1) * (2 * SOCKET_BYTES + 8 * b.requests) + 67108864
+        match task.spawn_unit(h.tasks, bytes room, take share, conn.client(to), hold_share) {
+            Ok(take t) => list.push(mut running, take t),
+            Error(_) => return Error("cannot start a unit of the generator"),
+        }
+    }
+    drop(take to)
+    let mut backs: List[Client[u64]] = list.new()
+    let mut tried = none_tried()
+    for _ in 0 .. units {
+        let Ok(AllOpen(tried: part, back: take back)) = conn.receive(words) else {
+            return Error("a unit of the generator ended while it opened sockets")
+        }
+        add_tried(mut tried, part)
+        list.push(mut backs, take back)
+    }
+    host.sleep_until(h.clock, host.mono_ns(h.clock) + SETTLE)
+    let all_open_kib = resident(h, server, "VmRSS")?
+    let open_ns = server_ns(h, server)?
+    // Every task has to exist before the first request is due.
+    let go = host.mono_ns(h.clock) + 200 * MS + b.sockets * 20000
+    for back in backs {
+        let _ = conn.send(back, go)
+    }
+    // Readings take a few ms, and the first request has to find them done.
+    host.sleep_until(h.clock, go - 50 * MS)
+    let since = host.mono_ns(h.clock)
+    let (own_before, waited_before) = own_time(h, me)?
+    let mut all = none_answered()
+    for _ in 0 .. units {
+        let Ok(AllAnswered(take part)) = conn.receive(words) else {
+            return Error("a unit of the generator ended while it asked")
+        }
+        add(mut all.answers, part.answers)
+        add_lines(mut all.lines, part.lines)
+        all.alive += part.alive
+        all.asked = order.max(all.asked, part.asked)
+        all.first_reply = order.min(all.first_reply, part.first_reply)
+        all.last_reply = order.max(all.last_reply, part.last_reply)
+        for i in 0 .. BUCKETS {
+            all.latency[i] += part.latency[i]
+        }
+    }
+    let (own_after, waited_after) = own_time(h, me)?
+    let span_ms = (host.mono_ns(h.clock) - since) / MS
+    let busy_ns = server_ns(h, server)?
+    all.answers.unsent += (b.sockets - tried.primed.correct) * b.requests
+    host.sleep_until(h.clock, host.mono_ns(h.clock) + b.idle_ms * MS)
+    let idle_kib = resident(h, server, "VmRSS")?
+    for back in backs {
+        let _ = conn.send(back, 0)
+    }
+    for take t in running {
+        match task.join(take t) {
+            Ok(()) => {},
+            Error(Failed(take why)) => fail_causes(take why),
+            Error(Cancelled(take why)) => fail_causes(take why),
+        }
+    }
+    host.sleep_until(h.clock, host.mono_ns(h.clock) + b.idle_ms * MS)
+    let closed_kib = resident(h, server, "VmRSS")?
+    let peak_kib = resident(h, server, "VmHWM")?
+    let scheduled = b.sockets * b.requests
+    let mut lines = clone(tried.lines)
+    add_lines(mut lines, all.lines)
+    let answered = all.answers.correct > 0
+    Ok(BurstReport(
+        sockets: b.sockets,
+        requests: b.requests,
+        rate: b.rate,
+        opened: tried.opened,
+        first_failure: clone(tried.failure),
+        first_open_ns: if tried.opened > 0 {
+            tried.first_ns
+        } else {
+            0
+        },
+        last_open_ns: tried.last_ns,
+        primed: tried.primed,
+        answers: all.answers,
+        lines: clone(lines),
+        all_asked_ns: order.max(all.asked, go) - go,
+        first_reply_ns: if answered {
+            all.first_reply - go
+        } else {
+            0
+        },
+        last_reply_ns: if answered {
+            all.last_reply - go
+        } else {
+            0
+        },
+        alive: all.alive,
+        p50_ns: percentile(all.latency, scheduled, 500),
+        p99_ns: percentile(all.latency, scheduled, 990),
+        p999_ns: percentile(all.latency, scheduled, 999),
+        generator_cpus: units,
+        span_ms: span_ms,
+        generator_cpu_ms: (own_after - own_before) / MS,
+        generator_wait_ms: (waited_after - waited_before) / MS,
+        server_open_cpu_us: match server {
+            Some(_) => Some((open_ns - idle_ns) / 1000),
+            None => None,
+        },
+        server_cpu_us: match server {
+            Some(_) => Some((busy_ns - open_ns) / 1000),
+            None => None,
+        },
+        resident: match server {
+            Some(
+                _,
+            ) => Some(Resident(
+                before_kib: before_kib,
+                all_open_kib: all_open_kib,
+                peak_kib: peak_kib,
+                idle_kib: idle_kib,
+                closed_kib: closed_kib,
+            )),
+            None => None,
+        },
+    ))
+}
+
+/// Why the counts of a report cannot be right.
+pub fn incomplete(r: BurstReport) -> Option[String] {
+    if total(r.primed) != r.opened {
+        return Some("\(r.opened) sockets opened, but \(total(r.primed)) first requests are counted")
+    }
+    let asked = r.sockets * r.requests
+    if total(r.answers) != asked {
+        return Some("\(asked) requests were to be sent, but \(total(r.answers)) are counted")
+    }
+    None
+}

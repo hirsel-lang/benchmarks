@@ -883,6 +883,47 @@ type Since {
     all: u64
 }
 
+fn since_now(h: Host, at: Placed) -> Result[Since, String] waits {
+    let (taken, all) = stolen(h, at.cpus)?
+    Ok(Since(load: load_average(h)?, stolen: taken, all: all))
+}
+
+fn machine(h: Host, at: Placed, since: Since) -> Result[Machine, String] waits {
+    let (stolen_after, all_after) = stolen(h, at.cpus)?
+    let listing = step(h, "lscpu", [], "", 60)?
+    let cpus_online = step(h, "nproc", ["--all"], "", 60)?
+    Ok(Machine(
+        processor: after(listing, "Model name:"),
+        cpus: int.parse(std.string.trim_ascii(cpus_online)) ?=> |_| "nproc gave no count",
+        kernel: string.from(std.string.trim_ascii(step(h, "uname", ["-srm"], "", 60)?)),
+        docker: string
+            .from(std.string.trim_ascii(
+            step(h, "docker", ["version", "--format", "{{.Server.Version}}"], "", 60)?,
+        )),
+        load_before: clone(since.load),
+        load_after: load_average(h)?,
+        stolen_per_mille: (stolen_after - since.stolen)
+            * 1000
+            / order.max(all_after - since.all, 1),
+    ))
+}
+
+/// The images of the peers and tools.
+fn versions(
+    h: Host,
+    images: List[String],
+    axum: bool,
+) -> Result[List[(String, String)], String] waits {
+    let mut found: List[(String, String)] = list.new()
+    for name in images {
+        list.push(mut found, ("\(name) image", image_id(h, name)?))
+    }
+    if axum {
+        list.push(mut found, ("axum image", image_id(h, "axum")?))
+    }
+    Ok(take found)
+}
+
 /// Written after every round of the search, so that an interrupted measurement leaves its runs.
 fn write_receipt(
     h: Host,
@@ -892,17 +933,7 @@ fn write_receipt(
     checks: List[CrossCheck],
     since: Since,
 ) -> Result[(), String] waits {
-    let (stolen_after, all_after) = stolen(h, at.cpus)?
-    let listing = step(h, "lscpu", [], "", 60)?
-    let cpus_online = step(h, "nproc", ["--all"], "", 60)?
-    let mut versions: List[(String, String)] = list.new()
-    let mut images: List[String] = ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"]
-    if at.axum {
-        list.push(mut images, "axum")
-    }
-    for name in images {
-        list.push(mut versions, ("\(name) image", image_id(h, name)?))
-    }
+    let images: List[String] = ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"]
     let mut missing: List[Missing] = list.new()
     for protocol in at.protocols {
         for (s, why) in absent(at.suite, protocol) {
@@ -915,18 +946,7 @@ fn write_receipt(
     let receipt = Receipt(
         kind: "loopback, one server CPU",
         pins: clone(p),
-        machine: Machine(
-            processor: after(listing, "Model name:"),
-            cpus: int.parse(std.string.trim_ascii(cpus_online)) ?=> |_| "nproc gave no count",
-            kernel: string.from(std.string.trim_ascii(step(h, "uname", ["-srm"], "", 60)?)),
-            docker: string
-                .from(std.string.trim_ascii(
-                step(h, "docker", ["version", "--format", "{{.Server.Version}}"], "", 60)?,
-            )),
-            load_before: clone(since.load),
-            load_after: load_average(h)?,
-            stolen_per_mille: (stolen_after - since.stolen) * 1000 / (all_after - since.all),
-        ),
+        machine: machine(h, at, since)?,
         settings: Settings(
             suite: suite_name(at.suite),
             server_cpus: "\(at.server_cpu)",
@@ -938,7 +958,7 @@ fn write_receipt(
             correct_per_mille: 999,
             stolen_limit_per_mille: STOLEN_PER_MILLE,
         ),
-        versions: take versions,
+        versions: versions(h, images, at.axum)?,
         missing: take missing,
         highest: clone(log.highest),
         memory: clone(log.memory),
@@ -957,8 +977,7 @@ fn write_receipt(
 }
 
 fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] waits {
-    let (stolen_before, all_before) = stolen(h, at.cpus)?
-    let since = Since(load: load_average(h)?, stolen: stolen_before, all: all_before)
+    let since = since_now(h, at)?
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
     search_all(h, net, p, at, mut log, since)?
     common_all(h, net, p, at, mut log)?
@@ -984,7 +1003,8 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
     say(h, "wrote target/measurements.json")
 }
 
-pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
+/// Checks the machine, builds the servers, and holds the ports as long as the listener lives.
+fn place(h: Host, net: Net, setup: Setup) -> Result[(Listener, Pins, Placed), String] waits {
     let generator = cpus_of(h, own_pid(h)?)?
     separate_cores(h, setup.server_cpu, generator)?
     enough_ports(h)?
@@ -1009,6 +1029,11 @@ pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
         units: units,
         generator: generator,
     )
+    Ok((take held, take p, take at))
+}
+
+pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
+    let (take held, p, at) = place(h, net, setup)?
     let found = measure_all(h, net, p, at)
     stop_all(h)?
     drop(take held)

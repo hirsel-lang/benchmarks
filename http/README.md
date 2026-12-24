@@ -23,7 +23,7 @@ target/http-bench check
 ```
 
 `Exec=host` lets the program run any command as you. It needs that for Docker, `git`, `curl`,
-Python, `taskset`, `perf` and `hirsel` itself.
+Python, `taskset`, `perf`, `ss` and `hirsel` itself.
 
 The program refuses to start its work with another Hirsel than the pinned one, or if it was not built
 by the pinned one from the sources here. Then it fetches everything else in pins.json, builds the
@@ -31,6 +31,7 @@ servers, and checks:
 
 - each server without TLS with TechEmpower's own validators
 - 4,000 replies per server and test, every byte of each, and 200 on new connections
+- 800 replies on 200 connections that all ask at once
 - on every connection with TLS: protocol, TLS version, cipher, key exchange, certificate, and whether
   it resumed a session
 - with h2load, that another client gets the same from every server with TLS
@@ -83,6 +84,15 @@ taskset -c 2-7 target/http-bench measure --server-cpu 0 --suite vary --protocols
 ```
 
 Each of these takes an hour or more and overwrites `target/measurements.json`.
+
+With [many open sockets](METHOD.md#many-open-sockets) that all ask at once, not measured yet:
+
+```sh
+ulimit -n 200000
+taskset -c 2-7 target/http-bench burst --server-cpu 0 --sockets 10000
+```
+
+This writes `target/burst.json`.
 
 `taskset` sets the generator's CPUs. The program refuses CPUs on the server's physical core; keep
 other work off that core too. It runs 5 rounds, or as many as `--rounds` says, and writes

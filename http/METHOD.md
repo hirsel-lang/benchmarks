@@ -209,6 +209,40 @@ speed answers late. With 4,096 connections nearly every request leaves on time a
 The results give correct replies within 100 ms, late ones, refusals, connections closed without a reply,
 requests given up and requests never sent as separate numbers.
 
+## Many open sockets
+
+`http-bench burst` opens 10,000 connections and gets one reply on each right after it opened, so that
+every one is an idle kept connection. Then all of them ask at once. There are three loads: one request on
+each socket, ten in a row on each, and the same ten at a steady 10,000 requests per second in total, as
+the control. Every run starts a new server process. The servers take turns, each round starts with
+another one, and every second round runs in the opposite order.
+
+Hirsel's server runs twice. Its manifest limits it to 1 GiB, and `std.http` reserves memory for every
+connection, so that limit decides how many connections it takes: this is the result. The same program
+with 40 GiB runs beside it and shows what the limit costs. The peers have no such setting. Every
+container may use 2 GiB. Hirsel's server is told to take 64 connections more than the load has, and to
+keep idle ones for a day.
+
+A socket whose first reply is not right is closed and takes no part in the burst: its requests there
+count as unsent, and its first request is in `primed`. A request is given up after 30 s. The receipt
+`target/burst.json` has the first line of the first refused and of the first wrong reply, the server's
+CPU time and memory with all sockets open, at its peak, after the burst and after the sockets closed, and
+whether Hirsel's server used epoll or io_uring.
+
+What this does not show:
+
+- when a server accepts a connection: the kernel completes it before that, and the client sees only the
+  kernel
+- the kernel's own memory for sockets, which is not part of a process's resident memory
+- a comparison with equal queues for new connections: each server chooses the length itself. The receipt
+  has it. The generator opens at most 256 sockets at a time, fewer than any of the queues takes
+- 100,000 sockets: not measured. The local ports of one address allow about 60,000, and the program
+  refuses more than 50,000
+
+A run is rejected when its classes do not add up, when the generator needed more than 80% of its CPUs
+from the first request to the last reply, or when the hypervisor took more than 10%. It is repeated up to
+6 times. Errors of the server never reject a run.
+
 ## Rejected runs
 
 A run says nothing about a server, and is kept in the receipt as rejected, when:
@@ -281,6 +315,8 @@ copied ones, and nothing about the peers. Error replies and slow readers are not
 `http-bench check` runs TechEmpower's own validators, unchanged, and small exact loads against all three
 servers. It then shows that the checks refuse a wrong byte, a short body, a wrong header, an HTTP/1.0
 reply, an old date, a dropped reply, a 503 and an overloaded generator. It has no limit on speed.
+A small burst with 200 sockets has to get every reply from every server, and two more, against servers
+that drop or refuse one reply on each of 16 connections, have to count exactly that.
 
 With TLS it runs every workload, small, against every server, and h2load against each. It then shows
 that a run does not count when HTTP/2 is asked of a server with only HTTP/1.1, HTTP/3 of a server with

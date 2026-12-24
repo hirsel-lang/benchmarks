@@ -76,7 +76,66 @@ fn check_server(take j: Job, s: Server, cpu: u64) -> Result[(), String] waits {
         }
         say(j.host, "ok \(what): \(r.scheduled) of \(r.scheduled) replies correct")?
     }
+    let r = burst(j.host, j.net, few_sockets(port, 200, 3, PATIENCE_MS), Some(pid))?
+    let what = "\(server_name(s)) burst"
+    if let Some(why) = incomplete(r) {
+        return Error("\(what): \(why)")
+    }
+    if r.primed.correct != 200 || r.answers.correct != 600 || r.alive != 200 {
+        return Error(
+            "\(what): \(r.primed.correct) of 200 first replies and \(r.answers.correct) of 600 later ones correct, \(r.alive) sockets left",
+        )
+    }
+    say(j.host, "ok \(what): 200 sockets, 800 replies correct")?
     say(j.host, "ok \(server_name(s)): TechEmpower's validators")
+}
+
+fn few_sockets(port: u16, sockets: u64, requests: u64, patience_ms: u64) -> Burst {
+    Burst(
+        port: port,
+        sockets: sockets,
+        requests: requests,
+        rate: 0,
+        patience_ms: patience_ms,
+        idle_ms: 100,
+        units: 2,
+    )
+}
+
+/// A burst against a server that spoils the tenth reply on each connection. The first reply comes
+/// before the burst, so of 10 requests 8 are answered, the ninth is not, and the last stays unsent.
+fn burst_control(take j: Job, fault: Fault) -> Result[(), String] waits {
+    let faults = Faults(
+        net: j.net,
+        clock: j.host.clock,
+        tasks: j.host.tasks,
+        port: j.port,
+        fault: fault,
+        every: 10,
+    )
+    let mut served = task.spawn(j.host.tasks, bytes 67108864, take faults, run_faults)
+    let r = burst(j.host, j.net, few_sockets(j.port, 16, 10, 1000), None)?
+    task.cancel(mut served)
+    let _ = task.join(take served)
+    if let Some(why) = incomplete(r) {
+        return Error("control burst: \(why)")
+    }
+    let a = r.answers
+    let (spoiled, line): (u64, Option[String]) = if fault == Refusing {
+        (a.refused, Some("HTTP/1.1 503 Service Unavailable"))
+    } else {
+        (a.gave_up, None)
+    }
+    if r.primed.correct != 16
+        || a.correct != 128
+        || spoiled != 16
+        || a.unsent != 16
+        || r.lines.refused != line {
+        return Error(
+            "control burst: \(a.correct) correct, \(a.refused) refused, \(a.gave_up) given up, \(a.unsent) unsent",
+        )
+    }
+    say(j.host, "ok control burst: \(a.refused) refused, \(a.gave_up) given up, 16 unsent")
 }
 
 /// What is wrong with a server that has one fault in every `every` replies. With a fault in every
@@ -386,6 +445,11 @@ fn check_all(
     for take c in controls {
         let job = Job(host: h, net: net, pins: clone(p), port: at)
         list.push(mut jobs, task.spawn(h.tasks, bytes JOB_BYTES, take job, take c, control))
+        at += 1
+    }
+    for fault in [Dropped, Refusing] {
+        let job = Job(host: h, net: net, pins: clone(p), port: at)
+        list.push(mut jobs, task.spawn(h.tasks, bytes JOB_BYTES, take job, fault, burst_control))
         at += 1
     }
     join_all(take jobs)?

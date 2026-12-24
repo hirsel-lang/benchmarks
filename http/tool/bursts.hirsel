@@ -1,0 +1,307 @@
+// The burst of many open sockets, for every server. Hirsel's server runs twice: with the memory limit
+// of its manifest, which is the result, and with 40 GiB beside it, which shows what the limit costs.
+
+/// How often a run is repeated until one counts.
+const BURST_TRIES: u64 = 6
+
+const PATIENCE_MS: u64 = 30000
+
+const BURST_IDLE_MS: u64 = 2000
+
+/// The steady control's requests per second over all sockets.
+const STEADY_RATE: u64 = 10000
+
+const WIDE_GIB: u64 = 40
+
+type Contender {
+    server: Server,
+    root_gib: u64
+}
+
+type BurstLoad {
+    name: String,
+    requests: u64,
+    rate: u64
+}
+
+/// One run. `verdict` is "counted" or "rejected: why"; the server's own errors never reject it.
+type BurstRun: codec {
+    server: String,
+    /// The memory limit of Hirsel's server.
+    root_gib: Option[u64],
+    load: String,
+    round: u64,
+    verdict: String,
+    load_before: String,
+    /// "epoll" or "io_uring", for Hirsel's server.
+    reactor: Option[String],
+    /// How many new connections the kernel keeps for the server until it accepts them.
+    listen_queue: u64,
+    server_stolen_per_mille: u64,
+    generator_stolen_per_mille: u64,
+    /// The share of its CPUs that the generator used or waited for.
+    generator_used_per_mille: u64,
+    report: BurstReport
+}
+
+type BurstReceipt: codec {
+    kind: String,
+    pins: Pins,
+    machine: Machine,
+    server_cpus: String,
+    generator_cpus: String,
+    /// What Hirsel's server was told in the run with its manifest's memory limit.
+    hirsel_limits: Limits,
+    rounds: u64,
+    sockets: u64,
+    patience_ms: u64,
+    versions: List[(String, String)],
+    runs: List[BurstRun]
+}
+
+/// Room for the generator's sockets and for the connection that shows that the server is up.
+pub fn open_limits(sockets: u64, root_gib: u64) -> Limits {
+    Limits(connections: sockets + 64, idle_ms: 86400000, root_gib: root_gib)
+}
+
+fn burst_loads() -> List[BurstLoad] {
+    [
+        BurstLoad(name: "1 request, all at once", requests: 1, rate: 0),
+        BurstLoad(name: "10 requests, all at once", requests: 10, rate: 0),
+        BurstLoad(name: "10 requests, steady", requests: 10, rate: STEADY_RATE),
+    ]
+}
+
+/// The order of one round: each starts with another server, and every second one runs backwards.
+fn burst_turn(axum: bool, round: u64) -> List[Contender] {
+    let mut all: List[Contender] = [Contender(server: Hirsel, root_gib: WIDE_GIB)]
+    for s in servers(Tests, Plain, axum) {
+        list.push(mut all, Contender(server: s, root_gib: 1))
+    }
+    let n = list.len(all)
+    let mut order: List[Contender] = list.new()
+    for i in 0 .. n {
+        let place = if round % 2 == 0 {
+            n - 1 - i
+        } else {
+            i
+        }
+        list.push(mut order, clone(all[(place + round) % n]))
+    }
+    take order
+}
+
+/// Builds Hirsel's server from a copy whose manifest has a wider memory limit.
+fn build_wide(h: Host) -> Result[(), String] waits {
+    let stage = "target/server-\(WIDE_GIB)g-source"
+    step(h, "rm", ["-rf", clone(stage)], "", 60)?
+    step(h, "cp", ["-r", "server", clone(stage)], "", 60)?
+    let at = "\(stage)/hirsel.hdata"
+    let mut manifest = string.new()
+    std.file.read_string(h.root, mut manifest, at) ?=> |_| "cannot read \(at)"
+    let old = "root_limit: Some(1073741824)"
+    if !std.string.contains(manifest, old) {
+        return Error("server/hirsel.hdata has no \(old)")
+    }
+    let mut wide = string.new()
+    std.string.push_replaced(mut wide, manifest, old, "root_limit: Some(\(WIDE_GIB * 1073741824))")
+    std.file.write(h.root, at, string.as_bytes(wide)) ?=> |_| "cannot write \(at)"
+    step(h, "hirsel", ["build", "--release", stage, "-o", "target/server-\(WIDE_GIB)g"], "", 600)?
+    Ok(())
+}
+
+/// How Hirsel's server waits for its sockets, from the files it has open.
+fn reactor(h: Host) -> Result[String, String] waits {
+    let name = container(h, Hirsel, Plain)?
+    let files = step(h, "docker", ["exec", name, "ls", "-l", "/proc/1/fd"], "", 60)?
+    if std.string.contains(files, "io_uring") {
+        Ok("io_uring")
+    } else if std.string.contains(files, "eventpoll") {
+        Ok("epoll")
+    } else {
+        Error("the server has neither epoll nor io_uring open")
+    }
+}
+
+/// Column `n` of a line whose columns have any number of spaces between them.
+fn spaced_column(line: String, n: u64) -> String {
+    let mut rest = clone(line)
+    for _ in 0 .. n {
+        rest = match std.string.split_once(std.string.trim_ascii(rest), " ") {
+            Some((_, after)) => string.from(after),
+            None => string.new(),
+        }
+    }
+    piece(string.from(std.string.trim_ascii(rest)), " ", 0)
+}
+
+/// Refuses a generator that may not open this many sockets.
+fn enough_files(h: Host, sockets: u64) -> Result[(), String] waits {
+    let text = step(h, "cat", ["/proc/\(own_pid(h)?)/limits"], "", 10)?
+    let most = spaced_column(after(text, "Max open files"), 0)
+    if most == "unlimited" {
+        return Ok(())
+    }
+    let n: u64 = int.parse(most) ?=> |_| "/proc gave no limit on open files"
+    if n < sockets + 1000 {
+        return Error("\(n) open files are too few for \(sockets) sockets: raise `ulimit -n`")
+    }
+    Ok(())
+}
+
+/// The length of the queue for new connections, as the kernel cut it.
+fn listen_queue(h: Host, port: u16) -> Result[u64, String] waits {
+    let shown = step(h, "ss", ["-Hltn", "sport = :\(port)"], "", 10)?
+    let n: u64 = int.parse(spaced_column(shown, 2)) ?=> |_| "ss gave no queue for port \(port)"
+    Ok(n)
+}
+
+fn used_per_mille(r: BurstReport) -> u64 {
+    (r.generator_cpu_ms + r.generator_wait_ms) * 1000 / order.max(r.generator_cpus * r.span_ms, 1)
+}
+
+fn burst_verdict(r: BurstReport, server_stolen: u64, generator_stolen: u64) -> String {
+    if let Some(why) = incomplete(r) {
+        return "rejected: \(why)"
+    }
+    if order.max(server_stolen, generator_stolen) > STOLEN_PER_MILLE {
+        return "rejected: the hypervisor took more than \(STOLEN_PER_MILLE / 10)% of the server's or the generator's time"
+    }
+    if used_per_mille(r) > 800 {
+        return "rejected: the generator needed more than 80% of its CPUs"
+    }
+    "counted"
+}
+
+fn contender_name(c: Contender) -> String {
+    if c.server == Hirsel {
+        "hirsel with \(c.root_gib) GiB"
+    } else {
+        server_name(c.server)
+    }
+}
+
+/// One run against a new server.
+fn burst_run(
+    h: Host,
+    net: Net,
+    p: Pins,
+    at: Placed,
+    sockets: u64,
+    c: Contender,
+    l: BurstLoad,
+    round: u64,
+) -> Result[BurstRun, String] waits {
+    let limits = open_limits(sockets, c.root_gib)
+    let pid = start_server(h, net, p, Tests, c.server, Plain, at.port, at.server_cpu, limits)?
+    let port = port_of(c.server, at.port)
+    let reactor = if c.server == Hirsel {
+        Some(reactor(h)?)
+    } else {
+        None
+    }
+    let queue = listen_queue(h, port)?
+    let machine_load = load_average(h)?
+    let before = cpu_times(h, at)?
+    let b = Burst(
+        port: port,
+        sockets: sockets,
+        requests: l.requests,
+        rate: l.rate,
+        patience_ms: PATIENCE_MS,
+        idle_ms: BURST_IDLE_MS,
+        units: at.units,
+    )
+    let report = burst(h, net, b, Some(pid))?
+    let after = cpu_times(h, at)?
+    stop_server(h, c.server, Plain)?
+    let server_stolen = share_stolen(before.server, after.server)
+    let generator_stolen = share_stolen(before.generator, after.generator)
+    Ok(BurstRun(
+        server: server_name(c.server),
+        root_gib: if c.server == Hirsel {
+            Some(c.root_gib)
+        } else {
+            None
+        },
+        load: clone(l.name),
+        round: round,
+        verdict: burst_verdict(report, server_stolen, generator_stolen),
+        load_before: machine_load,
+        reactor: reactor,
+        listen_queue: queue,
+        server_stolen_per_mille: server_stolen,
+        generator_stolen_per_mille: generator_stolen,
+        generator_used_per_mille: used_per_mille(report),
+        report: report,
+    ))
+}
+
+fn write_bursts(
+    h: Host,
+    p: Pins,
+    at: Placed,
+    sockets: u64,
+    runs: List[BurstRun],
+    since: Since,
+) -> Result[(), String] waits {
+    let receipt = BurstReceipt(
+        kind: "loopback, one server CPU, many open sockets",
+        pins: clone(p),
+        machine: machine(h, at, since)?,
+        server_cpus: "\(at.server_cpu)",
+        generator_cpus: clone(at.generator),
+        hirsel_limits: at.limits,
+        rounds: at.rounds,
+        sockets: sockets,
+        patience_ms: PATIENCE_MS,
+        versions: versions(h, ["go", "h2o"], at.axum)?,
+        runs: clone(runs),
+    )
+    let format: std.json.Format[
+        BurstReceipt,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "the receipt has no format"
+    let mut text = string.new()
+    std.json.push_typed(mut text, format, receipt) ?=> |_| "cannot write the receipt"
+    string.push(mut text, "\n")
+    std.file.write(h.root, "target/burst.json", string.as_bytes(text))
+        ?=> |_| "cannot write target/burst.json"
+    Ok(())
+}
+
+fn burst_all(h: Host, net: Net, p: Pins, at: Placed, sockets: u64) -> Result[(), String] waits {
+    build_wide(h)?
+    let since = since_now(h, at)?
+    let mut runs: List[BurstRun] = list.new()
+    for round in 1 .. at.rounds + 1 {
+        for l in burst_loads() {
+            for c in burst_turn(at.axum, round) {
+                let mut left = BURST_TRIES
+                while left > 0 {
+                    let run = burst_run(h, net, p, at, sockets, c, l, round)?
+                    let r = run.report.answers
+                    say(
+                        h, "round \(round) \(contender_name(c)), \(l.name): \(r.correct) correct, \(r.refused) refused, \(r.closed) closed, \(r.gave_up) given up, \(r.wrong) wrong, \(r.unsent) unsent; \(run.verdict)",
+                    )?
+                    let counts = run.verdict == "counted"
+                    list.push(mut runs, take run)
+                    if counts {
+                        break
+                    }
+                    left -= 1
+                }
+            }
+        }
+        write_bursts(h, p, at, sockets, runs, since)?
+    }
+    say(h, "wrote target/burst.json")
+}
+
+pub fn compare_bursts(h: Host, net: Net, setup: Setup, sockets: u64) -> Result[(), String] waits {
+    enough_files(h, sockets)?
+    let (take held, p, at) = place(h, net, setup)?
+    let found = burst_all(h, net, p, at, sockets)
+    stop_all(h)?
+    drop(take held)
+    take found
+}
