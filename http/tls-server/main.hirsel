@@ -261,6 +261,7 @@ fn serve_h2(
 
 // HTTP/3
 
+/// A request whose body is still arriving.
 type Pending {
     c: quic.ConnectionHandle,
     id: quic.StreamId,
@@ -298,6 +299,30 @@ fn enable_tickets(mut s: Endpoint, mut q: quic.Endpoint) {
     )
 }
 
+fn reply(
+    s: Site,
+    mut h: h3.Connection,
+    mut q: quic.Endpoint,
+    id: quic.StreamId,
+    path: Bytes,
+) -> Result[(), h3.Error] {
+    let Answer(status, kind: take kind, variant: take variant, body: take body) = answer(s, path)
+    let mut fields: List[
+        h3.qpack.Field,
+    ] = [
+        field(b"server", b"Hirsel"),
+        field(b"date", date(s.clock)),
+        field(b"content-type", kind),
+        field(b"content-length", string.as_bytes("\(list.len(body))")),
+    ]
+    if let Some(value) = variant {
+        list.push(mut fields, field(b"x-variant", value))
+    }
+    h3.respond(mut h, mut q, id, status, fields, false)?
+    h3.send_data(mut h, mut q, id, quic.payload_whole(shared.new(take body)), true)?
+    h3.release(mut h, mut q, id)
+}
+
 fn handle(
     mut s: Endpoint,
     c: quic.ConnectionHandle,
@@ -309,42 +334,24 @@ fn handle(
         enable_tickets(mut s, mut q)
     }
     match event {
-        Requested(id, request) => {
-            let path = match view request.path {
-                Some(p) => clone(p),
-                None => list.new(),
+        Requested(id, request, end) => {
+            let Some(path) = view request.path else {
+                return Error(Message)
             }
-            list.push(mut s.pending, Pending(c: c, id: id, path: take path))
+            if end {
+                reply(s.site, mut h, mut q, id, path)?
+            } else {
+                list.push(mut s.pending, Pending(c: c, id: id, path: clone(path)))
+            }
         },
         Finished(id) => {
-            let mut path: Bytes = list.new()
             for i in 0 .. list.len(s.pending) {
                 if s.pending[i].c == c && s.pending[i].id == id {
-                    let Pending(path: take asked, ..) = list.swap_remove(mut s.pending, i)
-                    path = take asked
+                    let asked = list.swap_remove(mut s.pending, i)
+                    reply(s.site, mut h, mut q, id, asked.path)?
                     break
                 }
             }
-            let Answer(
-                status,
-                kind: take kind,
-                variant: take variant,
-                body: take body,
-            ) = answer(s.site, path)
-            let mut fields: List[
-                h3.qpack.Field,
-            ] = [
-                field(b"server", b"Hirsel"),
-                field(b"date", date(s.site.clock)),
-                field(b"content-type", kind),
-                field(b"content-length", string.as_bytes("\(list.len(body))")),
-            ]
-            if let Some(value) = variant {
-                list.push(mut fields, field(b"x-variant", value))
-            }
-            h3.respond(mut h, mut q, id, status, fields, false)?
-            h3.send_data(mut h, mut q, id, quic.payload_whole(shared.new(take body)), true)?
-            h3.release(mut h, mut q, id)?
         },
         Cancelled(id, _) => {
             for i in 0 .. list.len(s.pending) {

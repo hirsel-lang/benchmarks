@@ -164,6 +164,4 @@ Not measured yet.
 - More than one server CPU, more than 256 connections, and a real network between two machines
 - Uploads and larger bodies
 - Resumed connections to Hirsel over HTTP/1.1 and HTTP/2: its servers give no sessions there
-- Resumed connections over HTTP/3: the pinned `h3` client gets no session from H2O, so there is nothing
-  to compare. The fix is in `quic` 1.9.44, which `h3` does not use yet
 - TechEmpower's database tests

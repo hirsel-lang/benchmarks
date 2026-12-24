@@ -102,11 +102,8 @@ Every connection has to be exactly this, or the run does not count:
 Over TCP the generator offers nothing else, so a server that wants something else fails the handshake.
 Over QUIC it compares what the handshake agreed on.
 
-A server that gives the generator no session has no `resumed` result. Those are Hirsel over HTTP/1.1
-and HTTP/2, which has no session tickets there, and H2O over HTTP/3. That one is the generator's
-fault: Hirsel's `quic` client does not say in a first handshake that it could resume, and H2O then
-rightly gives it no session. The fix is in `quic` 1.9.44, which the pinned `h3` does not use yet. Until
-then resumed HTTP/3 connections are checked but not measured.
+A server that gives the generator no session has no `resumed` result. That is Hirsel over HTTP/1.1
+and HTTP/2, which has no session tickets there.
 
 [h2load](https://nghttp2.org/documentation/h2load.1.html), built from pinned sources on OpenSSL,
 repeats the loads at the common rate, except the resumed ones. It has to report the same protocol, TLS

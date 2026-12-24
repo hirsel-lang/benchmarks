@@ -60,11 +60,9 @@ pub fn matched_limits() -> Limits {
 }
 
 /// Whether the server gives this generator sessions that a later connection can resume. Hirsel's
-/// HTTP/1.1 and HTTP/2 servers give none. H2O's HTTP/3 server gives them only to a client whose hello
-/// offers PSK modes, which Hirsel's QUIC client leaves out until it has a session. The check fails
-/// when this is no longer so.
+/// HTTP/1.1 and HTTP/2 servers give none. The check fails when this is no longer so.
 pub fn resumes(s: Server, p: Protocol) -> bool {
-    (s == Hirsel) == (p == Http3)
+    p == Http3 || s != Hirsel
 }
 
 fn container(s: Server, p: Protocol) -> String {
