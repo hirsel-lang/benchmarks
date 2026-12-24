@@ -229,6 +229,7 @@ fn config(l: limits.Limits) -> std.http.Config {
     c.conns_max = l.connections
     c.ip_sockets_max = l.address_connections
     c.idle_ms = l.idle_ms
+    c.refuse_max = l.refusals
     c.head_max = 4096
     c.pipeline_max = 4096
     c.body_inline = 4096

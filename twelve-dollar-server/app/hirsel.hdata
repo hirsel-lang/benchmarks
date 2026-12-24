@@ -38,7 +38,7 @@ pkg_v1.Package(
         grants: Some([
             Clock,
             Dir("."),
-            Env(["SQLITE_PATH", "HOST", "PORT", "JWT_SECRET", "MAX_CONNECTIONS", "MAX_CONNECTIONS_PER_ADDRESS", "IDLE_TIMEOUT_MS", "LISTEN_BACKLOG", "DATABASE_QUEUE", "DATABASE_BATCH"]),
+            Env(["SQLITE_PATH", "HOST", "PORT", "JWT_SECRET", "MAX_CONNECTIONS", "MAX_CONNECTIONS_PER_ADDRESS", "IDLE_TIMEOUT_MS", "MAX_REFUSALS", "LISTEN_BACKLOG", "DATABASE_QUEUE", "DATABASE_BATCH"]),
             Foreign("hirsel.ai/sqlite@1/sqlite/Sqlite"),
             Net(Listen(cidr: "0.0.0.0/0", first_port: 1, last_port: 65535)),
             Stderr,

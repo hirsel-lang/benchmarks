@@ -3,6 +3,7 @@ pub type Limits {
     connections: u64,
     address_connections: u64,
     idle_ms: u64,
+    refusals: u64,
     backlog: u16,
     queue: u64,
     batch: u64
@@ -22,6 +23,10 @@ const MOST: u64 = 100000
 const CONNECTIONS: Setting = Setting(name: "MAX_CONNECTIONS", fallback: 4000, max: MOST)
 
 const IDLE: Setting = Setting(name: "IDLE_TIMEOUT_MS", fallback: 250, max: 86400000)
+
+/// Connections told at once that the server is full. Each one is a task for the server's whole life.
+/// Further ones are closed without a reply.
+const REFUSALS: Setting = Setting(name: "MAX_REFUSALS", fallback: 16, max: MOST)
 
 /// Linux lowers a larger backlog to net.core.somaxconn.
 const BACKLOG: Setting = Setting(name: "LISTEN_BACKLOG", fallback: 4096, max: 65535)
@@ -58,6 +63,7 @@ pub fn largest() -> Limits {
         connections: CONNECTIONS.max,
         address_connections: CONNECTIONS.max,
         idle_ms: IDLE.max,
+        refusals: REFUSALS.max,
         backlog: int.truncate(BACKLOG.max),
         queue: QUEUE.max,
         batch: BATCH.max,
@@ -73,6 +79,7 @@ pub fn from_env(e: Env) -> Result[Limits, String] {
         Setting(name: "MAX_CONNECTIONS_PER_ADDRESS", fallback: connections, max: CONNECTIONS.max),
     )?
     let idle_ms = read(e, IDLE)?
+    let refusals = read(e, REFUSALS)?
     let backlog = read(e, BACKLOG)?
     let queue = read(e, QUEUE)?
     let batch = read(e, BATCH)?
@@ -80,6 +87,7 @@ pub fn from_env(e: Env) -> Result[Limits, String] {
         connections,
         address_connections: address,
         idle_ms,
+        refusals,
         backlog: int.truncate(backlog),
         queue,
         batch,

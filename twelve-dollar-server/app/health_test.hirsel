@@ -136,6 +136,7 @@ fn roomy(connections: u64) -> limits.Limits noalloc {
         connections,
         address_connections: connections,
         idle_ms: 60000,
+        refusals: 16,
         backlog: 4096,
         queue: 1,
         batch: 4,
