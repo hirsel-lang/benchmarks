@@ -1,4 +1,4 @@
-// Which CPUs a process may use, as the kernel says.
+// Which CPUs a process may use, and how many local ports, as the kernel says.
 
 /// The CPUs of a process, in the kernel's form, such as "2-7,10".
 pub fn cpus_of(h: Host, pid: u64) -> Result[String, String] waits {
@@ -40,6 +40,22 @@ pub fn separate_cores(h: Host, server_cpu: u64, generator: String) -> Result[(),
                 )
             }
         }
+    }
+    Ok(())
+}
+
+/// Refuses a machine whose local ports run out before the servers do. Linux uses the port of a closed
+/// loopback connection again only after 1 to 2 s, so half of the ports is the most new connections
+/// per second.
+pub fn enough_ports(h: Host) -> Result[(), String] waits {
+    let range = step(h, "cat", ["/proc/sys/net/ipv4/ip_local_port_range"], "", 10)?
+    let line = string.from(std.string.trim_ascii(range))
+    let first: u64 = int.parse(piece(line, "\t", 0)) ?=> |_| "/proc gave no local ports"
+    let last: u64 = int.parse(piece(line, "\t", 1)) ?=> |_| "/proc gave no local ports"
+    if last < first + 60000 {
+        return Error(
+            "local ports \(first) to \(last) are too few for new connections: see \"Measure it\" in README.md",
+        )
     }
     Ok(())
 }

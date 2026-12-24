@@ -643,7 +643,12 @@ fn search_all(
                     )?
                     let first = guess(log, s, r)
                     let found = highest(h, net, mut log, at, s, r, round, first, pid)?
-                    say(h, "round \(round) \(server_name(s)) \(row_name(r)): \(found) requests/s")?
+                    let what = if log.highest[list.len(log.highest) - 1].decided {
+                        "\(found) requests/s"
+                    } else {
+                        "undecided"
+                    }
+                    say(h, "round \(round) \(server_name(s)) \(row_name(r)): \(what)")?
                     list.push(
                         mut log.memory,
                         Memory(
@@ -870,6 +875,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
 pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
     let generator = cpus_of(h, own_pid(h)?)?
     separate_cores(h, setup.server_cpu, generator)?
+    enough_ports(h)?
     let p = pins(h)?
     prepare(h, p, setup.axum)?
     // A server that an interrupted run left behind would answer in place of the new one.

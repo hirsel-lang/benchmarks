@@ -46,6 +46,17 @@ Hirsel crashes when `mdns4_minimal` comes before `dns` under `hosts`.
 
 ## Measure it
 
+New connections use up local ports, and with the usual range the generator runs out of them at about
+14,000 connections per second, before the servers do. So widen the range first, and keep the servers'
+own ports out of it. The program refuses to measure otherwise. Both settings last until the next start
+of the machine:
+
+```sh
+sudo sysctl -w net.ipv4.ip_local_reserved_ports=8000,28000-29999 net.ipv4.ip_local_port_range="1024 65535"
+```
+
+Then:
+
 ```sh
 taskset -c 2-7 target/http-bench measure --server-cpu 0
 ```
