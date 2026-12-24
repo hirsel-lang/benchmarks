@@ -288,10 +288,10 @@ fn highest(
             break
         }
     }
-    for _ in 0u64 .. 12 {
-        if low == 0 {
-            break
-        }
+    // A rate that lasted 1 s may be far above what lasts 5 s: small steps first, then larger ones, and
+    // 0 only when even the least rate fails.
+    let mut steps = 0u64
+    while low >= r.least {
         let held = settled(
             h,
             net,
@@ -328,7 +328,13 @@ fn highest(
             break
         }
         decided = true
-        low = low * 97 / 100
+        steps += 1
+        let keep: u64 = if steps < 8 {
+            97
+        } else {
+            85
+        }
+        low = low * keep / 100
     }
     list.push(
         mut log.highest,

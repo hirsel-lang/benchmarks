@@ -142,10 +142,12 @@ answered correctly within 100 ms, and no wrong reply.
 
 For each server and test, the search raises the rate by a quarter until a 1 s run misses the
 objective, then halves the gap until it is at most 3%. The highest rate that passed then has to pass
-for 5 s. If it does not, the rate drops by 3% and tries again. The reported number is the goodput of
-that 5 s run. Within a workload the servers follow each other directly, so a slow spell of the machine
-meets them all. Each search starts a new server process, and each round starts with another server.
-Peak memory is that of the process after one search, overload included.
+for 5 s. If it does not, the rate drops by 3% and tries again, and from the eighth time on by 15%.
+The result is 0 only when even the least rate fails: 1,000 requests/s, or 50 new connections/s. The
+reported number is the goodput of that 5 s run. Within a workload the servers follow each other
+directly, so a slow spell of the machine meets them all. Each search starts a new server process,
+and each round starts with another server. Peak memory is that of the process after one search,
+overload included.
 
 The search starts at the last rate that passed. A first round, round 0, warms up the machine and finds
 that first rate. The receipt has it, but no result uses it.
