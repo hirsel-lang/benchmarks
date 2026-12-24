@@ -81,7 +81,7 @@ common rate, and that part of the measurement is left out.
 
 ## Checks
 
-`make check` runs TechEmpower's own validators, unchanged, and small exact loads against all three
+`http-bench check` runs TechEmpower's own validators, unchanged, and small exact loads against all three
 servers. It then shows that the checks refuse a wrong byte, a short body, a wrong header, an HTTP/1.0
 reply, an old date, a dropped reply, a 503 and an overloaded generator. It has no limit on speed.
 

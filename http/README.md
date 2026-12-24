@@ -11,13 +11,21 @@ generator is ours: it sends on a schedule and gives every request exactly one ou
 
 ## Check it
 
-You need x86-64 Linux with AVX2, Docker with buildx, `curl`, `git`, `jq`, `make` and Python 3.
+You need x86-64 Linux with AVX2, Docker with buildx, `curl`, `git`, Python 3, and the Hirsel release
+in [pins.json](pins.json) as `hirsel` on your `PATH`. [Get it](#get-the-pinned-hirsel) if you have
+another one or none. From this directory:
 
 ```sh
-make check
+hirsel build --release tool --grant Exec=host -o target/http-bench
+target/http-bench check
 ```
 
-This fetches everything in [pins.json](pins.json), builds the servers, and checks:
+`Exec=host` lets the program run any command as you. It needs that for Docker, `git`, `curl`,
+Python, `taskset`, `perf` and `hirsel` itself.
+
+The program refuses to start its work with another Hirsel than the pinned one, or if it was not built
+by the pinned one from the sources here. Then it fetches everything else in pins.json, builds the
+servers, and checks:
 
 - each server with TechEmpower's own validators
 - 4,000 replies per server and test, every byte of each
@@ -29,12 +37,26 @@ The first run takes several minutes, most of it building H2O.
 ## Measure it
 
 ```sh
-make measure SERVER_CPU=0 LOAD_CPUS=2-7
+taskset -c 2-7 target/http-bench measure --server-cpu 0
 ```
 
-Give the generator CPUs on other physical cores than the server's, and leave the server's sibling
-CPU idle. It writes `target/measurements.json`. `perf` is needed for instruction counts.
-[METHOD.md](METHOD.md) explains each number, and when a run is rejected.
+`taskset` sets the generator's CPUs. The program refuses CPUs on the server's physical core; keep
+other work off that core too. It runs 5 rounds, or as many as `--rounds` says, and writes
+`target/measurements.json` with the CPUs both sides really had. `perf` is needed for instruction
+counts. [METHOD.md](METHOD.md) explains each number, and when a run is rejected.
+
+## Get the pinned Hirsel
+
+Only if `hirsel version` does not show the commit in pins.json. This also needs `jq`, and changes
+`PATH` for this shell only:
+
+```sh
+mkdir -p target/hirsel
+curl -fsSL "$(jq -r .hirsel.url pins.json)" -o target/hirsel.tar.gz
+echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c &&
+  tar -xzf target/hirsel.tar.gz -C target/hirsel
+export PATH="$PWD/target/hirsel:$PATH"
+```
 
 ## Local results
 

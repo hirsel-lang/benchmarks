@@ -13,8 +13,16 @@ const COMMON_MS: u64 = 10000
 pub type Setup {
     port: u16,
     server_cpu: u64,
-    units: u64,
     rounds: u64
+}
+
+/// The CPUs the kernel lets the generator use. Each runs one unit of it.
+type Placed {
+    server_cpu: u64,
+    port: u16,
+    rounds: u64,
+    units: u64,
+    generator: String
 }
 
 /// One run of the generator. `verdict` is "pass", "fail: why" or "rejected: why".
@@ -64,8 +72,8 @@ type Machine: codec {
 
 type Settings: codec {
     connections: u64,
-    server_cpu: u64,
-    generator_cpus: u64,
+    server_cpus: String,
+    generator_cpus: String,
     rounds: u64,
     p99_limit_ns: u64,
     on_time_ms: u64,
@@ -90,7 +98,7 @@ type Log {
     memory: List[Memory]
 }
 
-fn spec(at: Setup, test: Test, rate: u64, warm_ms: u64, measure_ms: u64) -> Spec {
+fn spec(at: Placed, test: Test, rate: u64, warm_ms: u64, measure_ms: u64) -> Spec {
     Spec(
         port: at.port,
         test: test,
@@ -147,7 +155,7 @@ fn highest(
     h: Host,
     net: Net,
     mut log: Log,
-    at: Setup,
+    at: Placed,
     s: Server,
     test: Test,
     round: u64,
@@ -283,7 +291,7 @@ fn common(
     h: Host,
     net: Net,
     mut log: Log,
-    at: Setup,
+    at: Placed,
     s: Server,
     test: Test,
     round: u64,
@@ -367,14 +375,7 @@ fn brief(text: String) -> String {
     }
 }
 
-fn wrk2(
-    h: Host,
-    at: Setup,
-    s: Server,
-    test: Test,
-    rate: u64,
-    cpus: String,
-) -> Result[CrossCheck, String] waits {
+fn wrk2(h: Host, at: Placed, s: Server, test: Test, rate: u64) -> Result[CrossCheck, String] waits {
     let here = step(h, "pwd", [], "", 10)?
     let scripts = "\(std.string.trim_ascii(here))/\(TFB)/toolset/wrk:/scripts:ro"
     let text = step(
@@ -386,7 +387,7 @@ fn wrk2(
             "--network",
             "host",
             "--cpuset-cpus",
-            clone(cpus),
+            clone(at.generator),
             "--volume",
             scripts,
             "http-bench-wrk2", "-t\(at.units)", "-c\(CONNECTIONS)",
@@ -414,7 +415,7 @@ fn half_of_slowest(log: Log, test: Test) -> u64 {
     option.unwrap_or(least, 0) / 2 / 1000 * 1000
 }
 
-fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[(), String] waits {
+fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] waits {
     let load_before = load_average(h)?
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
     for round in 0 .. at.rounds {
@@ -460,8 +461,8 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
             break
         }
         let _ = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
-        list.push(mut checks, wrk2(h, at, s, Plaintext, plain, cpus)?)
-        list.push(mut checks, wrk2(h, at, s, Json, json, cpus)?)
+        list.push(mut checks, wrk2(h, at, s, Plaintext, plain)?)
+        list.push(mut checks, wrk2(h, at, s, Json, json)?)
         stop_server(h, s)?
     }
     for test in [Plaintext, Json] {
@@ -491,8 +492,8 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
         ),
         settings: Settings(
             connections: CONNECTIONS,
-            server_cpu: at.server_cpu,
-            generator_cpus: at.units,
+            server_cpus: "\(at.server_cpu)",
+            generator_cpus: clone(at.generator),
             rounds: at.rounds,
             p99_limit_ns: P99_NS,
             on_time_ms: ON_TIME_MS,
@@ -519,10 +520,19 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[()
     say(h, "wrote target/measurements.json")
 }
 
-pub fn measure(h: Host, net: Net, at: Setup, cpus: String) -> Result[(), String] waits {
+pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
+    let generator = cpus_of(h, own_pid(h)?)?
+    separate_cores(h, setup.server_cpu, generator)?
+    let at = Placed(
+        server_cpu: setup.server_cpu,
+        port: setup.port,
+        rounds: setup.rounds,
+        units: list.len(cpu_numbers(generator)?),
+        generator: generator,
+    )
     let p = pins(h)?
     prepare(h, p)?
-    let found = measure_all(h, net, p, at, cpus)
+    let found = measure_all(h, net, p, at)
     for s in every_server() {
         stop_server(h, s)?
     }

@@ -20,8 +20,19 @@ jobs:
   check:
     runs-on: ubuntu-24.04
     timeout-minutes: 25
+    defaults:
+      run:
+        working-directory: http
     steps:
       - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
         with:
           persist-credentials: false
-      - run: make -C http check
+      - name: Get the pinned Hirsel
+        run: |
+          mkdir -p target/hirsel
+          curl -fsSL --retry 3 "$(jq -r .hirsel.url pins.json)" -o target/hirsel.tar.gz
+          echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c
+          tar -xzf target/hirsel.tar.gz -C target/hirsel
+          echo "$PWD/target/hirsel" >> "$GITHUB_PATH"
+      - run: hirsel build --release tool --grant Exec=host -o target/http-bench
+      - run: target/http-bench check

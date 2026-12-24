@@ -96,6 +96,10 @@ pub fn start_server(
     }
     let shown = step(h, "docker", ["inspect", "--format", "{{.State.Pid}}", container(s)], "", 60)?
     let pid: u64 = int.parse(std.string.trim_ascii(shown)) ?=> |_| "docker gave no process id"
+    let used = cpus_of(h, pid)?
+    if used != "\(cpu)" {
+        return Error("\(server_name(s)) may use CPUs \(used), not only \(cpu)")
+    }
     Ok(pid)
 }
 

@@ -128,7 +128,7 @@ fn overload(take j: Job, cpu: u64) -> Result[(), String] waits {
         "taskset",
         [
             "-c", "\(cpu)",
-            "target/http-bench",
+            own_path(j.host)?,
             "load", "\(j.port)",
             "json",
             "256",

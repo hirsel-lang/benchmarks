@@ -8,6 +8,7 @@ pkg_v1.Package(
         ("load.hirsel", "main"),
         ("fault.hirsel", "main"),
         ("command.hirsel", "main"),
+        ("cpus.hirsel", "main"),
         ("pins.hirsel", "main"),
         ("servers.hirsel", "main"),
         ("judge.hirsel", "main"),

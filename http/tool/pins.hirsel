@@ -5,6 +5,7 @@ pub const TFB: String = "target/frameworkbenchmarks"
 pub type CompilerPin: codec + send {
     release: String,
     commit: String,
+    compiler: String,
     url: String,
     sha256: String
 }
@@ -149,8 +150,31 @@ fn build_image(
     Ok(())
 }
 
+/// Refuses another `hirsel` than the pinned one, and a benchmark that it did not build from the
+/// sources here.
+fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] waits {
+    let shown = step(h, "hirsel", ["version"], "", 60)?
+    for (label, wanted) in [("commit", clone(pin.commit)), ("compiler", clone(pin.compiler))] {
+        if !std.string.contains(shown, "\n\(label) \(wanted)\n") {
+            return Error(
+                "`hirsel` is not the pinned \(pin.release), whose \(label) is \(wanted). It says:\n\(shown)",
+            )
+        }
+    }
+    let again = "target/http-bench.again"
+    let args: List[
+        String,
+    ] = ["build", "--release", "tool", "--grant", "Exec=host", "-o", clone(again)]
+    step(h, "hirsel", args, "", 600)?
+    if !succeeded(run(h, "cmp", ["--silent", again, own_path(h)?], "", 60)?) {
+        return Error("this program is not what the pinned Hirsel builds from tool/: build it again")
+    }
+    Ok(())
+}
+
 /// Leaves the framework sources, the validators, three server images and wrk2 ready to run.
 pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
+    same_hirsel(h, p.hirsel)?
     fetch_wheels(h, p)?
     fetch_frameworks(h, p.frameworkbenchmarks)?
     build_image(
@@ -181,13 +205,7 @@ pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
             "--build-arg", "WRK2_COMMIT=\(p.wrk2.commit)",
         ],
     )?
-    step(
-        h,
-        "target/hirsel/hirsel",
-        ["build", "--release", "server", "-o", "target/server"],
-        "",
-        600,
-    )?
+    step(h, "hirsel", ["build", "--release", "server", "-o", "target/server"], "", 600)?
     step(h, "docker", ["pull", "-q", pinned(p, "ubuntu:26.04")?], "", 600)?
     Ok(())
 }

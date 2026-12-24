@@ -2,6 +2,7 @@
   "hirsel": {
     "release": "bootstrap-4fc037ac",
     "commit": "4fc037ac2d4b2cfd4364f3c163a14176047f07fa",
+    "compiler": "5c938ff22fe856e5effc6cc139112e17ede42b0a00dd638ac92c57a5f58afc12",
     "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-4fc037ac/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
     "sha256": "f322eee87edaff6a3b755334ac0e4b366bb0663721168bd46ad524aa42fd65ee"
   },

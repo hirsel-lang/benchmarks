@@ -448,8 +448,13 @@ fn own_time(h: Host, me: u64) -> Result[(u64, u64), String] waits {
 }
 
 /// This process's id, which is the parent of the program that reads it.
-fn own_pid(h: Host) -> Result[u64, String] waits {
+pub fn own_pid(h: Host) -> Result[u64, String] waits {
     stat_field(step(h, "cat", ["/proc/self/stat"], "", 10)?, 1)
+}
+
+/// The path this program was started with.
+pub fn own_path(h: Host) -> Result[String, String] waits {
+    Ok(piece(step(h, "cat", ["/proc/\(own_pid(h)?)/cmdline"], "", 10)?, "\0", 0))
 }
 
 pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {

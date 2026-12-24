@@ -1,5 +1,35 @@
 const USAGE: String =
-    "usage: http-bench check PORT\n       http-bench measure PORT ROUNDS SERVER_CPU UNITS UNIT_CPUS\n       http-bench load PORT plaintext|json CONNECTIONS PIPELINE RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+    "usage: http-bench check [--port N]\n       http-bench measure --server-cpu N [--rounds N] [--port N]\n       http-bench load PORT plaintext|json CONNECTIONS PIPELINE RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+
+type Options {
+    port: u16,
+    server_cpu: Option[u64],
+    rounds: u64
+}
+
+fn options(argv: Args) -> Result[Options, String] {
+    let mut o = Options(port: 28480, server_cpu: None, rounds: 5)
+    let mut i = 1u64
+    while i < args.len(argv) {
+        match word(argv, i) {
+            "--port" => {
+                o.port = port(argv, i + 1)?
+            },
+            "--server-cpu" => {
+                o.server_cpu = Some(count(argv, i + 1)?)
+            },
+            "--rounds" => {
+                o.rounds = count(argv, i + 1)?
+            },
+            _ => return Error(clone(USAGE)),
+        }
+        i += 2
+    }
+    if o.rounds == 0 {
+        return Error("--rounds needs at least one round")
+    }
+    Ok(take o)
+}
 
 fn word(argv: Args, i: u64) -> String {
     match args.get(argv, i) {
@@ -52,15 +82,13 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
             let text = std.json.text(report) ?=> |_| "cannot write the report"
             say(h, "\(verdict(report))\n\(text)")
         },
-        "check" => check(h, net, port(argv, 1)?),
+        "check" => check(h, net, options(argv)?.port),
         "measure" => {
-            let at = Setup(
-                port: port(argv, 1)?,
-                rounds: count(argv, 2)?,
-                server_cpu: count(argv, 3)?,
-                units: count(argv, 4)?,
-            )
-            measure(h, net, at, word(argv, 5))
+            let o = options(argv)?
+            let Some(server_cpu) = o.server_cpu else {
+                return Error(clone(USAGE))
+            }
+            measure(h, net, Setup(port: o.port, server_cpu: server_cpu, rounds: o.rounds))
         },
         _ => Error(clone(USAGE)),
     }

@@ -1,0 +1,45 @@
+// Which CPUs a process may use, as the kernel says.
+
+/// The CPUs of a process, in the kernel's form, such as "2-7,10".
+pub fn cpus_of(h: Host, pid: u64) -> Result[String, String] waits {
+    let text = step(h, "cat", ["/proc/\(pid)/status"], "", 10)?
+    let Some((_, after)) = std.string.split_once(text, "Cpus_allowed_list:") else {
+        return Error("/proc gave no CPUs")
+    }
+    Ok(string.from(std.string.trim_ascii(piece(string.from(after), "\n", 0))))
+}
+
+/// The numbers in a list such as "2-7,10".
+pub fn cpu_numbers(text: String) -> Result[List[u64], String] {
+    let mut found: List[u64] = list.new()
+    let mut rest = "\(std.string.trim_ascii(text)),"
+    while let Some((part, after)) = std.string.split_once(rest, ",") {
+        let (first, last) = match std.string.split_once(part, "-") {
+            Some((a, b)) => (string.from(a), string.from(b)),
+            None => (string.from(part), string.from(part)),
+        }
+        let from: u64 = int.parse(first) ?=> |_| "not a list of CPUs: \(text)"
+        let to: u64 = int.parse(last) ?=> |_| "not a list of CPUs: \(text)"
+        for n in from .. to + 1 {
+            list.push(mut found, n)
+        }
+        rest = string.from(after)
+    }
+    Ok(take found)
+}
+
+/// Refuses a generator that may run on the server's physical core.
+pub fn separate_cores(h: Host, server_cpu: u64, generator: String) -> Result[(), String] waits {
+    let topology = "/sys/devices/system/cpu/cpu\(server_cpu)/topology/thread_siblings_list"
+    let core = cpu_numbers(step(h, "cat", [topology], "", 10)?)?
+    for n in cpu_numbers(generator)? {
+        for c in core {
+            if n == c {
+                return Error(
+                    "the generator may use CPU \(n), on the server's physical core: start it with taskset on other cores",
+                )
+            }
+        }
+    }
+    Ok(())
+}
