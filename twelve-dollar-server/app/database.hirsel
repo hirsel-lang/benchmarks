@@ -41,7 +41,7 @@ fn open_store(
     )?
     let ping = sqlite.prepare(mut db, "SELECT 1")?
     let feed = sqlite.prepare(
-        mut db, "SELECT json_object('posts',json_group_array(\(POST) ORDER BY p.created_at DESC,p.id DESC)) FROM (SELECT id,user_id,body,created_at FROM posts ORDER BY created_at DESC,id DESC LIMIT 20) p JOIN users u ON u.id=p.user_id",
+        mut db, "SELECT \(POST) FROM posts p JOIN users u ON u.id=p.user_id ORDER BY p.created_at DESC,p.id DESC LIMIT 20",
     )?
     let post = sqlite.prepare(
         mut db, "SELECT json_object('post',\(POST)) FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?1",
@@ -83,6 +83,22 @@ fn document(mut s: sqlite.Stmt, mut rows: sqlite.Rows) -> Result[Answer, sqlite.
     if let Some(text) = sqlite.row_bytes(rows, 0, 0) {
         list.append(mut body, text)
     }
+    Ok(Document(take body))
+}
+
+/// Each row is one post's JSON.
+fn feed(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
+    sqlite.collect(mut store.feed, mut store.rows, RESULT)?
+    let mut body = string.into_bytes(string.from("{\"posts\":["))
+    for i in 0 .. sqlite.row_count(store.rows) {
+        if i != 0 {
+            list.push(mut body, b',')
+        }
+        if let Some(text) = sqlite.row_bytes(store.rows, i, 0) {
+            list.append(mut body, text)
+        }
+    }
+    list.append(mut body, string.as_bytes("]}"))
     Ok(Document(take body))
 }
 
@@ -254,7 +270,7 @@ fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits 
         while let Some(take job) = take next {
             match job.work {
                 Ping => answer(job.reply, ping(mut store)),
-                Feed => answer(job.reply, document(mut store.feed, mut store.rows)),
+                Feed => answer(job.reply, feed(mut store)),
                 Post(id) => answer(job.reply, post(mut store, id)),
                 _ => list.push(mut writes, take job),
             }
