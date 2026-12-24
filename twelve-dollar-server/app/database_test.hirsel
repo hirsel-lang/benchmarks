@@ -13,10 +13,62 @@ fn open_with_failing_ping(
     let mut db = sqlite.open(f, dir, name)?
     sqlite.exec(
         mut db,
-        "CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT); CREATE TABLE posts(id INTEGER PRIMARY KEY, user_id INTEGER, body TEXT, created_at TEXT); CREATE TABLE likes(user_id INTEGER, post_id INTEGER, created_at TEXT, PRIMARY KEY(user_id, post_id))",
+        "CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT); CREATE TABLE posts(id INTEGER PRIMARY KEY, user_id INTEGER, body TEXT, created_at TEXT); CREATE TABLE likes(user_id INTEGER NOT NULL REFERENCES users(id), post_id INTEGER NOT NULL REFERENCES posts(id), created_at TEXT, PRIMARY KEY(user_id, post_id))",
     )?
     sqlite.close(take db)?
     let mut store = open_store(f, dir, name)?
     store.ping = sqlite.prepare(mut store.db, "SELECT abs(-9223372036854775807 - 1)")?
     Ok(take store)
+}
+
+@test
+fn mixed_write_batch(
+    f: Foreign[sqlite.Sqlite],
+    d: Dir,
+    clock: Clock,
+) -> Result[(), sqlite.SqliteError] waits {
+    let mut store = open_with_failing_ping(f, d, "writes.db")?
+    sqlite.exec(mut store.db, "insert into users values (1,'one')")?
+    let (to, replies): (Sender[Answer], Receiver[Answer]) = channel.new(5)
+    let jobs: List[
+        Job,
+    ] = [
+        Job(work: Like(1, 1), reply: channel.sender(to)),
+        Job(work: Create(1, "first"), reply: channel.sender(to)),
+        Job(work: Like(2, 1), reply: channel.sender(to)),
+        Job(work: Like(1, 1), reply: channel.sender(to)),
+        Job(work: Like(1, 1), reply: take to),
+    ]
+    commit(mut store, clock, take jobs)
+    match result.unwrap(channel.try_receive(replies)) {
+        Missing => {},
+        _ => fail("later creation changed an earlier like"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Created(1, when) if string.byte_len(when) > 0 => {},
+        _ => fail("missing post or timestamp"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Failed(message) if message == "FOREIGN KEY constraint failed" => {},
+        _ => fail("missing user was mistaken for a missing post"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Liked(false) => {},
+        _ => fail("first like failed"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Liked(true) => {},
+        _ => fail("duplicate like changed the post"),
+    }
+    let mut reader = sqlite.open(f, d, "writes.db")?
+    let mut check = sqlite.prepare(
+        mut reader,
+        "select count(*) from likes join posts on posts.id=likes.post_id where posts.body='first'",
+    )?
+    let mut rows = sqlite.rows()
+    sqlite.collect(mut check, mut rows, 16)?
+    if sqlite.row_i64(rows, 0, 0) != Some(1) {
+        fail("writes not visible on a second connection")
+    }
+    Ok(())
 }

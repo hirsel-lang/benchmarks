@@ -21,11 +21,7 @@ type Store: send {
     ping: sqlite.Stmt,
     feed: sqlite.Stmt,
     post: sqlite.Stmt,
-    exists: sqlite.Stmt,
-    create: sqlite.Stmt,
-    like: sqlite.Stmt,
-    begin: sqlite.Stmt,
-    commit: sqlite.Stmt,
+    writes: sqlite.Batch,
     rows: sqlite.Rows
 }
 
@@ -46,27 +42,19 @@ fn open_store(
     let post = sqlite.prepare(
         mut db, "SELECT json_object('post',\(POST)) FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?1",
     )?
-    let exists = sqlite.prepare(mut db, "SELECT 1 FROM posts WHERE id=?1")?
-    let create = sqlite.prepare(
+    let writes = sqlite.prepare_batch(
         mut db,
-        "INSERT INTO posts (user_id,body,created_at) VALUES (?1,?2,?3) RETURNING id",
+        [
+            "INSERT INTO posts (user_id,body,created_at) VALUES (?1,?2,?3) RETURNING id",
+            "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,(SELECT id FROM posts WHERE id=?2),?3) ON CONFLICT (user_id,post_id) DO NOTHING RETURNING 1",
+        ],
     )?
-    let like = sqlite.prepare(
-        mut db,
-        "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,?2,?3) ON CONFLICT (user_id,post_id) DO NOTHING RETURNING 1",
-    )?
-    let begin = sqlite.prepare(mut db, "BEGIN IMMEDIATE")?
-    let commit = sqlite.prepare(mut db, "COMMIT")?
     Ok(Store(
         db: take db,
         ping: take ping,
         feed: take feed,
         post: take post,
-        exists: take exists,
-        create: take create,
-        like: take like,
-        begin: take begin,
-        commit: take commit,
+        writes: take writes,
         rows: sqlite.rows(),
     ))
 }
@@ -112,57 +100,6 @@ fn ping(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
     Ok(Alive)
 }
 
-fn returned(
-    mut s: sqlite.Stmt,
-    mut rows: sqlite.Rows,
-) -> Result[Option[i64], sqlite.SqliteError] waits {
-    sqlite.collect(mut s, mut rows, RESULT)?
-    if sqlite.row_count(rows) == 0 {
-        return Ok(None)
-    }
-    Ok(sqlite.row_i64(rows, 0, 0))
-}
-
-fn create(
-    mut store: Store,
-    user: i64,
-    body: String,
-    now: String,
-) -> Result[Answer, sqlite.SqliteError] waits {
-    sqlite.bind_i64(mut store.create, 1, user)?
-    sqlite.bind_text(mut store.create, 2, body)?
-    sqlite.bind_text(mut store.create, 3, now)?
-    Ok(
-        match returned(mut store.create, mut store.rows)? {
-            Some(id) => Created(id, string.from(now)),
-            None => Failed(string.from("insert returned no row")),
-        },
-    )
-}
-
-fn like(
-    mut store: Store,
-    user: i64,
-    id: i64,
-    now: String,
-) -> Result[Answer, sqlite.SqliteError] waits {
-    sqlite.bind_i64(mut store.like, 1, user)?
-    sqlite.bind_i64(mut store.like, 2, id)?
-    sqlite.bind_text(mut store.like, 3, now)?
-    match returned(mut store.like, mut store.rows) {
-        Ok(row) => Ok(Liked(row == None)),
-        Error(e) => {
-            if e.code == FOREIGN_KEY {
-                sqlite.bind_i64(mut store.exists, 1, id)?
-                if returned(mut store.exists, mut store.rows)? == None {
-                    return Ok(Missing)
-                }
-            }
-            Error(take e)
-        },
-    }
-}
-
 fn timestamp(clock: Clock) -> String {
     let mut out = string.new()
     if let Some(now) = std.time.from_unix_ms(host.wall_ms(clock)) {
@@ -182,56 +119,70 @@ fn answer(to: Sender[Answer], take result: Result[Answer, sqlite.SqliteError]) {
     )
 }
 
-const CONSTRAINT: i32 = 19
+/// The post lookup yields NULL only when the post is missing. A missing
+/// user still raises a foreign key error.
+const NOT_NULL: i32 = 1299
 
-const FOREIGN_KEY: i32 = 787
+fn write_answer(
+    work: Work,
+    result: Result[sqlite.Outcome, sqlite.SqliteError],
+    now: String,
+) -> Answer {
+    match result {
+        Error(e) => {
+            if let Like(_, _) = work {
+                if e.code == NOT_NULL {
+                    return Missing
+                }
+            }
+            Failed(string.from(e.message))
+        },
+        Ok(r) => match work {
+            Create(_, _) if sqlite.row_count(r.rows) == 0 => Failed("insert returned no row"),
+            Create(_, _) => match sqlite.row_i64(r.rows, 0, 0) {
+                Some(id) => Created(id, string.from(now)),
+                None => Failed("insert returned no id"),
+            },
+            Like(_, _) => Liked(r.changes == 0),
+            _ => Missing,
+        },
+    }
+}
 
 /// Runs the waiting writes in one transaction. No reply leaves before its commit.
 fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
-    let mut answers: List[Answer] = list.with_capacity(list.len(jobs))
-    let mut broken: Option[String] = None
-    if let Error(e) = sqlite.collect(mut store.begin, mut store.rows, RESULT) {
-        broken = Some(string.from(e.message))
-    } else {
-        for job in jobs {
-            let now = timestamp(clock)
-            let done = match job.work {
-                Create(user, body) => create(mut store, user, body, now),
-                Like(user, id) => like(mut store, user, id, now),
-                _ => Ok(Missing),
-            }
-            match take done {
-                Ok(take a) => list.push(mut answers, take a),
-                Error(e) => {
-                    let _ = sqlite.reset(mut store.create)
-                    let _ = sqlite.reset(mut store.like)
-                    let _ = sqlite.reset(mut store.exists)
-                    if e.code % 256 != CONSTRAINT {
-                        broken = Some(string.from(e.message))
-                        break
-                    }
-                    list.push(mut answers, Failed(string.from(e.message)))
-                },
-            }
-        }
-        if broken == None {
-            if let Error(e) = sqlite.collect(mut store.commit, mut store.rows, RESULT) {
-                let _ = sqlite.reset(mut store.commit)
-                broken = Some(string.from(e.message))
-            }
-        }
-        if broken != None {
-            // An error that already rolled the transaction back refuses this statement.
-            let _ = sqlite.exec(mut store.db, "ROLLBACK")
-        }
-    }
-    let mut at: u64 = 0
+    let count = list.len(jobs)
+    let mut times: List[String] = list.with_capacity(count)
     for job in jobs {
-        match broken {
-            Some(message) => answer(job.reply, Ok(Failed(string.from(message)))),
-            None => answer(job.reply, Ok(list.set(mut answers, at, Missing))),
+        let now = timestamp(clock)
+        match job.work {
+            Create(
+                user,
+                body,
+            ) => sqlite.enqueue(
+                mut store.writes,
+                0,
+                [IntValue(user), TextValue(string.from(body)), TextValue(string.from(now))],
+            ),
+            Like(
+                user,
+                id,
+            ) => sqlite.enqueue(
+                mut store.writes,
+                1,
+                [IntValue(user), IntValue(id), TextValue(string.from(now))],
+            ),
+            _ => fail("expected a write"),
         }
-        at += 1
+        list.push(mut times, take now)
+    }
+    match sqlite.run_batch(mut store.writes, 16 * count) {
+        Error(e) => for job in jobs {
+            answer(job.reply, Ok(Failed(string.from(e.message))))
+        },
+        Ok(results) => for i in 0u64 .. count {
+            answer(jobs[i].reply, Ok(write_answer(jobs[i].work, results[i], times[i])))
+        },
     }
 }
 
