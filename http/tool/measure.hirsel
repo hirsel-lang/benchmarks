@@ -118,12 +118,13 @@ fn one(
     pid: u64,
 ) -> Result[Outcome, String] waits {
     let r = load(h, net, load_spec, Some(pid))?
-    let (outcome, verdict) = match rejected(r) {
-        Some(why) => (NotCounted, "rejected: \(why)"),
-        None => match missed(r) {
-            Some(why) => (Failed, "fail: \(why)"),
-            None => (Passed, "pass"),
-        },
+    let verdict = verdict(r)
+    let outcome: Outcome = if verdict == "pass" {
+        Passed
+    } else if std.string.starts_with(verdict, "fail") {
+        Failed
+    } else {
+        NotCounted
     }
     list.push(
         mut log.runs,

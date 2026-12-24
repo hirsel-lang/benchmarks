@@ -121,23 +121,31 @@ fn control(take j: Job, take c: Control) -> Result[(), String] waits {
     }
 }
 
-/// A load no generator on one CPU can offer. H2O answers it with less work than the generator needs.
-fn overload(h: Host, net: Net, port: u16) -> Result[(), String] waits {
-    let too_much = Spec(
-        port: port,
-        test: Json,
-        connections: 256,
-        pipeline: 1,
-        rate: 400000,
-        warm_ms: 200,
-        measure_ms: 1000,
-        on_time_ms: ON_TIME_MS,
-        units: 1,
-    )
-    let Some(why) = rejected(load(h, net, too_much, None)?) else {
-        return Error("control overload: a run with an overloaded generator counts")
+/// Three generators share one CPU, each with a server on another. Each could keep the CPU busy.
+fn overload(take j: Job, cpu: u64) -> Result[(), String] waits {
+    let shown = step(
+        j.host,
+        "taskset",
+        [
+            "-c", "\(cpu)",
+            "target/http-bench",
+            "load", "\(j.port)",
+            "json",
+            "256",
+            "1",
+            "400000",
+            "200",
+            "1000",
+            "1",
+        ],
+        "",
+        60,
+    )?
+    let found = piece(shown, "\n", 0)
+    if !std.string.starts_with(found, "rejected: the generator needed") {
+        return Error("control overload: a run with an overloaded generator counts: \(found)")
     }
-    say(h, "ok control overload: \(why)")
+    say(j.host, "ok control overload: \(found)")
 }
 
 fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] waits {
@@ -167,7 +175,6 @@ fn check_all(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits 
         cpu += 1
     }
     join_all(take jobs)?
-    let last_server = at - 1
     let mut controls: List[
         Control,
     ] = [
@@ -185,7 +192,14 @@ fn check_all(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits 
         at += 1
     }
     join_all(take jobs)?
-    overload(h, net, last_server)
+    let mut jobs: List[Task[Result[(), String]]] = list.new()
+    let mut at = port
+    for _ in every_server() {
+        let job = Job(host: h, net: net, pins: clone(p), port: at)
+        list.push(mut jobs, task.spawn(h.tasks, bytes 33554432, take job, cpu, overload))
+        at += 1
+    }
+    join_all(take jobs)
 }
 
 pub fn check(h: Host, net: Net, port: u16) -> Result[(), String] waits {

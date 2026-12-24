@@ -50,7 +50,7 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
             }
             let report = load(h, net, spec, server)?
             let text = std.json.text(report) ?=> |_| "cannot write the report"
-            say(h, text)
+            say(h, "\(verdict(report))\n\(text)")
         },
         "check" => check(h, net, port(argv, 1)?),
         "measure" => {

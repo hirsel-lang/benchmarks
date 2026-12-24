@@ -78,6 +78,7 @@ pub type Report: codec {
     p999_ns: Option[u64],
     generator_cpus: u64,
     generator_cpu_ms: u64,
+    generator_wait_ms: u64,
     server_cpu_ms: Option[u64]
 }
 
@@ -374,6 +375,8 @@ fn run_share(take h: Share) -> Tally waits {
     for take lane in lanes {
         merge(mut t, result.unwrap(task.join(take lane)))
     }
+    // The threads' times are read right after the load ends and go away with the thread.
+    host.sleep_until(h.clock, h.start + (h.spec.warm_ms + h.spec.measure_ms) * MS + SECOND / 4)
     take t
 }
 
@@ -405,6 +408,43 @@ fn stat_field(line: String, n: u64) -> Result[u64, String] {
 fn cpu_ticks(h: Host, pid: u64) -> Result[u64, String] waits {
     let line = step(h, "cat", ["/proc/\(pid)/stat"], "", 10)?
     Ok(stat_field(line, 11)? + stat_field(line, 12)?)
+}
+
+/// How long this process's threads have run, and how long they were ready but had no CPU, in ns.
+fn own_time(h: Host, me: u64) -> Result[(u64, u64), String] waits {
+    let threads = "/proc/\(me)/task"
+    let text = step(
+        h,
+        "find",
+        [
+            threads,
+            "-mindepth",
+            "2",
+            "-maxdepth",
+            "2",
+            "-name",
+            "schedstat",
+            "-exec",
+            "cat",
+            "{}",
+            "+",
+        ],
+        "",
+        10,
+    )?
+    let mut ran = 0u64
+    let mut waited = 0u64
+    let mut rest = take text
+    while let Some((line, after)) = std.string.split_once(rest, "\n") {
+        let r: u64 = int.parse(piece(string.from(line), " ", 0))
+            ?=> |_| "/proc gave no thread times"
+        let w: u64 = int.parse(piece(string.from(line), " ", 1))
+            ?=> |_| "/proc gave no thread times"
+        ran += r
+        waited += w
+        rest = string.from(after)
+    }
+    Ok((ran, waited))
 }
 
 /// This process's id, which is the parent of the program that reads it.
@@ -440,13 +480,13 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         }
     }
     host.sleep_until(h.clock, start + s.warm_ms * MS)
-    let own_before = cpu_ticks(h, me)?
+    let (ran_before, waited_before) = own_time(h, me)?
     let server_before = match server {
         Some(pid) => Some(cpu_ticks(h, pid)?),
         None => None,
     }
     host.sleep_until(h.clock, start + (s.warm_ms + s.measure_ms) * MS)
-    let own_after = cpu_ticks(h, me)?
+    let (ran_after, waited_after) = own_time(h, me)?
     let server_after = match server {
         Some(pid) => Some(cpu_ticks(h, pid)?),
         None => None,
@@ -483,7 +523,8 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         p99_ns: percentile(t, scheduled, 990),
         p999_ns: percentile(t, scheduled, 999),
         generator_cpus: s.units,
-        generator_cpu_ms: (own_after - own_before) * 10,
+        generator_cpu_ms: (ran_after - ran_before) / MS,
+        generator_wait_ms: (waited_after - waited_before) / MS,
         server_cpu_ms: match (server_before, server_after) {
             (Some(a), Some(b)) => Some((b - a) * 10),
             _ => None,

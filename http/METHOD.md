@@ -70,7 +70,7 @@ first request until after the last, warm-up included.
 A run says nothing about a server, and is kept in the receipt as rejected, when:
 
 - the classes do not add up to the schedule
-- the generator used more than 80% of its CPUs
+- the time the generator ran plus the time it was ready but had no CPU exceeds 80% of its CPUs
 - the generator itself sent more than 1% of the requests over 1 ms late
 
 The search repeats a rejected run once. If that is rejected too, the rate counts as not passed and

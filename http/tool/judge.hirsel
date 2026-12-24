@@ -16,8 +16,8 @@ pub fn rejected(r: Report) -> Option[String] {
     if !accounted(r) {
         return Some("the classes do not add up to the schedule")
     }
-    if r.generator_cpu_ms * 100 > 80 * r.generator_cpus * r.measure_ms {
-        return Some("the generator used more than 80% of its CPUs")
+    if (r.generator_cpu_ms + r.generator_wait_ms) * 100 > 80 * r.generator_cpus * r.measure_ms {
+        return Some("the generator needed more than 80% of its CPUs")
     }
     if r.lagged * 100 > r.scheduled {
         return Some("the generator sent more than 1% of the requests late")
@@ -58,5 +58,16 @@ pub fn missed(r: Report) -> Option[String] {
     match r.p99_ns {
         Some(ns) if ns <= P99_NS => None,
         _ => Some("p99 over 10 ms"),
+    }
+}
+
+/// "pass", "fail: why" or "rejected: why".
+pub fn verdict(r: Report) -> String {
+    if let Some(why) = rejected(r) {
+        return "rejected: \(why)"
+    }
+    match missed(r) {
+        Some(why) => "fail: \(why)",
+        None => "pass",
     }
 }
