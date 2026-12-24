@@ -1,0 +1,32 @@
+pkg_v1.Package(
+    name: "local/http_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("reply.hirsel", "main"),
+        ("load.hirsel", "main"),
+        ("fault.hirsel", "main"),
+        ("command.hirsel", "main"),
+        ("pins.hirsel", "main"),
+        ("servers.hirsel", "main"),
+        ("judge.hirsel", "main"),
+        ("check.hirsel", "main"),
+        ("measure.hirsel", "main"),
+        ("main.hirsel", "main"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    program: Some(Program(
+        grants: Some([
+            Clock,
+            Dir("."),
+            HostExec,
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Stderr,
+            Stdout,
+            Tasks,
+        ]),
+    )),
+    build: Some(Build(root_limit: Some(17179869184))),
+)

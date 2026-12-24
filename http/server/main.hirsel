@@ -1,0 +1,93 @@
+/// TechEmpower's plaintext and JSON tests on std.http.
+
+type Message: codec {
+    message: String
+}
+
+type Service: shareable + send {
+    message: std.json.Format[Message]
+}
+
+type Reply = Result[std.http.Outcome, std.http.HandlerError]
+
+fn plaintext(
+    _req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    _s: Service,
+) -> Reply waits {
+    let mut r = std.http.response(200, b"Hello, World!", false)?
+    std.http.header(mut r, b"server", b"Hirsel")?
+    std.http.header(mut r, b"content-type", b"text/plain")?
+    Ok(Reply(take r))
+}
+
+fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Service) -> Reply waits {
+    let Ok(
+        take r,
+    ) = std.http.response_typed(200, s.message, Message(message: "Hello, World!")) else {
+        return std.http.empty_reply(500, true)
+    }
+    let mut r = take r
+    std.http.header(mut r, b"server", b"Hirsel")?
+    Ok(Reply(take r))
+}
+
+fn routes() -> std.router.Router[Service] {
+    let mut b: std.router.Builder[Service] = std.router.builder()
+    let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
+    let _ = std.router.add(mut b, "GET", "/json", std.router.raw(json))
+    result.unwrap(std.router.build(take b))
+}
+
+fn number(argv: Args, i: u64, fallback: u64) -> Option[u64] {
+    let Some(text) = args.get(argv, i) else {
+        return Some(fallback)
+    }
+    let n: Result[u64, ParseError] = int.parse(text)
+    result.ok(n)
+}
+
+/// `server [PORT] [CONNECTIONS]`. Every other limit and timeout is std.http's default.
+pub fn main(
+    argv: Args,
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+) -> Result[(), Exit] waits {
+    let (Some(port), Some(connections)) = (number(argv, 0, 8080), number(argv, 1, 512)) else {
+        let _ = stderr.write(err, "usage: server [PORT] [CONNECTIONS]\n")
+        return Error(Exit(status: 2))
+    }
+    if port > 65535 {
+        let _ = stderr.write(err, "PORT is out of range\n")
+        return Error(Exit(status: 2))
+    }
+    let Ok(message) = std.json.typed::[Message]() else {
+        return Error(Exit(status: 1))
+    }
+    let to: u16 = int.truncate(port)
+    let Ok((take bound, _)) = host.listen(net, std.net.localhost(to), 1024) else {
+        let _ = stderr.write(err, "cannot listen\n")
+        return Error(Exit(status: 1))
+    }
+    let mut c = std.http.defaults()
+    c.sockets_max = connections
+    c.http_max = connections
+    c.conns_max = connections
+    c.ip_sockets_max = connections
+    let served = std.http.serve(
+        Listeners([take bound], None),
+        clock,
+        tasks,
+        err,
+        take c,
+        routes(),
+        Service(message: message),
+    )
+    match served {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

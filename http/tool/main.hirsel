@@ -1,0 +1,87 @@
+const USAGE: String =
+    "usage: http-bench check PORT\n       http-bench measure PORT ROUNDS SERVER_CPU UNITS UNIT_CPUS\n       http-bench load PORT plaintext|json CONNECTIONS PIPELINE RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+
+fn word(argv: Args, i: u64) -> String {
+    match args.get(argv, i) {
+        Some(text) => string.from(text),
+        None => string.new(),
+    }
+}
+
+fn count(argv: Args, i: u64) -> Result[u64, String] {
+    let Some(text) = args.get(argv, i) else {
+        return Error(clone(USAGE))
+    }
+    let n: u64 = int.parse(text) ?=> |_| "not a count: \(text)"
+    Ok(n)
+}
+
+fn port(argv: Args, i: u64) -> Result[u16, String] {
+    let n = count(argv, i)?
+    if n == 0 || n > 65535 {
+        return Error("not a port: \(n)")
+    }
+    Ok(int.truncate(n))
+}
+
+fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
+    match word(argv, 0) {
+        "load" => {
+            let test: Test = match word(argv, 2) {
+                "plaintext" => Plaintext,
+                "json" => Json,
+                _ => return Error(clone(USAGE)),
+            }
+            let spec = Spec(
+                port: port(argv, 1)?,
+                test: test,
+                connections: count(argv, 3)?,
+                pipeline: count(argv, 4)?,
+                rate: count(argv, 5)?,
+                warm_ms: count(argv, 6)?,
+                measure_ms: count(argv, 7)?,
+                on_time_ms: ON_TIME_MS,
+                units: count(argv, 8)?,
+            )
+            let server = if args.len(argv) > 9 {
+                Some(count(argv, 9)?)
+            } else {
+                None
+            }
+            let report = load(h, net, spec, server)?
+            let text = std.json.text(report) ?=> |_| "cannot write the report"
+            say(h, text)
+        },
+        "check" => check(h, net, port(argv, 1)?),
+        "measure" => {
+            let at = Setup(
+                port: port(argv, 1)?,
+                rounds: count(argv, 2)?,
+                server_cpu: count(argv, 3)?,
+                units: count(argv, 4)?,
+            )
+            measure(h, net, at, word(argv, 5))
+        },
+        _ => Error(clone(USAGE)),
+    }
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    net: Net,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    host_exec: HostExec,
+) -> Result[(), Exit] waits {
+    let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: host_exec)
+    match execute(h, net, argv) {
+        Ok(()) => Ok(()),
+        Error(why) => {
+            let _ = stderr.write(err, "http-bench: \(why)\n")
+            Error(Exit(status: 1))
+        },
+    }
+}

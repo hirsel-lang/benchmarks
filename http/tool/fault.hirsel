@@ -1,0 +1,142 @@
+// A server that answers like the real ones except for one fault, to show that the checks notice it.
+
+pub type Fault: key + cross =
+    Sound
+    | WrongByte
+    | ShortBody
+    | WrongHeader
+    | OldProtocol
+    | StaleDate
+    | Dropped
+    | Refusing
+
+/// Each fault under the name its control reports.
+pub fn every_fault() -> List[(String, Fault)] {
+    [
+        ("wrong-byte", WrongByte),
+        ("short-body", ShortBody),
+        ("wrong-header", WrongHeader),
+        ("http-1.0", OldProtocol),
+        ("stale-date", StaleDate),
+        ("dropped-reply", Dropped),
+        ("refused", Refusing),
+    ]
+}
+
+/// One reply in every `every` on a connection has the fault.
+pub type Faults: send {
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    port: u16,
+    fault: Fault,
+    every: u64
+}
+
+type Served: send {
+    socket: Socket,
+    clock: Clock,
+    fault: Fault,
+    every: u64
+}
+
+fn reply(test: Test, f: Fault, wall_ms: u64) -> Bytes {
+    let status = if f == Refusing {
+        "503 Service Unavailable"
+    } else {
+        "200 OK"
+    }
+    let version = if f == OldProtocol {
+        "HTTP/1.0"
+    } else {
+        "HTTP/1.1"
+    }
+    let (kind, body) = match test {
+        Plaintext => ("text/plain", "Hello, World!"),
+        Json => ("application/json", "{\"message\":\"Hello, World!\"}"),
+    }
+    let kind = if f == WrongHeader {
+        "text/html"
+    } else {
+        kind
+    }
+    let mut out = string.into_bytes(
+        "\(version) \(status)\r\nServer: fault\r\nContent-Type: \(kind)\r\nContent-Length: \(string.byte_len(body))\r\nDate: ",
+    )
+    let day = if f == StaleDate {
+        order.min(wall_ms, 86400000)
+    } else {
+        0
+    }
+    if let Some(t) = std.time.from_unix_ms(wall_ms - day) {
+        std.http_date.push(mut out, t)
+    }
+    list.extend(mut out, b"\r\n\r\n")
+    let start = list.len(out)
+    list.extend(mut out, string.as_bytes(body))
+    if f == WrongByte {
+        out[start + 7] = b'w'
+    }
+    if f == ShortBody {
+        let _ = list.pop(mut out)
+    }
+    take out
+}
+
+fn serve_faults(take s: Served) waits {
+    let Served(take socket, clock, fault, every) = take s
+    let (take input, take output) = net.split(take socket)
+    let mut input = take input
+    let mut output = take output
+    let mut buf: Bytes = list.new()
+    let mut count = 0u64
+    loop {
+        list.reserve(mut buf, 65536)
+        match host.recv_bounded(mut input, mut buf, 65536, Never) {
+            Ok(0) | Error(_) => return,
+            Ok(_) => {},
+        }
+        let wall = host.wall_ms(clock)
+        let mut out: Bytes = list.new()
+        let mut at = 0u64
+        while let Some(end) = std.list.find_bytes(buf, at, b"\r\n\r\n") {
+            let test: Test = if std.list.starts_with_at(buf, at, b"GET /json ") {
+                Json
+            } else {
+                Plaintext
+            }
+            at = end + 4
+            count += 1
+            let now: Fault = if count % every == 0 {
+                fault
+            } else {
+                Sound
+            }
+            if now != Dropped {
+                list.extend(mut out, reply(test, now, wall))
+            }
+        }
+        buf = clone(list.slice(buf, at, list.len(buf)))
+        if list.len(out) > 0 {
+            if let Error(_) = std.net.send_all(mut output, out, b"", Never) {
+                return
+            }
+        }
+    }
+}
+
+/// Serves until it is cancelled.
+pub fn run_faults(take f: Faults) -> Result[(), String] waits {
+    let Ok((take bound, _)) = host.listen(f.net, std.net.localhost(f.port), 1024) else {
+        return Error("cannot listen on port \(f.port)")
+    }
+    let mut bound = take bound
+    let mut open: List[Task[()]] = list.new()
+    loop {
+        let Ok((take socket, _)) = host.accept(mut bound, Never) else {
+            return Error("cannot accept a connection")
+        }
+        let served = Served(socket: take socket, clock: f.clock, fault: f.fault, every: f.every)
+        list.push(mut open, task.spawn(f.tasks, bytes 1048576, take served, serve_faults))
+    }
+}

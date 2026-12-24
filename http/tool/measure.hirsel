@@ -1,0 +1,503 @@
+// The measurement: every server's highest rate that meets the objective, then all servers at one
+// common rate. The servers take turns, and each round starts with another one.
+
+const CONNECTIONS: u64 = 256
+
+/// The search stops when the highest rate that passed and the lowest that failed are this close.
+const CLOSE_PER_MILLE: u64 = 30
+
+const HOLD_MS: u64 = 5000
+
+const COMMON_MS: u64 = 10000
+
+pub type Setup {
+    port: u16,
+    server_cpu: u64,
+    units: u64,
+    rounds: u64
+}
+
+/// One run of the generator. `verdict` is "pass", "fail: why" or "rejected: why".
+type Run: codec {
+    server: String,
+    test: String,
+    round: u64,
+    phase: String,
+    verdict: String,
+    report: Report,
+    user_instructions: Option[u64],
+    kernel_instructions: Option[u64]
+}
+
+/// The runs of one round that count. `limited` says that the generator, not the server, ended the
+/// search.
+type Highest: codec {
+    server: String,
+    test: String,
+    round: u64,
+    rate: u64,
+    goodput: u64,
+    limited: bool
+}
+
+type Memory: codec {
+    server: String,
+    round: u64,
+    peak_kib: u64
+}
+
+type CrossCheck: codec {
+    server: String,
+    test: String,
+    rate: u64,
+    wrk2: String
+}
+
+type Machine: codec {
+    processor: String,
+    cpus: u64,
+    kernel: String,
+    docker: String,
+    load_before: String,
+    load_after: String
+}
+
+type Settings: codec {
+    connections: u64,
+    server_cpu: u64,
+    generator_cpus: u64,
+    rounds: u64,
+    p99_limit_ns: u64,
+    on_time_ms: u64,
+    correct_per_mille: u64
+}
+
+type Receipt: codec {
+    kind: String,
+    pins: Pins,
+    machine: Machine,
+    settings: Settings,
+    versions: List[(String, String)],
+    highest: List[Highest],
+    memory: List[Memory],
+    cross_checks: List[CrossCheck],
+    runs: List[Run]
+}
+
+type Log {
+    runs: List[Run],
+    highest: List[Highest],
+    memory: List[Memory]
+}
+
+fn spec(at: Setup, test: Test, rate: u64, warm_ms: u64, measure_ms: u64) -> Spec {
+    Spec(
+        port: at.port,
+        test: test,
+        connections: CONNECTIONS,
+        pipeline: pipeline(test),
+        rate: rate,
+        warm_ms: warm_ms,
+        measure_ms: measure_ms,
+        on_time_ms: ON_TIME_MS,
+        units: at.units,
+    )
+}
+
+type Outcome: key = Passed | Failed | NotCounted
+
+/// Runs one load and logs it with its verdict.
+fn one(
+    h: Host,
+    net: Net,
+    mut log: Log,
+    s: Server,
+    round: u64,
+    phase: String,
+    load_spec: Spec,
+    pid: u64,
+) -> Result[Outcome, String] waits {
+    let r = load(h, net, load_spec, Some(pid))?
+    let (outcome, verdict) = match rejected(r) {
+        Some(why) => (NotCounted, "rejected: \(why)"),
+        None => match missed(r) {
+            Some(why) => (Failed, "fail: \(why)"),
+            None => (Passed, "pass"),
+        },
+    }
+    list.push(
+        mut log.runs,
+        Run(
+            server: server_name(s),
+            test: test_name(load_spec.test),
+            round: round,
+            phase: clone(phase),
+            verdict: verdict,
+            report: r,
+            user_instructions: None,
+            kernel_instructions: None,
+        ),
+    )
+    Ok(outcome)
+}
+
+/// Finds the highest rate that passes a run of 5 s, starting from `guess`.
+fn highest(
+    h: Host,
+    net: Net,
+    mut log: Log,
+    at: Setup,
+    s: Server,
+    test: Test,
+    round: u64,
+    guess: u64,
+    pid: u64,
+) -> Result[u64, String] waits {
+    let mut low = 0u64
+    let mut high: Option[u64] = None
+    let mut limited = false
+    let mut rate = guess
+    loop {
+        let probe = spec(at, test, rate, 300, 1000)
+        let mut found = one(h, net, mut log, s, round, "search", probe, pid)?
+        if found == NotCounted {
+            found = one(h, net, mut log, s, round, "search", probe, pid)?
+        }
+        if found == Passed {
+            low = rate
+        } else {
+            high = Some(rate)
+            limited = found == NotCounted
+        }
+        match high {
+            None => {
+                rate = low * 5 / 4
+            },
+            Some(top) => {
+                if low == 0 {
+                    rate = top * 4 / 5
+                } else if (top - low) * 1000 <= top * CLOSE_PER_MILLE {
+                    break
+                } else {
+                    rate = (low + top) / 2
+                }
+            },
+        }
+        if rate < 1000 {
+            return Error("\(server_name(s)) misses the objective at every rate")
+        }
+    }
+    for _ in 0u64 .. 12 {
+        let held = one(h, net, mut log, s, round, "hold", spec(at, test, low, 500, HOLD_MS), pid)?
+        limited = limited || held == NotCounted
+        if held == Passed {
+            let last = log.runs[list.len(log.runs) - 1].report.measured.correct
+            list.push(
+                mut log.highest,
+                Highest(
+                    server: server_name(s),
+                    test: test_name(test),
+                    round: round,
+                    rate: low,
+                    goodput: last * 1000 / HOLD_MS,
+                    limited: limited,
+                ),
+            )
+            return Ok(low)
+        }
+        low = low * 97 / 100
+    }
+    Error("\(server_name(s)) holds no rate for 5 s")
+}
+
+fn peak_kib(h: Host, pid: u64) -> Result[u64, String] waits {
+    let text = step(h, "cat", ["/proc/\(pid)/status"], "", 10)?
+    let Some((_, after)) = std.string.split_once(text, "VmHWM:") else {
+        return Error("/proc gave no peak memory")
+    }
+    let Some((number, _)) = std.string.split_once(after, "kB") else {
+        return Error("/proc gave no peak memory")
+    }
+    let kib: u64 = int.parse(std.string.trim_ascii(number)) ?=> |_| "/proc gave no peak memory"
+    Ok(kib)
+}
+
+type Counting: send {
+    host: Host,
+    pid: u64,
+    seconds: u64
+}
+
+/// The user and kernel instructions of a process, where the machine counts them.
+fn count_instructions(take c: Counting) -> (Option[u64], Option[u64]) waits {
+    let args: List[
+        String,
+    ] = [
+        "stat",
+        "-x",
+        ",",
+        "-e",
+        "instructions:u,instructions:k",
+        "-p", "\(c.pid)",
+        "--",
+        "sleep", "\(c.seconds)",
+    ]
+    let Ok(ran) = run(c.host, "perf", args, "", c.seconds + 20) else {
+        return (None, None)
+    }
+    let text = string.lossy_utf8(ran.stderr)
+    (counted(text, "instructions:u"), counted(text, "instructions:k"))
+}
+
+fn counted(text: String, event: String) -> Option[u64] {
+    let (before, _) = std.string.split_once(text, ",,\(event)")?
+    let number = match std.string.rsplit_once(before, "\n") {
+        Some((_, n)) => string.from(n),
+        None => string.from(before),
+    }
+    let read: Result[u64, ParseError] = int.parse(number)
+    result.ok(read)
+}
+
+/// One server at the common rate, with its instructions counted from before the first request until
+/// after the last.
+fn common(
+    h: Host,
+    net: Net,
+    mut log: Log,
+    at: Setup,
+    s: Server,
+    test: Test,
+    round: u64,
+    rate: u64,
+    pid: u64,
+) -> Result[(), String] waits {
+    let counting = Counting(host: h, pid: pid, seconds: COMMON_MS / 1000 + 4)
+    let counter = task.spawn(h.tasks, bytes 33554432, take counting, count_instructions)
+    one(h, net, mut log, s, round, "common", spec(at, test, rate, 1000, COMMON_MS), pid)?
+    let Ok((user, kernel)) = task.join(take counter) else {
+        return Error("the instruction counter failed")
+    }
+    let last = list.len(log.runs) - 1
+    log.runs[last].user_instructions = user
+    log.runs[last].kernel_instructions = kernel
+    Ok(())
+}
+
+fn median(values: List[u64]) -> u64 {
+    let mut v = clone(values)
+    list.sort_ordered(mut v)
+    v[list.len(v) / 2]
+}
+
+fn rates(log: Log, server: String, test: Test) -> List[u64] {
+    let mut found: List[u64] = list.new()
+    for x in log.highest {
+        if x.server == server && x.test == test_name(test) {
+            list.push(mut found, x.goodput)
+        }
+    }
+    take found
+}
+
+fn spread(values: List[u64]) -> String {
+    let mut v = clone(values)
+    list.sort_ordered(mut v)
+    "\(v[list.len(v) / 2]) (\(v[0]) to \(v[list.len(v) - 1]))"
+}
+
+fn turn(round: u64) -> List[Server] {
+    let all = every_server()
+    let mut order: List[Server] = list.new()
+    for i in 0 .. list.len(all) {
+        list.push(mut order, all[(i + round) % list.len(all)])
+    }
+    take order
+}
+
+fn load_average(h: Host) -> Result[String, String] waits {
+    let text = step(h, "cat", ["/proc/loadavg"], "", 10)?
+    Ok("\(piece(text, " ", 0)) \(piece(text, " ", 1)) \(piece(text, " ", 2))")
+}
+
+fn after(text: String, label: String) -> String {
+    match std.string.split_once(text, label) {
+        Some((_, rest)) => string.from(std.string.trim_ascii(piece(string.from(rest), "\n", 0))),
+        None => "unknown",
+    }
+}
+
+fn image_id(h: Host, name: String) -> Result[String, String] waits {
+    let id = step(
+        h,
+        "docker",
+        ["image", "inspect", "--format", "{{.Id}}", "http-bench-\(name)"],
+        "",
+        60,
+    )?
+    Ok(string.from(std.string.trim_ascii(id)))
+}
+
+/// wrk2's output without its table of every latency.
+fn brief(text: String) -> String {
+    match (
+        std.string.split_once(text, "  Detailed Percentile"),
+        std.string.rsplit_once(text, "----------\n"),
+    ) {
+        (Some((head, _)), Some((_, tail))) => "\(head)\(tail)",
+        _ => clone(text),
+    }
+}
+
+fn wrk2(
+    h: Host,
+    at: Setup,
+    s: Server,
+    test: Test,
+    rate: u64,
+    cpus: String,
+) -> Result[CrossCheck, String] waits {
+    let here = step(h, "pwd", [], "", 10)?
+    let scripts = "\(std.string.trim_ascii(here))/\(TFB)/toolset/wrk:/scripts:ro"
+    let text = step(
+        h,
+        "docker",
+        [
+            "run",
+            "--rm",
+            "--network",
+            "host",
+            "--cpuset-cpus",
+            clone(cpus),
+            "--volume",
+            scripts,
+            "http-bench-wrk2", "-t\(at.units)", "-c\(CONNECTIONS)",
+            "-d20s", "-R\(rate)",
+            "--latency",
+            "-s",
+            "/scripts/pipeline.lua", "http://127.0.0.1:\(at.port)/\(test_name(test))",
+            "--", "\(pipeline(test))",
+        ],
+        "",
+        60,
+    )?
+    Ok(CrossCheck(server: server_name(s), test: test_name(test), rate: rate, wrk2: brief(text)))
+}
+
+fn half_of_slowest(log: Log, test: Test) -> u64 {
+    let mut least: Option[u64] = None
+    for s in every_server() {
+        let m = median(rates(log, server_name(s), test))
+        least = match least {
+            Some(n) => Some(std.order.min(n, m)),
+            None => Some(m),
+        }
+    }
+    option.unwrap_or(least, 0) / 2 / 1000 * 1000
+}
+
+fn measure_all(h: Host, net: Net, p: Pins, at: Setup, cpus: String) -> Result[(), String] waits {
+    let load_before = load_average(h)?
+    let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
+    for round in 0 .. at.rounds {
+        for s in turn(round) {
+            let pid = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
+            for test in [Plaintext, Json] {
+                let earlier = rates(log, server_name(s), test)
+                let guess = if list.is_empty(earlier) {
+                    20000
+                } else {
+                    median(earlier)
+                }
+                let found = highest(h, net, mut log, at, s, test, round, guess, pid)?
+                say(h, "round \(round) \(server_name(s)) \(test_name(test)): \(found) requests/s")?
+            }
+            list.push(
+                mut log.memory,
+                Memory(server: server_name(s), round: round, peak_kib: peak_kib(h, pid)?),
+            )
+            stop_server(h, s)?
+        }
+    }
+    let plain = half_of_slowest(log, Plaintext)
+    let json = half_of_slowest(log, Json)
+    say(h, "common rates: plaintext \(plain), json \(json)")?
+    for round in 0 .. at.rounds {
+        for s in turn(round) {
+            let pid = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
+            common(h, net, mut log, at, s, Plaintext, round, plain, pid)?
+            common(h, net, mut log, at, s, Json, round, json, pid)?
+            stop_server(h, s)?
+        }
+    }
+    let mut checks: List[CrossCheck] = list.new()
+    for s in every_server() {
+        let _ = start_server(h, net, p, s, at.port, at.server_cpu, 512)?
+        list.push(mut checks, wrk2(h, at, s, Plaintext, plain, cpus)?)
+        list.push(mut checks, wrk2(h, at, s, Json, json, cpus)?)
+        stop_server(h, s)?
+    }
+    for test in [Plaintext, Json] {
+        for s in every_server() {
+            let name = server_name(s)
+            say(
+                h, "\(test_name(test)) \(name): \(spread(rates(log, name, test))) correct replies/s",
+            )?
+        }
+    }
+    let listing = step(h, "lscpu", [], "", 60)?
+    let cpus_online = step(h, "nproc", ["--all"], "", 60)?
+    let Log(take runs, take highest, take memory) = take log
+    let receipt = Receipt(
+        kind: "loopback, one server CPU",
+        pins: clone(p),
+        machine: Machine(
+            processor: after(listing, "Model name:"),
+            cpus: int.parse(std.string.trim_ascii(cpus_online)) ?=> |_| "nproc gave no count",
+            kernel: string.from(std.string.trim_ascii(step(h, "uname", ["-srm"], "", 60)?)),
+            docker: string
+                .from(std.string.trim_ascii(
+                step(h, "docker", ["version", "--format", "{{.Server.Version}}"], "", 60)?,
+            )),
+            load_before: load_before,
+            load_after: load_average(h)?,
+        ),
+        settings: Settings(
+            connections: CONNECTIONS,
+            server_cpu: at.server_cpu,
+            generator_cpus: at.units,
+            rounds: at.rounds,
+            p99_limit_ns: P99_NS,
+            on_time_ms: ON_TIME_MS,
+            correct_per_mille: 999,
+        ),
+        versions: [
+            ("go image", image_id(h, "go")?),
+            ("h2o image", image_id(h, "h2o")?),
+            ("wrk2 image", image_id(h, "wrk2")?),
+        ],
+        highest: take highest,
+        memory: take memory,
+        cross_checks: take checks,
+        runs: take runs,
+    )
+    let format: std.json.Format[
+        Receipt,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "the receipt has no format"
+    let mut text = string.new()
+    std.json.push_typed(mut text, format, receipt) ?=> |_| "cannot write the receipt"
+    string.push(mut text, "\n")
+    std.file.write(h.root, "target/measurements.json", string.as_bytes(text))
+        ?=> |_| "cannot write target/measurements.json"
+    say(h, "wrote target/measurements.json")
+}
+
+pub fn measure(h: Host, net: Net, at: Setup, cpus: String) -> Result[(), String] waits {
+    let p = pins(h)?
+    prepare(h, p)?
+    let found = measure_all(h, net, p, at, cpus)
+    for s in every_server() {
+        stop_server(h, s)?
+    }
+    take found
+}

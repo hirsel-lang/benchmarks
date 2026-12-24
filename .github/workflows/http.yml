@@ -1,0 +1,27 @@
+name: HTTP
+
+on:
+  pull_request:
+    branches: [main]
+    paths: [http/**, .github/workflows/http.yml]
+  push:
+    branches: [main]
+    paths: [http/**, .github/workflows/http.yml]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: http-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4.3.1
+        with:
+          persist-credentials: false
+      - run: make -C http check

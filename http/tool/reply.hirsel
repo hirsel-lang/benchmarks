@@ -1,0 +1,171 @@
+// Checks every byte of every reply. The first reply on a connection is parsed in full. A later one
+// that repeats it byte for byte outside the Date value is as valid, and only its Date is read again.
+
+pub type Test: key + cross = Plaintext | Json
+
+pub fn test_name(t: Test) -> String {
+    match t {
+        Plaintext => "plaintext",
+        Json => "json",
+    }
+}
+
+/// TechEmpower pipelines 16 requests in the plaintext test and none in the JSON test.
+pub fn pipeline(t: Test) -> u64 {
+    match t {
+        Plaintext => 16,
+        Json => 1,
+    }
+}
+
+pub type Verdict: key = Right | Refused | Wrong
+
+/// What the bytes from an offset hold.
+pub type Found = Partial | Whole(verdict: Verdict, end: u64) | Broken
+
+pub type Seen: send {
+    test: Test,
+    sample: Bytes,
+    date_at: u64,
+    date_ms: u64
+}
+
+/// How far a reply's Date may lie from this machine's clock.
+const DATE_SLACK_MS: u64 = 3000
+
+pub fn seen(test: Test) -> Seen {
+    Seen(test: test, sample: list.new(), date_at: 0, date_ms: 0)
+}
+
+fn fresh(date_ms: u64, now_ms: u64) -> bool noalloc {
+    date_ms <= now_ms + DATE_SLACK_MS && now_ms <= date_ms + DATE_SLACK_MS
+}
+
+fn date(value: Bytes, now_ms: u64) -> Option[u64] noalloc {
+    match std.http_date.parse(value, now_ms) {
+        Ok(t) => if std.time.unix_ms(t) >= 0 {
+            Some(int.truncate(std.time.unix_ms(t)))
+        } else {
+            None
+        },
+        Error(_) => None,
+    }
+}
+
+fn typed(test: Test, value: Bytes) -> bool {
+    let kind = match test {
+        Plaintext => "text/plain",
+        Json => "application/json",
+    }
+    for suffix in ["", ";charset=utf-8", "; charset=utf-8", ";charset=UTF-8", "; charset=UTF-8"] {
+        if value == string.as_bytes("\(kind)\(suffix)") {
+            return true
+        }
+    }
+    false
+}
+
+/// TechEmpower compares without case or spacing. This asks for the exact text of its specification,
+/// and lets a JSON encoder end with a newline, as Go's does.
+fn answers(test: Test, body: Bytes) -> bool noalloc {
+    match test {
+        Plaintext => body == b"Hello, World!",
+        Json => body == b"{\"message\":\"Hello, World!\"}"
+            || body == b"{\"message\":\"Hello, World!\"}\n",
+    }
+}
+
+fn parse(mut s: Seen, b: Bytes, now_ms: u64) -> Found {
+    let mut h = std.http1.head()
+    match std.http1.response(b, mut h) {
+        Partial => return Partial,
+        Complete => {},
+        _ => return Broken,
+    }
+    let mut length: Option[u64] = None
+    let mut kind = 0u64
+    let mut server = 0u64
+    let mut dates = 0u64
+    let mut date_at = 0u64
+    let mut date_ms = 0u64
+    let mut fine = h.version == 1
+    for i in 0 .. h.count {
+        let f = h.fields[i]
+        let name = list.slice(b, f.name.start, f.name.end)
+        let value = list.slice(b, f.value.start, f.value.end)
+        if std.http1.equal_ascii(name, b"content-length") {
+            let Ok(text) = string.from_utf8(clone(value)) else {
+                return Broken
+            }
+            let n: Result[u64, ParseError] = int.parse(text)
+            let Ok(n) = n else {
+                return Broken
+            }
+            if option.is_some(length) {
+                return Broken
+            }
+            length = Some(n)
+        } else if std.http1.equal_ascii(name, b"transfer-encoding") {
+            return Broken
+        } else if std.http1.equal_ascii(name, b"content-type") {
+            kind += 1
+            fine = fine && typed(s.test, value)
+        } else if std.http1.equal_ascii(name, b"server") {
+            server += 1
+            fine = fine && list.len(value) > 0
+        } else if std.http1.equal_ascii(name, b"date") {
+            dates += 1
+            date_at = f.value.start
+            match date(value, now_ms) {
+                Some(ms) => {
+                    date_ms = ms
+                    fine = fine && fresh(ms, now_ms) && list.len(value) == std.http_date.DATE_BYTES
+                },
+                None => {
+                    fine = false
+                },
+            }
+        }
+    }
+    let Some(length) = length else {
+        return Broken
+    }
+    let end = h.end + length
+    if list.len(b) < end {
+        return Partial
+    }
+    if h.status == 429 || h.status == 503 {
+        return Whole(verdict: Refused, end: end)
+    }
+    if h.status != 200
+        || !fine
+        || kind != 1
+        || server != 1
+        || dates != 1
+        || !answers(s.test, list.slice(b, h.end, end)) {
+        return Whole(verdict: Wrong, end: end)
+    }
+    s.sample = clone(list.slice(b, 0, end))
+    s.date_at = date_at
+    s.date_ms = date_ms
+    Whole(verdict: Right, end: end)
+}
+
+/// Reads the reply that starts at `at`. `end` counts from the start of `b`.
+pub fn next(mut s: Seen, b: Bytes, at: u64, now_ms: u64) -> Found {
+    let size = list.len(s.sample)
+    if size > 0 && list.len(b) - at >= size {
+        let date_end = s.date_at + std.http_date.DATE_BYTES
+        if list.slice(b, at, at + s.date_at) == list.slice(s.sample, 0, s.date_at)
+            && list.slice(b, at + date_end, at + size) == list.slice(s.sample, date_end, size) {
+            let value = list.slice(b, at + s.date_at, at + date_end)
+            if value == list.slice(s.sample, s.date_at, date_end) && fresh(s.date_ms, now_ms) {
+                return Whole(verdict: Right, end: at + size)
+            }
+        }
+    }
+    match parse(mut s, list.slice(b, at, list.len(b)), now_ms) {
+        Whole(verdict, end) => Whole(verdict: verdict, end: at + end),
+        take other => take other,
+    }
+}

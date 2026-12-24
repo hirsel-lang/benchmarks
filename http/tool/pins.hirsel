@@ -1,0 +1,193 @@
+// Fetches and builds everything the benchmark runs. Every version comes from pins.json.
+
+pub const TFB: String = "target/frameworkbenchmarks"
+
+pub type CompilerPin: codec + send {
+    release: String,
+    commit: String,
+    url: String,
+    sha256: String
+}
+
+pub type SourcePin: codec + send {
+    repository: String,
+    commit: String
+}
+
+pub type ImagePin: codec + send {
+    name: String,
+    digest: String
+}
+
+pub type WheelPin: codec + send {
+    url: String,
+    sha256: String
+}
+
+pub type Pins: codec + send {
+    hirsel: CompilerPin,
+    frameworkbenchmarks: SourcePin,
+    wrk2: SourcePin,
+    images: List[ImagePin],
+    wheels: List[WheelPin]
+}
+
+pub fn pins(h: Host) -> Result[Pins, String] waits {
+    let mut text = string.new()
+    std.file.read_string(h.root, mut text, "pins.json") ?=> |_| "cannot read pins.json"
+    let format: std.json.Format[
+        Pins,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "pins.json has no format"
+    let read = std.json.from_string(format, text, 65536) ?=> |_| "pins.json is not valid"
+    Ok(take read)
+}
+
+fn file_name(url: String) -> String {
+    match std.string.rsplit_once(url, "/") {
+        Some((_, name)) => string.from(name),
+        None => clone(url),
+    }
+}
+
+pub fn wheel_paths(p: Pins) -> List[String] {
+    let mut paths: List[String] = list.new()
+    for w in p.wheels {
+        list.push(mut paths, "target/wheels/\(file_name(w.url))")
+    }
+    take paths
+}
+
+fn fetch_wheels(h: Host, p: Pins) -> Result[(), String] waits {
+    step(h, "mkdir", ["-p", "target/wheels"], "", 60)?
+    let paths = wheel_paths(p)
+    for i in 0 .. list.len(paths) {
+        step(
+            h,
+            "curl",
+            [
+                "-fsSL",
+                "--proto",
+                "=https",
+                "--retry",
+                "3",
+                clone(p.wheels[i].url),
+                "-o",
+                clone(paths[i]),
+            ],
+            "",
+            120,
+        )?
+        let sum = step(h, "sha256sum", [clone(paths[i])], "", 60)?
+        if !std.string.starts_with(sum, p.wheels[i].sha256) {
+            return Error("\(paths[i]) is not the pinned file")
+        }
+    }
+    Ok(())
+}
+
+fn fetch_frameworks(h: Host, s: SourcePin) -> Result[(), String] waits {
+    step(h, "git", ["init", "-q", clone(TFB)], "", 60)?
+    step(
+        h,
+        "git",
+        ["fetch", "-q", "--depth", "1", "--filter=blob:none", clone(s.repository), clone(s.commit)],
+        TFB,
+        300,
+    )?
+    step(h, "git", ["config", "remote.origin.url", clone(s.repository)], TFB, 60)?
+    step(h, "git", ["config", "remote.origin.promisor", "true"], TFB, 60)?
+    step(
+        h,
+        "git",
+        ["sparse-checkout", "set", "toolset", "frameworks/Go/go-std", "frameworks/C/h2o"],
+        TFB,
+        60,
+    )?
+    step(
+        h,
+        "git",
+        ["-c", "advice.detachedHead=false", "checkout", "-q", "--force", clone(s.commit)],
+        TFB,
+        300,
+    )?
+    Ok(())
+}
+
+pub fn pinned(p: Pins, name: String) -> Result[String, String] {
+    for i in p.images {
+        if i.name == name {
+            return Ok("\(name)@\(i.digest)")
+        }
+    }
+    Error("pins.json has no image \(name)")
+}
+
+/// Builds an image with each base image replaced by the pinned digest of the same name.
+fn build_image(
+    h: Host,
+    p: Pins,
+    name: String,
+    file: String,
+    cwd: String,
+    bases: List[String],
+    more: List[String],
+) -> Result[(), String] waits {
+    let mut args: List[String] = ["build", "-q", "-t", "http-bench-\(name)", "-f", clone(file)]
+    for base in bases {
+        let bare = match std.string.split_once(base, "docker.io/") {
+            Some((_, after)) => string.from(after),
+            None => clone(base),
+        }
+        list.push(mut args, "--build-context")
+        list.push(mut args, "\(base)=docker-image://\(pinned(p, bare)?)")
+    }
+    for m in more {
+        list.push(mut args, clone(m))
+    }
+    list.push(mut args, ".")
+    step(h, "docker", args, cwd, 1500)?
+    Ok(())
+}
+
+/// Leaves the framework sources, the validators, three server images and wrk2 ready to run.
+pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
+    fetch_wheels(h, p)?
+    fetch_frameworks(h, p.frameworkbenchmarks)?
+    build_image(
+        h,
+        p,
+        "go",
+        "go.dockerfile", "\(TFB)/frameworks/Go/go-std",
+        ["docker.io/golang:1.24.2"],
+        [],
+    )?
+    build_image(
+        h,
+        p,
+        "h2o",
+        "h2o.dockerfile", "\(TFB)/frameworks/C/h2o",
+        ["buildpack-deps:26.04", "ubuntu:26.04"],
+        [],
+    )?
+    build_image(
+        h,
+        p,
+        "wrk2",
+        "wrk2.dockerfile",
+        "",
+        ["buildpack-deps:24.04"],
+        [
+            "--build-arg", "WRK2_REPOSITORY=\(p.wrk2.repository)",
+            "--build-arg", "WRK2_COMMIT=\(p.wrk2.commit)",
+        ],
+    )?
+    step(
+        h,
+        "target/hirsel/hirsel",
+        ["build", "--release", "server", "-o", "target/server"],
+        "",
+        600,
+    )?
+    step(h, "docker", ["pull", "-q", pinned(p, "ubuntu:26.04")?], "", 600)?
+    Ok(())
+}

@@ -1,0 +1,62 @@
+// What a report has to show. The limits were fixed before the first measurement.
+
+/// The objective: 99% of requests answered within 10 ms of their due time, and 99.9% answered
+/// correctly within 100 ms.
+pub const P99_NS: u64 = 10000000
+
+pub const ON_TIME_MS: u64 = 100
+
+/// Whether every scheduled request is in exactly one class.
+pub fn accounted(r: Report) -> bool {
+    total(r.measured) == r.scheduled && total(r.warm) == r.warm_scheduled
+}
+
+/// Why the run says nothing about the server.
+pub fn rejected(r: Report) -> Option[String] {
+    if !accounted(r) {
+        return Some("the classes do not add up to the schedule")
+    }
+    if r.generator_cpu_ms * 100 > 80 * r.generator_cpus * r.measure_ms {
+        return Some("the generator used more than 80% of its CPUs")
+    }
+    if r.lagged * 100 > r.scheduled {
+        return Some("the generator sent more than 1% of the requests late")
+    }
+    None
+}
+
+/// Why the server's replies are not all correct. A late reply can still be correct.
+pub fn faulty(r: Report) -> Option[String] {
+    for c in [clone(r.warm), clone(r.measured)] {
+        if c.wrong > 0 {
+            return Some("\(c.wrong) wrong replies")
+        }
+        if c.refused > 0 {
+            return Some("\(c.refused) refused requests")
+        }
+        if c.ambiguous > 0 {
+            return Some("\(c.ambiguous) requests without a reply")
+        }
+        if c.unsent > 0 {
+            return Some("\(c.unsent) requests never sent")
+        }
+    }
+    if r.unasked > 0 {
+        return Some("\(r.unasked) bytes nobody asked for")
+    }
+    None
+}
+
+/// Why the server missed the objective.
+pub fn missed(r: Report) -> Option[String] {
+    if r.measured.wrong > 0 || r.warm.wrong > 0 || r.unasked > 0 {
+        return faulty(r)
+    }
+    if r.measured.correct * 1000 < r.scheduled * 999 {
+        return Some("fewer than 99.9% correct within \(ON_TIME_MS) ms")
+    }
+    match r.p99_ns {
+        Some(ns) if ns <= P99_NS => None,
+        _ => Some("p99 over 10 ms"),
+    }
+}

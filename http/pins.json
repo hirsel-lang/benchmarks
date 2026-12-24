@@ -1,0 +1,60 @@
+{
+  "hirsel": {
+    "release": "bootstrap-4fc037ac",
+    "commit": "4fc037ac2d4b2cfd4364f3c163a14176047f07fa",
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-4fc037ac/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "f322eee87edaff6a3b755334ac0e4b366bb0663721168bd46ad524aa42fd65ee"
+  },
+  "frameworkbenchmarks": {
+    "repository": "https://github.com/TechEmpower/FrameworkBenchmarks",
+    "commit": "57d92fbec6f8fd7431bc77326dd0484e60c96e20"
+  },
+  "wrk2": {
+    "repository": "https://github.com/giltene/wrk2",
+    "commit": "44a94c17d8e6a0bac8559b53da76848e430cb7a7"
+  },
+  "images": [
+    {
+      "name": "golang:1.24.2",
+      "digest": "sha256:30baaea08c5d1e858329c50f29fe381e9b7d7bced11a0f5f1f69a1504cdfbf5e"
+    },
+    {
+      "name": "ubuntu:26.04",
+      "digest": "sha256:a8417def3fc37c2d8cf513fe69ef871d415a45a27847779fae461c5047710edd"
+    },
+    {
+      "name": "buildpack-deps:26.04",
+      "digest": "sha256:ccc22d6d902960f8ce4c118f62c63e85cd8ea58203f9726aadb312abef6699dc"
+    },
+    {
+      "name": "buildpack-deps:24.04",
+      "digest": "sha256:a0d10ee2f90330d0edd3cd4031828cae6c68b40b1b735b015e99481dcf91a2bb"
+    }
+  ],
+  "wheels": [
+    {
+      "url": "https://files.pythonhosted.org/packages/f9/9b/335f9764261e915ed497fcdeb11df5dfd6f7bf257d4a6a2a686d80da4d54/requests-2.32.3-py3-none-any.whl",
+      "sha256": "70761cfe03c773ceb22aa2f671b4757976145175cdfca038c02654d061d6dcc6"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/d1/d6/3965ed04c63042e047cb6a3e6ed1a63a35087b6a609aa3a15ed8ac56c221/colorama-0.4.6-py2.py3-none-any.whl",
+      "sha256": "4f1d9991f5acc0ca119f9d443620b77f9d6b33703e51011c16baf57afb285fc6"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/ce/d9/5f4c13cecde62396b0d3fe530a50ccea91e7dfc1ccf0e09c228841bb5ba8/urllib3-2.2.3-py3-none-any.whl",
+      "sha256": "ca899ca043dcb1bafa3e262d73aa25c465bfb49e0bd9dd5d59f1d0acba2f8fac"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/76/c6/c88e154df9c4e1a2a66ccf0005a88dfb2650c1dffb6f5ce603dfbd452ce3/idna-3.10-py3-none-any.whl",
+      "sha256": "946d195a0d259cbba61165e88e65941f16e9b36ea6ddb97f00452bae8b1287d3"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/12/90/3c9ff0512038035f59d279fddeb79f5f1eccd8859f06d6163c58798b9487/certifi-2024.8.30-py3-none-any.whl",
+      "sha256": "922820b53db7a7257ffbda3f597266d435245903d80737e34f8a45ff3e3230d8"
+    },
+    {
+      "url": "https://files.pythonhosted.org/packages/bf/9b/08c0432272d77b04803958a4598a51e2a4b51c06640af8b8f0f908c18bf2/charset_normalizer-3.4.0-py3-none-any.whl",
+      "sha256": "fe9f97feb71aa9896b81973a7bbada8c49501dc73e58a10fcef6663af95e5079"
+    }
+  ]
+}

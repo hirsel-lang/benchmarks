@@ -1,0 +1,492 @@
+// An open-loop HTTP/1.1 load generator. Requests leave in batches of `pipeline`, each batch is due at
+// a fixed time, and the connections take turns. A connection sends its next batch once the last one
+// is answered, so latency counts from the time a request was due, not from when it left.
+
+const SECOND: u64 = 1000000000
+
+const MS: u64 = 1000000
+
+/// A request without a reply this long after it was due is given up.
+const GIVE_UP: u64 = 2 * SECOND
+
+/// A batch that leaves this long after both its due time and the last reply is the generator's fault.
+const LAG: u64 = MS
+
+const RECEIVE: u64 = 65536
+
+const LANE_BYTES: u64 = 1048576
+
+/// Latency buckets are exact to 1/64: 64 per power of two.
+const FINE: u64 = 64
+
+const BUCKETS: u64 = 2432
+
+pub type Spec: cross {
+    port: u16,
+    test: Test,
+    connections: u64,
+    pipeline: u64,
+    rate: u64,
+    warm_ms: u64,
+    measure_ms: u64,
+    on_time_ms: u64,
+    units: u64
+}
+
+/// Each scheduled request is counted in exactly one class.
+pub type Classes: codec + cross {
+    correct: u64,
+    late: u64,
+    wrong: u64,
+    refused: u64,
+    ambiguous: u64,
+    unsent: u64
+}
+
+/// `unasked` counts bytes that arrived without a request; `lagged` requests left late by the
+/// generator's own fault; `waited_ns` adds up the time requests spent between leaving and reply.
+type Tally: cross {
+    warm: Classes,
+    measured: Classes,
+    unasked: u64,
+    lagged: u64,
+    waited_ns: u64,
+    lost_connections: u64,
+    latency: List[u64]
+}
+
+/// The generator's report. Percentiles count a request without a valid reply as slower than any
+/// other; they are null when they fall among those.
+pub type Report: codec {
+    connections: u64,
+    pipeline: u64,
+    rate: u64,
+    warm_ms: u64,
+    measure_ms: u64,
+    on_time_ms: u64,
+    scheduled: u64,
+    measured: Classes,
+    warm_scheduled: u64,
+    warm: Classes,
+    unasked: u64,
+    lost_connections: u64,
+    lagged: u64,
+    in_flight_milli: u64,
+    p50_ns: Option[u64],
+    p95_ns: Option[u64],
+    p99_ns: Option[u64],
+    p999_ns: Option[u64],
+    generator_cpus: u64,
+    generator_cpu_ms: u64,
+    server_cpu_ms: Option[u64]
+}
+
+fn no_classes() -> Classes {
+    Classes(correct: 0, late: 0, wrong: 0, refused: 0, ambiguous: 0, unsent: 0)
+}
+
+pub fn total(c: Classes) -> u64 {
+    c.correct + c.late + c.wrong + c.refused + c.ambiguous + c.unsent
+}
+
+fn add(mut into: Classes, c: Classes) {
+    into.correct += c.correct
+    into.late += c.late
+    into.wrong += c.wrong
+    into.refused += c.refused
+    into.ambiguous += c.ambiguous
+    into.unsent += c.unsent
+}
+
+fn no_tally() -> Tally {
+    let mut latency: List[u64] = list.with_capacity(BUCKETS)
+    list.fill(mut latency, BUCKETS, 0)
+    Tally(
+        warm: no_classes(),
+        measured: no_classes(),
+        unasked: 0,
+        lagged: 0,
+        waited_ns: 0,
+        lost_connections: 0,
+        latency: take latency,
+    )
+}
+
+fn merge(mut into: Tally, t: Tally) {
+    add(mut into.warm, t.warm)
+    add(mut into.measured, t.measured)
+    into.unasked += t.unasked
+    into.lagged += t.lagged
+    into.waited_ns += t.waited_ns
+    into.lost_connections += t.lost_connections
+    for i in 0 .. BUCKETS {
+        into.latency[i] += t.latency[i]
+    }
+}
+
+fn bucket(ns: u64) -> u64 noalloc {
+    if ns < FINE {
+        return ns
+    }
+    let shift: u32 = 57 - int.leading_zeros(ns)
+    let steps: u64 = int.widen(shift)
+    let at = steps * FINE + (ns >> steps)
+    order.min(at, BUCKETS - 1)
+}
+
+/// The largest latency its bucket holds.
+fn upper(at: u64) -> u64 noalloc {
+    if at < FINE {
+        return at
+    }
+    let shift = at / FINE - 1
+    ((at % FINE + FINE + 1) << shift) - 1
+}
+
+fn percentile(t: Tally, scheduled: u64, per_mille: u64) -> Option[u64] {
+    let rank = (scheduled * per_mille + 999) / 1000
+    let mut below = 0u64
+    for i in 0 .. BUCKETS {
+        below += t.latency[i]
+        if below >= rank && below > 0 {
+            return Some(upper(i))
+        }
+    }
+    None
+}
+
+type Lane: send {
+    spec: Spec,
+    net: Net,
+    clock: Clock,
+    index: u64,
+    batches: u64,
+    start: u64
+}
+
+type Link {
+    input: ReadHalf,
+    output: WriteHalf
+}
+
+fn batches(s: Spec) -> u64 {
+    s.rate * (s.warm_ms + s.measure_ms) / 1000 / s.pipeline
+}
+
+fn due(s: Spec, start: u64, batch: u64) -> u64 noalloc {
+    start + batch * s.pipeline * SECOND / s.rate
+}
+
+fn dial(l: Lane, until: u64) -> Option[Link] waits {
+    let Ok(take s) = host.connect(l.net, std.net.localhost(l.spec.port), At(l.clock, until)) else {
+        return None
+    }
+    let (take input, take output) = net.split(take s)
+    Some(Link(input: take input, output: take output))
+}
+
+/// TechEmpower's own request headers.
+fn requests(s: Spec) -> Bytes {
+    let (path, accept) = match s.test {
+        Plaintext => (
+            "/plaintext",
+            "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
+        ),
+        Json => (
+            "/json",
+            "application/json,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
+        ),
+    }
+    let one = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(s.port)\r\nAccept: \(accept)\r\nConnection: keep-alive\r\n\r\n"
+    let mut all = string.new()
+    std.string.push_repeat(mut all, one, s.pipeline)
+    string.into_bytes(take all)
+}
+
+fn run_lane(take l: Lane) -> Tally waits {
+    let s = l.spec
+    let batch = requests(s)
+    let warm_until = l.start + s.warm_ms * MS
+    let on_time = s.on_time_ms * MS
+    let mut t = no_tally()
+    let mut check = seen(s.test)
+    let mut buf: Bytes = list.with_capacity(RECEIVE)
+    let mut link = dial(l, l.start)
+    let mut free = 0u64
+    let mut at_batch = l.index
+    while at_batch < l.batches {
+        let due = due(s, l.start, at_batch)
+        at_batch += s.connections
+        let give_up = due + GIVE_UP
+        if host.mono_ns(l.clock) < due {
+            host.sleep_until(l.clock, due)
+        }
+        let mut c = no_classes()
+        let mut left = s.pipeline
+        if option.is_none(link) && host.mono_ns(l.clock) < give_up {
+            t.lost_connections += 1
+            link = dial(l, give_up)
+        }
+        let sent = host.mono_ns(l.clock)
+        let mut keep = false
+        if let Some(mut k) = link {
+            if sent < give_up {
+                if due >= warm_until && sent > order.max(due, free) + LAG {
+                    t.lagged += s.pipeline
+                }
+                list.clear(mut buf)
+                keep = exchange(
+                    l,
+                    mut k,
+                    batch,
+                    due,
+                    sent,
+                    on_time,
+                    mut left,
+                    mut c,
+                    mut t,
+                    mut check,
+                    mut buf,
+                )
+            } else {
+                keep = true
+            }
+        }
+        if !keep {
+            link = None
+        }
+        c.unsent += left
+        if due < warm_until {
+            add(mut t.warm, c)
+        } else {
+            add(mut t.measured, c)
+        }
+        free = host.mono_ns(l.clock)
+    }
+    take t
+}
+
+/// Sends one batch and reads its replies. Returns whether the connection can carry another.
+fn exchange(
+    l: Lane,
+    mut k: Link,
+    batch: Bytes,
+    due: u64,
+    sent: u64,
+    on_time: u64,
+    mut left: u64,
+    mut c: Classes,
+    mut t: Tally,
+    mut check: Seen,
+    mut buf: Bytes,
+) -> bool waits {
+    let measured = due >= l.start + l.spec.warm_ms * MS
+    let until: Until = At(l.clock, due + GIVE_UP)
+    if let Error(e) = std.net.send_all(mut k.output, batch, b"", until) {
+        if e.written > 0 {
+            c.ambiguous += left
+            left = 0
+        }
+        return false
+    }
+    let mut at = 0u64
+    while left > 0 {
+        list.reserve(mut buf, RECEIVE)
+        match host.recv_bounded(mut k.input, mut buf, RECEIVE, until) {
+            Ok(0) | Error(_) => {
+                c.ambiguous += left
+                left = 0
+                return false
+            },
+            Ok(_) => {},
+        }
+        let now = host.mono_ns(l.clock)
+        let wall = host.wall_ms(l.clock)
+        while left > 0 {
+            match next(mut check, buf, at, wall) {
+                Partial => break,
+                Broken => {
+                    c.wrong += 1
+                    c.ambiguous += left - 1
+                    left = 0
+                    return false
+                },
+                Whole(verdict, end) => {
+                    at = end
+                    left -= 1
+                    match verdict {
+                        Refused => {
+                            c.refused += 1
+                        },
+                        Wrong => {
+                            c.wrong += 1
+                        },
+                        Right => {
+                            if now - due <= on_time {
+                                c.correct += 1
+                            } else {
+                                c.late += 1
+                            }
+                            if measured {
+                                t.latency[bucket(now - due)] += 1
+                                t.waited_ns += now - sent
+                            }
+                        },
+                    }
+                },
+            }
+        }
+    }
+    if at < list.len(buf) {
+        t.unasked += list.len(buf) - at
+        return false
+    }
+    true
+}
+
+type Share: cross {
+    spec: Spec,
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    first: u64,
+    batches: u64,
+    start: u64
+}
+
+/// One unit drives every `units`-th connection on one core.
+fn run_share(take h: Share) -> Tally waits {
+    let mut lanes: List[Task[Tally]] = list.new()
+    let mut i = h.first
+    while i < h.spec.connections {
+        let lane = Lane(
+            spec: h.spec,
+            net: h.net,
+            clock: h.clock,
+            index: i,
+            batches: h.batches,
+            start: h.start,
+        )
+        list.push(mut lanes, task.spawn(h.tasks, bytes LANE_BYTES, take lane, run_lane))
+        i += h.spec.units
+    }
+    let mut t = no_tally()
+    for take lane in lanes {
+        merge(mut t, result.unwrap(task.join(take lane)))
+    }
+    take t
+}
+
+/// The `n`-th piece of `text`, counted from 0.
+pub fn piece(text: String, separator: String, n: u64) -> String {
+    let mut rest = clone(text)
+    for _ in 0 .. n {
+        rest = match std.string.split_once(rest, separator) {
+            Some((_, after)) => string.from(after),
+            None => string.new(),
+        }
+    }
+    match std.string.split_once(rest, separator) {
+        Some((first, _)) => string.from(first),
+        None => take rest,
+    }
+}
+
+/// Field `n` of a /proc stat line, counted from the state after the program's name.
+fn stat_field(line: String, n: u64) -> Result[u64, String] {
+    let Some((_, rest)) = std.string.rsplit_once(line, ") ") else {
+        return Error("/proc gave no process status")
+    }
+    let v: u64 = int.parse(piece(rest, " ", n)) ?=> |_| "/proc gave no process times"
+    Ok(v)
+}
+
+/// User and system time of a process, in ticks of 10 ms.
+fn cpu_ticks(h: Host, pid: u64) -> Result[u64, String] waits {
+    let line = step(h, "cat", ["/proc/\(pid)/stat"], "", 10)?
+    Ok(stat_field(line, 11)? + stat_field(line, 12)?)
+}
+
+/// This process's id, which is the parent of the program that reads it.
+fn own_pid(h: Host) -> Result[u64, String] waits {
+    stat_field(step(h, "cat", ["/proc/self/stat"], "", 10)?, 1)
+}
+
+pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {
+    if s.connections == 0 || s.pipeline == 0 || s.rate == 0 || s.units == 0 || s.measure_ms == 0 {
+        return Error("a load needs connections, a pipeline, a rate, units and a time")
+    }
+    let batches = batches(s)
+    if batches == 0 {
+        return Error("the rate schedules no request in this time")
+    }
+    let me = own_pid(h)?
+    let start = host.mono_ns(h.clock) + SECOND / 2
+    let unit_bytes = (s.connections / s.units + 32) * LANE_BYTES
+    let mut shares: List[Task[Tally]] = list.new()
+    for first in 0 .. order.min(s.units, s.connections) {
+        let share = Share(
+            spec: s,
+            net: net,
+            clock: h.clock,
+            tasks: h.tasks,
+            first: first,
+            batches: batches,
+            start: start,
+        )
+        match task.spawn_unit(h.tasks, bytes unit_bytes, take share, run_share) {
+            Ok(take t) => list.push(mut shares, take t),
+            Error(_) => return Error("cannot start a load unit"),
+        }
+    }
+    host.sleep_until(h.clock, start + s.warm_ms * MS)
+    let own_before = cpu_ticks(h, me)?
+    let server_before = match server {
+        Some(pid) => Some(cpu_ticks(h, pid)?),
+        None => None,
+    }
+    host.sleep_until(h.clock, start + (s.warm_ms + s.measure_ms) * MS)
+    let own_after = cpu_ticks(h, me)?
+    let server_after = match server {
+        Some(pid) => Some(cpu_ticks(h, pid)?),
+        None => None,
+    }
+    let mut t = no_tally()
+    for take share in shares {
+        let Ok(take part) = task.join(take share) else {
+            return Error("a load unit failed")
+        }
+        merge(mut t, part)
+    }
+    let mut warm_batches = 0u64
+    while warm_batches < batches && due(s, start, warm_batches) < start + s.warm_ms * MS {
+        warm_batches += 1
+    }
+    let scheduled = (batches - warm_batches) * s.pipeline
+    Ok(Report(
+        connections: s.connections,
+        pipeline: s.pipeline,
+        rate: s.rate,
+        warm_ms: s.warm_ms,
+        measure_ms: s.measure_ms,
+        on_time_ms: s.on_time_ms,
+        scheduled: scheduled,
+        measured: clone(t.measured),
+        warm_scheduled: warm_batches * s.pipeline,
+        warm: clone(t.warm),
+        unasked: t.unasked,
+        lost_connections: t.lost_connections,
+        lagged: t.lagged,
+        in_flight_milli: t.waited_ns / (s.measure_ms * 1000),
+        p50_ns: percentile(t, scheduled, 500),
+        p95_ns: percentile(t, scheduled, 950),
+        p99_ns: percentile(t, scheduled, 990),
+        p999_ns: percentile(t, scheduled, 999),
+        generator_cpus: s.units,
+        generator_cpu_ms: (own_after - own_before) * 10,
+        server_cpu_ms: match (server_before, server_after) {
+            (Some(a), Some(b)) => Some((b - a) * 10),
+            _ => None,
+        },
+    ))
+}

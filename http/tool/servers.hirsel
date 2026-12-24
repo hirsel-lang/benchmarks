@@ -1,0 +1,105 @@
+// The servers under test. Each runs in a container with the same limits, one at a time per port.
+
+pub type Server: key = Hirsel | Go | H2o
+
+pub fn every_server() -> List[Server] {
+    [Hirsel, Go, H2o]
+}
+
+pub fn server_name(s: Server) -> String {
+    match s {
+        Hirsel => "hirsel",
+        Go => "go",
+        H2o => "h2o",
+    }
+}
+
+fn container(s: Server) -> String {
+    "http-bench-\(server_name(s))"
+}
+
+fn arguments(
+    p: Pins,
+    s: Server,
+    here: String,
+    port: u16,
+    sockets: u64,
+) -> Result[List[String], String] {
+    Ok(
+        match s {
+            Hirsel => [
+                "--volume", "\(here)/target/server:/server:ro",
+                pinned(p, "ubuntu:26.04")?,
+                "/server", "\(port)", "\(sockets)",
+            ],
+            Go => ["http-bench-go", "./app", "-bind", "127.0.0.1:\(port)"],
+            H2o => [
+                "http-bench-h2o",
+                "/opt/h2o-app/bin/h2o-app",
+                "-a20",
+                "-b",
+                "127.0.0.1",
+                "-f",
+                "/opt/h2o-app/share/h2o-app/template",
+                "-m1",
+                "-p", "\(port)",
+                "-t1",
+            ],
+        },
+    )
+}
+
+/// Starts a server on one CPU and returns its process id once it accepts a connection.
+/// TechEmpower also runs its containers privileged, on the host network and with 200,000 files.
+pub fn start_server(
+    h: Host,
+    net: Net,
+    p: Pins,
+    s: Server,
+    port: u16,
+    cpu: u64,
+    sockets: u64,
+) -> Result[u64, String] waits {
+    stop_server(h, s)?
+    let here = step(h, "pwd", [], "", 10)?
+    let mut args: List[
+        String,
+    ] = [
+        "run",
+        "--detach",
+        "--rm",
+        "--name",
+        container(s),
+        "--network",
+        "host",
+        "--privileged",
+        "--ulimit",
+        "nofile=200000:200000",
+        "--memory",
+        "2g",
+        "--cpuset-cpus", "\(cpu)",
+    ]
+    for a in arguments(p, s, string.from(std.string.trim_ascii(here)), port, sockets)? {
+        list.push(mut args, clone(a))
+    }
+    step(h, "docker", args, "", 60)?
+    let until = host.mono_ns(h.clock) + 10000000000
+    loop {
+        match host.connect(net, std.net.localhost(port), At(h.clock, until)) {
+            Ok(_) => break,
+            Error(_) => {},
+        }
+        if host.mono_ns(h.clock) > until {
+            return Error("\(server_name(s)) does not accept connections")
+        }
+        host.sleep_until(h.clock, host.mono_ns(h.clock) + 20000000)
+    }
+    let shown = step(h, "docker", ["inspect", "--format", "{{.State.Pid}}", container(s)], "", 60)?
+    let pid: u64 = int.parse(std.string.trim_ascii(shown)) ?=> |_| "docker gave no process id"
+    Ok(pid)
+}
+
+pub fn stop_server(h: Host, s: Server) -> Result[(), String] waits {
+    let _ = run(h, "docker", ["rm", "--force", container(s)], "", 60)?
+    Ok(())
+}

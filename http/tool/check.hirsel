@@ -1,0 +1,199 @@
+// The correctness check. It has no limit on speed.
+
+const VALIDATE: String =
+    "import sys\nkind, url = sys.argv[1:3]\nsys.path[:0] = sys.argv[3:]\nfrom importlib import import_module\ntest = import_module(f'toolset.test_types.{kind}.{kind}').TestType(None)\nfound = test.parse({f'{kind}_url': f'/{kind}'}).verify(url)\nprint(found)\nsys.exit(any(level == 'fail' for level, _, _ in found))\n"
+
+/// Runs TechEmpower's own validator and returns whether it accepts the server.
+fn validated(h: Host, p: Pins, test: Test, port: u16) -> Result[bool, String] waits {
+    let mut args: List[
+        String,
+    ] = ["-I", "-B", "-c", clone(VALIDATE), test_name(test), "http://127.0.0.1:\(port)", clone(TFB)]
+    for wheel in wheel_paths(p) {
+        list.push(mut args, clone(wheel))
+    }
+    let ran = run(h, "python3", args, "", 60)?
+    let shown = string.lossy_utf8(ran.stdout)
+    if !std.string.contains(shown, "[('") {
+        return Error("TechEmpower's validator did not run\n\(string.lossy_utf8(ran.stderr))")
+    }
+    Ok(succeeded(ran))
+}
+
+fn small(port: u16, test: Test) -> Spec {
+    Spec(
+        port: port,
+        test: test,
+        connections: 16,
+        pipeline: pipeline(test),
+        rate: 4000,
+        warm_ms: 200,
+        measure_ms: 1000,
+        on_time_ms: ON_TIME_MS,
+        units: 1,
+    )
+}
+
+/// Everything one check needs. Checks run at the same time, each on its own port.
+type Job: send {
+    host: Host,
+    net: Net,
+    pins: Pins,
+    port: u16
+}
+
+fn check_test(take j: Job, name: String, test: Test, pid: u64) -> Result[(), String] waits {
+    let what = "\(name) \(test_name(test))"
+    if !validated(j.host, j.pins, test, j.port)? {
+        return Error("\(what): TechEmpower's validator refuses it")
+    }
+    let r = load(j.host, j.net, small(j.port, test), Some(pid))?
+    if !accounted(r) {
+        return Error("\(what): the classes do not add up to the schedule")
+    }
+    if let Some(why) = faulty(r) {
+        return Error("\(what): \(why)")
+    }
+    say(
+        j
+            .host, "ok \(what): TechEmpower's validator, \(r.scheduled) of \(r.scheduled) replies correct",
+    )
+}
+
+fn check_server(take j: Job, s: Server, cpu: u64) -> Result[(), String] waits {
+    let pid = start_server(j.host, j.net, j.pins, s, j.port, cpu, 512)?
+    for test in [Plaintext, Json] {
+        check_test(
+            Job(host: j.host, net: j.net, pins: clone(j.pins), port: j.port),
+            server_name(s),
+            test,
+            pid,
+        )?
+    }
+    Ok(())
+}
+
+/// What is wrong with a server that has one fault in every `every` replies. With a fault in every
+/// reply, TechEmpower's validator answers.
+fn against(
+    h: Host,
+    net: Net,
+    port: u16,
+    fault: Fault,
+    every: u64,
+    p: Pins,
+) -> Result[Option[String], String] waits {
+    let faults = Faults(
+        net: net,
+        clock: h.clock,
+        tasks: h.tasks,
+        port: port,
+        fault: fault,
+        every: every,
+    )
+    let mut served = task.spawn(h.tasks, bytes 67108864, take faults, run_faults)
+    let found = if every == 1 {
+        if validated(h, p, Plaintext, port)? {
+            None
+        } else {
+            Some("TechEmpower's validator refuses it")
+        }
+    } else {
+        faulty(load(h, net, small(port, Json), None)?)
+    }
+    task.cancel(mut served)
+    let _ = task.join(take served)
+    Ok(take found)
+}
+
+type Control: send {
+    name: String,
+    fault: Fault,
+    every: u64
+}
+
+fn control(take j: Job, take c: Control) -> Result[(), String] waits {
+    let found = against(j.host, j.net, j.port, c.fault, c.every, j.pins)?
+    match found {
+        None if c.fault == Sound => Ok(()),
+        None => Error("control \(c.name): the fault went unnoticed"),
+        Some(why) if c.fault == Sound => Error("the server without a fault fails: \(why)"),
+        Some(why) => say(j.host, "ok control \(c.name): \(why)"),
+    }
+}
+
+/// A load no generator on one CPU can offer. H2O answers it with less work than the generator needs.
+fn overload(h: Host, net: Net, port: u16) -> Result[(), String] waits {
+    let too_much = Spec(
+        port: port,
+        test: Json,
+        connections: 256,
+        pipeline: 1,
+        rate: 400000,
+        warm_ms: 200,
+        measure_ms: 1000,
+        on_time_ms: ON_TIME_MS,
+        units: 1,
+    )
+    let Some(why) = rejected(load(h, net, too_much, None)?) else {
+        return Error("control overload: a run with an overloaded generator counts")
+    }
+    say(h, "ok control overload: \(why)")
+}
+
+fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] waits {
+    let mut found: Result[(), String] = Ok(())
+    for take job in jobs {
+        match task.join(take job) {
+            Ok(Ok(())) => {},
+            Ok(Error(why)) => {
+                found = Error(why)
+            },
+            Error(_) => {
+                found = Error("a check stopped early")
+            },
+        }
+    }
+    take found
+}
+
+fn check_all(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits {
+    let mut at = port
+    let mut cpu = 0u64
+    let mut jobs: List[Task[Result[(), String]]] = list.new()
+    for s in every_server() {
+        let job = Job(host: h, net: net, pins: clone(p), port: at)
+        list.push(mut jobs, task.spawn(h.tasks, bytes 268435456, take job, s, cpu, check_server))
+        at += 1
+        cpu += 1
+    }
+    join_all(take jobs)?
+    let last_server = at - 1
+    let mut controls: List[
+        Control,
+    ] = [
+        Control(name: "none", fault: Sound, every: 50),
+        Control(name: "none", fault: Sound, every: 1),
+        Control(name: "validator", fault: WrongHeader, every: 1),
+    ]
+    for (name, fault) in every_fault() {
+        list.push(mut controls, Control(name: clone(name), fault: fault, every: 50))
+    }
+    let mut jobs: List[Task[Result[(), String]]] = list.new()
+    for take c in controls {
+        let job = Job(host: h, net: net, pins: clone(p), port: at)
+        list.push(mut jobs, task.spawn(h.tasks, bytes 268435456, take job, take c, control))
+        at += 1
+    }
+    join_all(take jobs)?
+    overload(h, net, last_server)
+}
+
+pub fn check(h: Host, net: Net, port: u16) -> Result[(), String] waits {
+    let p = pins(h)?
+    prepare(h, p)?
+    let found = check_all(h, net, p, port)
+    for s in every_server() {
+        stop_server(h, s)?
+    }
+    take found
+}

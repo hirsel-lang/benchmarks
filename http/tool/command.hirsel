@@ -1,0 +1,123 @@
+// Runs other programs with a deadline and keeps what they print.
+
+const KEPT: u64 = 16777216
+
+pub type Host {
+    root: Dir,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    exec: HostExec
+}
+
+pub type Ran {
+    termination: Termination,
+    stdout: Bytes,
+    stderr: Bytes
+}
+
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+    let mut from = take pipe
+    let mut data: Bytes = list.new()
+    loop {
+        list.reserve(mut data, 65536)
+        if host.recv_bounded(mut from, mut data, 65536, until)? == 0 {
+            return Ok(take data)
+        }
+    }
+}
+
+fn start(
+    h: Host,
+    program: String,
+    args: List[String],
+    cwd: String,
+) -> Result[Spawned, ExecError] waits {
+    let mut words: List[Bytes] = list.new()
+    for arg in args {
+        list.push(mut words, string.into_bytes(clone(arg)))
+    }
+    let command = HostCommand(
+        args: take words,
+        inherit_env: true,
+        set: list.new(),
+        remove: list.new(),
+        cwd: clone(cwd),
+        stdin: Null,
+        stdout: Pipe,
+        stderr: Pipe,
+        foreground: false,
+    )
+    if std.string.contains(program, "/") {
+        exec.host_path(h.exec, program, command)
+    } else {
+        exec.host_search(h.exec, program, command)
+    }
+}
+
+fn finish(
+    h: Host,
+    program: String,
+    take spawned: Spawned,
+    until: Until,
+    seconds: u64,
+) -> Result[Ran, String] waits {
+    let Spawned(take child, _, take out, take err) = take spawned
+    let mut child = take child
+    let (Some(take out), Some(take err)) = (take out, take err) else {
+        return Error("\(program) has no output pipes")
+    }
+    let errors = task.spawn(h.tasks, bytes KEPT, take err, until, drain)
+    let stdout = drain(take out, until) ?=> |_| "\(program) did not finish in \(seconds) s"
+    let stderr = match task.join(take errors) {
+        Ok(Ok(take data)) => take data,
+        _ => return Error("\(program) did not finish in \(seconds) s"),
+    }
+    let termination = exec.wait(mut child, until)
+        ?=> |_| "\(program) did not finish in \(seconds) s"
+    Ok(Ran(termination: termination, stdout: take stdout, stderr: take stderr))
+}
+
+/// Runs `program` in `cwd` until it exits or `seconds` pass.
+pub fn run(
+    h: Host,
+    program: String,
+    args: List[String],
+    cwd: String,
+    seconds: u64,
+) -> Result[Ran, String] waits {
+    let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
+    let spawned = start(h, program, args, cwd) ?=> |_| "cannot start \(program)"
+    finish(h, program, take spawned, until, seconds)
+}
+
+pub fn succeeded(r: Ran) -> bool {
+    match r.termination {
+        Exited(0) => true,
+        _ => false,
+    }
+}
+
+/// Runs a step whose failure ends the command, and returns what it printed.
+pub fn step(
+    h: Host,
+    program: String,
+    args: List[String],
+    cwd: String,
+    seconds: u64,
+) -> Result[String, String] waits {
+    let ran = run(h, program, args, cwd, seconds)?
+    if !succeeded(ran) {
+        let mut why = "\(program) failed\n"
+        string.append_utf8_lossy(mut why, ran.stdout)
+        string.append_utf8_lossy(mut why, ran.stderr)
+        return Error(take why)
+    }
+    Ok(string.lossy_utf8(ran.stdout))
+}
+
+pub fn say(h: Host, line: String) -> Result[(), String] waits {
+    stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write to standard output"
+    Ok(())
+}
