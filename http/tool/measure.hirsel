@@ -364,7 +364,7 @@ fn common(
 fn median(values: List[u64]) -> u64 {
     let mut v = clone(values)
     list.sort_ordered(mut v)
-    v[list.len(v) / 2]
+    (v[(list.len(v) - 1) / 2] + v[list.len(v) / 2]) / 2
 }
 
 fn rates(log: Log, server: String, test: Test) -> List[u64] {
@@ -383,7 +383,7 @@ fn spread(values: List[u64]) -> String {
     }
     let mut v = clone(values)
     list.sort_ordered(mut v)
-    "\(v[list.len(v) / 2]) (\(v[0]) to \(v[list.len(v) - 1]))"
+    "\(median(values)) (\(v[0]) to \(v[list.len(v) - 1]))"
 }
 
 fn turn(round: u64) -> List[Server] {
