@@ -1,0 +1,106 @@
+type Visit: send {
+    net: Net,
+    clock: Clock,
+    addr: Addr,
+    answer: Sender[Bytes],
+    stop: Sender[u64]
+}
+
+fn visit(take v: Visit) waits {
+    let got = exchange(
+        v.net,
+        v.addr,
+        At(v.clock, std.clock.deadline_after_ms(host.mono_ns(v.clock), 5000)),
+    )
+    let _ = channel.try_send(v.answer, take got)
+    let _ = channel.try_send(v.stop, 0)
+}
+
+/// All the server sends for one `GET /health`, or what arrived before an error.
+fn exchange(n: Net, addr: Addr, until: Until) -> Bytes waits {
+    let mut got: Bytes = list.with_capacity(4096)
+    let Ok(take socket) = host.connect(n, addr, until) else {
+        return take got
+    }
+    let (take from, take to) = net.split(take socket)
+    let mut input = take from
+    let mut output = take to
+    let request = b"GET /health HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n"
+    let mut at: u64 = 0
+    while at < list.len(request) {
+        match host.send_pair(mut output, list.slice(request, at, list.len(request)), b"", until) {
+            Ok(sent) if sent > 0 => {
+                at += sent
+            },
+            _ => return take got,
+        }
+    }
+    while let Ok(size) = host.recv_bounded(mut input, mut got, 4096, until) {
+        if size == 0 {
+            break
+        }
+    }
+    take got
+}
+
+@test
+fn a_failed_ping_answers_degraded(
+    net: Net,
+    data: Dir,
+    f: Foreign[sqlite.Sqlite],
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+) -> Result[(), String] waits {
+    let (jobs_tx, jobs): (Sender[database.Job], Receiver[database.Job]) = channel.new(4)
+    let (opened, opened_rx): (Sender[Option[String]], Receiver[Option[String]]) = channel.new(1)
+    let owner = database.Owner(
+        f: f,
+        dir: data,
+        name: string.from("feed.db"),
+        clock: clock,
+        jobs: take jobs,
+        opened: take opened,
+    )
+    let _database = task.spawn(tasks, bytes 16777216, take owner, database.run_with_failing_ping)
+    std.test.require(std.test.expect_ok(channel.receive(opened_rx)))
+    let (listener, addr) = result.unwrap(host.listen(net, std.net.localhost(0), 8))
+    let mut listeners: List[Listener] = list.with_capacity(1)
+    list.push(mut listeners, take listener)
+    let (answer, answer_rx): (Sender[Bytes], Receiver[Bytes]) = channel.new(1)
+    let (stop, stop_rx): (Sender[u64], Receiver[u64]) = channel.new(1)
+    let _visit = task.spawn(
+        tasks,
+        bytes 1048576,
+        Visit(net: net, clock: clock, addr: addr, answer: take answer, stop: take stop),
+        visit,
+    )
+    let key = result.unwrap(secret.seal(string.into_bytes(string.from("unused")), "verify"))
+    let make: scoped[view] fn() -> Client = fn() -> Client {
+        Client(
+            jobs: channel.sender(jobs_tx),
+            key: secret.share(key),
+            clock: clock,
+            started_ns: host.mono_ns(clock),
+        )
+    }
+    let served = std.http.serve_with_factory(
+        take listeners,
+        clock,
+        tasks,
+        err,
+        config(),
+        routes(),
+        bytes[Client] + 256,
+        make,
+        Some(take stop_rx),
+    )
+    std.test.require(std.test.expect_ok(take served))
+    let raw = std.test.require(std.test.expect_ok(channel.receive(answer_rx)))
+    let got = std.test.require(std.test.expect_ok(string.from_utf8(take raw)))
+    std.test.str_starts_with(got, "HTTP/1.1 503 ")?
+    std.test.str_ends_with(
+        got,
+        "\r\n\r\n{\"status\":\"degraded\",\"db\":\"unreachable\",\"error\":\"integer overflow\"}",
+    )
+}

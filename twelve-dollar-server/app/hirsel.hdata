@@ -20,6 +20,20 @@ pkg_v1.Package(
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
+    tests: Some(Tests(
+        sources: [("database_test.hirsel", "database"), ("health_test.hirsel", "main")],
+        root_limit: Some(1610612736),
+        grants: [
+            Clock,
+            Dir("."),
+            Foreign("hirsel.ai/sqlite@1/sqlite/Sqlite"),
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Stderr,
+            Tasks,
+        ],
+        runs: [],
+    )),
     program: Some(Program(
         grants: Some([
             Clock,

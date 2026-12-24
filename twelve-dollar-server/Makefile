@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: hirsel server database check sqlite bench routes FORCE
+.PHONY: hirsel server database test check sqlite bench routes FORCE
 
 PORT ?= 3000
 
@@ -100,6 +100,12 @@ FORCE:
 $(SERVER): $(OUT)/toolchain.sha256 $(wildcard app/*)
 	$(HIRSEL) build app --release --local --locked -o $@.new
 	mv $@.new $@
+
+# Each test starts in an empty directory of its own.
+test: $(OUT)/hirsel.ok
+	$(HIRSEL) test app --all --locked --grant Clock --grant Fs --grant Stderr --grant Tasks \
+	  --grant Foreign=hirsel.ai/sqlite@1/sqlite/Sqlite \
+	  --grant 'Net=Listen 127.0.0.1/32 0-65535;Connect 127.0.0.1/32 0-65535'
 
 $(OUT)/challenge.ok: pins.json
 	$(call checkout,$(call pin,.challenge.repository),$(call pin,.challenge.commit),$(CHALLENGE))

@@ -41,9 +41,10 @@ These use the versions in [pins.json](pins.json) and write only to `target/`.
 | Command | What it does | Also needs |
 |---|---|---|
 | `make check` | Runs the challenge's unmodified `test/run.sh`, 42 checks, on a fresh database | Node.js 18 or later, `sqlite3`, `openssl` |
+| `make test` | Makes SQLite's ping fail and checks that `/health` answers 503 with the error, which the challenge's suite doesn't cover | nothing |
 | `make sqlite` | Compiles SQLite from source and compares it with the archive the server links | `openssl`, `unzip` |
 | `make routes` | Measures each route's CPU time and latency | the needs of `make check`, systemd |
-| `make bench` | Runs the challenge's load test and writes a receipt | the needs of the other three |
+| `make bench` | Runs the challenge's load test and writes a receipt | the needs of `make sqlite` and `make routes` |
 
 All of them need `curl`, `git`, `jq` and `make`. Set `PORT` if 3000 is in use.
 [METHOD.md](METHOD.md) explains the measurements.

@@ -231,8 +231,7 @@ pub type Owner: send {
     opened: Sender[Option[String]]
 }
 
-/// Owns the only connection. Reads run in arrival order, each with its own query, and
-/// see committed rows only.
+/// Owns the only connection.
 pub fn run(take owner: Owner) waits {
     let mut store = match open_store(owner.f, owner.dir, owner.name) {
         Ok(take s) => take s,
@@ -242,7 +241,12 @@ pub fn run(take owner: Owner) waits {
         },
     }
     let _ = channel.try_send(owner.opened, None)
-    while let Ok(take first) = channel.receive(owner.jobs) {
+    serve(mut store, owner.jobs, owner.clock)
+}
+
+/// Reads run in arrival order, each with its own query, and see committed rows only.
+fn serve(mut store: Store, jobs: Receiver[Job], clock: Clock) waits {
+    while let Ok(take first) = channel.receive(jobs) {
         let mut writes: List[Job] = list.new()
         let mut next: Option[Job] = Some(take first)
         let mut taken: u64 = 0
@@ -255,7 +259,7 @@ pub fn run(take owner: Owner) waits {
             }
             taken += 1
             next = if taken < BATCH {
-                match channel.try_receive(owner.jobs) {
+                match channel.try_receive(jobs) {
                     Ok(take j) => Some(take j),
                     Error(_) => None,
                 }
@@ -264,7 +268,7 @@ pub fn run(take owner: Owner) waits {
             }
         }
         if list.len(writes) > 0 {
-            commit(mut store, owner.clock, take writes)
+            commit(mut store, clock, take writes)
         }
     }
 }

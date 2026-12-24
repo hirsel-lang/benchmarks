@@ -1,0 +1,22 @@
+/// Serves jobs like `run`, on a new database whose ping statement SQLite fails to run.
+pub fn run_with_failing_ping(take owner: Owner) waits {
+    let mut store = result.unwrap(open_with_failing_ping(owner.f, owner.dir, owner.name))
+    let _ = channel.try_send(owner.opened, None)
+    serve(mut store, owner.jobs, owner.clock)
+}
+
+fn open_with_failing_ping(
+    f: Foreign[sqlite.Sqlite],
+    dir: Dir,
+    name: String,
+) -> Result[Store, sqlite.SqliteError] waits {
+    let mut db = sqlite.open(f, dir, name)?
+    sqlite.exec(
+        mut db,
+        "CREATE TABLE users(id INTEGER PRIMARY KEY, username TEXT); CREATE TABLE posts(id INTEGER PRIMARY KEY, user_id INTEGER, body TEXT, created_at TEXT); CREATE TABLE likes(user_id INTEGER, post_id INTEGER, created_at TEXT, PRIMARY KEY(user_id, post_id))",
+    )?
+    sqlite.close(take db)?
+    let mut store = open_store(f, dir, name)?
+    store.ping = sqlite.prepare(mut store.db, "SELECT abs(-9223372036854775807 - 1)")?
+    Ok(take store)
+}
