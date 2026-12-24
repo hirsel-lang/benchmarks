@@ -7,7 +7,16 @@ pkg_v1.Package(
     dependencies: [
         (
             "sqlite",
-            Path(package: "hirsel.ai/sqlite", major: 1, path: "..", authority: [Dir, Foreign]),
+            Published(
+                package: "hirsel.ai/sqlite",
+                major: 1,
+                root: "sha256:e77c70e201e66f2acd1971125ed5446b156ec32d4303ed64f7b70e1bfa009beb",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/sqlite",
+                    rev: "4578e1e9279c3a154eda749b0edbbc61bee4d91b",
+                ),
+                authority: [Dir, Foreign],
+            ),
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],

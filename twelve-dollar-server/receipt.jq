@@ -39,7 +39,7 @@ $pins[0] as $p
     },
     peers: [
       {name: "twelve-dollar-server-challenge", version: $p.challenge.commit},
-      {name: "hirsel.ai/sqlite", version: $p.sqlite_package.commit},
+      {name: "hirsel.ai/sqlite", version: $sqlite_commit},
       {name: "k6", version: $p.k6.version, artifacts: [{url: $p.k6.url, sha256: $p.k6.sha256}]}
     ],
     protocol: "HTTP/1.1 over loopback",

@@ -10,20 +10,41 @@ benchmark machine. The pinned test suite passes 42 of 42 checks.
 
 ## Run it
 
-You need x86-64 Linux, `clang`, `lld`, `llvm`, `curl`, `git`, `jq`, `make`, `openssl`,
-`sqlite3`, `unzip` and Node.js 18 or later.
+You need x86-64 Linux and Hirsel 0.6.0 or later. The app is an ordinary locked package, and
+Hirsel fetches its one dependency:
 
 ```sh
-make check
+hirsel check app --locked
+hirsel build app --release --locked -o server
 ```
 
-This downloads the versions in [pins.json](pins.json), compiles SQLite and the server, creates
-the challenge's database and runs its unmodified `test/run.sh`. Everything goes under `target/`.
-Set `LLVM_PREFIX` if LLVM is outside `/usr`, for example `LLVM_PREFIX=/usr/lib/llvm-21`, and
-`PORT` if 3000 is in use. `make server` builds `target/server` alone.
+Without an installed Hirsel, `make hirsel` downloads the pinned release to `target/hirsel/hirsel`.
 
-`make bench` runs the challenge's load test on your machine, and `make routes` measures each
-route's CPU time. [METHOD.md](METHOD.md) explains the settings and the receipt.
+The server needs the challenge's database. `make database` creates one and puts a copy in
+`target/data`:
+
+```sh
+make database
+JWT_SECRET=twelve-dollar-challenge hirsel run app --release --locked \
+  --rebind-dir data="$PWD/target/data"
+```
+
+It listens on 127.0.0.1:3000 unless `HOST` or `PORT` says otherwise. A built server opens
+`feed.db` in the directory it starts in.
+
+## Test it
+
+These use the versions in [pins.json](pins.json) and write only to `target/`.
+
+| Command | What it does | Also needs |
+|---|---|---|
+| `make check` | Runs the challenge's unmodified `test/run.sh`, 42 checks, on a fresh database | Node.js 18 or later, `sqlite3`, `openssl` |
+| `make sqlite` | Compiles SQLite from source and compares it with the archive the server links | `openssl`, `unzip` |
+| `make routes` | Measures each route's CPU time and latency | the needs of `make check`, systemd |
+| `make bench` | Runs the challenge's load test and writes a receipt | the needs of the other three |
+
+All of them need `curl`, `git`, `jq` and `make`. Set `PORT` if 3000 is in use.
+[METHOD.md](METHOD.md) explains the measurements.
 
 ## Local results
 
@@ -50,9 +71,10 @@ of requests failed. These figures can't be compared with the challenge's scores:
   a transaction, and each reply waits for the commit. The database uses WAL with
   `synchronous=NORMAL`.
 
-The server caches no responses, rows or token checks. The SQLite source is unpatched 3.54.1,
-used through [hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite). `make` compiles it
-instead of using that package's compiled archive.
+The server caches no responses, rows or token checks. SQLite is unpatched 3.54.1, from
+[hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite) at the commit in
+[app/hirsel.lock](app/hirsel.lock). That package includes a compiled archive. `make sqlite`
+compiles the same archive from SQLite's published source and fails if one byte differs.
 
 The server closes a connection after 250 ms without a request. The challenge's users pause for at
 least three seconds between requests, so a longer limit only keeps idle connections open. It

@@ -1,0 +1,24 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/sqlite@1", LockRow(
+            kind: Published(
+                version: "1.0.2",
+                root: "sha256:e77c70e201e66f2acd1971125ed5446b156ec32d4303ed64f7b70e1bfa009beb",
+                source: Git(url: "https://github.com/hirsel-lang/sqlite", rev: "4578e1e9279c3a154eda749b0edbbc61bee4d91b"),
+            ),
+            edges: [],
+        )),
+        ("local/twelve_dollar_server@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: ".",
+            ),
+            edges: ["hirsel.ai/sqlite@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

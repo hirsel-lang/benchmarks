@@ -22,6 +22,9 @@ A receipt has `qualified: true` when all of these hold:
 - the benchmark's source matched its commit
 - the pinned compiler built the server
 
+`make bench` first runs `make sqlite`, so every receipt is for a server whose SQLite archive matches
+a build from source.
+
 A shorter run is a probe and never qualifies.
 
 ## Comparing two servers

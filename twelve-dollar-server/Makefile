@@ -1,9 +1,8 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: server check bench routes FORCE
+.PHONY: hirsel server database check sqlite bench routes FORCE
 
-LLVM_PREFIX ?= /usr
 PORT ?= 3000
 
 # make bench
@@ -21,10 +20,14 @@ pin = $(shell jq -er '$(1)' pins.json)
 OUT := $(CURDIR)/target
 HIRSEL := $(OUT)/hirsel/hirsel
 SYSROOT := $(OUT)/sysroot
-STAGE := $(OUT)/stage
+LLVM := $(OUT)/llvm
+SQLITE := $(OUT)/sqlite
+locked = $(shell sed -n 's/^ *source: Git(url: "\(.*\)", rev: "\(.*\)"),$$/\$(1)/p' app/hirsel.lock)
 CHALLENGE := $(OUT)/challenge
 SUBMISSION := $(CHALLENGE)/submissions/hirsel
 SERVER := $(OUT)/server
+
+hirsel: $(OUT)/hirsel.ok
 
 server: $(SERVER)
 
@@ -58,23 +61,33 @@ $(OUT)/hirsel.ok: $(OUT)/download/hirsel.tar.gz
 	test "$$(cat $(OUT)/hirsel/revision)" = '$(call pin,.hirsel.commit)'
 	touch $@
 
-$(OUT)/sysroot.ok: $(OUT)/download/libc.deb $(OUT)/download/linux.deb
-	mkdir -p $(SYSROOT)
-	for deb in $^; do $(LLVM_PREFIX)/bin/llvm-ar p $$deb data.tar.xz | tar -xJ -C $(SYSROOT); done
+$(OUT)/download/llvm.tar.xz: pins.json
+	$(call fetch,$(call pin,.llvm.url),$(call pin,.llvm.sha256))
+
+$(OUT)/download/lld: pins.json
+	$(call fetch,$(call pin,.lld.url),$(call pin,.lld.sha256))
+
+$(OUT)/llvm.ok: $(OUT)/download/llvm.tar.xz $(OUT)/download/lld
+	mkdir -p $(LLVM)
+	tar -xJf $< -C $(LLVM)
+	install -m 755 $(OUT)/download/lld $(LLVM)/bin/ld.lld
 	touch $@
 
-# The package ships SQLite as a compiled archive. This replaces it with one compiled here
-# from the pinned amalgamation and pins the staged manifest to the result.
-$(OUT)/sqlite.ok: $(OUT)/hirsel.ok $(OUT)/sysroot.ok pins.json
-	$(call checkout,$(call pin,.sqlite_package.repository),$(call pin,.sqlite_package.commit),$(STAGE))
-	cd $(STAGE)
-	grep -q '$(call pin,.sqlite.url)' build.sh
-	grep -q '$(call pin,.sqlite.sha3_256)' build.sh
-	shipped=$$(sha256sum < libhirsel_sqlite.a | cut -d' ' -f1)
-	grep -q "$$shipped" hirsel.hdata
-	HIRSEL=$(HIRSEL) LLVM_PREFIX=$(LLVM_PREFIX) HIRSEL_X86_64_SYSROOT=$(SYSROOT) sh build.sh --x86-64
-	built=$$(sha256sum < libhirsel_sqlite.a | cut -d' ' -f1)
-	sed -i -e "s/$$shipped/$$built/" -e 's/Workspace(members: \[/&"app", /' hirsel.hdata
+$(OUT)/sysroot.ok: $(OUT)/llvm.ok $(OUT)/download/libc.deb $(OUT)/download/linux.deb
+	mkdir -p $(SYSROOT)
+	for deb in $(filter %.deb,$^); do $(LLVM)/bin/llvm-ar p $$deb data.tar.xz | tar -xJ -C $(SYSROOT); done
+	touch $@
+
+# Compiles the archive of the locked SQLite package from source with the package's pinned
+# tools. It has to match the archive in the package byte for byte.
+sqlite: $(OUT)/sqlite.ok
+
+$(OUT)/sqlite.ok: $(OUT)/hirsel.ok $(OUT)/sysroot.ok app/hirsel.lock
+	$(call checkout,$(call locked,1),$(call locked,2),$(SQLITE))
+	cd $(SQLITE)
+	rm libhirsel_sqlite.a
+	HIRSEL=$(OUT)/hirsel/hirsel LLVM_PREFIX=$(LLVM) HIRSEL_X86_64_SYSROOT=$(SYSROOT) sh build.sh --x86-64
+	git diff --exit-code HEAD -- libhirsel_sqlite.a
 	touch $@
 
 # Changes only when HIRSEL names another compiler, which rebuilds the server.
@@ -84,17 +97,20 @@ $(OUT)/toolchain.sha256: $(OUT)/hirsel.ok FORCE
 
 FORCE:
 
-$(SERVER): $(OUT)/sqlite.ok $(OUT)/toolchain.sha256 $(wildcard app/*)
-	mkdir -p $(STAGE)/app
-	cp app/* $(STAGE)/app/
-	cd $(STAGE)
-	$(HIRSEL) build app --release --local --offline -o $@.new
+$(SERVER): $(OUT)/toolchain.sha256 $(wildcard app/*)
+	$(HIRSEL) build app --release --local --locked -o $@.new
 	mv $@.new $@
 
 $(OUT)/challenge.ok: pins.json
 	$(call checkout,$(call pin,.challenge.repository),$(call pin,.challenge.commit),$(CHALLENGE))
 	bash $(CHALLENGE)/seed/make-seed.sh
 	touch $@
+
+# A copy for hirsel run to change.
+database: $(OUT)/challenge.ok
+	mkdir -p $(OUT)/data
+	rm -f $(OUT)/data/feed.db-wal $(OUT)/data/feed.db-shm
+	cp --reflink=auto $(CHALLENGE)/seed/feed.db $(OUT)/data/feed.db
 
 # The challenge runs build.sh and start.sh from a submission directory.
 $(OUT)/submission.ok: $(SERVER) $(OUT)/challenge.ok
@@ -137,7 +153,7 @@ cpu=/sys/fs/cgroup$$(systemctl --user show $$unit -p ControlGroup --value)/cpu.s
 endef
 
 # One run of the challenge's load script.
-bench: $(OUT)/submission.ok $(OUT)/k6
+bench: $(OUT)/submission.ok $(OUT)/sqlite.ok $(OUT)/k6
 	load1=$$(cut -d' ' -f1 /proc/loadavg)
 	$(start_server)
 	ulimit -n "$$(ulimit -Hn)"
@@ -169,6 +185,7 @@ bench: $(OUT)/submission.ok $(OUT)/k6
 	  --argjson memory "$$(awk '/^MemTotal/ {printf "%d", $$2 * 1024}' /proc/meminfo)" \
 	  --arg storage "$$(findmnt -no FSTYPE -T $(OUT))" --arg commit "$$(git rev-parse HEAD)" \
 	  --argjson dirty $$dirty --arg now "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+	  --arg sqlite_commit '$(call locked,2)' \
 	  --arg server_sha256 "$$(sha256sum < $(SERVER) | cut -d' ' -f1)" \
 	  --rawfile toolchain $(OUT)/toolchain.sha256 \
 	  --arg pinned_toolchain "$$(sha256sum < $(OUT)/hirsel/hirsel)" > $(RESULT)/receipt.json

@@ -5,14 +5,13 @@
     "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-f6e2ac89/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
     "sha256": "2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1"
   },
-  "sqlite_package": {
-    "repository": "https://github.com/hirsel-lang/sqlite",
-    "commit": "4578e1e9279c3a154eda749b0edbbc61bee4d91b"
+  "llvm": {
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/toolchain-llvm-23.1.5/llvm-23.1.5-bootstrap-wasm-manylinux_2_28-x86_64.tar.xz",
+    "sha256": "5e708f35d833f1a7485a884862b55d4593f6500bbd125aeaa6cc55886ad29ea8"
   },
-  "sqlite": {
-    "version": "3.54.1",
-    "url": "https://sqlite.org/2026/sqlite-amalgamation-3540100.zip",
-    "sha3_256": "92281c86e2957f9b9305890f9ac04204caa7b677cc868dc326d942689df28e30"
+  "lld": {
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/toolchain-llvm-23.1.5/ld.lld-23.1.5-elf-macho-wasm-static-pie-manylinux_2_28-x86_64",
+    "sha256": "9866951352cf7a1cf3d4690908e630f4aaa0afdef26bbbdbf9b0b717f8093090"
   },
   "glibc_headers": {
     "url": "https://archive.debian.org/debian/pool/main/g/glibc/libc6-dev_2.28-10+deb10u1_amd64.deb",
