@@ -45,8 +45,9 @@ fn open_store(
     let writes = sqlite.prepare_batch(
         mut db,
         [
-            "INSERT INTO posts (user_id,body,created_at) VALUES (?1,?2,?3) RETURNING id",
-            "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,(SELECT id FROM posts WHERE id=?2),?3) ON CONFLICT (user_id,post_id) DO NOTHING RETURNING 1",
+            "INSERT INTO posts (user_id,body,created_at) VALUES (?1,?2,?3)",
+            "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,(SELECT id FROM posts WHERE id=?2),?3) ON CONFLICT (user_id,post_id) DO NOTHING",
+            "SELECT last_insert_rowid()",
         ],
     )?
     Ok(Store(
@@ -125,10 +126,11 @@ const NOT_NULL: i32 = 1299
 
 fn write_answer(
     work: Work,
-    result: Result[sqlite.Outcome, sqlite.SqliteError],
+    results: List[Result[sqlite.Outcome, sqlite.SqliteError]],
+    at: u64,
     now: String,
 ) -> Answer {
-    match result {
+    match results[at] {
         Error(e) => {
             if let Like(_, _) = work {
                 if e.code == NOT_NULL {
@@ -138,10 +140,13 @@ fn write_answer(
             Failed(string.from(e.message))
         },
         Ok(r) => match work {
-            Create(_, _) if sqlite.row_count(r.rows) == 0 => Failed("insert returned no row"),
-            Create(_, _) => match sqlite.row_i64(r.rows, 0, 0) {
-                Some(id) => Created(id, string.from(now)),
-                None => Failed("insert returned no id"),
+            Create(_, _) if r.changes != 1 => Failed("post was not inserted"),
+            Create(_, _) => match results[at + 1] {
+                Error(e) => Failed(string.from(e.message)),
+                Ok(row) => match sqlite.row_i64(row.rows, 0, 0) {
+                    Some(id) => Created(id, string.from(now)),
+                    None => Failed("insert returned no id"),
+                },
             },
             Like(_, _) => Liked(r.changes == 0),
             _ => Missing,
@@ -156,14 +161,14 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
     for job in jobs {
         let now = timestamp(clock)
         match job.work {
-            Create(
-                user,
-                body,
-            ) => sqlite.enqueue(
-                mut store.writes,
-                0,
-                [IntValue(user), TextValue(string.from(body)), TextValue(string.from(now))],
-            ),
+            Create(user, body) => {
+                sqlite.enqueue(
+                    mut store.writes,
+                    0,
+                    [IntValue(user), TextValue(string.from(body)), TextValue(string.from(now))],
+                )
+                sqlite.enqueue(mut store.writes, 2, [])
+            },
             Like(
                 user,
                 id,
@@ -180,8 +185,16 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
         Error(e) => for job in jobs {
             answer(job.reply, Ok(Failed(string.from(e.message))))
         },
-        Ok(results) => for i in 0u64 .. count {
-            answer(jobs[i].reply, Ok(write_answer(jobs[i].work, results[i], times[i])))
+        Ok(results) => {
+            let mut at = 0u64
+            for i in 0u64 .. count {
+                let job = jobs[i]
+                answer(job.reply, Ok(write_answer(job.work, results, at, times[i])))
+                at += match job.work {
+                    Create(_, _) => 2,
+                    _ => 1,
+                }
+            }
         },
     }
 }
