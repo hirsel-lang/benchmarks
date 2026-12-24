@@ -34,6 +34,22 @@ target/radix-retriever-bench --width 64 --input target/dog.gray
 Pass `--width 32` to measure 32-bit (`u32`) packed records alongside the default 64-bit (`u64`)
 records.
 
+## Matched Rust comparison
+
+The [paired runs](results/i9-13900/rust-paired.json) use the upstream Rust reference and Hirsel
+with 64-bit records. Both ran on CPU 2 of the same host in each session. The table shows
+milliseconds per restore across 432 measured samples per implementation per host.
+
+| i9-13900 host | Hirsel mean | Rust mean | Hirsel median | Rust median |
+|---|---:|---:|---:|---:|
+| A | 6.223 | 6.136 | 4.898 | 7.045 |
+| B | 6.517 | 5.696 | 4.691 | 4.688 |
+
+Rust had the lower mean in both sessions. Times shifted substantially between processes.
+On A, for example, Hirsel's round medians ranged from 4.31 to 8.10 ms. The pooled median
+alone is a poor guide to the gap. See the [paired method](METHOD.md#paired-rust-runs)
+and [instruction samples](results/i9-13900/rust-instructions.json).
+
 ## Preserved baseline
 
 Measured on a remote `13th Gen Intel(R) Core(TM) i9-13900` (`Linux 7.0.0-22-generic x86_64`, pinned

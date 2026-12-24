@@ -70,6 +70,48 @@ restores) and records every round separately so round-to-round drift remains vis
 multi-implementation comparison on a shared host, run all candidates on the same machine in the
 same session and rotate their execution order across the four rounds.
 
+## Paired Rust runs
+
+Use the pinned Hirsel toolchain and fixture from the [standalone instructions](README.md).
+Stage the same bytes under the filename expected by the unmodified upstream reference.
+With Rust 1.96.0 on x86-64 Linux, run these commands from this directory.
+
+```sh
+target/hirsel/hirsel build --release bench -o target/hirsel-bench
+cd target
+cp dog.gray cat.gray
+curl -fsSL https://raw.githubusercontent.com/kujolang/kujo/976109f8af9473fe140744d2eeb277f3be167587/benchmarks/radix-cat/radix.rs -o radix.rs
+echo "fdbc26e3a1bf4c7a9a90c931d1a2b5a1f0e268043e6782fd3ab3175ed9aba63f  radix.rs" | sha256sum -c -
+rustc -O -C target-cpu=x86-64-v3 radix.rs -o rust-bench
+taskset -c 2 ./hirsel-bench --width 64 --input cat.gray --check
+taskset -c 2 ./hirsel-bench --width 64 --input cat.gray
+taskset -c 2 ./rust-bench
+```
+
+The last two commands form one pair. Use four pairs in order HR, RH, RH, HR, starting
+each process separately. Capture all 109 lines of milliseconds per process and exclude
+the first line of each from statistics. For the untimed Rust stability check use the
+[upstream check variant](https://github.com/kujolang/kujo/blob/976109f8af9473fe140744d2eeb277f3be167587/benchmarks/radix-cat/retriever/four/build.sh)
+which runs just the first permutation and compares scratch against a stable sort by column.
+The [two sessions](results/i9-13900/rust-paired.json) used different physical hosts of the
+same model. The hosts were shared and the frequency governor was set to powersave.
+
+### Instruction attribution
+
+On host B a separate profile of each binary used `taskset -c 2 perf record -c 200003 -e cpu_core/instructions/upp`
+with the same benchmark arguments. The [offset histograms](results/i9-13900/rust-instructions.json)
+come from `perf script -F period,ip,dso,dsoff`. Offsets apply only to the recorded binaries.
+Hirsel's DWARF identifies the body of `restore_u64` at file offsets [0x30e10, 0x31535).
+Rust inlined the sort between the clock calls at virtual addresses 0x16803 and 0x16b20.
+Its executable segment has a 0x1000 address bias, giving file offsets [0x15809, 0x15b20).
+
+Multiplying in-range sample counts by the sampling period and dividing by 109 restores
+(including warmup) gives approximately 100.5 million instructions for Hirsel and 47.4 million
+for Rust per restore. This estimates work in the two code ranges. It excludes library calls
+outside those ranges and does not predict elapsed time. The Hirsel histogram loop computes
+the quotient by 1000 twice per pixel, once for the column remainder and again for the row.
+The Rust loop reuses that quotient.
+
 ## Fixture licensing
 
 The upstream `kujolang/kujo` repository is MIT-licensed, but its `dog.gray` image asset does not
