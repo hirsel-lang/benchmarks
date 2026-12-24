@@ -29,7 +29,7 @@ const IDLE: Setting = Setting(name: "IDLE_TIMEOUT_MS", fallback: 250, max: 86400
 const REFUSALS: Setting = Setting(name: "MAX_REFUSALS", fallback: 16, max: MOST)
 
 /// Linux lowers a larger backlog to net.core.somaxconn.
-const BACKLOG: Setting = Setting(name: "LISTEN_BACKLOG", fallback: 4096, max: 65535)
+const BACKLOG: Setting = Setting(name: "ACCEPT_BACKLOG", fallback: 4096, max: 65535)
 
 /// Requests waiting for the database. A request that meets a full queue waits for room.
 const QUEUE: Setting = Setting(name: "DATABASE_QUEUE", fallback: 16384, max: MOST)

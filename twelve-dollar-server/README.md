@@ -80,7 +80,7 @@ message that names the setting.
 | `MAX_CONNECTIONS_PER_ADDRESS` | `MAX_CONNECTIONS` | 100,000 | Open connections from one address |
 | `IDLE_TIMEOUT_MS` | 250 | 86,400,000 | Time a connection may stay open without a request |
 | `MAX_REFUSALS` | 16 | 100,000 | Connections over a limit that get a 503 at the same time. More are closed without a reply |
-| `LISTEN_BACKLOG` | 4,096 | 65,535 | Connections waiting to be accepted. Linux lowers it to `net.core.somaxconn` |
+| `ACCEPT_BACKLOG` | 4,096 | 65,535 | Connections waiting to be accepted. Linux lowers it to `net.core.somaxconn` |
 | `DATABASE_QUEUE` | 16,384 | 100,000 | Requests waiting for the database. When it is full, more requests wait for room |
 | `DATABASE_BATCH` | 256 | 100,000 | Requests taken from the queue before the waiting writes commit |
 
