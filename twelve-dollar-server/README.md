@@ -64,6 +64,11 @@ The server ran out of CPU in two shorter runs with 20,000 users on this machine,
 of requests failed. These figures can't be compared with the challenge's scores:
 [METHOD.md](METHOD.md#differences-from-the-challenges-machine) lists the differences.
 
+On another virtual machine, a build with Hirsel's main branch passed two runs at 32,000 users. It used
+354 µs of CPU per request at 10,000 users, against 426 µs with the pinned release, 314 µs for the
+challenge's Go submission and 186 µs for its Axum submission.
+[METHOD.md](METHOD.md#comparison-with-go-and-axum) has the comparison and its limits.
+
 ## Settings
 
 The environment sets every limit. A value outside its range stops the server at startup with a
@@ -87,7 +92,8 @@ enough memory mappings for about 32,000 (`vm.max_map_count`).
 
 The challenge's users pause for at least three seconds between requests, so with the default
 idle time most requests open a new connection. [METHOD.md](METHOD.md#what-the-pinned-hirsel-release-adds)
-explains why the defaults don't keep connections open.
+explains why, and
+[what changes](METHOD.md#keeping-connections-open) when connections stay open.
 
 ## How it works
 
