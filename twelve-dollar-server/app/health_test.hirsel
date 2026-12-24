@@ -178,10 +178,9 @@ fn fill(c: Crowd) -> Result[(), String] waits {
     let until = At(c.clock, std.clock.deadline_after_ms(host.mono_ns(c.clock), 60000))
     let mut guests: List[Guest] = list.with_capacity(c.limit)
     for _ in 0 .. c.limit {
-        list.push(mut guests, join(c, until)?)
-    }
-    for i in 0 .. c.limit {
-        std.test.str_starts_with(answer(mut guests[i], until), "HTTP/1.1 404")?
+        let mut guest = join(c, until)?
+        std.test.str_starts_with(answer(mut guest, until), "HTTP/1.1 404")?
+        list.push(mut guests, take guest)
     }
     let mut extra = join(c, until)?
     std.test.str_starts_with(answer(mut extra, until), "HTTP/1.1 503")?
