@@ -19,18 +19,33 @@ fn validated(h: Host, p: Pins, test: Test, port: u16) -> Result[bool, String] wa
     Ok(succeeded(ran))
 }
 
-fn small(port: u16, test: Test) -> Spec {
-    Spec(
-        port: port,
-        test: test,
-        connections: 16,
-        pipeline: pipeline(test),
-        rate: 4000,
-        warm_ms: 200,
-        measure_ms: 1000,
-        on_time_ms: ON_TIME_MS,
-        units: 1,
+/// Half of it is room for 256 connections, on either side: a load with that many reserves 288 MiB.
+const JOB_BYTES: u64 = 1073741824
+
+/// A row at a low rate, with all its connections: too little room for them must not go unseen.
+fn small(r: Row, port: u16, pin: Inline[u8, 32]) -> Spec {
+    row_spec(
+        r,
+        port,
+        pin,
+        if r.shape == Kept {
+            4000
+        } else {
+            200
+        },
+        200,
+        1000,
+        1,
     )
+}
+
+fn plain_row(test: Test) -> Row {
+    let found = rows(Plain)
+    if test == Plaintext {
+        found[0]
+    } else {
+        found[1]
+    }
 }
 
 /// Everything one check needs. Checks run at the same time, each on its own port.
@@ -46,7 +61,7 @@ fn check_test(take j: Job, name: String, test: Test, pid: u64) -> Result[(), Str
     if !validated(j.host, j.pins, test, j.port)? {
         return Error("\(what): TechEmpower's validator refuses it")
     }
-    let r = load(j.host, j.net, small(j.port, test), Some(pid))?
+    let r = load(j.host, j.net, small(plain_row(test), j.port, [0; 32]), Some(pid))?
     if !accounted(r) {
         return Error("\(what): the classes do not add up to the schedule")
     }
@@ -60,7 +75,7 @@ fn check_test(take j: Job, name: String, test: Test, pid: u64) -> Result[(), Str
 }
 
 fn check_server(take j: Job, s: Server, cpu: u64) -> Result[(), String] waits {
-    let pid = start_server(j.host, j.net, j.pins, s, j.port, cpu, 512)?
+    let pid = start_server(j.host, j.net, j.pins, s, Plain, j.port, cpu, 512)?
     for test in [Plaintext, Json] {
         check_test(
             Job(host: j.host, net: j.net, pins: clone(j.pins), port: j.port),
@@ -90,7 +105,7 @@ fn against(
         fault: fault,
         every: every,
     )
-    let mut served = task.spawn(h.tasks, bytes 67108864, take faults, run_faults)
+    let mut served = task.spawn(h.tasks, bytes JOB_BYTES / 2, take faults, run_faults)
     let found = if every == 1 {
         if validated(h, p, Plaintext, port)? {
             None
@@ -98,7 +113,7 @@ fn against(
             Some("TechEmpower's validator refuses it")
         }
     } else {
-        faulty(load(h, net, small(port, Json), None)?)
+        faulty(load(h, net, small(plain_row(Json), port, [0; 32]), None)?)
     }
     task.cancel(mut served)
     let _ = task.join(take served)
@@ -131,7 +146,10 @@ fn overload(take j: Job, cpu: u64) -> Result[(), String] waits {
             own_path(j.host)?,
             "load", "\(j.port)",
             "json",
+            "plain",
+            "kept",
             "256",
+            "1",
             "1",
             "400000",
             "200",
@@ -148,29 +166,72 @@ fn overload(take j: Job, cpu: u64) -> Result[(), String] waits {
     say(j.host, "ok control overload: \(found)")
 }
 
-fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] waits {
-    let mut found: Result[(), String] = Ok(())
-    for take job in jobs {
-        match task.join(take job) {
-            Ok(Ok(())) => {},
-            Ok(Error(why)) => {
-                found = Error(why)
-            },
-            Error(_) => {
-                found = Error("a check stopped early")
-            },
+/// Every workload with TLS, small, against one server, and h2load against the same.
+fn check_secure(take j: Job, s: Server, protocol: Protocol, cpu: u64) -> Result[(), String] waits {
+    let pid = start_server(j.host, j.net, j.pins, s, protocol, j.port, cpu, 512)?
+    let pin = certificate_pin(j.host)?
+    for r in rows(protocol) {
+        let what = "\(server_name(s)) \(row_name(r))"
+        let report = load(j.host, j.net, small(r, j.port, pin), Some(pid))?
+        if r.shape == Resuming && !resumes(s, protocol) {
+            match rejected(report) {
+                Some(why) if std.string.contains(why, NO_SESSION) => {
+                    say(j.host, "ok control \(what): \(why)")?
+                    continue
+                },
+                _ => return Error("\(what): sessions were not expected here: update `resumes`"),
+            }
         }
+        // Without a limit on speed, only what the connections and the replies were counts.
+        if let Some(why) = report.first_unlike {
+            return Error("\(what): \(why)")
+        }
+        if let Some(why) = faulty(report) {
+            return Error("\(what): \(why)")
+        }
+        if !accounted(report)
+            || report.resumed
+                != (
+                    if r.shape == Resuming {
+                        report.opened
+                    } else {
+                        0
+                    }
+                ) {
+            return Error("\(what): the counts do not add up")
+        }
+        say(
+            j
+                .host, "ok \(what): \(report.scheduled) replies correct, \(report.opened) connections as asked, \(report.resumed) resumed",
+        )?
     }
-    take found
+    let shown = h2load(j.host, protocol, Json, j.port, "\(cpu)", ["-n2000", "-c16", "-m1"])?
+    if let Some(why) = h2load_differs(shown, protocol) {
+        return Error("\(server_name(s)) \(protocol_word(protocol)): \(why)\n\(shown)")
+    }
+    say(j.host, "ok \(server_name(s)) \(protocol_word(protocol)): h2load agrees")
+}
+
+/// Asks the server on `port` for something it does not do. The run must not count.
+fn mismatch(
+    take j: Job,
+    take name: String,
+    r: Row,
+    pin: Inline[u8, 32],
+) -> Result[(), String] waits {
+    match rejected(load(j.host, j.net, small(r, j.port, pin), None)?) {
+        Some(why) => say(j.host, "ok control \(name): \(why)"),
+        None => Error("control \(name): the run counts"),
+    }
 }
 
 fn check_all(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits {
     let mut at = port
     let mut cpu = 0u64
     let mut jobs: List[Task[Result[(), String]]] = list.new()
-    for s in every_server() {
+    for s in servers(Plain) {
         let job = Job(host: h, net: net, pins: clone(p), port: at)
-        list.push(mut jobs, task.spawn(h.tasks, bytes 268435456, take job, s, cpu, check_server))
+        list.push(mut jobs, task.spawn(h.tasks, bytes JOB_BYTES, take job, s, cpu, check_server))
         at += 1
         cpu += 1
     }
@@ -178,26 +239,70 @@ fn check_all(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits 
     let mut controls: List[
         Control,
     ] = [
-        Control(name: "none", fault: Sound, every: 50),
+        Control(name: "none", fault: Sound, every: 10),
         Control(name: "none", fault: Sound, every: 1),
         Control(name: "validator", fault: WrongHeader, every: 1),
     ]
     for (name, fault) in every_fault() {
-        list.push(mut controls, Control(name: clone(name), fault: fault, every: 50))
+        list.push(mut controls, Control(name: clone(name), fault: fault, every: 10))
     }
     let mut jobs: List[Task[Result[(), String]]] = list.new()
     for take c in controls {
         let job = Job(host: h, net: net, pins: clone(p), port: at)
-        list.push(mut jobs, task.spawn(h.tasks, bytes 268435456, take job, take c, control))
+        list.push(mut jobs, task.spawn(h.tasks, bytes JOB_BYTES, take job, take c, control))
         at += 1
     }
     join_all(take jobs)?
     let mut jobs: List[Task[Result[(), String]]] = list.new()
     let mut at = port
-    for _ in every_server() {
+    for _ in servers(Plain) {
         let job = Job(host: h, net: net, pins: clone(p), port: at)
         list.push(mut jobs, task.spawn(h.tasks, bytes 33554432, take job, cpu, overload))
         at += 1
+    }
+    join_all(take jobs)?
+    check_all_secure(h, net, p, port)
+}
+
+fn check_all_secure(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String] waits {
+    let mut at = port + 100
+    let pin = certificate_pin(h)?
+    for protocol in [Http1, Http2, Http3] {
+        let mut cpu = 0u64
+        let mut jobs: List[Task[Result[(), String]]] = list.new()
+        for s in servers(protocol) {
+            let job = Job(host: h, net: net, pins: clone(p), port: at)
+            list.push(
+                mut jobs,
+                task.spawn(h.tasks, bytes JOB_BYTES, take job, s, protocol, cpu, check_secure),
+            )
+            at += 1
+            cpu += 1
+            // The UDP sockets of two loads do not fit in what one process may have.
+            if protocol == Http3 {
+                join_all(take jobs)?
+                jobs = list.new()
+            }
+        }
+        join_all(take jobs)?
+    }
+    // Go's servers are the second of the first two groups.
+    let h1 = port + 101
+    let h2 = port + 104
+    let controls: List[
+        (String, u16, Row, Inline[u8, 32]),
+    ] = [
+        ("HTTP/2 falls back to HTTP/1.1", h1, rows(Http2)[1], pin),
+        ("HTTP/3 falls back to HTTP/2", h2, rows(Http3)[1], pin),
+        ("another certificate", h2, rows(Http2)[1], [0; 32]),
+    ]
+    let mut jobs: List[Task[Result[(), String]]] = list.new()
+    for (name, port, r, pin) in controls {
+        let job = Job(host: h, net: net, pins: clone(p), port: port)
+        list.push(
+            mut jobs,
+            task.spawn(h.tasks, bytes JOB_BYTES, take job, clone(name), r, pin, mismatch),
+        )
     }
     join_all(take jobs)
 }
@@ -206,8 +311,6 @@ pub fn check(h: Host, net: Net, port: u16) -> Result[(), String] waits {
     let p = pins(h)?
     prepare(h, p)?
     let found = check_all(h, net, p, port)
-    for s in every_server() {
-        stop_server(h, s)?
-    }
+    stop_all(h)?
     take found
 }

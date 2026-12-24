@@ -8,6 +8,7 @@ pub type Host {
     err: Stderr,
     clock: Clock,
     tasks: Tasks,
+    random: Random,
     exec: HostExec
 }
 

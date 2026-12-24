@@ -29,6 +29,9 @@ pub type Pins: codec + send {
     hirsel: CompilerPin,
     frameworkbenchmarks: SourcePin,
     wrk2: SourcePin,
+    nghttp2: SourcePin,
+    ngtcp2: SourcePin,
+    nghttp3: SourcePin,
     images: List[ImagePin],
     wheels: List[WheelPin]
 }
@@ -41,6 +44,13 @@ pub fn pins(h: Host) -> Result[Pins, String] waits {
     ] = std.json.interop(RejectUnknown) ?=> |_| "pins.json has no format"
     let read = std.json.from_string(format, text, 65536) ?=> |_| "pins.json is not valid"
     Ok(take read)
+}
+
+/// SHA-256 of the certificate that `prepare` makes for the servers.
+pub fn certificate_pin(h: Host) -> Result[Inline[u8, 32], String] waits {
+    let mut der: Bytes = list.new()
+    std.file.read(h.root, mut der, "target/tls/leaf.der") ?=> |_| "no certificate"
+    Ok(std.sha256.hash(der))
 }
 
 fn file_name(url: String) -> String {
@@ -172,40 +182,170 @@ fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] waits {
     Ok(())
 }
 
-/// Leaves the framework sources, the validators, three server images and wrk2 ready to run.
+/// Makes one self-signed certificate that every server presents, and that the generator pins.
+fn make_certificate(h: Host, p: Pins) -> Result[(), String] waits {
+    step(h, "mkdir", ["-p", "target/tls"], "", 60)?
+    let here = step(h, "pwd", [], "", 10)?
+    let user = step(h, "id", ["-u"], "", 10)?
+    let image = pinned(p, "buildpack-deps:26.04")?
+    let commands: List[
+        List[String],
+    ] = [
+        [
+            "req",
+            "-x509",
+            "-newkey",
+            "ec",
+            "-pkeyopt",
+            "ec_paramgen_curve:P-256",
+            "-noenc",
+            "-days",
+            "30",
+            "-subj",
+            "/CN=localhost",
+            "-addext",
+            "subjectAltName=DNS:localhost,IP:127.0.0.1",
+            "-keyout",
+            "leaf.key",
+            "-out",
+            "leaf.pem",
+        ],
+        ["x509", "-in", "leaf.pem", "-outform", "DER", "-out", "leaf.der"],
+        [
+            "pkcs8",
+            "-topk8",
+            "-nocrypt",
+            "-in",
+            "leaf.key",
+            "-outform",
+            "DER",
+            "-out",
+            "leaf.key.der",
+        ],
+    ]
+    for command in commands {
+        let mut args: List[
+            String,
+        ] = [
+            "run",
+            "--rm",
+            "--user",
+            string.from(std.string.trim_ascii(user)),
+            "--volume", "\(std.string.trim_ascii(here))/target/tls:/tls",
+            "--workdir",
+            "/tls",
+            "--entrypoint",
+            "openssl",
+            clone(image),
+        ]
+        for c in command {
+            list.push(mut args, clone(c))
+        }
+        let _ = step(h, "docker", args, "", 600)?
+    }
+    Ok(())
+}
+
+type Image: send {
+    host: Host,
+    pins: Pins,
+    name: String,
+    file: String,
+    cwd: String,
+    bases: List[String],
+    more: List[String]
+}
+
+fn build_one(take i: Image) -> Result[(), String] waits {
+    build_image(i.host, i.pins, i.name, i.file, i.cwd, i.bases, i.more)
+}
+
+fn sources(pinned_sources: List[(String, SourcePin)]) -> List[String] {
+    let mut args: List[String] = list.new()
+    for (name, s) in pinned_sources {
+        list.push(mut args, "--build-arg")
+        list.push(mut args, "\(name)_REPOSITORY=\(s.repository)")
+        list.push(mut args, "--build-arg")
+        list.push(mut args, "\(name)_COMMIT=\(s.commit)")
+    }
+    take args
+}
+
+/// Leaves the framework sources, the validators, the server images, the certificate, wrk2 and h2load
+/// ready to run.
 pub fn prepare(h: Host, p: Pins) -> Result[(), String] waits {
     same_hirsel(h, p.hirsel)?
     fetch_wheels(h, p)?
     fetch_frameworks(h, p.frameworkbenchmarks)?
-    build_image(
-        h,
-        p,
-        "go",
-        "go.dockerfile", "\(TFB)/frameworks/Go/go-std",
-        ["docker.io/golang:1.24.2"],
-        [],
-    )?
-    build_image(
-        h,
-        p,
-        "h2o",
-        "h2o.dockerfile", "\(TFB)/frameworks/C/h2o",
-        ["buildpack-deps:26.04", "ubuntu:26.04"],
-        [],
-    )?
-    build_image(
-        h,
-        p,
-        "wrk2",
-        "wrk2.dockerfile",
-        "",
-        ["buildpack-deps:24.04"],
-        [
-            "--build-arg", "WRK2_REPOSITORY=\(p.wrk2.repository)",
-            "--build-arg", "WRK2_COMMIT=\(p.wrk2.commit)",
-        ],
-    )?
-    step(h, "hirsel", ["build", "--release", "server", "-o", "target/server"], "", 600)?
+    let h2o = "\(TFB)/frameworks/C/h2o"
+    let h2o_bases: List[String] = ["buildpack-deps:26.04", "ubuntu:26.04"]
+    let images: List[
+        (String, String, String, List[String], List[String]),
+    ] = [
+        ("go", "go.dockerfile", "\(TFB)/frameworks/Go/go-std", ["docker.io/golang:1.24.2"], []),
+        ("go-tls", "go-tls.dockerfile", "go-tls", ["golang:1.24.2"], []),
+        ("h2o", "h2o.dockerfile", clone(h2o), clone(h2o_bases), []),
+        ("h2o-http3", "h2o.dockerfile", clone(h2o), clone(h2o_bases), ["--target", "compile"]),
+        (
+            "wrk2",
+            "wrk2.dockerfile",
+            "",
+            ["buildpack-deps:24.04"],
+            sources([("WRK2", clone(p.wrk2))]),
+        ),
+        (
+            "h2load",
+            "h2load.dockerfile",
+            "",
+            ["buildpack-deps:26.04"],
+            sources([
+                ("NGHTTP3", clone(p.nghttp3)),
+                ("NGTCP2", clone(p.ngtcp2)),
+                ("NGHTTP2", clone(p.nghttp2)),
+            ]),
+        ),
+    ]
+    let mut builds: List[Task[Result[(), String]]] = list.new()
+    for (name, file, cwd, bases, more) in images {
+        let image = Image(
+            host: h,
+            pins: clone(p),
+            name: clone(name),
+            file: clone(file),
+            cwd: clone(cwd),
+            bases: clone(bases),
+            more: clone(more),
+        )
+        list.push(mut builds, task.spawn(h.tasks, bytes 67108864, take image, build_one))
+    }
+    join_all(take builds)?
+    make_certificate(h, p)?
+    for name in ["server", "tls-server"] {
+        let _ = step(
+            h,
+            "hirsel",
+            ["build", "--release", clone(name), "-o", "target/\(name)"],
+            "",
+            600,
+        )?
+    }
     step(h, "docker", ["pull", "-q", pinned(p, "ubuntu:26.04")?], "", 600)?
     Ok(())
+}
+
+/// Waits for all, and returns the last failure.
+pub fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] waits {
+    let mut found: Result[(), String] = Ok(())
+    for take job in jobs {
+        match task.join(take job) {
+            Ok(Ok(())) => {},
+            Ok(Error(why)) => {
+                found = Error(why)
+            },
+            Error(_) => {
+                found = Error("a job stopped early")
+            },
+        }
+    }
+    take found
 }

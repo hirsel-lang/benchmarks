@@ -1,0 +1,482 @@
+// The client side of HTTP/2 and HTTP/3: requests go out on streams of their own, and replies come
+// back in any order.
+
+pub type Protocol: key + cross = Plain | Http1 | Http2 | Http3
+
+/// A reply that ended, or a stream that did.
+pub type Done {
+    id: u64,
+    verdict: Option[Verdict]
+}
+
+type Open: send {
+    id: u64,
+    message: Message
+}
+
+pub type Two {
+    stream: Secure,
+    c: h2.engine.Connection,
+    pool: h2.engine.StreamPool,
+    scratch: h2.engine.Scratch,
+    request: h2.hpack.Fields,
+    out: Bytes,
+    plain: Bytes,
+    open: List[Open],
+    ticked: u64
+}
+
+pub type Three {
+    q: quic.Endpoint,
+    socket: UdpSocket,
+    c: Option[quic.ConnectionHandle],
+    h: Option[h3.Connection],
+    request: List[h3.qpack.Field],
+    events: List[quic.Event],
+    found: List[h3.Event],
+    open: List[(quic.StreamId, Message)],
+    next: u64,
+    session: Option[quic.handshake.ClientSession]
+}
+
+pub fn alpn(p: Protocol) -> String {
+    match p {
+        Plain | Http1 => "http/1.1",
+        Http2 => "h2",
+        Http3 => "h3",
+    }
+}
+
+/// The path and Accept value of TechEmpower's requests.
+pub fn target(t: Test) -> (String, String) {
+    match t {
+        Plaintext => (
+            "/plaintext",
+            "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
+        ),
+        Json => (
+            "/json",
+            "application/json,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
+        ),
+    }
+}
+
+fn asked(test: Test, port: u16) -> List[(String, String)] {
+    let (path, accept) = target(test)
+    [
+        (":method", "GET"),
+        (":scheme", "https"),
+        (":authority", "localhost:\(port)"),
+        (":path", path),
+        ("accept", accept),
+    ]
+}
+
+/// Starts HTTP/2 on a connection that agreed on it. The preface leaves with the first request.
+pub fn two(take stream: Secure, test: Test, port: u16, now: u64) -> Result[Two, Trouble] {
+    let limits = h2.limits()
+    let pool = h2.engine.connection_pool(limits) ?=> |_| Unlike("no room for HTTP/2")
+    let scratch = h2.engine.scratch(clone(limits)) ?=> |_| Unlike("no room for HTTP/2")
+    let mut c = h2.engine.new(Client, clone(limits), pool) ?=> |_| Unlike("no room for HTTP/2")
+    let mut request = h2.hpack.fields(1024, 8) ?=> |_| Unlike("no room for HTTP/2")
+    for (name, value) in asked(test, port) {
+        h2.hpack.push(mut request, string.as_bytes(name), string.as_bytes(value), false)
+    }
+    let mut out: Bytes = list.with_capacity(4096)
+    h2.engine.start(mut c, mut out)
+    Ok(Two(
+        stream: take stream,
+        c: take c,
+        pool: take pool,
+        scratch: take scratch,
+        request: take request,
+        out: take out,
+        plain: list.with_capacity(RECORD),
+        open: list.new(),
+        ticked: now,
+    ))
+}
+
+/// Puts one request on a stream. None when the server allows no other stream now.
+pub fn ask_two(mut k: Two) -> Result[Option[u64], Trouble] {
+    match h2.engine.open(mut k.c, mut k.pool, k.request, true, mut k.scratch, mut k.out) {
+        Ok(id) => {
+            list.push(mut k.open, Open(id: int.widen(id), message: message()))
+            Ok(Some(int.widen(id)))
+        },
+        Error(StreamLimit) => Ok(None),
+        Error(Dead | GoingAway | IdsExhausted) => Error(Lost),
+        Error(_) => Error(Unlike("an HTTP/2 request that cannot be sent")),
+    }
+}
+
+pub fn flush_two(mut k: Two, until: Until) -> Result[(), Trouble] waits {
+    let _ = h2.engine.write_credit(mut k.c, mut k.pool, 4096, mut k.out)
+    if !list.is_empty(k.out) {
+        write(mut k.stream, k.out, until)?
+        list.clear(mut k.out)
+        h2.engine.drained(mut k.c)
+    }
+    Ok(())
+}
+
+fn opened_at(open: List[Open], id: u64) -> Option[u64] {
+    for i in 0 .. list.len(open) {
+        if open[i].id == id {
+            return Some(i)
+        }
+    }
+    None
+}
+
+fn finish_two(mut k: Two, i: u64, mut done: List[Done], test: Test) {
+    let ended = list.remove(mut k.open, i)
+    list.push(mut done, Done(id: ended.id, verdict: Some(judged(test, ended.message))))
+}
+
+/// Waits for records and takes the replies in them.
+pub fn hear_two(
+    mut k: Two,
+    clock: Clock,
+    mut s: Seen,
+    mut done: List[Done],
+    until: Until,
+) -> Result[(), Trouble] waits {
+    read(mut k.stream, mut k.plain, clock, until)?
+    while ready(k.stream) && list.len(k.plain) < 4 * RECORD {
+        read(mut k.stream, mut k.plain, clock, until)?
+    }
+    let now = host.mono_ns(clock)
+    let wall = host.wall_ms(clock)
+    if now > k.ticked + SECOND {
+        h2.engine.tick(mut k.c)
+        k.ticked = now
+    }
+    let mut at = 0u64
+    loop {
+        let event = h2.engine.receive(
+            mut k.c,
+            mut k.pool,
+            k.plain,
+            mut at,
+            mut k.scratch,
+            mut k.out,
+        )
+            ?=> |_| Unlike("broken HTTP/2")
+        match event {
+            NeedMore => break,
+            Head(stream, end_stream) => {
+                let Some(i) = opened_at(k.open, int.widen(stream)) else {
+                    return Error(Unlike("a reply nobody asked for"))
+                }
+                let fields = h2.engine.scratch_fields(k.scratch)
+                for f in 0 .. h2.hpack.count(fields) {
+                    field(
+                        mut s,
+                        mut k.open[i].message,
+                        h2.hpack.name(fields, f),
+                        h2.hpack.value(fields, f),
+                        wall,
+                    )
+                }
+                if end_stream {
+                    finish_two(mut k, i, mut done, s.test)
+                }
+            },
+            Data(stream, lo, hi, end_stream) => {
+                let Some(i) = opened_at(k.open, int.widen(stream)) else {
+                    return Error(Unlike("a reply nobody asked for"))
+                }
+                list.append(mut k.open[i].message.body, list.slice(k.plain, lo, hi))
+                h2.engine.consumed(mut k.c, mut k.pool, stream, hi - lo)
+                if end_stream {
+                    finish_two(mut k, i, mut done, s.test)
+                }
+            },
+            PeerReset(stream, ..) | StreamError(stream, ..) | Unprocessed(stream) => {
+                if let Some(i) = opened_at(k.open, int.widen(stream)) {
+                    let _ = list.remove(mut k.open, i)
+                    list.push(mut done, Done(id: int.widen(stream), verdict: None))
+                }
+            },
+            _ => {},
+        }
+    }
+    if at == list.len(k.plain) {
+        list.clear(mut k.plain)
+    } else {
+        let rest = clone(list.slice(k.plain, at, list.len(k.plain)))
+        list.clear(mut k.plain)
+        list.append(mut k.plain, rest)
+    }
+    Ok(())
+}
+
+fn sealed_key(random: Random, uses: String) -> Result[Secret[Bytes], Trouble] {
+    let mut raw: Bytes = list.with_capacity(32)
+    host.random(random, mut raw)
+    list.truncate(mut raw, 32)
+    Ok(secret.seal(take raw, uses) ?=> |_| Unlike("no key for QUIC"))
+}
+
+/// One UDP socket with a QUIC endpoint, for one connection at a time.
+pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, Trouble] waits {
+    let config = quic.EndpointConfig(
+        member: 0,
+        members: 1,
+        cid: quic.cid_defaults(),
+        max_mtu: 1472,
+        retry: quic.retry_defaults(Never),
+        ack: quic.ack_defaults(),
+        path: quic.path_defaults(),
+        reset_key: sealed_key(random, "mac")?,
+        token_key: sealed_key(random, "kdf")?,
+        limits: quic.EndpointLimits(connections: 2, unvalidated: 2, datagram_bytes: 0),
+    )
+    let q = quic.endpoint(random, take config, list.new()) ?=> |_| Unlike("no QUIC endpoint")
+    let options = UdpOptions(
+        slots: 64,
+        slot_bytes: 1536,
+        // A program may reserve 64 MiB for all its UDP sockets, and 256 connections have one each.
+        recv_bytes: 131072,
+        send_bytes: 65536,
+        busy_poll_us: 0,
+        stamps: None,
+    )
+    let socket = host.udp_open(net, false, options) ?=> |_| Unlike("no UDP socket")
+    let mut request: List[h3.qpack.Field] = list.new()
+    for (name, value) in asked(test, port) {
+        list.push(
+            mut request,
+            h3.qpack.Field(
+                name: clone(string.as_bytes(name)),
+                value: clone(string.as_bytes(value)),
+            ),
+        )
+    }
+    Ok(Three(
+        q: take q,
+        socket: take socket,
+        c: None,
+        h: None,
+        request: take request,
+        events: list.new(),
+        found: list.new(),
+        open: list.new(),
+        next: 0,
+        session: None,
+    ))
+}
+
+fn transport() -> quic.TransportConfig {
+    quic.TransportConfig(
+        max_idle_ms: 30000,
+        initial_max_data: 262144,
+        initial_max_stream_data: 16384,
+        max_streams_bidi: 4,
+        max_streams_uni: 3,
+        max_datagram_frame: 0,
+        send_bytes: 65536,
+        flow: quic.flow_defaults(),
+        alpn: ["h3"],
+        client_pins: None,
+    )
+}
+
+fn drive(mut k: Three, clock: Clock, until: u64) -> Result[(), Trouble] waits {
+    list.clear(mut k.events)
+    quic.drive(mut k.q, clock, mut k.socket, mut k.events, until) ?=> |_| Lost
+    for e in k.events {
+        match e {
+            Connected(c, ..) => {
+                k
+                    .h = Some(
+                    h3.start(mut k.q, c, true, h3.defaults()) ?=> |_| Unlike("HTTP/3 cannot start"),
+                )
+            },
+            Closed(_, reason) => {
+                k.c = None
+                k.h = None
+                return Error(
+                    match reason {
+                        Refused(Alpn) => Unlike("no HTTP/3 on this connection"),
+                        Refused(Pin | Certificate) => Unlike("another certificate"),
+                        _ => Lost,
+                    },
+                )
+            },
+            _ => {},
+        }
+    }
+    Ok(())
+}
+
+/// Connects, with the kept session if `resume` says so.
+pub fn dial_three(
+    mut k: Three,
+    clock: Clock,
+    port: u16,
+    pin: Inline[u8, 32],
+    resume: bool,
+    until: u64,
+) -> Result[Evidence, Trouble] waits {
+    let to = std.net.localhost(port)
+    let now = host.mono_ns(clock)
+    let session = if resume {
+        replace(mut k.session, None)
+    } else {
+        None
+    }
+    let pins: List[quic.handshake.Pin] = [Cert(pin)]
+    let c = match take session {
+        Some(
+            take held,
+        ) => quic.connect_resuming(
+            mut k.q,
+            now,
+            to,
+            "localhost",
+            take pins,
+            None,
+            transport(),
+            None,
+            take held,
+            false,
+        ),
+        None => quic.connect(mut k.q, now, to, "localhost", take pins, None, transport()),
+    }
+        ?=> |e| Unlike(
+            match e {
+                Capacity(_) => "no memory for a QUIC connection",
+                Handshake(_) => "QUIC cannot begin its handshake",
+                Config => "QUIC refuses the connection's settings",
+                _ => "QUIC cannot connect",
+            },
+        )
+    k.c = Some(c)
+    k.h = None
+    list.clear(mut k.open)
+    while option.is_none(k.h) {
+        if host.mono_ns(clock) >= until {
+            return Error(Lost)
+        }
+        drive(mut k, clock, until)?
+    }
+    let Some(e) = quic.peer_evidence(k.q, c) else {
+        return Error(Unlike("QUIC without evidence of its handshake"))
+    }
+    Ok(Evidence(
+        protocol: string.lossy_utf8(e.alpn),
+        version: e.tls_version,
+        suite: match e.suite {
+            Aes128GcmSha256 => 0x1301,
+            Aes256GcmSha384 => 0x1302,
+            ChaCha20Poly1305Sha256 => 0x1303,
+        },
+        group: match e.group {
+            X25519 => 29,
+            P256 => 23,
+            _ => 0,
+        },
+        resumed: e.resumed,
+    ))
+}
+
+pub fn ask_three(mut k: Three) -> Result[Option[u64], Trouble] {
+    if let Some(mut h) = k.h {
+        return match h3.request(mut h, mut k.q, k.request, true) {
+            Ok(id) => {
+                list.push(mut k.open, (id, message()))
+                Ok(Some(number(id)))
+            },
+            Error(Transport(_) | Capacity) => Ok(None),
+            Error(_) => Error(Unlike("an HTTP/3 request that cannot be sent")),
+        }
+    }
+    Error(Lost)
+}
+
+/// Sends what is due, waits for datagrams and takes the replies in them.
+pub fn hear_three(
+    mut k: Three,
+    clock: Clock,
+    mut s: Seen,
+    mut done: List[Done],
+    until: u64,
+) -> Result[(), Trouble] waits {
+    drive(mut k, clock, until)?
+    let wall = host.wall_ms(clock)
+    list.clear(mut k.found)
+    if let Some(mut h) = k.h {
+        h3.receive(mut h, mut k.q, k.events, mut k.found) ?=> |_| Unlike("broken HTTP/3")
+        let mut i = 0u64
+        while i < list.len(k.found) {
+            let event = clone(k.found[i])
+            i += 1
+            match event {
+                Responded(id, head) => {
+                    if let Some(at) = asked_at(k.open, id) {
+                        k.open[at].1.status = head.status
+                        for f in head.fields {
+                            field(mut s, mut k.open[at].1, f.name, f.value, wall)
+                        }
+                    }
+                },
+                Body(id, _) => {
+                    if let Some(at) = asked_at(k.open, id) {
+                        match h3.read_data(mut h, mut k.q, id, mut k.open[at].1.body, mut k.found) {
+                            Ok(_) => {},
+                            // The request ended after this event: a later one says how.
+                            Error(code) if code == h3.wire.H3_REQUEST_CANCELLED => {},
+                            Error(_) => return Error(Unlike("a broken HTTP/3 body")),
+                        }
+                    }
+                },
+                Finished(id) => {
+                    if let Some(at) = asked_at(k.open, id) {
+                        let (_, m) = list.remove(mut k.open, at)
+                        list.push(mut done, Done(id: number(id), verdict: Some(judged(s.test, m))))
+                    }
+                },
+                Cancelled(id, _) => {
+                    if let Some(at) = asked_at(k.open, id) {
+                        let _ = list.remove(mut k.open, at)
+                        list.push(mut done, Done(id: number(id), verdict: None))
+                    }
+                },
+                _ => {},
+            }
+        }
+    }
+    if let Some(c) = k.c {
+        if let Some(take fresh) = quic.take_session_ticket(mut k.q, c) {
+            k.session = Some(take fresh)
+        }
+    }
+    Ok(())
+}
+
+fn number(id: quic.StreamId) -> u64 {
+    match id {
+        StreamId(n) => n,
+    }
+}
+
+fn asked_at(open: List[(quic.StreamId, Message)], id: quic.StreamId) -> Option[u64] {
+    for i in 0 .. list.len(open) {
+        if open[i].0 == id {
+            return Some(i)
+        }
+    }
+    None
+}
+
+/// Ends the connection. The socket stays for the next one.
+pub fn hang_up(mut k: Three, clock: Clock) waits {
+    if let Some(c) = k.c {
+        quic.close(mut k.q, c, h3.wire.H3_NO_ERROR, b"")
+        k.c = None
+        k.h = None
+        let _ = drive(mut k, clock, host.mono_ns(clock))
+    }
+}

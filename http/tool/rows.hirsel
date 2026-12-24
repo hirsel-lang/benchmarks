@@ -1,0 +1,110 @@
+// The workloads: what is asked, over which protocol, and on what kind of connections.
+
+/// One workload. `connections` are open at the same time at most.
+pub type Row: cross {
+    protocol: Protocol,
+    test: Test,
+    shape: Shape,
+    connections: u64,
+    pipeline: u64,
+    streams: u64,
+    /// The first rate a search tries, and the lowest.
+    guess: u64,
+    least: u64
+}
+
+fn row(protocol: Protocol, test: Test, shape: Shape) -> Row {
+    let kept = shape == Kept
+    Row(
+        protocol: protocol,
+        test: test,
+        shape: shape,
+        connections: 256,
+        pipeline: match protocol {
+            Plain | Http1 => pipeline(test),
+            _ => 1,
+        },
+        streams: 1,
+        guess: if kept {
+            20000
+        } else {
+            1000
+        },
+        least: if kept {
+            1000
+        } else {
+            50
+        },
+    )
+}
+
+/// Few connections, each with up to 100 requests under way.
+fn many_streams(protocol: Protocol) -> Row {
+    let mut r = row(protocol, Plaintext, Kept)
+    r.connections = 6
+    r.streams = 100
+    r
+}
+
+pub fn rows(p: Protocol) -> List[Row] {
+    match p {
+        Plain => [row(p, Plaintext, Kept), row(p, Json, Kept)],
+        Http1 => [
+            row(p, Plaintext, Kept),
+            row(p, Json, Kept),
+            row(p, Json, Fresh),
+            row(p, Json, Resuming),
+        ],
+        _ => [many_streams(p), row(p, Json, Kept), row(p, Json, Fresh), row(p, Json, Resuming)],
+    }
+}
+
+/// The name of a row in the receipt.
+pub fn row_name(r: Row) -> String {
+    let test = test_name(r.test)
+    if r.protocol == Plain {
+        return test
+    }
+    let how = match r.shape {
+        Kept if r.streams > 1 => " streams",
+        Kept => "",
+        Fresh => " full",
+        Resuming => " resumed",
+    }
+    "\(protocol_word(r.protocol)) \(test)\(how)"
+}
+
+pub fn protocol_word(p: Protocol) -> String {
+    match p {
+        Plain => "plain",
+        Http1 => "h1",
+        Http2 => "h2",
+        Http3 => "h3",
+    }
+}
+
+pub fn row_spec(
+    r: Row,
+    port: u16,
+    pin: Inline[u8, 32],
+    rate: u64,
+    warm_ms: u64,
+    measure_ms: u64,
+    units: u64,
+) -> Spec {
+    Spec(
+        port: port,
+        test: r.test,
+        protocol: r.protocol,
+        shape: r.shape,
+        pin: pin,
+        connections: r.connections,
+        pipeline: r.pipeline,
+        streams: r.streams,
+        rate: rate,
+        warm_ms: warm_ms,
+        measure_ms: measure_ms,
+        on_time_ms: ON_TIME_MS,
+        units: units,
+    )
+}

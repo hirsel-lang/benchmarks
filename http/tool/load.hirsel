@@ -1,6 +1,7 @@
-// An open-loop HTTP/1.1 load generator. Requests leave in batches of `pipeline`, each batch is due at
-// a fixed time, and the connections take turns. A connection sends its next batch once the last one
-// is answered, so latency counts from the time a request was due, not from when it left.
+// An open-loop load generator. Requests leave in batches of `pipeline`, each batch is due at a fixed
+// time, and the connections take turns. A connection sends its next batch once the last one is
+// answered, or on HTTP/2 and HTTP/3 as soon as one of its `streams` is free. Latency counts from the
+// time a request was due, not from when it left.
 
 const SECOND: u64 = 1000000000
 
@@ -21,11 +22,20 @@ const FINE: u64 = 64
 
 const BUCKETS: u64 = 2432
 
+/// Whether a connection carries many requests, or each request opens its own: with a full handshake,
+/// or resuming the session of the one before.
+pub type Shape: key + cross = Kept | Fresh | Resuming
+
 pub type Spec: cross {
     port: u16,
     test: Test,
+    protocol: Protocol,
+    shape: Shape,
+    /// SHA-256 of the certificate every server presents.
+    pin: Inline[u8, 32],
     connections: u64,
     pipeline: u64,
+    streams: u64,
     rate: u64,
     warm_ms: u64,
     measure_ms: u64,
@@ -52,14 +62,29 @@ type Tally: cross {
     lagged: u64,
     waited_ns: u64,
     lost_connections: u64,
+    opened: u64,
+    resumed: u64,
+    unlike: u64,
+    first_unlike: Option[String],
     latency: List[u64]
 }
 
 /// The generator's report. Percentiles count a request without a valid reply as slower than any
 /// other; they are null when they fall among those.
+///
+/// `opened` counts secure connections whose protocol, TLS version, cipher suite, key exchange group
+/// and resumption were as asked, `resumed` those of them that resumed a session, and `unlike` those
+/// where anything differed.
 pub type Report: codec {
+    protocol: String,
+    shape: String,
     connections: u64,
     pipeline: u64,
+    streams: u64,
+    opened: u64,
+    resumed: u64,
+    unlike: u64,
+    first_unlike: Option[String],
     rate: u64,
     warm_ms: u64,
     measure_ms: u64,
@@ -109,6 +134,10 @@ fn no_tally() -> Tally {
         lagged: 0,
         waited_ns: 0,
         lost_connections: 0,
+        opened: 0,
+        resumed: 0,
+        unlike: 0,
+        first_unlike: None,
         latency: take latency,
     )
 }
@@ -120,6 +149,12 @@ fn merge(mut into: Tally, t: Tally) {
     into.lagged += t.lagged
     into.waited_ns += t.waited_ns
     into.lost_connections += t.lost_connections
+    into.opened += t.opened
+    into.resumed += t.resumed
+    into.unlike += t.unlike
+    if option.is_none(into.first_unlike) {
+        into.first_unlike = clone(t.first_unlike)
+    }
     for i in 0 .. BUCKETS {
         into.latency[i] += t.latency[i]
     }
@@ -160,6 +195,7 @@ type Lane: send {
     spec: Spec,
     net: Net,
     clock: Clock,
+    random: Random,
     index: u64,
     batches: u64,
     start: u64
@@ -170,6 +206,39 @@ type Link {
     output: WriteHalf
 }
 
+/// What a lane talks through. The QUIC endpoint and the last session outlive a connection.
+type Lines {
+    batch: Bytes,
+    plain: Option[Link],
+    safe: Option[Secure],
+    two: Option[Two],
+    three: Option[Three],
+    session: Option[Session]
+}
+
+type Flight: send {
+    id: u64,
+    due: u64,
+    sent: u64
+}
+
+pub fn protocol_name(p: Protocol) -> String {
+    match p {
+        Plain => "HTTP/1.1 without TLS",
+        Http1 => "HTTP/1.1",
+        Http2 => "HTTP/2",
+        Http3 => "HTTP/3",
+    }
+}
+
+pub fn shape_name(s: Shape) -> String {
+    match s {
+        Kept => "kept",
+        Fresh => "full handshake",
+        Resuming => "resumed",
+    }
+}
+
 fn batches(s: Spec) -> u64 {
     s.rate * (s.warm_ms + s.measure_ms) / 1000 / s.pipeline
 }
@@ -178,41 +247,239 @@ fn due(s: Spec, start: u64, batch: u64) -> u64 noalloc {
     start + batch * s.pipeline * SECOND / s.rate
 }
 
-fn dial(l: Lane, until: u64) -> Option[Link] waits {
-    let Ok(take s) = host.connect(l.net, std.net.localhost(l.spec.port), At(l.clock, until)) else {
-        return None
+fn unlike(mut t: Tally, why: String) {
+    t.unlike += 1
+    if option.is_none(t.first_unlike) {
+        t.first_unlike = Some(clone(why))
     }
-    let (take input, take output) = net.split(take s)
-    Some(Link(input: take input, output: take output))
+}
+
+/// How a connection differs from what the run asks for.
+fn differs(s: Spec, e: Evidence, resume: bool) -> Option[String] {
+    // Without a choice, TLS carries HTTP/1.1. The replies then show that it does.
+    let silent = s.protocol == Http1 && e.protocol == NO_ALPN
+    if e.protocol != alpn(s.protocol) && !silent {
+        return Some("\(e.protocol) instead of \(alpn(s.protocol))")
+    }
+    if e.version != VERSION || e.suite != SUITE || e.group != GROUP {
+        return Some("TLS \(e.version), suite \(e.suite), group \(e.group)")
+    }
+    if e.resumed != resume {
+        return Some(
+            if resume {
+                "a full handshake instead of a resumed one"
+            } else {
+                "a resumed handshake instead of a full one"
+            },
+        )
+    }
+    None
+}
+
+fn connect(
+    l: Lane,
+    mut k: Lines,
+    resume: bool,
+    until: u64,
+) -> Result[Option[Evidence], Trouble] waits {
+    let s = l.spec
+    if s.protocol == Http3 {
+        if option.is_none(k.three) {
+            k.three = Some(three(l.net, l.random, s.test, s.port)?)
+        }
+        if let Some(mut q) = k.three {
+            return Ok(Some(dial_three(mut q, l.clock, s.port, s.pin, resume, until)?))
+        }
+        return Error(Lost)
+    }
+    let within: Until = At(l.clock, until)
+    let socket = host.connect(l.net, std.net.localhost(s.port), within) ?=> |_| Lost
+    if s.protocol == Plain {
+        let (take input, take output) = net.split(take socket)
+        k.plain = Some(Link(input: take input, output: take output))
+        return Ok(None)
+    }
+    let session = if resume {
+        replace(mut k.session, None)
+    } else {
+        None
+    }
+    let (
+        take stream,
+        take evidence,
+    ) = secure(take socket, l.random, l.clock, s.pin, alpn(s.protocol), session, within)?
+    k.session = take session
+    if s.protocol == Http2 && evidence.protocol == "h2" {
+        k.two = Some(two(take stream, s.test, s.port, host.mono_ns(l.clock))?)
+    } else {
+        k.safe = Some(take stream)
+    }
+    Ok(Some(take evidence))
+}
+
+/// Opens a connection and compares it with what the run asks for.
+fn dial(l: Lane, mut k: Lines, mut t: Tally, resume: bool, until: u64) -> bool waits {
+    match connect(l, mut k, resume, until) {
+        Ok(None) => true,
+        Ok(Some(e)) => match differs(l.spec, e, resume) {
+            None => {
+                t.opened += 1
+                if e.resumed {
+                    t.resumed += 1
+                }
+                true
+            },
+            Some(why) => {
+                unlike(mut t, why)
+                hang_up_any(l, mut k)
+                false
+            },
+        },
+        Error(e) => {
+            if let Unlike(why) = e {
+                unlike(mut t, why)
+            }
+            hang_up_any(l, mut k)
+            false
+        },
+    }
+}
+
+/// Closes the connection, and keeps the newest session it gave.
+fn hang_up_any(l: Lane, mut k: Lines) waits {
+    k.plain = None
+    if let Some(take s) = replace(mut k.safe, None) {
+        keep_session(mut k, take s)
+    }
+    if let Some(take two) = replace(mut k.two, None) {
+        let Two(stream: take stream, ..) = take two
+        keep_session(mut k, take stream)
+    }
+    if let Some(mut q) = k.three {
+        hang_up(mut q, l.clock)
+    }
+}
+
+fn keep_session(mut k: Lines, take s: Secure) {
+    let Secure(session: take session, ..) = take s
+    if let Some(take fresh) = session {
+        k.session = Some(take fresh)
+    }
 }
 
 /// TechEmpower's own request headers.
 fn requests(s: Spec) -> Bytes {
-    let (path, accept) = match s.test {
-        Plaintext => (
-            "/plaintext",
-            "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
-        ),
-        Json => (
-            "/json",
-            "application/json,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
-        ),
-    }
+    let (path, accept) = target(s.test)
     let one = "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(s.port)\r\nAccept: \(accept)\r\nConnection: keep-alive\r\n\r\n"
     let mut all = string.new()
     std.string.push_repeat(mut all, one, s.pipeline)
     string.into_bytes(take all)
 }
 
+fn no_lines(s: Spec) -> Lines {
+    Lines(batch: requests(s), plain: None, safe: None, two: None, three: None, session: None)
+}
+
+fn run_any(take l: Lane) -> Tally waits {
+    match (l.spec.protocol, l.spec.shape) {
+        (Http2 | Http3, Kept) => run_streams(take l),
+        _ => run_lane(take l),
+    }
+}
+
+/// Counts one request that ended. `verdict` is None when no reply came.
+fn settle(l: Lane, mut t: Tally, verdict: Option[Verdict], due: u64, sent: u64, now: u64) {
+    let measured = due >= l.start + l.spec.warm_ms * MS
+    let mut c = no_classes()
+    match verdict {
+        None => {
+            c.ambiguous = 1
+        },
+        Some(Refused) => {
+            c.refused = 1
+        },
+        Some(Wrong) => {
+            c.wrong = 1
+        },
+        Some(Right) => {
+            if now - due <= l.spec.on_time_ms * MS {
+                c.correct = 1
+            } else {
+                c.late = 1
+            }
+            if measured {
+                t.latency[bucket(now - due)] += 1
+                t.waited_ns += now - sent
+            }
+        },
+    }
+    if measured {
+        add(mut t.measured, c)
+    } else {
+        add(mut t.warm, c)
+    }
+}
+
+/// Opens a first session, so that each later connection has one to resume.
+fn prime(l: Lane, mut k: Lines, mut t: Tally, mut check: Seen) waits {
+    let mut first = no_tally()
+    if !dial(l, mut k, mut first, false, l.start) {
+        unlike(
+            mut t,
+            option.unwrap_or(clone(first.first_unlike), "no connection to begin a session"),
+        )
+        return
+    }
+    let mut buf: Bytes = list.new()
+    let _ = exchange_any(l, mut k, host.mono_ns(l.clock), mut first, mut check, mut buf)
+    let until = host.mono_ns(l.clock) + 200 * MS
+    while !has_session(k) && host.mono_ns(l.clock) < until {
+        let mut done: List[Done] = list.new()
+        let heard = if let Some(mut s) = k.safe {
+            read(mut s, mut buf, l.clock, At(l.clock, until))
+        } else {
+            hear(l, mut k, mut check, mut done, until)
+        }
+        match heard {
+            Ok(()) => {},
+            Error(_) => break,
+        }
+    }
+    if !has_session(k) {
+        unlike(mut t, NO_SESSION)
+    }
+    hang_up_any(l, mut k)
+}
+
+fn has_session(k: Lines) -> bool {
+    if let Some(q) = k.three {
+        return option.is_some(q.session)
+    }
+    if let Some(s) = k.safe {
+        return option.is_some(s.session)
+    }
+    if let Some(two) = k.two {
+        return option.is_some(two.stream.session)
+    }
+    option.is_some(k.session)
+}
+
+/// Sends one batch per turn. Runs HTTP/1.1, and every protocol when each request has a connection of
+/// its own.
 fn run_lane(take l: Lane) -> Tally waits {
     let s = l.spec
-    let batch = requests(s)
-    let warm_until = l.start + s.warm_ms * MS
-    let on_time = s.on_time_ms * MS
     let mut t = no_tally()
     let mut check = seen(s.test)
     let mut buf: Bytes = list.with_capacity(RECEIVE)
-    let mut link = dial(l, l.start)
+    let mut k = no_lines(s)
+    let mut open = false
+    match s.shape {
+        Kept => {
+            open = dial(l, mut k, mut t, false, l.start)
+        },
+        Fresh => {},
+        Resuming => prime(l, mut k, mut t, mut check),
+    }
     let mut free = 0u64
     let mut at_batch = l.index
     while at_batch < l.batches {
@@ -222,118 +489,308 @@ fn run_lane(take l: Lane) -> Tally waits {
         if host.mono_ns(l.clock) < due {
             host.sleep_until(l.clock, due)
         }
-        let mut c = no_classes()
-        let mut left = s.pipeline
-        if option.is_none(link) && host.mono_ns(l.clock) < give_up {
-            t.lost_connections += 1
-            link = dial(l, give_up)
-        }
         let sent = host.mono_ns(l.clock)
-        let mut keep = false
-        if let Some(mut k) = link {
-            if sent < give_up {
-                if due >= warm_until && sent > order.max(due, free) + LAG {
-                    t.lagged += s.pipeline
+        let mut left = s.pipeline
+        if sent < give_up {
+            if due >= l.start + s.warm_ms * MS && sent > order.max(due, free) + LAG {
+                t.lagged += s.pipeline
+            }
+            if !open {
+                if s.shape == Kept {
+                    t.lost_connections += 1
                 }
+                open = dial(l, mut k, mut t, s.shape == Resuming, give_up)
+            }
+            if open {
                 list.clear(mut buf)
-                keep = exchange(
-                    l,
-                    mut k,
-                    batch,
-                    due,
-                    sent,
-                    on_time,
-                    mut left,
-                    mut c,
-                    mut t,
-                    mut check,
-                    mut buf,
-                )
-            } else {
-                keep = true
+                left = 0
+                open = exchange_any(l, mut k, due, mut t, mut check, mut buf) && s.shape == Kept
+                if !open {
+                    hang_up_any(l, mut k)
+                }
             }
         }
-        if !keep {
-            link = None
-        }
-        c.unsent += left
-        if due < warm_until {
-            add(mut t.warm, c)
-        } else {
-            add(mut t.measured, c)
+        if left > 0 {
+            let mut c = no_classes()
+            c.unsent = left
+            if due < l.start + s.warm_ms * MS {
+                add(mut t.warm, c)
+            } else {
+                add(mut t.measured, c)
+            }
         }
         free = host.mono_ns(l.clock)
     }
     take t
 }
 
-/// Sends one batch and reads its replies. Returns whether the connection can carry another.
-fn exchange(
+/// Sends one batch, reads its replies and counts every request of it. Returns whether the connection
+/// can carry another.
+fn exchange_any(
     l: Lane,
-    mut k: Link,
-    batch: Bytes,
+    mut k: Lines,
     due: u64,
-    sent: u64,
-    on_time: u64,
-    mut left: u64,
-    mut c: Classes,
     mut t: Tally,
     mut check: Seen,
     mut buf: Bytes,
 ) -> bool waits {
-    let measured = due >= l.start + l.spec.warm_ms * MS
+    match l.spec.protocol {
+        Plain | Http1 => exchange(l, mut k, due, mut t, mut check, mut buf),
+        Http2 | Http3 => exchange_one(l, mut k, due, mut t, mut check),
+    }
+}
+
+/// Sends one request on a stream of its own and waits for the reply.
+fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) -> bool waits {
+    let sent = host.mono_ns(l.clock)
+    let mut done: List[Done] = list.new()
+    let found = ask(mut k)
+    let mut alive = match found {
+        Ok(Some(_)) => true,
+        _ => false,
+    }
+    while alive && list.is_empty(done) && host.mono_ns(l.clock) < due + GIVE_UP {
+        match hear(l, mut k, mut check, mut done, due + GIVE_UP) {
+            Ok(()) => {},
+            Error(Unlike(why)) => {
+                unlike(mut t, why)
+                alive = false
+            },
+            Error(_) => {
+                alive = false
+            },
+        }
+    }
+    let verdict = match list.pop(mut done) {
+        Some(d) => d.verdict,
+        None => None,
+    }
+    settle(l, mut t, verdict, due, sent, host.mono_ns(l.clock))
+    alive && option.is_some(verdict)
+}
+
+fn ask(mut k: Lines) -> Result[Option[u64], Trouble] {
+    if let Some(mut c) = k.two {
+        return ask_two(mut c)
+    }
+    if let Some(mut c) = k.three {
+        return ask_three(mut c)
+    }
+    Error(Lost)
+}
+
+/// Sends what is waiting, then takes what arrives until `until`.
+fn hear(
+    l: Lane,
+    mut k: Lines,
+    mut check: Seen,
+    mut done: List[Done],
+    until: u64,
+) -> Result[(), Trouble] waits {
+    if let Some(mut c) = k.two {
+        flush_two(mut c, At(l.clock, host.mono_ns(l.clock) + GIVE_UP))?
+        return hear_two(mut c, l.clock, mut check, mut done, At(l.clock, until))
+    }
+    if let Some(mut c) = k.three {
+        return hear_three(mut c, l.clock, mut check, mut done, until)
+    }
+    Error(Lost)
+}
+
+/// Keeps up to `streams` requests in flight on one HTTP/2 or HTTP/3 connection.
+fn run_streams(take l: Lane) -> Tally waits {
+    let s = l.spec
+    let mut t = no_tally()
+    let mut check = seen(s.test)
+    let mut k = no_lines(s)
+    let mut done: List[Done] = list.new()
+    let mut flights: List[Flight] = list.new()
+    let mut open = dial(l, mut k, mut t, false, l.start)
+    let mut free = 0u64
+    let mut at = l.index
+    loop {
+        let mut now = host.mono_ns(l.clock)
+        let mut blocked = false
+        while at < l.batches && list.len(flights) < s.streams && !blocked {
+            let due = due(s, l.start, at)
+            if due > now {
+                break
+            }
+            if !open && now < due + GIVE_UP {
+                t.lost_connections += 1
+                open = dial(l, mut k, mut t, false, due + GIVE_UP)
+                now = host.mono_ns(l.clock)
+                free = now
+            }
+            if !open || now >= due + GIVE_UP {
+                let mut c = no_classes()
+                c.unsent = 1
+                if due < l.start + s.warm_ms * MS {
+                    add(mut t.warm, c)
+                } else {
+                    add(mut t.measured, c)
+                }
+                at += s.connections
+                continue
+            }
+            match ask(mut k) {
+                Ok(Some(id)) => {
+                    if due >= l.start + s.warm_ms * MS && now > order.max(due, free) + LAG {
+                        t.lagged += 1
+                    }
+                    list.push(mut flights, Flight(id: id, due: due, sent: now))
+                    at += s.connections
+                },
+                Ok(None) => {
+                    blocked = true
+                },
+                Error(_) => {
+                    lose(l, mut k, mut t, mut flights)
+                    open = false
+                },
+            }
+        }
+        if list.is_empty(flights) && at >= l.batches {
+            break
+        }
+        if !open {
+            host.sleep_until(l.clock, due(s, l.start, order.min(at, l.batches)))
+            continue
+        }
+        let full = blocked || list.len(flights) >= s.streams
+        let mut wait = now + SECOND
+        if at < l.batches && !full {
+            wait = due(s, l.start, at)
+        }
+        if !list.is_empty(flights) {
+            wait = order.min(wait, flights[0].due + GIVE_UP)
+        }
+        list.clear(mut done)
+        let heard = hear(l, mut k, mut check, mut done, wait)
+        now = host.mono_ns(l.clock)
+        for d in done {
+            for i in 0 .. list.len(flights) {
+                if flights[i].id == d.id {
+                    let f = list.remove(mut flights, i)
+                    settle(l, mut t, d.verdict, f.due, f.sent, now)
+                    break
+                }
+            }
+        }
+        if full {
+            free = now
+        }
+        let mut lost = !list.is_empty(flights) && now >= flights[0].due + GIVE_UP
+        match heard {
+            Ok(()) | Error(Slow) => {},
+            Error(Lost) => {
+                lost = true
+            },
+            Error(Unlike(why)) => {
+                unlike(mut t, why)
+                lost = true
+            },
+        }
+        if lost {
+            lose(l, mut k, mut t, mut flights)
+            open = false
+        }
+    }
+    hang_up_any(l, mut k)
+    take t
+}
+
+/// Gives up a connection and every request on it.
+fn lose(l: Lane, mut k: Lines, mut t: Tally, mut flights: List[Flight]) waits {
+    let now = host.mono_ns(l.clock)
+    for f in flights {
+        settle(l, mut t, None, f.due, f.sent, now)
+    }
+    list.clear(mut flights)
+    hang_up_any(l, mut k)
+}
+
+fn put(mut k: Lines, until: Until) -> Result[(), bool] waits {
+    if let Some(mut c) = k.plain {
+        return match std.net.send_all(mut c.output, k.batch, b"", until) {
+            Ok(()) => Ok(()),
+            Error(e) => Error(e.written > 0),
+        }
+    }
+    if let Some(mut s) = k.safe {
+        return match write(mut s, k.batch, until) {
+            Ok(()) => Ok(()),
+            Error(_) => Error(true),
+        }
+    }
+    Error(false)
+}
+
+fn receive(l: Lane, mut k: Lines, mut buf: Bytes, until: Until) -> bool waits {
+    if let Some(mut c) = k.plain {
+        list.reserve(mut buf, RECEIVE)
+        return match host.recv_bounded(mut c.input, mut buf, RECEIVE, until) {
+            Ok(0) | Error(_) => false,
+            Ok(_) => true,
+        }
+    }
+    if let Some(mut s) = k.safe {
+        return result.is_ok(read(mut s, mut buf, l.clock, until))
+    }
+    false
+}
+
+/// Sends one HTTP/1.1 batch and reads its replies.
+fn exchange(
+    l: Lane,
+    mut k: Lines,
+    due: u64,
+    mut t: Tally,
+    mut check: Seen,
+    mut buf: Bytes,
+) -> bool waits {
+    let sent = host.mono_ns(l.clock)
     let until: Until = At(l.clock, due + GIVE_UP)
-    if let Error(e) = std.net.send_all(mut k.output, batch, b"", until) {
-        if e.written > 0 {
-            c.ambiguous += left
-            left = 0
+    let mut left = l.spec.pipeline
+    if let Error(written) = put(mut k, until) {
+        let mut c = no_classes()
+        if written {
+            c.ambiguous = left
+        } else {
+            c.unsent = left
+        }
+        if due < l.start + l.spec.warm_ms * MS {
+            add(mut t.warm, c)
+        } else {
+            add(mut t.measured, c)
         }
         return false
     }
     let mut at = 0u64
     while left > 0 {
-        list.reserve(mut buf, RECEIVE)
-        match host.recv_bounded(mut k.input, mut buf, RECEIVE, until) {
-            Ok(0) | Error(_) => {
-                c.ambiguous += left
-                left = 0
-                return false
-            },
-            Ok(_) => {},
-        }
+        let alive = receive(l, mut k, mut buf, until)
         let now = host.mono_ns(l.clock)
+        if !alive {
+            for _ in 0 .. left {
+                settle(l, mut t, None, due, sent, now)
+            }
+            return false
+        }
         let wall = host.wall_ms(l.clock)
         while left > 0 {
             match next(mut check, buf, at, wall) {
                 Partial => break,
                 Broken => {
-                    c.wrong += 1
-                    c.ambiguous += left - 1
-                    left = 0
+                    settle(l, mut t, Some(Wrong), due, sent, now)
+                    for _ in 1 .. left {
+                        settle(l, mut t, None, due, sent, now)
+                    }
                     return false
                 },
                 Whole(verdict, end) => {
                     at = end
                     left -= 1
-                    match verdict {
-                        Refused => {
-                            c.refused += 1
-                        },
-                        Wrong => {
-                            c.wrong += 1
-                        },
-                        Right => {
-                            if now - due <= on_time {
-                                c.correct += 1
-                            } else {
-                                c.late += 1
-                            }
-                            if measured {
-                                t.latency[bucket(now - due)] += 1
-                                t.waited_ns += now - sent
-                            }
-                        },
-                    }
+                    settle(l, mut t, Some(verdict), due, sent, now)
                 },
             }
         }
@@ -349,6 +806,7 @@ type Share: cross {
     spec: Spec,
     net: Net,
     clock: Clock,
+    random: Random,
     tasks: Tasks,
     first: u64,
     batches: u64,
@@ -364,16 +822,22 @@ fn run_share(take h: Share) -> Tally waits {
             spec: h.spec,
             net: h.net,
             clock: h.clock,
+            random: h.random,
             index: i,
             batches: h.batches,
             start: h.start,
         )
-        list.push(mut lanes, task.spawn(h.tasks, bytes LANE_BYTES, take lane, run_lane))
+        list.push(mut lanes, task.spawn(h.tasks, bytes lane_bytes(h.spec), take lane, run_any))
         i += h.spec.units
     }
     let mut t = no_tally()
     for take lane in lanes {
-        merge(mut t, result.unwrap(task.join(take lane)))
+        match task.join(take lane) {
+            Ok(take part) => merge(mut t, part),
+            // A bug in this tool, not a result: it ends the run and names its place.
+            Error(Failed(take why)) => fail_causes(take why),
+            Error(Cancelled(take why)) => fail_causes(take why),
+        }
     }
     // The threads' times are read right after the load ends and go away with the thread.
     host.sleep_until(h.clock, h.start + (h.spec.warm_ms + h.spec.measure_ms) * MS + SECOND / 4)
@@ -457,23 +921,39 @@ pub fn own_path(h: Host) -> Result[String, String] waits {
     Ok(piece(step(h, "cat", ["/proc/\(own_pid(h)?)/cmdline"], "", 10)?, "\0", 0))
 }
 
+/// Room for one connection: more when many streams can be waiting for replies on it.
+fn lane_bytes(s: Spec) -> u64 {
+    LANE_BYTES + (s.streams - 1) * 131072
+}
+
 pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {
-    if s.connections == 0 || s.pipeline == 0 || s.rate == 0 || s.units == 0 || s.measure_ms == 0 {
-        return Error("a load needs connections, a pipeline, a rate, units and a time")
+    if s.connections == 0
+        || s.pipeline == 0
+        || s.rate == 0
+        || s.units == 0
+        || s.measure_ms == 0
+        || s.streams == 0 {
+        return Error("a load needs connections, a pipeline, streams, a rate, units and a time")
     }
     let batches = batches(s)
     if batches == 0 {
         return Error("the rate schedules no request in this time")
     }
     let me = own_pid(h)?
-    let start = host.mono_ns(h.clock) + SECOND / 2
-    let unit_bytes = (s.connections / s.units + 32) * LANE_BYTES
+    // Kept connections open and sessions begin before the first request is due.
+    let start = host.mono_ns(h.clock)
+        + match s.protocol {
+            Plain => SECOND / 2,
+            _ => 2 * SECOND,
+        }
+    let unit_bytes = (s.connections / s.units + 1) * lane_bytes(s) + 31 * LANE_BYTES
     let mut shares: List[Task[Tally]] = list.new()
     for first in 0 .. order.min(s.units, s.connections) {
         let share = Share(
             spec: s,
             net: net,
             clock: h.clock,
+            random: h.random,
             tasks: h.tasks,
             first: first,
             batches: batches,
@@ -498,10 +978,11 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
     }
     let mut t = no_tally()
     for take share in shares {
-        let Ok(take part) = task.join(take share) else {
-            return Error("a load unit failed")
+        match task.join(take share) {
+            Ok(take part) => merge(mut t, part),
+            Error(Failed(take why)) => fail_causes(take why),
+            Error(Cancelled(take why)) => fail_causes(take why),
         }
-        merge(mut t, part)
     }
     let mut warm_batches = 0u64
     while warm_batches < batches && due(s, start, warm_batches) < start + s.warm_ms * MS {
@@ -509,8 +990,15 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
     }
     let scheduled = (batches - warm_batches) * s.pipeline
     Ok(Report(
+        protocol: protocol_name(s.protocol),
+        shape: shape_name(s.shape),
         connections: s.connections,
         pipeline: s.pipeline,
+        streams: s.streams,
+        opened: t.opened,
+        resumed: t.resumed,
+        unlike: t.unlike,
+        first_unlike: clone(t.first_unlike),
         rate: s.rate,
         warm_ms: s.warm_ms,
         measure_ms: s.measure_ms,

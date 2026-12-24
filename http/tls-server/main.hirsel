@@ -1,0 +1,435 @@
+/// TechEmpower's plaintext and JSON replies over TLS 1.3, on HTTP/1.1 with std.http, on HTTP/2 with
+/// h2_server or on HTTP/3 with h3_server. One process serves one protocol.
+
+const USAGE: String = "usage: tls-server h1|h2|h3 PORT CONNECTIONS STREAMS\n"
+
+const SECOND: u64 = 1000000000
+
+const MIB: u64 = 1048576
+
+type Message: codec {
+    message: String
+}
+
+type Options: cross {
+    port: u16,
+    connections: u64,
+    streams: u64
+}
+
+type Site: shareable + send {
+    clock: Clock,
+    message: std.json.Format[Message]
+}
+
+fn site(clock: Clock) -> Option[Site] {
+    let message = result.ok(std.json.typed::[Message]())?
+    Some(Site(clock: clock, message: message))
+}
+
+fn hello(s: Site) -> Option[Bytes] {
+    let mut text = string.new()
+    match std.json.push_typed(mut text, s.message, Message(message: "Hello, World!")) {
+        Ok(_) => Some(string.into_bytes(take text)),
+        Error(_) => None,
+    }
+}
+
+fn date(clock: Clock) -> Bytes {
+    let mut text: Bytes = list.with_capacity(std.http_date.DATE_BYTES)
+    if let Some(now) = std.time.from_unix_ms(int.narrow(host.wall_ms(clock))) {
+        std.http_date.push(mut text, now)
+    }
+    take text
+}
+
+/// The status, media type and body for a path.
+fn answer(s: Site, path: Bytes) -> (u16, Bytes, Bytes) {
+    if path == b"/plaintext" {
+        return (200, b"text/plain", b"Hello, World!")
+    }
+    if path == b"/json" {
+        if let Some(take body) = hello(s) {
+            return (200, b"application/json", take body)
+        }
+        return (500, b"text/plain", list.new())
+    }
+    (404, b"text/plain", list.new())
+}
+
+// HTTP/1.1
+
+type Reply = Result[std.http.Outcome, std.http.HandlerError]
+
+fn plaintext(
+    _req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    _s: Site,
+) -> Reply waits {
+    let mut r = std.http.response(200, b"Hello, World!", false)?
+    std.http.header(mut r, b"server", b"Hirsel")?
+    std.http.header(mut r, b"content-type", b"text/plain")?
+    Ok(Reply(take r))
+}
+
+fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Site) -> Reply waits {
+    let Ok(
+        take r,
+    ) = std.http.response_typed(200, s.message, Message(message: "Hello, World!")) else {
+        return std.http.empty_reply(500, true)
+    }
+    let mut r = take r
+    std.http.header(mut r, b"server", b"Hirsel")?
+    Ok(Reply(take r))
+}
+
+fn routes() -> std.router.Router[Site] {
+    let mut b: std.router.Builder[Site] = std.router.builder()
+    let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
+    let _ = std.router.add(mut b, "GET", "/json", std.router.raw(json))
+    result.unwrap(std.router.build(take b))
+}
+
+fn serve_h1(
+    o: Options,
+    take s: Site,
+    take listener: Listener,
+    take identity: std.https.Identity,
+    tasks: Tasks,
+    err: Stderr,
+) -> bool waits {
+    let Some(take server) = std.https.server([take identity]) else {
+        return false
+    }
+    let clock = s.clock
+    let mut c = std.http.defaults()
+    c.sockets_max = o.connections
+    c.http_max = o.connections
+    c.conns_max = o.connections
+    c.ip_sockets_max = o.connections
+    // std.http serves TLS only with this at 0: a socket over a cap is closed without a reply.
+    c.refuse_max = 0
+    result
+        .is_ok(std.http.serve(
+        TlsListeners([take listener], std.https.terminator(take server), None),
+        clock,
+        tasks,
+        err,
+        take c,
+        routes(),
+        take s,
+    ))
+}
+
+// HTTP/2
+
+fn respond(s: Site, take stream: h2.conn.Stream) waits {
+    let mut path: Bytes = list.new()
+    loop {
+        match h2.conn.next(stream) {
+            Ok(Head(fields, end)) => {
+                if let Some(i) = h2.hpack.find(fields, b":path") {
+                    path = clone(h2.hpack.value(fields, i))
+                }
+                if end {
+                    break
+                }
+            },
+            Ok(Body(_, true)) | Ok(Tail(_)) => break,
+            Ok(Body(_, false)) => {},
+            Error(_) => return,
+        }
+    }
+    let (status, take kind, take body) = answer(s, path)
+    let Ok(take f) = h2.hpack.fields(256, 5) else {
+        return
+    }
+    let mut head = take f
+    h2.hpack.push(mut head, b":status", string.as_bytes("\(status)"), false)
+    h2.hpack.push(mut head, b"server", b"Hirsel", false)
+    h2.hpack.push(mut head, b"date", date(s.clock), false)
+    h2.hpack.push(mut head, b"content-type", kind, false)
+    h2.hpack.push(mut head, b"content-length", string.as_bytes("\(list.len(body))"), false)
+    if let Ok(()) = h2.conn.respond(stream, head, false) {
+        let _ = h2.conn.write(stream, body, true)
+    }
+}
+
+/// The library's default budget serves 26 streams a connection. Its README gives 8 MiB for a few
+/// busy connections with up to 120.
+fn make_h2(take seed: (Options, Clock), _index: u64) -> Option[(h2.conn.Options, Site)] waits {
+    let (o, clock) = take seed
+    let mut options = h2.conn.options()
+    if o.streams > 26 {
+        options.task_bytes = 8 * MIB
+    }
+    Some((take options, site(clock)?))
+}
+
+fn serve_h2(
+    o: Options,
+    clock: Clock,
+    take listener: Listener,
+    take identity: std.https.Identity,
+    tasks: Tasks,
+    err: Stderr,
+) -> bool waits {
+    let (take ready, take _started): (Sender[()], Receiver[()]) = channel.new(1)
+    let (take _stop, take stopped): (Sender[Until], Receiver[Until]) = channel.new(1)
+    let limits = h2_server.ServerLimits(
+        units: 1,
+        // Each connection reserves its `task_bytes`, used or not.
+        unit_bytes: (o.connections + 16) * 8 * MIB,
+        connections_per_unit: o.connections,
+        queue_per_unit: o.connections,
+        startup_ns: 10 * SECOND,
+        drain_ns: 5 * SECOND,
+    )
+    result
+        .is_ok(h2_server.serve(
+        [take listener],
+        clock,
+        tasks,
+        err,
+        [take identity],
+        limits,
+        h2_server.Control(cores: None, ready: take ready, stop: take stopped),
+        [(o, clock)],
+        make_h2,
+        respond,
+    ))
+}
+
+// HTTP/3
+
+type Pending {
+    c: quic.ConnectionHandle,
+    id: quic.StreamId,
+    path: Bytes
+}
+
+type Endpoint {
+    site: Site,
+    random: Random,
+    tickets: bool,
+    pending: List[Pending]
+}
+
+fn field(name: Bytes, value: Bytes) -> h3.qpack.Field {
+    h3.qpack.Field(name: clone(name), value: clone(value))
+}
+
+/// h3_server has no setting for session tickets, but its handler holds the QUIC endpoint. The first
+/// request turns them on, for connections accepted after it.
+fn enable_tickets(mut s: Endpoint, mut q: quic.Endpoint) {
+    s.tickets = true
+    let Ok(take key) = secret.ticket_key(s.random) else {
+        return
+    }
+    let Ok(take protector) = quic.handshake.ticket_protector(key) else {
+        return
+    }
+    let mut policy = quic.handshake.ticket_defaults()
+    policy.replay_ns = 0
+    let _ = quic.enable_tickets(mut q, s.site.clock, policy)
+    let now: u64 = int.narrow(host.wall_ms(s.site.clock))
+    let _ = quic.set_ticket_keys(
+        mut q,
+        [quic.handshake.TicketKey(protector: take protector, issued_at: now)],
+    )
+}
+
+fn handle(
+    mut s: Endpoint,
+    c: quic.ConnectionHandle,
+    mut h: h3.Connection,
+    mut q: quic.Endpoint,
+    event: h3.Event,
+) -> Result[(), h3.Error] waits {
+    if !s.tickets {
+        enable_tickets(mut s, mut q)
+    }
+    match event {
+        Requested(id, request) => {
+            let path = match view request.path {
+                Some(p) => clone(p),
+                None => list.new(),
+            }
+            list.push(mut s.pending, Pending(c: c, id: id, path: take path))
+        },
+        Finished(id) => {
+            let mut path: Bytes = list.new()
+            for i in 0 .. list.len(s.pending) {
+                if s.pending[i].c == c && s.pending[i].id == id {
+                    let Pending(path: take asked, ..) = list.swap_remove(mut s.pending, i)
+                    path = take asked
+                    break
+                }
+            }
+            let (status, take kind, take body) = answer(s.site, path)
+            let fields: List[
+                h3.qpack.Field,
+            ] = [
+                field(b"server", b"Hirsel"),
+                field(b"date", date(s.site.clock)),
+                field(b"content-type", kind),
+                field(b"content-length", string.as_bytes("\(list.len(body))")),
+            ]
+            h3.respond(mut h, mut q, id, status, fields, false)?
+            h3.send_data(mut h, mut q, id, quic.payload_whole(shared.new(take body)), true)?
+            h3.release(mut h, mut q, id)?
+        },
+        Cancelled(id, _) => {
+            for i in 0 .. list.len(s.pending) {
+                if s.pending[i].c == c && s.pending[i].id == id {
+                    let _ = list.swap_remove(mut s.pending, i)
+                    break
+                }
+            }
+            h3.release(mut h, mut q, id)?
+        },
+        _ => {},
+    }
+    Ok(())
+}
+
+fn make_h3(
+    take seed: (Options, Clock, Random),
+    _index: u64,
+) -> Option[(h3_server.Options, Endpoint)] waits {
+    let (o, clock, random) = take seed
+    let transport = quic.TransportConfig(
+        max_idle_ms: 30000,
+        initial_max_data: 1048576,
+        initial_max_stream_data: 65536,
+        max_streams_bidi: order.max(o.streams, 16),
+        max_streams_uni: 3,
+        max_datagram_frame: 0,
+        send_bytes: 1048576,
+        flow: quic.flow_defaults(),
+        alpn: ["h3"],
+        client_pins: None,
+    )
+    Some((
+        h3_server.options(take transport),
+        Endpoint(site: site(clock)?, random: random, tickets: false, pending: list.new()),
+    ))
+}
+
+fn serve_h3(
+    o: Options,
+    clock: Clock,
+    n: Net,
+    take identity: std.https.Identity,
+    tasks: Tasks,
+    err: Stderr,
+    random: Random,
+) -> bool waits {
+    let (take ready, take _started): (Sender[()], Receiver[()]) = channel.new(1)
+    let (take _stop, take stopped): (Sender[Until], Receiver[Until]) = channel.new(1)
+    let limits = h3_server.ServerLimits(
+        units: 1,
+        unit_bytes: 1024 * MIB,
+        connections_per_unit: o.connections,
+        queue_per_unit: 4096,
+        startup_ns: 10 * SECOND,
+        drain_ns: 5 * SECOND,
+    )
+    let std.https.Identity(chain: take chain, key: take key, ..) = take identity
+    let Ok(take group) = h3_server.bind(n, std.net.localhost(o.port), limits) else {
+        return false
+    }
+    result
+        .is_ok(h3_server.serve(
+        take group,
+        clock,
+        tasks,
+        err,
+        random,
+        quic.handshake.Identity(chain: take chain, key: take key, alg: P256),
+        h3_server.Control(cores: None, ready: take ready, stop: take stopped),
+        [(o, clock, random)],
+        make_h3,
+        handle,
+    ))
+}
+
+fn number(argv: Args, i: u64) -> Option[u64] {
+    let text = args.get(argv, i)?
+    let n: Result[u64, ParseError] = int.parse(text)
+    result.ok(n)
+}
+
+/// The certificate and its PKCS #8 key, both DER, from the working directory.
+fn identity(d: Dir) -> Option[std.https.Identity] waits {
+    let mut leaf: Bytes = list.new()
+    let mut key: Bytes = list.new()
+    let Ok(()) = std.file.read(d, mut leaf, "leaf.der") else {
+        return None
+    }
+    let Ok(()) = std.file.read(d, mut key, "leaf.key.der") else {
+        return None
+    }
+    let Ok(take sealed) = secret.seal(take key, "tls_serve") else {
+        return None
+    }
+    Some(std.https.Identity(names: ["localhost"], chain: [take leaf], key: take sealed))
+}
+
+pub fn main(
+    argv: Args,
+    d: Dir,
+    n: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    random: Random,
+    _cores: Cores,
+) -> Result[(), Exit] waits {
+    let (
+        Some(port),
+        Some(connections),
+        Some(streams),
+    ) = (number(argv, 1), number(argv, 2), number(argv, 3)) else {
+        let _ = stderr.write(err, USAGE)
+        return Error(Exit(status: 2))
+    }
+    if port == 0 || port > 65535 {
+        let _ = stderr.write(err, "PORT is out of range\n")
+        return Error(Exit(status: 2))
+    }
+    let o = Options(port: int.truncate(port), connections: connections, streams: streams)
+    let Some(take held) = identity(d) else {
+        let _ = stderr.write(err, "cannot read leaf.der and leaf.key.der\n")
+        return Error(Exit(status: 1))
+    }
+    let protocol = match args.get(argv, 0) {
+        Some(text) => string.from(text),
+        None => string.new(),
+    }
+    if protocol == "h3" {
+        let _ = serve_h3(o, clock, n, take held, tasks, err, random)
+    } else {
+        let Ok((take listener, _)) = host.listen(n, std.net.localhost(o.port), 1024) else {
+            let _ = stderr.write(err, "cannot listen\n")
+            return Error(Exit(status: 1))
+        }
+        match protocol {
+            "h1" => {
+                let Some(take s) = site(clock) else {
+                    return Error(Exit(status: 1))
+                }
+                let _ = serve_h1(o, take s, take listener, take held, tasks, err)
+            },
+            "h2" => {
+                let _ = serve_h2(o, clock, take listener, take held, tasks, err)
+            },
+            _ => {
+                let _ = stderr.write(err, USAGE)
+                return Error(Exit(status: 2))
+            },
+        }
+    }
+    Error(Exit(status: 1))
+}

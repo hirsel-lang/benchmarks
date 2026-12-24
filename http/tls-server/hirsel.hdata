@@ -1,0 +1,95 @@
+pkg_v1.Package(
+    name: "local/http_tls_server",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        (
+            "h2",
+            Published(
+                package: "hirsel.ai/h2",
+                major: 5,
+                root: "sha256:29458bbb9b7f04c06f6a12ea91e64bad0fef9b4bec38578fee8f986250630e22",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h2",
+                    rev: "1f36c397983ac0a6c4107fce6e16e651cbdafe85",
+                    reference: Some("refs/heads/main"),
+                ),
+                authority: [Net, Clock, Tasks, Secret],
+            ),
+        ),
+        (
+            "h2_server",
+            Published(
+                package: "hirsel.ai/h2_server",
+                major: 1,
+                root: "sha256:b214d66565b0aed5b7055f80b26b59476fa735c649e10322363de0844f805aa9",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h2",
+                    rev: "1f36c397983ac0a6c4107fce6e16e651cbdafe85",
+                    reference: Some("refs/heads/main"),
+                    dir: Some("server"),
+                ),
+                authority: [Net, Clock, Stderr, Tasks, Secret, Cores],
+            ),
+        ),
+        (
+            "h3",
+            Published(
+                package: "hirsel.ai/h3",
+                major: 2,
+                root: "sha256:0e9d071900bd65bdc9890a46bd02cf6961c065b5f3d0553c83376684dd904078",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h3",
+                    rev: "05d57f90c14408a24a8b1a73124182495446bdfc",
+                    reference: Some("refs/heads/main"),
+                ),
+                authority: [Net, Clock, Random, Secret],
+            ),
+        ),
+        (
+            "h3_server",
+            Published(
+                package: "hirsel.ai/h3_server",
+                major: 1,
+                root: "sha256:5ce61f015c7f031b0961e11cb19beb3fe6d4b355e77985e07348d2ca0f08c5a2",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h3",
+                    rev: "05d57f90c14408a24a8b1a73124182495446bdfc",
+                    reference: Some("refs/heads/main"),
+                    dir: Some("server"),
+                ),
+                authority: [Net, Clock, Random, Stderr, Tasks, Secret, Cores],
+            ),
+        ),
+        (
+            "quic",
+            Published(
+                package: "hirsel.ai/quic",
+                major: 1,
+                root: "sha256:38643a2162ca662b738a5256c9fb8747f34d7924b2ba8f827854f8c16471be5d",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/quic",
+                    rev: "b334bae240ae0a4ca371bd6f3f1549ce668072e4",
+                ),
+                authority: [Net, Clock, Random, Secret],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
+    program: Some(Program(
+        grants: Some([
+            Clock,
+            Cores(0),
+            Dir("."),
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Net(UdpBind(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Net(UdpSend(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),
+            Random,
+            Stderr,
+            Tasks,
+        ]),
+    )),
+    build: Some(Build(root_limit: Some(5368709120))),
+)

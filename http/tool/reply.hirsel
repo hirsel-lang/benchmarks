@@ -169,3 +169,74 @@ pub fn next(mut s: Seen, b: Bytes, at: u64, now_ms: u64) -> Found {
         take other => take other,
     }
 }
+
+/// A reply that arrives as fields and a body, on HTTP/2 or HTTP/3.
+pub type Message: send {
+    status: u16,
+    length: Option[u64],
+    kind: u64,
+    server: u64,
+    dates: u64,
+    fine: bool,
+    body: Bytes
+}
+
+pub fn message() -> Message {
+    Message(
+        status: 0,
+        length: None,
+        kind: 0,
+        server: 0,
+        dates: 0,
+        fine: true,
+        body: list.with_capacity(32),
+    )
+}
+
+/// Takes one field. `s` keeps the last Date, because servers send the same one for a second.
+pub fn field(mut s: Seen, mut m: Message, name: Bytes, value: Bytes, now_ms: u64) {
+    if name == b":status" {
+        let status: Result[u16, ParseError] = int.parse(string.lossy_utf8(value))
+        m.fine = m.fine && m.status == 0
+        m.status = result.unwrap_or(status, 0)
+    } else if name == b"content-length" {
+        let length: Result[u64, ParseError] = int.parse(string.lossy_utf8(value))
+        m.fine = m.fine && option.is_none(m.length) && result.is_ok(length)
+        m.length = result.ok(length)
+    } else if name == b"content-type" {
+        m.kind += 1
+        m.fine = m.fine && typed(s.test, value)
+    } else if name == b"server" {
+        m.server += 1
+        m.fine = m.fine && list.len(value) > 0
+    } else if name == b"date" {
+        m.dates += 1
+        if value != s.sample {
+            m.fine = m.fine && list.len(value) == std.http_date.DATE_BYTES
+            s.date_ms = option.unwrap_or(date(value, now_ms), 0)
+            s.sample = clone(value)
+        }
+        m.fine = m.fine && fresh(s.date_ms, now_ms)
+    }
+}
+
+pub fn judged(test: Test, m: Message) -> Verdict {
+    if m.status == 429 || m.status == 503 {
+        return Refused
+    }
+    let whole = match m.length {
+        Some(n) => n == list.len(m.body),
+        None => true,
+    }
+    if m.status == 200
+        && m.fine
+        && whole
+        && m.kind == 1
+        && m.server == 1
+        && m.dates == 1
+        && answers(test, m.body) {
+        Right
+    } else {
+        Wrong
+    }
+}

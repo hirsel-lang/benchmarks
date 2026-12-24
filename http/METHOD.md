@@ -8,8 +8,10 @@
 | Go `net/http` | TechEmpower's `go-std` entry, unchanged | One CPU, so `GOMAXPROCS` is 1; `GOAMD64=v3` as in its Dockerfile |
 | H2O | TechEmpower's `h2o` entry, unchanged | `-t1`, `-O3 -march=native` as in its Dockerfile, no database |
 
-[pins.json](pins.json) fixes the compiler, the TechEmpower commit, wrk2, the Python packages of the
-validators and the digest of each base image. The Dockerfiles also install Ubuntu packages, which
+[Other servers](#with-tls) answer over TLS.
+
+[pins.json](pins.json) fixes the compiler, the TechEmpower commit, wrk2, h2load and its libraries, the
+Python packages of the validators and the digest of each base image. The Dockerfiles also install Ubuntu packages, which
 are whatever Ubuntu serves on the day of the build. The receipt records the image IDs.
 
 TechEmpower archived its project in March 2026. The pin is its last commit.
@@ -26,6 +28,55 @@ second highest JSON level. `/json` encodes an object for every request.
 
 The load differs from TechEmpower's. Theirs sends the next request when the last one is answered;
 this one sends on a schedule. So no number here compares with a TechEmpower result.
+
+## With TLS
+
+TechEmpower has no test with TLS, HTTP/2 or HTTP/3, so everything in this section is an adaptation of
+its two tests. The replies are the same and are checked the same way.
+
+| Server | HTTP/1.1 and HTTP/2 | HTTP/3 |
+|---|---|---|
+| Hirsel, [tls-server/main.hirsel](tls-server/main.hirsel) | `std.http` and `h2` | `h3` on `quic` |
+| Go, [go-tls/main.go](go-tls/main.go) | `net/http` | none in its standard library |
+| H2O | TechEmpower's `h2o` entry with a certificate | H2O's own server from the same build, [h2o-http3/h2o.conf](h2o-http3/h2o.conf) |
+
+TechEmpower's H2O program has no HTTP/3. H2O's own server does, but it sends both replies from files:
+it encodes no JSON object, which the other servers do for every request, and it reaches the JSON file
+through a redirect inside the server.
+
+Every server presents the same certificate, ECDSA with P-256, made by `prepare`.
+
+| Workload | Connections | Requests under way per connection |
+|---|---:|---:|
+| `h1 plaintext` | 256 | 16, pipelined |
+| `h2` and `h3 plaintext streams` | 6 | 100, each on its own stream |
+| `h1`, `h2` and `h3 json` | 256 | 1 |
+| `json full`: each request on a new connection, with a full handshake | up to 256 | 1 |
+| `json resumed`: each request on a new connection that resumes a session | up to 256 | 1 |
+
+The latency of a request on a new connection includes the handshake, and that of a late one the wait
+for a free place among the 256. No request is sent as early data.
+
+Every connection has to be exactly this, or the run does not count:
+
+- the protocol asked for, agreed by ALPN; for HTTP/1.1 the server may also stay silent, as H2O does, since
+  that is what TLS carries when nothing was agreed
+- TLS 1.3 with `TLS_AES_128_GCM_SHA256` and X25519
+- the pinned certificate, and a valid signature with its key
+- resumed in the `resumed` workloads, and not resumed in the others
+
+Over TCP the generator offers nothing else, so a server that wants something else fails the handshake.
+Over QUIC it compares what the handshake agreed on.
+
+A server that gives the generator no session has no `resumed` result. Those are Hirsel over HTTP/1.1
+and HTTP/2, which has no session tickets there, and H2O over HTTP/3. That one is the generator's
+fault: Hirsel's `quic` client does not say in a first handshake that it could resume, and H2O then
+rightly gives it no session. The fix is in `quic` 1.9.44, which the pinned `h3` does not use yet. Until
+then resumed HTTP/3 connections are not compared.
+
+[h2load](https://nghttp2.org/documentation/h2load.1.html), built from pinned sources on OpenSSL,
+repeats the loads at the common rate, except the resumed ones. It has to report the same protocol, TLS
+version, cipher and key exchange.
 
 ## The generator
 
@@ -57,7 +108,12 @@ answered correctly within 100 ms, and no wrong reply.
 For each server and test, the search raises the rate by a quarter until a 1 s run misses the
 objective, then halves the gap until it is at most 3%. The highest rate that passed then has to pass
 for 5 s. If it does not, the rate drops by 3% and tries again. The reported number is the goodput of
-that 5 s run. Each round starts a new server process, and each round starts with another server.
+that 5 s run. Within a workload the servers follow each other directly, so a slow spell of the machine
+meets them all. Each search starts a new server process, and each round starts with another server.
+Peak memory is that of the process after one search, overload included.
+
+The search starts at the last rate that passed. A first round, round 0, warms up the machine and finds
+that first rate. The receipt has it, but no result uses it.
 
 ## Common rate
 
@@ -72,14 +128,22 @@ A run says nothing about a server, and is kept in the receipt as rejected, when:
 - the classes do not add up to the schedule
 - the time the generator ran plus the time it was ready but had no CPU exceeds 80% of its CPUs
 - the generator itself sent more than 1% of the requests over 1 ms late
+- the hypervisor gave more than 10% of the time of the server's CPU, or of the generator's CPUs, to
+  other machines
+- a connection was not [what the workload asks for](#with-tls), or there was none
 
-A rejected run is repeated, up to 8 runs. A run that counts but misses the objective is repeated once,
-so one disturbance of the machine does not end a search. This holds for every server. If all 8 are
-rejected, the round is undecided for that server: it is not in the median, and the results say how
-many rounds were decided. The common rate is repeated the same way until a run counts.
+A rejected run is repeated, up to 8 runs. A run that counts but misses the objective is repeated
+once, so one disturbance of the machine does not end a search. Runs that the hypervisor disturbed
+are not among the 8: there may be 40 of them. This holds for every server. If no run counts, the
+round is undecided for that server: it is not in the median, and the results say how many rounds
+were decided. The common rate is repeated the same way until a run counts.
 
 A trial round on the measured machine showed that one repetition was too few there. The number was
 raised before the reported rounds; the objective and the reasons for rejection stayed as they were.
+
+Round 0, the limit on the hypervisor's share and the servers taking turns within a workload are newer
+than the HTTP/1.1 results without TLS. They were added before the first reported round with TLS. The
+receipt has the machine's load and the stolen share of every run.
 
 ## Checks
 
@@ -87,5 +151,9 @@ raised before the reported rounds; the objective and the reasons for rejection s
 servers. It then shows that the checks refuse a wrong byte, a short body, a wrong header, an HTTP/1.0
 reply, an old date, a dropped reply, a 503 and an overloaded generator. It has no limit on speed.
 
-At the common rate, [wrk2](https://github.com/giltene/wrk2) repeats each load as a second opinion on
+With TLS it runs every workload, small, against every server, and h2load against each. It then shows
+that a run does not count when HTTP/2 is asked of a server with only HTTP/1.1, HTTP/3 of a server with
+only HTTP/2, a session of a server that gives none, or when the certificate is another one.
+
+At the common rate without TLS, [wrk2](https://github.com/giltene/wrk2) repeats each load as a second opinion on
 rate and latency. Its timers work in whole milliseconds, so its median is about 1 ms higher.

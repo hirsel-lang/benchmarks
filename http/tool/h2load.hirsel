@@ -1,0 +1,60 @@
+// h2load as a second opinion on the servers with TLS: another client, another TLS library.
+
+/// Runs h2load in its container and returns what it printed.
+pub fn h2load(
+    h: Host,
+    p: Protocol,
+    test: Test,
+    port: u16,
+    cpus: String,
+    load_args: List[String],
+) -> Result[String, String] waits {
+    let mut args: List[
+        String,
+    ] = [
+        "run",
+        "--rm",
+        "--network",
+        "host",
+        "--ulimit",
+        "nofile=200000:200000",
+        "--cpuset-cpus",
+        clone(cpus),
+        "http-bench-h2load",
+        "--tls13-ciphers=TLS_AES_128_GCM_SHA256",
+        "--groups=X25519", "--alpn-list=\(alpn(p))",
+        // Over QUIC nothing answers on `::1`, so it would not try the next address.
+        "--connect-to=127.0.0.1:\(port)",
+    ]
+    for a in load_args {
+        list.push(mut args, clone(a))
+    }
+    list.push(mut args, "https://localhost:\(port)/\(test_name(test))")
+    // Its progress lines are of no use.
+    let text = step(h, "docker", args, "", 120)?
+    let mut kept = string.new()
+    let mut rest = text
+    while let Some((line, after)) = std.string.split_once(rest, "\n") {
+        if !std.string.starts_with(line, "progress: ") && !string.is_empty(line) {
+            string.push(mut kept, line)
+            string.push(mut kept, "\n")
+        }
+        rest = string.from(after)
+    }
+    Ok(take kept)
+}
+
+/// What h2load saw that differs from what was asked of it.
+pub fn h2load_differs(text: String, p: Protocol) -> Option[String] {
+    for wanted in [
+        "TLS Protocol: TLSv1.3\n",
+        "Cipher: TLS_AES_128_GCM_SHA256\n",
+        "Server Temp Key: X25519 ", "Application protocol: \(alpn(p))\n",
+        " 0 failed, 0 errored, 0 timeout\n",
+    ] {
+        if !std.string.contains(text, wanted) {
+            return Some("h2load did not report \"\(std.string.trim_ascii(wanted))\"")
+        }
+    }
+    None
+}

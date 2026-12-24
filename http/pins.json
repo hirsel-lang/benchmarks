@@ -14,6 +14,18 @@
     "repository": "https://github.com/giltene/wrk2",
     "commit": "44a94c17d8e6a0bac8559b53da76848e430cb7a7"
   },
+  "nghttp2": {
+    "repository": "https://github.com/nghttp2/nghttp2",
+    "commit": "9abd276f53fe5d92642bd9cdd1209340b9abf300"
+  },
+  "ngtcp2": {
+    "repository": "https://github.com/ngtcp2/ngtcp2",
+    "commit": "7e02290f4b90f7986eb7ff298e90e0cd30e10403"
+  },
+  "nghttp3": {
+    "repository": "https://github.com/ngtcp2/nghttp3",
+    "commit": "e06a4e9d4e40880e396484c29db30413ac0ffaba"
+  },
   "images": [
     {
       "name": "golang:1.24.2",

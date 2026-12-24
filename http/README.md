@@ -3,7 +3,8 @@
 [Hirsel](https://github.com/hirsel-lang/hirsel)'s standard HTTP server beside Go's `net/http` and
 [H2O](https://github.com/h2o/h2o), on two tests from
 [TechEmpower's FrameworkBenchmarks](https://github.com/TechEmpower/FrameworkBenchmarks): `plaintext`,
-with 16 pipelined requests, and `json`, both over HTTP/1.1.
+with 16 pipelined requests, and `json`, both over HTTP/1.1. The same two replies are also compared
+[with TLS](#with-tls), over HTTP/1.1, HTTP/2 and HTTP/3.
 
 **Status: local only.** These are not TechEmpower results and cannot be compared with them. The Go
 and H2O programs, their build settings and the validators are TechEmpower's, unchanged. The load
@@ -27,18 +28,35 @@ The program refuses to start its work with another Hirsel than the pinned one, o
 by the pinned one from the sources here. Then it fetches everything else in pins.json, builds the
 servers, and checks:
 
-- each server with TechEmpower's own validators
-- 4,000 replies per server and test, every byte of each
+- each server without TLS with TechEmpower's own validators
+- 4,000 replies per server and test, every byte of each, and 200 on new connections
+- on every connection with TLS: protocol, TLS version, cipher, key exchange, certificate, and whether
+  it resumed a session
+- with h2load, that another client gets the same from every server with TLS
 - that the checks refuse a wrong byte, a short body, a wrong header, an HTTP/1.0 reply, an old date,
-  a dropped reply, a 503 and an overloaded generator
+  a dropped reply, a 503, an overloaded generator, another certificate, and a server that falls back
+  from HTTP/3 to HTTP/2 or from HTTP/2 to HTTP/1.1
 
-The first run takes several minutes, most of it building H2O.
+The first run takes 10 to 20 minutes, most of it building H2O twice and h2load.
+
+If `hirsel build` stops without a message, with exit status 136, look at `/etc/nsswitch.conf`: this
+Hirsel crashes when `mdns4_minimal` comes before `dns` under `hosts`.
 
 ## Measure it
 
 ```sh
 taskset -c 2-7 target/http-bench measure --server-cpu 0
 ```
+
+With TLS:
+
+```sh
+taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h1
+taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h2
+taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h3
+```
+
+Each of these takes an hour or more and overwrites `target/measurements.json`.
 
 `taskset` sets the generator's CPUs. The program refuses CPUs on the server's physical core; keep
 other work off that core too. It runs 5 rounds, or as many as `--rounds` says, and writes
@@ -104,9 +122,24 @@ receipt keeps them. [trial.json](results/epyc-vm/trial.json) is the round that l
 repetitions, as [METHOD.md](METHOD.md#rejected-runs) explains; its highest rates are the generator's
 limits, not the servers'.
 
+## With TLS
+
+An adaptation, since TechEmpower has no such tests: the same two replies over HTTP/1.1, HTTP/2 and
+HTTP/3, on kept connections, with 100 streams on each connection, and on new connections with a full
+and with a resumed handshake. Hirsel's server uses the public `std.http`, `h2` and `h3` libraries.
+H2O is the peer for all three protocols, Go's `net/http` for HTTP/1.1 and HTTP/2.
+
+Every server uses TLS 1.3 with `TLS_AES_128_GCM_SHA256`, X25519 and the same ECDSA P-256 certificate.
+The generator checks this on every connection. [METHOD.md](METHOD.md) has the workloads and the rules.
+
+Not measured yet.
+
 ## Not covered yet
 
 - Instructions per request: this virtual machine does not count them
 - More than one server CPU, more than 256 connections, and a real network between two machines
-- HTTP/2, HTTP/3, TLS, uploads and larger bodies
+- Uploads and larger bodies
+- Resumed connections to Hirsel over HTTP/1.1 and HTTP/2: its servers give no sessions there
+- Resumed connections over HTTP/3: the pinned `h3` client gets no session from H2O, so there is nothing
+  to compare. The fix is in `quic` 1.9.44, which `h3` does not use yet
 - TechEmpower's database tests

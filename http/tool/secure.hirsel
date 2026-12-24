@@ -1,0 +1,591 @@
+// A TLS 1.3 client that offers one version, one cipher suite, one key exchange group and one
+// application protocol, and can resume a session with a ticket. std's client neither resumes nor
+// says what a server chose, and the benchmark needs both on every connection.
+
+const SUITE: u16 = 0x1301
+
+const GROUP: u16 = 29
+
+const VERSION: u16 = 0x0304
+
+const RECORD: u64 = 16384
+
+/// What the evidence says when the server chose no protocol.
+pub const NO_ALPN: String = "no protocol"
+
+/// Why a connection cannot be used. `Unlike` says that the server did not do what the run asks for.
+pub type Trouble = Slow | Lost | Unlike(String)
+
+/// What a connection agreed on.
+pub type Evidence: send {
+    protocol: String,
+    version: u16,
+    suite: u16,
+    group: u16,
+    resumed: bool
+}
+
+/// A session that a server lets a later connection resume.
+pub type Session {
+    psk: Secret[Bytes],
+    ticket: Bytes,
+    age_add: u32,
+    at_ms: u64
+}
+
+pub type Secure {
+    input: ReadHalf,
+    output: WriteHalf,
+    keys: schedule.Schedule,
+    master: tls.ResumptionMaster,
+    rx: packet.Opener,
+    tx: packet.Sealer,
+    received: u64,
+    sent: u64,
+    raw: Bytes,
+    at: u64,
+    pending: std.tls_record.HandshakeBuffer,
+    session: Option[Session]
+}
+
+/// The records that arrive, before they are opened.
+type Wire {
+    input: ReadHalf,
+    raw: Bytes,
+    at: u64
+}
+
+fn push_u16(mut out: Bytes, v: u64) {
+    list.push(mut out, int.truncate(v >> 8))
+    list.push(mut out, int.truncate(v))
+}
+
+fn push_u32(mut out: Bytes, v: u64) {
+    push_u16(mut out, v >> 16)
+    push_u16(mut out, v & 0xffff)
+}
+
+fn get_u8(b: Bytes, at: u64) -> u64 {
+    int.widen(b[at])
+}
+
+fn get_u16(b: Bytes, at: u64) -> Option[u64] {
+    if list.len(b) < at + 2 {
+        return None
+    }
+    Some((get_u8(b, at) << 8) | get_u8(b, at + 1))
+}
+
+fn get_u32(b: Bytes, at: u64) -> Option[u64] {
+    Some((get_u16(b, at)? << 16) | get_u16(b, at + 2)?)
+}
+
+fn push_extension(mut out: Bytes, kind: u64, body: Bytes) {
+    push_u16(mut out, kind)
+    push_u16(mut out, list.len(body))
+    list.append(mut out, body)
+}
+
+fn hashed(message: Bytes) -> Bytes {
+    let mut t = std.tls_handshake.transcript()
+    std.tls_handshake.transcript_record(mut t, message)
+    std.tls_handshake.transcript_hash(t, SUITE)
+}
+
+/// RFC 8446 §4.1.2. A resumed hello ends with the ticket and a proof that the client has its key.
+fn client_hello(
+    random: Bytes,
+    share: Bytes,
+    alpn: String,
+    resume: Option[Session],
+    early: Option[tls.EarlySecret],
+    now_ms: u64,
+) -> Result[Bytes, Trouble] {
+    let mut more: Bytes = list.with_capacity(512)
+    push_extension(mut more, 0, b"\x00\x0c\x00\x00\x09localhost")
+    push_extension(mut more, 10, b"\x00\x02\x00\x1d")
+    push_extension(mut more, 13, b"\x00\x02\x04\x03")
+    let mut protocols: Bytes = list.with_capacity(16)
+    push_u16(mut protocols, string.byte_len(alpn) + 1)
+    list.push(mut protocols, int.truncate(string.byte_len(alpn)))
+    list.append(mut protocols, string.as_bytes(alpn))
+    push_extension(mut more, 16, protocols)
+    push_extension(mut more, 43, b"\x02\x03\x04")
+    push_extension(mut more, 45, b"\x01\x01")
+    let mut shares: Bytes = list.with_capacity(40)
+    push_u16(mut shares, 36)
+    push_u16(mut shares, int.widen(GROUP))
+    push_u16(mut shares, 32)
+    list.append(mut shares, share)
+    push_extension(mut more, 51, shares)
+    let mut binders = 0u64
+    if let Some(session) = resume {
+        let mut offered: Bytes = list.with_capacity(256)
+        push_u16(mut offered, list.len(session.ticket) + 6)
+        push_u16(mut offered, list.len(session.ticket))
+        list.append(mut offered, session.ticket)
+        let age = now_ms - session.at_ms + int.widen(session.age_add)
+        push_u32(mut offered, age & 0xffffffff)
+        push_u16(mut more, 41)
+        // Two lengths and a SHA-256 proof follow.
+        binders = 35
+        push_u16(mut more, list.len(offered) + binders)
+        list.append(mut more, offered)
+    }
+    let mut hello: Bytes = list.with_capacity(1024)
+    let body = 43 + list.len(more) + binders
+    std.tls_handshake.encode_handshake_header(1, body, mut hello)
+    push_u16(mut hello, 0x0303)
+    list.append(mut hello, random)
+    list.push(mut hello, 0)
+    push_u16(mut hello, 2)
+    push_u16(mut hello, int.widen(SUITE))
+    list.append(mut hello, b"\x01\x00")
+    push_u16(mut hello, list.len(more) + binders)
+    list.append(mut hello, more)
+    if let Some(early) = early {
+        let hash = hashed(hello)
+        push_u16(mut hello, 33)
+        list.push(mut hello, 32)
+        let key = tls.binder_key(early, Resumption) ?=> |_| Unlike("no binder key")
+        let proof = tls.binder_finished_key(key) ?=> |_| Unlike("no binder key")
+        let mut binder: Bytes = list.with_capacity(32)
+        let _ = tls.binder(proof, hash, mut binder) ?=> |_| Unlike("no binder")
+        list.append(mut hello, binder)
+    }
+    Ok(take hello)
+}
+
+type Chosen {
+    suite: u16,
+    version: u16,
+    group: u16,
+    share: Bytes,
+    resumed: bool
+}
+
+/// RFC 8446 §4.1.3. A missing `supported_versions` means an older TLS.
+fn server_hello(b: Bytes) -> Option[Chosen] {
+    let mut c = Chosen(suite: 0, version: 0x0303, group: 0, share: list.new(), resumed: false)
+    if list.len(b) < 38 {
+        return None
+    }
+    let mut at = 35 + get_u8(b, 34)
+    c.suite = int.truncate(get_u16(b, at)?)
+    let end = at + 5 + get_u16(b, at + 3)?
+    at += 5
+    if end != list.len(b) {
+        return None
+    }
+    while at < end {
+        let kind = get_u16(b, at)?
+        let size = get_u16(b, at + 2)?
+        at += 4
+        if at + size > end {
+            return None
+        }
+        match kind {
+            43 => {
+                c.version = int.truncate(get_u16(b, at)?)
+            },
+            41 => {
+                c.resumed = get_u16(b, at)? == 0
+            },
+            51 => {
+                c.group = int.truncate(get_u16(b, at)?)
+                if size > 4 {
+                    c.share = clone(list.slice(b, at + 4, at + size))
+                }
+            },
+            _ => {},
+        }
+        at += size
+    }
+    Some(take c)
+}
+
+fn trouble(e: NetError) -> Trouble {
+    match e {
+        TimedOut => Slow,
+        _ => Lost,
+    }
+}
+
+/// The next whole record with its header.
+fn record(mut w: Wire, encrypted: bool, until: Until) -> Result[Bytes, Trouble] waits {
+    loop {
+        let found = std.tls_record.next_record(w.raw, w.at, encrypted, false)
+            ?=> |_| Unlike("a broken TLS record")
+        if let Some(r) = found {
+            let frame = clone(list.slice(w.raw, w.at, r.next))
+            w.at = r.next
+            return Ok(take frame)
+        }
+        if w.at == list.len(w.raw) {
+            list.clear(mut w.raw)
+            w.at = 0
+        } else if w.at > 0 {
+            let rest = clone(list.slice(w.raw, w.at, list.len(w.raw)))
+            list.clear(mut w.raw)
+            list.append(mut w.raw, rest)
+            w.at = 0
+        }
+        list.reserve(mut w.raw, RECEIVE)
+        match host.recv_bounded(mut w.input, mut w.raw, RECEIVE, until) {
+            Ok(0) => return Error(Lost),
+            Ok(_) => {},
+            Error(e) => return Error(trouble(e)),
+        }
+    }
+}
+
+/// Opens a record in place. Its content is `frame[5..end]`.
+fn opened(rx: packet.Opener, mut received: u64, mut frame: Bytes) -> Result[(u8, u64), Trouble] {
+    let n = packet.open(rx, 0, received, mut frame, 0, 5, b"")
+        ?=> |_| Unlike("a TLS record that does not open")
+    received += 1
+    let inner = std.tls_record.unpad_inner(list.slice(frame, 5, 5 + n))
+        ?=> |_| Unlike("a TLS record without content")
+    Ok((inner.content_type, 5 + inner.length))
+}
+
+fn sealed(
+    mut tx: packet.Sealer,
+    mut sent: u64,
+    kind: u8,
+    body: Bytes,
+    mut out: Bytes,
+) -> Result[(), Trouble] {
+    let size = list.len(body) + 1 + std.tls_record.TAG_LEN
+    let mut frame: Bytes = list.with_capacity(5 + size)
+    std.tls_record.encode_outer_header(size, mut frame) ?=> |_| Unlike("a TLS record too large")
+    list.append(mut frame, body)
+    list.push(mut frame, kind)
+    let _ = packet.seal(mut tx, sent, mut frame, 0, 5, b"")
+        ?=> |_| Unlike("a TLS record that does not seal")
+    sent += 1
+    list.append(mut out, frame)
+    Ok(())
+}
+
+fn send(mut output: WriteHalf, data: Bytes, until: Until) -> Result[(), Trouble] waits {
+    match std.net.send_all(mut output, data, b"", until) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Lost),
+    }
+}
+
+fn note(mut t: std.tls_handshake.Transcript, m: std.tls_record.HandshakeMessage) {
+    let mut header: Bytes = list.with_capacity(4)
+    std.tls_handshake.encode_handshake_header(m.msg_type, list.len(m.body), mut header)
+    std.tls_handshake.transcript_record(mut t, header)
+    std.tls_handshake.transcript_record(mut t, m.body)
+}
+
+fn hello_reply(
+    mut w: Wire,
+    mut pending: std.tls_record.HandshakeBuffer,
+    until: Until,
+) -> Result[std.tls_record.HandshakeMessage, Trouble] waits {
+    loop {
+        let frame = record(mut w, false, until)?
+        let body = list.slice(frame, 5, list.len(frame))
+        if frame[0] == std.tls_record.ALERT {
+            return Error(refusal(body))
+        }
+        if frame[0] != std.tls_record.HANDSHAKE {
+            continue
+        }
+        std.tls_record.handshake_push(mut pending, body) ?=> |_| Unlike("a broken handshake")
+        let next = std.tls_record.handshake_next(mut pending) ?=> |_| Unlike("a broken handshake")
+        if let Some(take m) = next {
+            if m.msg_type != std.tls_handshake.SERVER_HELLO {
+                return Error(Unlike("no TLS server hello"))
+            }
+            return Ok(take m)
+        }
+    }
+}
+
+fn refusal(body: Bytes) -> Trouble {
+    match std.tls_record.parse_alert(body) {
+        Ok(a) if a.description == 0 => Lost,
+        Ok(a) => Unlike("TLS alert \(a.description)"),
+        Error(_) => Unlike("a broken TLS alert"),
+    }
+}
+
+/// Reads the server's encrypted handshake and proves that it holds the pinned certificate, or on a
+/// resumed connection the ticket's key. Returns the protocol the server chose.
+fn authenticated(
+    mut w: Wire,
+    mut t: std.tls_handshake.Transcript,
+    keys: schedule.Schedule,
+    pin: Inline[u8, 32],
+    resumed: bool,
+    until: Until,
+) -> Result[String, Trouble] waits {
+    let rx = schedule.opener(keys, Handshake) ?=> |_| Unlike("no handshake keys")
+    let mut received = 0u64
+    let mut pending = std.tls_record.handshake_buffer()
+    let mut protocol = clone(NO_ALPN)
+    let mut leaf: Bytes = list.new()
+    let mut proven = resumed
+    loop {
+        let next = std.tls_record.handshake_next(mut pending) ?=> |_| Unlike("a broken handshake")
+        let Some(m) = next else {
+            let mut frame = record(mut w, true, until)?
+            if frame[0] == std.tls_record.CHANGE_CIPHER_SPEC {
+                continue
+            }
+            let (kind, end) = opened(rx, mut received, mut frame)?
+            if kind == std.tls_record.ALERT {
+                return Error(refusal(list.slice(frame, 5, end)))
+            }
+            if kind != std.tls_record.HANDSHAKE {
+                return Error(Unlike("data inside the TLS handshake"))
+            }
+            std.tls_record.handshake_push(mut pending, list.slice(frame, 5, end))
+                ?=> |_| Unlike("a broken handshake")
+            continue
+        }
+        // RFC 8446 §4: EncryptedExtensions, Certificate, CertificateVerify and Finished.
+        match m.msg_type {
+            8 => {
+                let found = std.tls_handshake.decode_encrypted_extensions(m.body)
+                    ?=> |_| Unlike("broken TLS extensions")
+                if let Some(name) = found.alpn {
+                    protocol = string.lossy_utf8(name)
+                }
+            },
+            11 => {
+                let found = std.tls_handshake.decode_certificate(m.body)
+                    ?=> |_| Unlike("a broken certificate")
+                if list.is_empty(found.chain) || std.sha256.hash(found.chain[0]) != pin {
+                    return Error(Unlike("another certificate"))
+                }
+                leaf = clone(found.chain[0])
+            },
+            15 => {
+                let found = std.tls_handshake.decode_certificate_verify(m.body)
+                    ?=> |_| Unlike("a broken certificate proof")
+                let hash = std.tls_handshake.transcript_hash(t, SUITE)
+                if !std.tls_handshake.verify_certificate_verify(leaf, found, hash, true) {
+                    return Error(Unlike("a wrong certificate proof"))
+                }
+                proven = true
+            },
+            20 => {
+                let hash = std.tls_handshake.transcript_hash(t, SUITE)
+                let valid = schedule.verify_finished(keys, Server, hash, m.body)
+                    ?=> |_| Unlike("no handshake keys")
+                if !valid || !proven {
+                    return Error(Unlike("a server that proves nothing"))
+                }
+                note(mut t, m)
+                return Ok(take protocol)
+            },
+            _ => return Error(Unlike("an unknown handshake message")),
+        }
+        note(mut t, m)
+    }
+}
+
+/// Connects and completes a handshake: a resumed one when `resume` holds a session and the server
+/// accepts it, else a full one.
+pub fn secure(
+    take socket: Socket,
+    random: Random,
+    clock: Clock,
+    pin: Inline[u8, 32],
+    alpn: String,
+    resume: Option[Session],
+    until: Until,
+) -> Result[(Secure, Evidence), Trouble] waits {
+    let (take input, take half) = net.split(take socket)
+    let mut output = take half
+    let mut w = Wire(input: take input, raw: list.with_capacity(RECEIVE), at: 0)
+    let mut own: Bytes = list.with_capacity(32)
+    host.random(random, mut own)
+    list.truncate(mut own, 32)
+    let mut point: Bytes = list.with_capacity(32)
+    let share = secret.key_share(random, X25519, mut point) ?=> |_| Unlike("no key share")
+    let early = match resume {
+        Some(s) => Some(tls.early_secret(Aes128GcmSha256, s.psk) ?=> |_| Unlike("no early secret")),
+        None => None,
+    }
+    let hello = client_hello(own, point, alpn, resume, early, host.wall_ms(clock))?
+    let mut t = std.tls_handshake.transcript()
+    std.tls_handshake.transcript_record(mut t, hello)
+    let mut out: Bytes = list.with_capacity(1024)
+    std.tls_record.encode_plaintext_record(std.tls_record.HANDSHAKE, hello, mut out)
+        ?=> |_| Unlike("a hello too large")
+    send(mut output, out, until)?
+    let mut pending = std.tls_record.handshake_buffer()
+    let m = hello_reply(mut w, mut pending, until)?
+    let Some(chosen) = server_hello(m.body) else {
+        return Error(Unlike("a broken server hello"))
+    }
+    if chosen.version != VERSION || chosen.suite != SUITE || chosen.group != GROUP {
+        return Error(Unlike("TLS \(chosen.version), suite \(chosen.suite), group \(chosen.group)"))
+    }
+    note(mut t, m)
+    let hash = std.tls_handshake.transcript_hash(t, SUITE)
+    let profile: schedule.Profile13 = Tls13(Aes128GcmSha256)
+    let mut keys = match early {
+        Some(
+            early,
+        ) if chosen
+            .resumed => tls.handshake_psk(profile, early, Client, take share, chosen.share, hash)
+            ?=> |_| Unlike("a useless key share"),
+        _ => schedule.tls13(profile, Client, take share, chosen.share, hash)
+            ?=> |_| Unlike("a useless key share"),
+    }
+    let protocol = authenticated(mut w, mut t, keys, pin, chosen.resumed, until)?
+    let hash = std.tls_handshake.transcript_hash(t, SUITE)
+    let mut early_tx = schedule.sealer(mut keys, Handshake, 0, 0)
+        ?=> |_| Unlike("no handshake keys")
+    schedule.application(mut keys, hash) ?=> |_| Unlike("no traffic keys")
+    let mut mac: Bytes = list.with_capacity(48)
+    let _ = schedule.finished(keys, Client, hash, mut mac) ?=> |_| Unlike("no handshake keys")
+    let mut finished: Bytes = list.with_capacity(64)
+    std.tls_handshake.encode_finished(mac, mut finished) ?=> |_| Unlike("no finished message")
+    list.clear(mut out)
+    let mut first = 0u64
+    sealed(mut early_tx, mut first, std.tls_record.HANDSHAKE, finished, mut out)?
+    send(mut output, out, until)?
+    std.tls_handshake.transcript_record(mut t, finished)
+    schedule.retire(mut keys, Handshake) ?=> |_| Unlike("no traffic keys")
+    let master = tls.resumption_master_secret(mut keys, std.tls_handshake.transcript_hash(t, SUITE))
+        ?=> |_| Unlike("no resumption secret")
+    let rx = schedule.opener(keys, Application) ?=> |_| Unlike("no traffic keys")
+    let tx = schedule.sealer(mut keys, Application, 0, 0) ?=> |_| Unlike("no traffic keys")
+    let Wire(input: take input, raw: take raw, at) = take w
+    Ok((
+        Secure(
+            input: take input,
+            output: take output,
+            keys: take keys,
+            master: take master,
+            rx: take rx,
+            tx: take tx,
+            received: 0,
+            sent: 0,
+            raw: take raw,
+            at: at,
+            pending: std.tls_record.handshake_buffer(),
+            session: None,
+        ),
+        Evidence(
+            protocol: take protocol,
+            version: chosen.version,
+            suite: chosen.suite,
+            group: chosen.group,
+            resumed: chosen.resumed,
+        ),
+    ))
+}
+
+/// Sends `data` in as few records as they need. Nothing left when it returns `Slow`.
+pub fn write(mut s: Secure, data: Bytes, until: Until) -> Result[(), Trouble] waits {
+    let mut out: Bytes = list.with_capacity(list.len(data) + 64)
+    let mut at = 0u64
+    while at < list.len(data) {
+        let end = order.min(at + RECORD, list.len(data))
+        sealed(
+            mut s.tx,
+            mut s.sent,
+            std.tls_record.APPLICATION_DATA,
+            list.slice(data, at, end),
+            mut out,
+        )?
+        at = end
+    }
+    send(mut s.output, out, until)
+}
+
+/// RFC 8446 §4.6.1.
+fn keep_ticket(mut s: Secure, b: Bytes, now_ms: u64) -> Option[()] {
+    let age_add = get_u32(b, 4)?
+    if list.len(b) < 9 {
+        return None
+    }
+    let nonce_end = 9 + get_u8(b, 8)
+    let size = get_u16(b, nonce_end)?
+    let at = nonce_end + 2
+    if at + size > list.len(b) {
+        return None
+    }
+    let psk = result.ok(tls.ticket_psk(s.master, list.slice(b, 9, nonce_end)))?
+    s
+        .session = Some(Session(
+        psk: take psk,
+        ticket: clone(list.slice(b, at, at + size)),
+        age_add: int.truncate(age_add),
+        at_ms: now_ms,
+    ))
+    Some(())
+}
+
+/// Appends what the next record with data holds. Session tickets on the way are kept, and `Ok` with
+/// nothing appended means that one arrived.
+pub fn read(
+    mut s: Secure,
+    mut into: Bytes,
+    clock: Clock,
+    until: Until,
+) -> Result[(), Trouble] waits {
+    loop {
+        let found = std.tls_record.next_record(s.raw, s.at, true, false)
+            ?=> |_| Unlike("a broken TLS record")
+        let Some(r) = found else {
+            if s.at == list.len(s.raw) {
+                list.clear(mut s.raw)
+            } else if s.at > 0 {
+                let rest = clone(list.slice(s.raw, s.at, list.len(s.raw)))
+                list.clear(mut s.raw)
+                list.append(mut s.raw, rest)
+            }
+            s.at = 0
+            list.reserve(mut s.raw, RECEIVE)
+            match host.recv_bounded(mut s.input, mut s.raw, RECEIVE, until) {
+                Ok(0) => return Error(Lost),
+                Ok(_) => {},
+                Error(e) => return Error(trouble(e)),
+            }
+            continue
+        }
+        let mut frame = clone(list.slice(s.raw, s.at, r.next))
+        s.at = r.next
+        let (kind, end) = opened(s.rx, mut s.received, mut frame)?
+        if kind == std.tls_record.APPLICATION_DATA {
+            list.append(mut into, list.slice(frame, 5, end))
+            return Ok(())
+        }
+        if kind == std.tls_record.ALERT {
+            return Error(refusal(list.slice(frame, 5, end)))
+        }
+        std.tls_record.handshake_push(mut s.pending, list.slice(frame, 5, end))
+            ?=> |_| Unlike("a broken handshake")
+        loop {
+            let next = std.tls_record.handshake_next(mut s.pending)
+                ?=> |_| Unlike("a broken handshake")
+            let Some(m) = next else {
+                break
+            }
+            if m.msg_type != std.tls_record.NEW_SESSION_TICKET
+                || option.is_none(keep_ticket(mut s, m.body, host.wall_ms(clock))) {
+                return Error(Unlike("handshake message \(m.msg_type) after the handshake"))
+            }
+        }
+        return Ok(())
+    }
+}
+
+/// Whether another record is already here, so that reading it does not wait.
+pub fn ready(s: Secure) -> bool {
+    match std.tls_record.next_record(s.raw, s.at, true, false) {
+        Ok(Some(_)) => true,
+        _ => false,
+    }
+}

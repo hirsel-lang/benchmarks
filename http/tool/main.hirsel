@@ -1,14 +1,15 @@
 const USAGE: String =
-    "usage: http-bench check [--port N]\n       http-bench measure --server-cpu N [--rounds N] [--port N]\n       http-bench load PORT plaintext|json CONNECTIONS PIPELINE RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+    "usage: http-bench check [--port N]\n       http-bench measure --server-cpu N [--protocols plain|h1,h2,h3] [--rounds N] [--port N]\n       http-bench load PORT plaintext|json plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
 
 type Options {
+    protocols: List[Protocol],
     port: u16,
     server_cpu: Option[u64],
     rounds: u64
 }
 
 fn options(argv: Args) -> Result[Options, String] {
-    let mut o = Options(port: 28480, server_cpu: None, rounds: 5)
+    let mut o = Options(protocols: [Plain], port: 28480, server_cpu: None, rounds: 5)
     let mut i = 1u64
     while i < args.len(argv) {
         match word(argv, i) {
@@ -17,6 +18,14 @@ fn options(argv: Args) -> Result[Options, String] {
             },
             "--server-cpu" => {
                 o.server_cpu = Some(count(argv, i + 1)?)
+            },
+            "--protocols" => {
+                list.clear(mut o.protocols)
+                let mut rest = "\(word(argv, i + 1)),"
+                while let Some((name, after)) = std.string.split_once(rest, ",") {
+                    list.push(mut o.protocols, protocol(string.from(name))?)
+                    rest = string.from(after)
+                }
             },
             "--rounds" => {
                 o.rounds = count(argv, i + 1)?
@@ -46,6 +55,15 @@ fn count(argv: Args, i: u64) -> Result[u64, String] {
     Ok(n)
 }
 
+fn protocol(word: String) -> Result[Protocol, String] {
+    for p in [Plain, Http1, Http2, Http3] {
+        if word == protocol_word(p) {
+            return Ok(p)
+        }
+    }
+    Error("not a protocol: \(word)")
+}
+
 fn port(argv: Args, i: u64) -> Result[u16, String] {
     let n = count(argv, i)?
     if n == 0 || n > 65535 {
@@ -62,19 +80,34 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
                 "json" => Json,
                 _ => return Error(clone(USAGE)),
             }
+            let protocol = protocol(word(argv, 3))?
+            let shape: Shape = match word(argv, 4) {
+                "kept" => Kept,
+                "full" => Fresh,
+                "resumed" => Resuming,
+                _ => return Error(clone(USAGE)),
+            }
             let spec = Spec(
                 port: port(argv, 1)?,
                 test: test,
-                connections: count(argv, 3)?,
-                pipeline: count(argv, 4)?,
-                rate: count(argv, 5)?,
-                warm_ms: count(argv, 6)?,
-                measure_ms: count(argv, 7)?,
+                protocol: protocol,
+                shape: shape,
+                pin: if protocol == Plain {
+                    [0; 32]
+                } else {
+                    certificate_pin(h)?
+                },
+                connections: count(argv, 5)?,
+                pipeline: count(argv, 6)?,
+                streams: count(argv, 7)?,
+                rate: count(argv, 8)?,
+                warm_ms: count(argv, 9)?,
+                measure_ms: count(argv, 10)?,
                 on_time_ms: ON_TIME_MS,
-                units: count(argv, 8)?,
+                units: count(argv, 11)?,
             )
-            let server = if args.len(argv) > 9 {
-                Some(count(argv, 9)?)
+            let server = if args.len(argv) > 12 {
+                Some(count(argv, 12)?)
             } else {
                 None
             }
@@ -88,7 +121,16 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
             let Some(server_cpu) = o.server_cpu else {
                 return Error(clone(USAGE))
             }
-            measure(h, net, Setup(port: o.port, server_cpu: server_cpu, rounds: o.rounds))
+            measure(
+                h,
+                net,
+                Setup(
+                    protocols: clone(o.protocols),
+                    port: o.port,
+                    server_cpu: server_cpu,
+                    rounds: o.rounds,
+                ),
+            )
         },
         _ => Error(clone(USAGE)),
     }
@@ -102,9 +144,18 @@ pub fn main(
     err: Stderr,
     clock: Clock,
     tasks: Tasks,
+    random: Random,
     host_exec: HostExec,
 ) -> Result[(), Exit] waits {
-    let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: host_exec)
+    let h = Host(
+        root: root,
+        out: out,
+        err: err,
+        clock: clock,
+        tasks: tasks,
+        random: random,
+        exec: host_exec,
+    )
     match execute(h, net, argv) {
         Ok(()) => Ok(()),
         Error(why) => {
