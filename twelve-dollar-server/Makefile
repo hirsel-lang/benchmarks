@@ -1,7 +1,7 @@
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: server check bench
+.PHONY: server check bench routes FORCE
 
 LLVM_PREFIX ?= /usr
 PORT ?= 3000
@@ -13,6 +13,9 @@ HOLD ?= 5m
 SERVER_CPU ?= 0
 LOAD_CPUS ?= 1-$(shell expr $$(nproc --all) - 1)
 RESULT ?= $(OUT)/bench/result
+
+# make routes
+ROUTE_TIME ?= 5s
 
 pin = $(shell jq -er '$(1)' pins.json)
 OUT := $(CURDIR)/target
@@ -74,7 +77,14 @@ $(OUT)/sqlite.ok: $(OUT)/hirsel.ok $(OUT)/sysroot.ok pins.json
 	sed -i -e "s/$$shipped/$$built/" -e 's/Workspace(members: \[/&"app", /' hirsel.hdata
 	touch $@
 
-$(SERVER): $(OUT)/sqlite.ok $(wildcard app/*)
+# Changes only when HIRSEL names another compiler, which rebuilds the server.
+$(OUT)/toolchain.sha256: $(OUT)/hirsel.ok FORCE
+	sha256sum < $(HIRSEL) > $@.new
+	cmp -s $@.new $@ || cp $@.new $@
+
+FORCE:
+
+$(SERVER): $(OUT)/sqlite.ok $(OUT)/toolchain.sha256 $(wildcard app/*)
 	mkdir -p $(STAGE)/app
 	cp app/* $(STAGE)/app/
 	cd $(STAGE)
@@ -109,28 +119,41 @@ $(OUT)/k6: $(OUT)/download/k6.tar.gz
 	tar -xzf $< -C $(OUT) --strip-components=1 --wildcards '*/k6'
 	touch $@
 
-# One run of the challenge's load script. The server gets one CPU and 2 GB on this machine.
+# A server on one CPU and 2 GB of this machine, with a fresh copy of the database.
+define start_server
+git -C $(CHALLENGE) diff --quiet HEAD
+mkdir -p $(OUT)/bench $(RESULT)
+run=$$(mktemp -d $(OUT)/bench/run.XXXXXX)
+unit=twelve-dollar-$$(basename $$run)
+cp --reflink=auto $(CHALLENGE)/seed/feed.db $$run/feed.db
+systemd-run --user --quiet --collect --unit=$$unit -p CPUAffinity=$(SERVER_CPU) \
+  -p MemoryMax=2G -p MemorySwapMax=0 -p LimitNOFILE=65535 \
+  -E JWT_SECRET=twelve-dollar-challenge -E HOST=127.0.0.1 -E PORT=$(PORT) \
+  -E SQLITE_PATH=$$run/feed.db bash $(SUBMISSION)/start.sh
+trap 'systemctl --user stop $$unit 2>/dev/null || true' EXIT
+curl --retry 10 --retry-delay 1 --retry-connrefused -fs -o $$run/health.json http://127.0.0.1:$(PORT)/health
+systemctl --user is-active --quiet $$unit
+cpu=/sys/fs/cgroup$$(systemctl --user show $$unit -p ControlGroup --value)/cpu.stat
+endef
+
+# One run of the challenge's load script.
 bench: $(OUT)/submission.ok $(OUT)/k6
-	git -C $(CHALLENGE) diff --quiet HEAD
-	mkdir -p $(OUT)/bench $(RESULT)
-	run=$$(mktemp -d $(OUT)/bench/run.XXXXXX)
-	unit=twelve-dollar-$$(basename $$run)
-	cp --reflink=auto $(CHALLENGE)/seed/feed.db $$run/feed.db
 	load1=$$(cut -d' ' -f1 /proc/loadavg)
-	systemd-run --user --quiet --collect --unit=$$unit -p CPUAffinity=$(SERVER_CPU) \
-	  -p MemoryMax=2G -p MemorySwapMax=0 -p LimitNOFILE=65535 \
-	  -E JWT_SECRET=twelve-dollar-challenge -E HOST=127.0.0.1 -E PORT=$(PORT) \
-	  -E SQLITE_PATH=$$run/feed.db bash $(SUBMISSION)/start.sh
-	trap 'systemctl --user stop $$unit 2>/dev/null || true' EXIT
-	curl --retry 10 --retry-delay 1 --retry-connrefused -fs -o $$run/health.json http://127.0.0.1:$(PORT)/health
-	systemctl --user is-active --quiet $$unit
+	$(start_server)
 	ulimit -n "$$(ulimit -Hn)"
+	while sleep 5; do ss -Htn state established "sport = :$(PORT)" | wc -l; done > $$run/connections &
+	sampler=$$!
+	trap 'kill $$sampler; systemctl --user stop $$unit 2>/dev/null || true' EXIT
 	status=0
 	taskset -c $(LOAD_CPUS) $(OUT)/k6 run --quiet --no-usage-report \
 	  -e BASE_URL=http://127.0.0.1:$(PORT) -e VUS=$(USERS) -e RAMP_UP=$(RAMP_UP) -e DURATION=$(HOLD) \
-	  --summary-export=$(RESULT)/k6.json $(CHALLENGE)/bench/load.js > $$run/k6.log 2>&1 || status=$$?
+	  --summary-export=$(RESULT)/k6.json load.js > $$run/k6.log 2>&1 || status=$$?
 	systemctl --user show $$unit -p ActiveState -p MemoryPeak -p CPUUsageNSec \
-	  | jq -Rn '[inputs / "=" | {(.[0]): (.[1] | tonumber? // .)}] | add' > $(RESULT)/server.json
+	  | jq -Rn --rawfile cpu $$cpu --slurpfile connections $$run/connections '
+	    [inputs / "=" | {(.[0]): (.[1] | tonumber? // .)}] | add +
+	    {connections_peak: ($$connections | max)} +
+	    ($$cpu / "\n" | map(select(test("^(user|system)_usec ")) / " " | {(.[0]): (.[1] | tonumber)}) | add)
+	  ' > $(RESULT)/server.json
 	raw=$$(for f in k6.json server.json; do
 	  jq -n --arg path $$f --arg sha256 "$$(sha256sum < $(RESULT)/$$f | cut -d' ' -f1)" \
 	    --argjson bytes "$$(stat -c %s $(RESULT)/$$f)" '$$ARGS.named'
@@ -145,5 +168,29 @@ bench: $(OUT)/submission.ok $(OUT)/k6
 	  --argjson cpus "$$(nproc --all)" --arg kernel "$$(uname -r)" \
 	  --argjson memory "$$(awk '/^MemTotal/ {printf "%d", $$2 * 1024}' /proc/meminfo)" \
 	  --arg storage "$$(findmnt -no FSTYPE -T $(OUT))" --arg commit "$$(git rev-parse HEAD)" \
-	  --argjson dirty $$dirty --arg now "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" > $(RESULT)/receipt.json
-	jq '{case, qualified, refusals, metrics: (.metrics | map_values(.value))}' $(RESULT)/receipt.json
+	  --argjson dirty $$dirty --arg now "$$(date -u +%Y-%m-%dT%H:%M:%SZ)" \
+	  --arg server_sha256 "$$(sha256sum < $(SERVER) | cut -d' ' -f1)" \
+	  --rawfile toolchain $(OUT)/toolchain.sha256 \
+	  --arg pinned_toolchain "$$(sha256sum < $(OUT)/hirsel/hirsel)" > $(RESULT)/receipt.json
+	jq '{case, qualified, refusals, statuses, metrics: (.metrics | map_values(.value))}' $(RESULT)/receipt.json
+
+# The CPU time and latency of each route on its own.
+routes: $(OUT)/submission.ok $(OUT)/k6
+	$(start_server)
+	for route in 'GET /health' 'GET /feed' 'GET /posts/:id' 'POST /posts/:id/like' 'POST /posts'; do
+	  cat $$cpu > $$run/before
+	  taskset -c $(LOAD_CPUS) $(OUT)/k6 run --quiet --no-usage-report \
+	    -e BASE_URL=http://127.0.0.1:$(PORT) -e ROUTE="$$route" -e DURATION=$(ROUTE_TIME) \
+	    --summary-export=$$run/k6.json routes.js > $$run/k6.log 2>&1
+	  cat $$cpu > $$run/after
+	  jq --arg route "$$route" --rawfile before $$run/before --rawfile after $$run/after '
+	    def usec($$name): capture("(^|\n)" + $$name + "_usec (?<n>[0-9]+)").n | tonumber;
+	    .metrics | .http_reqs.count as $$n | {
+	      route: $$route, requests: $$n, request_rate: .http_reqs.rate,
+	      user_us: (($$after | usec("user")) - ($$before | usec("user")) | . / $$n),
+	      system_us: (($$after | usec("system")) - ($$before | usec("system")) | . / $$n),
+	      latency_ms: .http_req_duration
+	    }' $$run/k6.json
+	done | jq -s . > $(RESULT)/routes.json
+	jq -r '.[] | [.user_us, .system_us, .latency_ms["p(99)"]] as $$n
+	  | [.route, ($$n[] * 10 | round / 10)] | @tsv' $(RESULT)/routes.json

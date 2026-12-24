@@ -15,7 +15,8 @@ $pins[0] as $p
     check("ramp_up"; $ramp; "60s"; $ramp == "60s"),
     check("hold"; $hold; "5m"; $hold == "5m"),
     check("server_state"; $s.ActiveState; "active"; $s.ActiveState == "active"),
-    check("harness_dirty"; $dirty; false; $dirty | not)
+    check("harness_dirty"; $dirty; false; $dirty | not),
+    check("toolchain"; $toolchain[:64]; $pinned_toolchain[:64]; $toolchain[:64] == $pinned_toolchain[:64])
   ] as $checks
 | {
     cpu_model: $cpu,
@@ -32,7 +33,9 @@ $pins[0] as $p
       name: "hirsel",
       version: $p.hirsel.release,
       release: {tag: $p.hirsel.release, source_commit: $p.hirsel.commit, prerelease: true},
-      artifacts: [{url: $p.hirsel.url, sha256: $p.hirsel.sha256}]
+      artifacts: [{url: $p.hirsel.url, sha256: $p.hirsel.sha256}],
+      compiler_sha256: $toolchain[:64],
+      server_sha256: $server_sha256
     },
     peers: [
       {name: "twelve-dollar-server-challenge", version: $p.challenge.commit},
@@ -65,8 +68,15 @@ $pins[0] as $p
       failed_ratio: metric($failed; "ratio"),
       server_cpu_per_request: metric(($s.CPUUsageNSec | number) as $n | if $n then $n / 1000 / $m.http_reqs.count else null end; "us"),
       server_memory_peak: metric($s.MemoryPeak | number; "bytes"),
+      server_user_per_request: metric($s.user_usec / $m.http_reqs.count; "us"),
+      server_system_per_request: metric($s.system_usec / $m.http_reqs.count; "us"),
+      connections_peak: metric($s.connections_peak; "connections"),
       host_load1_before: metric($load1; "tasks")
     },
+    routes: ([$m | to_entries[] | select(.key | startswith("http_req_duration{name:"))
+      | {(.key[23:-1]): (.value | del(.thresholds))}] | add),
+    statuses: ([$m | to_entries[] | select(.key | startswith("http_reqs{status:"))
+      | {(.key[17:-1]): .value.count}] | add),
     reproduce: {
       command: "make -C twelve-dollar-server bench USERS=\($users) RAMP_UP=\($ramp) HOLD=\($hold) SERVER_CPU=\($server_cpu) LOAD_CPUS=\($load_cpus)",
       requires: ["x86-64 Linux with a systemd user session"]

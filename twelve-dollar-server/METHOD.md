@@ -1,7 +1,8 @@
 # Method
 
 `make bench` runs the challenge's unmodified `bench/load.js` once against a fresh copy of its
-database and writes `receipt.json`, `k6.json` and `server.json` to `RESULT`.
+database and writes `receipt.json`, `k6.json` and `server.json` to `RESULT`. [load.js](load.js)
+only asks k6 to report each route and status as well.
 
 ```sh
 make bench USERS=2500 SERVER_CPU=0 LOAD_CPUS=1-7 RESULT=results/my-machine/users-2500
@@ -19,8 +20,26 @@ A receipt has `qualified: true` when all of these hold:
 - the ramp was 60 seconds and the hold 5 minutes
 - the server was still running at the end
 - the benchmark's source matched its commit
+- the pinned compiler built the server
 
 A shorter run is a probe and never qualifies.
+
+## Comparing two servers
+
+`make routes` runs each route on its own from 64 clients that never pause, and prints the
+server's user and system CPU time per request in microseconds and p99 in milliseconds. This is
+the cost of a request on an open connection. In the challenge's load most requests also open
+one, because users pause for longer than the server's idle limit.
+
+`HIRSEL` selects another compiler, and changing it rebuilds the server:
+
+```sh
+make routes HIRSEL=/path/to/hirsel RESULT=results/candidate
+```
+
+Compare two servers at a load that both pass, on the same CPUs, in the order A, B, B, A. When a
+server runs out of CPU, requests wait, connections stay open longer and reach the limit, and the
+share of failures varies widely between runs of the same server. It can't rank two servers.
 
 ## Differences from the challenge's machine
 
@@ -42,6 +61,7 @@ Every figure includes these costs and limits of the release in [pins.json](pins.
   pays for two thread switches.
 - The program can wait on at most 4,096 sockets. The server refuses connections above 4,000.
 - The scheduler's work to queue a task grows with the number of open connections.
+- To accept a connection, `std.http` looks at every connection slot, and this server has 4,000.
 
 ## Metrics
 
@@ -52,5 +72,10 @@ Every figure includes these costs and limits of the release in [pins.json](pins.
 | `latency_p95`, `latency_p99`, `latency_max` | `http_req_duration` from k6, for the whole run |
 | `failed_ratio` | Share of requests k6 counted as failed |
 | `server_cpu_per_request` | The server's CPU time, startup and connection handling included, divided by requests |
+| `server_user_per_request`, `server_system_per_request` | The same time split into the program's own and the kernel's |
+| `connections_peak` | Most connections open at once, sampled every 5 seconds |
 | `server_memory_peak` | Peak memory of the server's control group, page cache included |
 | `host_load1_before` | The machine's 1-minute load average before the run |
+
+The receipt also has the latency of each route in `routes`, and the number of answers with each
+status in `statuses`. Status 0 is a request that got no answer.
