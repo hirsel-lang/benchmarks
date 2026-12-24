@@ -988,6 +988,7 @@ pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
     let generator = cpus_of(h, own_pid(h)?)?
     separate_cores(h, setup.server_cpu, generator)?
     enough_ports(h)?
+    let held = claim(net, setup.port)?
     let p = pins(h)?
     prepare(h, p, setup.axum)?
     // A server that an interrupted run left behind would answer in place of the new one.
@@ -1010,5 +1011,6 @@ pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
     )
     let found = measure_all(h, net, p, at)
     stop_all(h)?
+    drop(take held)
     take found
 }

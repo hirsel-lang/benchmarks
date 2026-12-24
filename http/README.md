@@ -40,6 +40,8 @@ servers, and checks:
   a dropped reply, a 503, an overloaded generator, another certificate, a server that falls back
   from HTTP/3 to HTTP/2 or from HTTP/2 to HTTP/1.1, and a reply that belongs to another request
 
+A run uses the ports from 28480 to 30479. Give a second one on the same machine `--port 30480`.
+
 The first run takes 10 to 30 minutes, most of it building H2O twice, h2load and Axum. `check --no-axum`
 leaves Axum out.
 

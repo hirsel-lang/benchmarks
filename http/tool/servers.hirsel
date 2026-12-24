@@ -65,8 +65,18 @@ pub fn resumes(s: Server, p: Protocol) -> bool {
     p == Http3 || s != Hirsel
 }
 
-fn container(s: Server, p: Protocol) -> String {
-    "http-bench-\(server_name(s))-\(protocol_word(p))"
+/// The name carries this program's process id, so that two runs on one machine keep apart.
+fn container(h: Host, s: Server, p: Protocol) -> Result[String, String] waits {
+    Ok("http-bench-\(own_pid(h)?)-\(server_name(s))-\(protocol_word(p))")
+}
+
+/// Holds the ports `port` to `port + 1999` for one run: a second run with the same ports fails here
+/// instead of measuring the first one's servers.
+pub fn claim(net: Net, port: u16) -> Result[Listener, String] waits {
+    let Ok((take held, _)) = host.listen(net, std.net.localhost(port + 999), 1) else {
+        return Error("another run uses the ports from \(port) on: give this one --port, 2000 away")
+    }
+    Ok(take held)
 }
 
 fn arguments(
@@ -226,6 +236,7 @@ pub fn start_server(
     limits: Limits,
 ) -> Result[u64, String] waits {
     stop_server(h, s, protocol)?
+    let called = container(h, s, protocol)?
     let name = "\(server_name(s)) \(protocol_word(protocol))"
     let here = step(h, "pwd", [], "", 10)?
     let mut args: List[
@@ -235,7 +246,7 @@ pub fn start_server(
         "--detach",
         "--rm",
         "--name",
-        container(s, protocol),
+        clone(called),
         "--network",
         "host",
         "--privileged",
@@ -253,13 +264,7 @@ pub fn start_server(
     if !accepts(h, net, protocol, port_of(s, port), 10) {
         return Error("\(name) does not accept connections")
     }
-    let shown = step(
-        h,
-        "docker",
-        ["inspect", "--format", "{{.State.Pid}}", container(s, protocol)],
-        "",
-        60,
-    )?
+    let shown = step(h, "docker", ["inspect", "--format", "{{.State.Pid}}", called], "", 60)?
     let pid: u64 = int.parse(std.string.trim_ascii(shown)) ?=> |_| "docker gave no process id"
     let used = cpus_of(h, pid)?
     if used != "\(cpu)" {
@@ -269,14 +274,30 @@ pub fn start_server(
 }
 
 pub fn stop_server(h: Host, s: Server, protocol: Protocol) -> Result[(), String] waits {
-    let _ = run(h, "docker", ["rm", "--force", container(s, protocol)], "", 60)?
+    let _ = run(h, "docker", ["rm", "--force", container(h, s, protocol)?], "", 60)?
     Ok(())
 }
 
+/// Removes the servers of this run and those that an interrupted run left behind.
 pub fn stop_all(h: Host) -> Result[(), String] waits {
-    for protocol in [Plain, Http1, Http2, Http3] {
-        for s in servers(Tests, protocol, true) {
-            stop_server(h, s, protocol)?
+    let me = own_pid(h)?
+    let mut rest = step(
+        h,
+        "docker",
+        ["ps", "--all", "--filter", "name=^http-bench-", "--format", "{{.Names}}"],
+        "",
+        60,
+    )?
+    while let Some((line, after)) = std.string.split_once(rest, "\n") {
+        let name = string.from(line)
+        rest = string.from(after)
+        let owner: Option[u64] = result.ok(int.parse(piece(name, "-", 2)))
+        let Some(owner) = owner else {
+            continue
+        }
+        let program = run(h, "cat", ["/proc/\(owner)/comm"], "", 10)?
+        if owner == me || !std.list.starts_with(program.stdout, b"http-bench") {
+            let _ = run(h, "docker", ["rm", "--force", name], "", 60)?
         }
     }
     Ok(())

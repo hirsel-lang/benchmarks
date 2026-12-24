@@ -426,11 +426,13 @@ fn check_all_secure(h: Host, net: Net, p: Pins, port: u16) -> Result[(), String]
 }
 
 pub fn check(h: Host, net: Net, err: Stderr, port: u16, axum: bool) -> Result[(), String] waits {
+    let held = claim(net, port)?
     let p = pins(h)?
     prepare(h, p, axum)?
     // A server that an interrupted run left behind would answer in place of the new one.
     stop_all(h)?
     let found = check_all(h, net, err, p, port, axum)
     stop_all(h)?
+    drop(take held)
     take found
 }
