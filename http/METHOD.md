@@ -72,7 +72,7 @@ A server that gives the generator no session has no `resumed` result. Those are 
 and HTTP/2, which has no session tickets there, and H2O over HTTP/3. That one is the generator's
 fault: Hirsel's `quic` client does not say in a first handshake that it could resume, and H2O then
 rightly gives it no session. The fix is in `quic` 1.9.44, which the pinned `h3` does not use yet. Until
-then resumed HTTP/3 connections are not compared.
+then resumed HTTP/3 connections are checked but not measured.
 
 [h2load](https://nghttp2.org/documentation/h2load.1.html), built from pinned sources on OpenSSL,
 repeats the loads at the common rate, except the resumed ones. It has to report the same protocol, TLS
@@ -144,6 +144,11 @@ raised before the reported rounds; the objective and the reasons for rejection s
 Round 0, the limit on the hypervisor's share and the servers taking turns within a workload are newer
 than the HTTP/1.1 results without TLS. They were added before the first reported round with TLS. The
 receipt has the machine's load and the stolen share of every run.
+
+A first HTTP/2 measurement stopped in its fourth round, when the connection to the machine ended. Its
+log led to one change of the generator: a connection that failed under overload also lost its session,
+so the next one made a full handshake and the run was rejected instead of failed. No HTTP/1.1 run was
+rejected for that. The HTTP/2 rounds then began again from the start.
 
 ## Checks
 

@@ -602,10 +602,21 @@ fn half_of_slowest(log: Log, r: Row) -> u64 {
     option.unwrap_or(least, 0) / 2 / r.least * r.least
 }
 
-fn search_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
+fn search_all(
+    h: Host,
+    net: Net,
+    p: Pins,
+    at: Placed,
+    mut log: Log,
+    since: Since,
+) -> Result[(), String] waits {
     for round in 0 .. at.rounds + 1 {
         for protocol in at.protocols {
             for r in rows(protocol) {
+                // Only Hirsel's server gives this generator a session there: nothing to compare.
+                if protocol == Http3 && r.shape == Resuming {
+                    continue
+                }
                 // The servers follow each other closely, so a slow spell of the machine meets them all.
                 for s in turn(protocol, round) {
                     let pid = start_server(h, net, p, s, protocol, at.port, at.server_cpu, 512)?
@@ -625,6 +636,7 @@ fn search_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[()
                 }
             }
         }
+        write_receipt(h, p, at, log, list.new(), since)?
     }
     Ok(())
 }
@@ -705,11 +717,75 @@ fn cross_check(
     Ok(take checks)
 }
 
+/// The machine when the measurement began.
+type Since {
+    load: String,
+    stolen: u64,
+    all: u64
+}
+
+/// Written after every round of the search, so that an interrupted measurement leaves its runs.
+fn write_receipt(
+    h: Host,
+    p: Pins,
+    at: Placed,
+    log: Log,
+    checks: List[CrossCheck],
+    since: Since,
+) -> Result[(), String] waits {
+    let (stolen_after, all_after) = stolen(h, at.cpus)?
+    let listing = step(h, "lscpu", [], "", 60)?
+    let cpus_online = step(h, "nproc", ["--all"], "", 60)?
+    let mut versions: List[(String, String)] = list.new()
+    for name in ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"] {
+        list.push(mut versions, ("\(name) image", image_id(h, name)?))
+    }
+    let receipt = Receipt(
+        kind: "loopback, one server CPU",
+        pins: clone(p),
+        machine: Machine(
+            processor: after(listing, "Model name:"),
+            cpus: int.parse(std.string.trim_ascii(cpus_online)) ?=> |_| "nproc gave no count",
+            kernel: string.from(std.string.trim_ascii(step(h, "uname", ["-srm"], "", 60)?)),
+            docker: string
+                .from(std.string.trim_ascii(
+                step(h, "docker", ["version", "--format", "{{.Server.Version}}"], "", 60)?,
+            )),
+            load_before: clone(since.load),
+            load_after: load_average(h)?,
+            stolen_per_mille: (stolen_after - since.stolen) * 1000 / (all_after - since.all),
+        ),
+        settings: Settings(
+            server_cpus: "\(at.server_cpu)",
+            generator_cpus: clone(at.generator),
+            rounds: at.rounds,
+            p99_limit_ns: P99_NS,
+            on_time_ms: ON_TIME_MS,
+            correct_per_mille: 999,
+            stolen_limit_per_mille: STOLEN_PER_MILLE,
+        ),
+        versions: take versions,
+        highest: clone(log.highest),
+        memory: clone(log.memory),
+        cross_checks: clone(checks),
+        runs: clone(log.runs),
+    )
+    let format: std.json.Format[
+        Receipt,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "the receipt has no format"
+    let mut text = string.new()
+    std.json.push_typed(mut text, format, receipt) ?=> |_| "cannot write the receipt"
+    string.push(mut text, "\n")
+    std.file.write(h.root, "target/measurements.json", string.as_bytes(text))
+        ?=> |_| "cannot write target/measurements.json"
+    Ok(())
+}
+
 fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] waits {
-    let load_before = load_average(h)?
     let (stolen_before, all_before) = stolen(h, at.cpus)?
+    let since = Since(load: load_average(h)?, stolen: stolen_before, all: all_before)
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
-    search_all(h, net, p, at, mut log)?
+    search_all(h, net, p, at, mut log, since)?
     common_all(h, net, p, at, mut log)?
     let checks = cross_check(h, net, p, at, log)?
     for protocol in at.protocols {
@@ -722,52 +798,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
             }
         }
     }
-    let (stolen_after, all_after) = stolen(h, at.cpus)?
-    let listing = step(h, "lscpu", [], "", 60)?
-    let cpus_online = step(h, "nproc", ["--all"], "", 60)?
-    let mut versions: List[(String, String)] = list.new()
-    for name in ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"] {
-        list.push(mut versions, ("\(name) image", image_id(h, name)?))
-    }
-    let Log(take runs, take highest, take memory) = take log
-    let receipt = Receipt(
-        kind: "loopback, one server CPU",
-        pins: clone(p),
-        machine: Machine(
-            processor: after(listing, "Model name:"),
-            cpus: int.parse(std.string.trim_ascii(cpus_online)) ?=> |_| "nproc gave no count",
-            kernel: string.from(std.string.trim_ascii(step(h, "uname", ["-srm"], "", 60)?)),
-            docker: string
-                .from(std.string.trim_ascii(
-                step(h, "docker", ["version", "--format", "{{.Server.Version}}"], "", 60)?,
-            )),
-            load_before: load_before,
-            load_after: load_average(h)?,
-            stolen_per_mille: (stolen_after - stolen_before) * 1000 / (all_after - all_before),
-        ),
-        settings: Settings(
-            server_cpus: "\(at.server_cpu)",
-            generator_cpus: clone(at.generator),
-            rounds: at.rounds,
-            p99_limit_ns: P99_NS,
-            on_time_ms: ON_TIME_MS,
-            correct_per_mille: 999,
-            stolen_limit_per_mille: STOLEN_PER_MILLE,
-        ),
-        versions: take versions,
-        highest: take highest,
-        memory: take memory,
-        cross_checks: take checks,
-        runs: take runs,
-    )
-    let format: std.json.Format[
-        Receipt,
-    ] = std.json.interop(RejectUnknown) ?=> |_| "the receipt has no format"
-    let mut text = string.new()
-    std.json.push_typed(mut text, format, receipt) ?=> |_| "cannot write the receipt"
-    string.push(mut text, "\n")
-    std.file.write(h.root, "target/measurements.json", string.as_bytes(text))
-        ?=> |_| "cannot write target/measurements.json"
+    write_receipt(h, p, at, log, checks, since)?
     say(h, "wrote target/measurements.json")
 }
 

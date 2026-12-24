@@ -299,16 +299,25 @@ fn connect(
         k.plain = Some(Link(input: take input, output: take output))
         return Ok(None)
     }
-    let session = if resume {
-        replace(mut k.session, None)
-    } else {
-        None
-    }
-    let (
-        take stream,
-        take evidence,
-    ) = secure(take socket, l.random, l.clock, s.pin, alpn(s.protocol), session, within)?
-    k.session = take session
+    // The session stays until the server gives a newer one: a connection that fails must not leave
+    // the next one without.
+    let held = replace(mut k.session, None)
+    let none: Option[Session] = None
+    let made = secure(
+        take socket,
+        l.random,
+        l.clock,
+        s.pin,
+        alpn(s.protocol),
+        if resume {
+            held
+        } else {
+            none
+        },
+        within,
+    )
+    k.session = take held
+    let (take stream, take evidence) = made?
     if s.protocol == Http2 && evidence.protocol == "h2" {
         k.two = Some(two(take stream, s.test, s.port, host.mono_ns(l.clock))?)
     } else {
