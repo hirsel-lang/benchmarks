@@ -41,6 +41,32 @@ This also needs `gcc` and `taskset`, and `perf` for instruction counts. It runs 
 the index's C program and the Hirsel suite in turn on one CPU, and writes
 `target/measurements.json`. [METHOD.md](METHOD.md) explains each number.
 
+## Local results
+
+One run on a Ryzen 9 5950X workstation with other work on it, one CPU, 24 rounds. These are not
+official scores. [measurements.json](results/ryzen-5950x/measurements.json) has every task.
+
+| | C, `gcc -O3` | Hirsel |
+|---|---:|---:|
+| All 96 tasks, elapsed | 66.6 ms | 69.9 ms |
+| All 96 tasks, CPU | 57.1 ms | 60.1 ms |
+| Startup, included in each task | 0.558 ms | 0.552 ms |
+| All 96 tasks, elapsed less startup | 13.1 ms | 16.8 ms |
+| Instructions, all tasks | 54.8 million | 109.8 million |
+| Peak memory, median task | 1,700 KiB | 1,244 KiB |
+| Source tokens, all kernels (o200k / cl100k / p50k) | 11,373 / 11,298 / 12,998 | 12,249 / 12,032 / 13,655 |
+| Source tokens, whole program | 12,917 / 12,842 / 15,193 | 13,823 / 13,702 / 15,958 |
+| Compile, no cache | 845 ms | 119 ms |
+| Binary | 36,968 bytes | 116,560 bytes |
+
+The median task takes 1.02 times as long in Hirsel. Startup hides most differences: without it, all
+tasks together take 28% longer. `edit` is the furthest behind at 2.03 times C, then `pairs` and
+`partition` at 1.31.
+
+In `edit` and `pairs`, profiles put most samples on lines that read bytes or table cells in nested
+loops. The code there checks each index and each addition. Every task's launch makes 329 to 331
+allocations for its 160 inputs.
+
 ## How it works
 
 - [suite/main.hirsel](suite/main.hirsel) is the program the index would launch. It reads a task
