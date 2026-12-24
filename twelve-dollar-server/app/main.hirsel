@@ -2,7 +2,7 @@
 const CONNECTIONS: u64 = 4000
 
 /// People pause for seconds between requests, so idle connections close to make room for others.
-const IDLE_MS: u64 = 1000
+const IDLE_MS: u64 = 250
 
 const QUEUE: u64 = 16384
 
