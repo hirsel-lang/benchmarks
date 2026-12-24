@@ -1,0 +1,702 @@
+// How many blocks and bytes Hirsel's servers allocate for one correct reply. A capture covers a whole
+// process and gives totals without times. So each workload runs twice, with the same start and a short
+// and a long part under load, and what the long one has more is divided by the replies it has more.
+//
+// The servers run slowly here: nothing in this file is a latency or a rate.
+
+const STAGE: String = "target/allocations"
+
+/// Few enough that every connection is in use before the shorter run ends.
+const FEW: u64 = 16
+
+const WARM_MS: u64 = 200
+
+const SHORT_MS: u64 = 100
+
+const LONG_MS: u64 = 400
+
+const QUIET_MS: u64 = 2000
+
+/// Captures that run at the same time. Each builds its server again, on one CPU.
+const AT_ONCE: u64 = 8
+
+const ATTEMPTS: u64 = 3
+
+/// More ports than one run uses.
+const PORTS: u16 = 200
+
+/// How many lists the control allocates for each reply. Each is two blocks: 4096 bytes for its
+/// elements and the runtime's list header of 32 bytes.
+const KNOWN_LISTS: u64 = 5
+
+const KNOWN_BLOCKS: u64 = 2 * KNOWN_LISTS
+
+const KNOWN_BYTES: u64 = KNOWN_LISTS * (4096 + 32)
+
+/// What no capture shows.
+const UNSEEN: String =
+    "the kernel's memory such as socket buffers, what C code gets from the C library, thread stacks and mapped files; the peers' programs have no such capture"
+
+/// The allocations of one place in the source.
+type Site: send {
+    place: String,
+    blocks: u64,
+    size: u64
+}
+
+/// One capture. `lost` says why its totals may be too low.
+type Capture: send {
+    replies: u64,
+    blocks: u64,
+    size: u64,
+    lost: Option[String],
+    sites: List[Site]
+}
+
+/// One server and what it is asked. `lists` is for the control that is known to allocate.
+type Trial: send {
+    host: Host,
+    net: Net,
+    lists: Option[u64],
+    spec: Spec
+}
+
+/// Copies the servers next to an entry that ends them at SIGTERM. A capture has its final totals only
+/// when the program itself ends, and the servers never do.
+fn stage(h: Host) -> Result[(), String] waits {
+    step(h, "rm", ["-rf", STAGE], "", 60)?
+    step(h, "mkdir", ["-p", STAGE], "", 60)?
+    for name in ["server", "tls-server", "allocating-server"] {
+        let _ = step(h, "cp", ["-r", clone(name), "\(STAGE)/\(name)"], "", 60)?
+    }
+    for name in ["server", "tls-server"] {
+        step(h, "mv", ["\(STAGE)/\(name)/main.hirsel", "\(STAGE)/\(name)/served.hirsel"], "", 60)?
+        step(h, "cp", ["stoppable/\(name).hirsel", "\(STAGE)/\(name)/main.hirsel"], "", 60)?
+        let at = "\(STAGE)/\(name)/hirsel.hdata"
+        let mut manifest = string.new()
+        std.file.read_string(h.root, mut manifest, at) ?=> |_| "cannot read \(at)"
+        for (
+            old,
+            new,
+        ) in [
+            (
+                "(\"main.hirsel\", \"main\")",
+                "(\"served.hirsel\", \"served\"), (\"main.hirsel\", \"main\")",
+            ),
+            (" Stderr,\n", " Process,\n            Stderr,\n"),
+        ] {
+            let Some((_, after)) = std.string.split_once(manifest, old) else {
+                return Error("\(name)/hirsel.hdata has no \(old)")
+            }
+            if std.string.contains(after, old) {
+                return Error("\(name)/hirsel.hdata has \(old) twice")
+            }
+            let mut changed = string.new()
+            std.string.push_replaced(mut changed, manifest, old, new)
+            manifest = take changed
+        }
+        std.file.write(h.root, at, string.as_bytes(manifest)) ?=> |_| "cannot write \(at)"
+    }
+    step(h, "cp", ["target/tls/leaf.der", "target/tls/leaf.key.der", STAGE], "", 60)?
+    Ok(())
+}
+
+fn whole(doc: std.json.Json, path: String) -> Result[u64, String] {
+    if let Some(found) = std.json.pointer(doc, path) {
+        if let Some(n) = std.json.as_u64(found) {
+            return Ok(n)
+        }
+    }
+    Error("the capture's report has no number at \(path)")
+}
+
+fn cell(row: std.json.Json, column: u64) -> Option[u64] {
+    std.json.as_u64(std.json.array_get(row, column)?)
+}
+
+fn words(row: std.json.Json, column: u64) -> String {
+    if let Some(found) = std.json.array_get(row, column) {
+        if let Some(text) = std.json.as_text(found) {
+            return string.from(text)
+        }
+        if let Some(n) = std.json.as_u64(found) {
+            return "\(n)"
+        }
+    }
+    "unnamed"
+}
+
+/// Which column of the allocation table has this name.
+fn column(table: std.json.Json, name: String) -> Result[u64, String] {
+    if let Some(columns) = std.json.field(table, "columns") {
+        for i in 0 .. option.unwrap_or(std.json.array_len(columns), 0) {
+            if words(columns, i) == name {
+                return Ok(i)
+            }
+        }
+    }
+    Error("the capture's allocations have no column \(name)")
+}
+
+fn sites(table: std.json.Json) -> Result[List[Site], String] {
+    let count = column(table, "observed_count")?
+    let size = column(table, "observed_bytes")?
+    let definition = column(table, "def_path")?
+    let file = column(table, "file")?
+    let line = column(table, "line")?
+    let Some(rows) = std.json.field(table, "rows") else {
+        return Error("the capture's allocations have no rows")
+    }
+    let mut found: List[Site] = list.new()
+    for i in 0 .. option.unwrap_or(std.json.array_len(rows), 0) {
+        if let Some(row) = std.json.array_get(rows, i) {
+            let (Some(blocks), Some(space)) = (cell(row, count), cell(row, size)) else {
+                return Error("an allocation has no count")
+            }
+            let place = "\(words(row, definition)) \(words(row, file)):\(words(row, line))"
+            add_site(mut found, place, blocks, space)
+        }
+    }
+    Ok(take found)
+}
+
+fn add_site(mut to: List[Site], place: String, blocks: u64, size: u64) {
+    for i in 0 .. list.len(to) {
+        if to[i].place == place {
+            to[i].blocks += blocks
+            to[i].size += size
+            return
+        }
+    }
+    list.push(mut to, Site(place: clone(place), blocks: blocks, size: size))
+}
+
+/// Why the totals of a capture may be too low. A capture without events proves nothing either.
+fn lost(doc: std.json.Json, found: List[Site]) -> Result[Option[String], String] {
+    if whole(doc, "/result/quality/mem_complete")? != 1 {
+        return Ok(Some("the capture has no final totals"))
+    }
+    for name in ["mem_records_lost", "mem_unmatched"] {
+        let n = whole(doc, "/result/quality/\(name)")?
+        if n != 0 {
+            return Ok(Some("the capture has \(n) \(name)"))
+        }
+    }
+    let events = whole(doc, "/result/quality/mem_stacks")?
+    if events == 0 {
+        return Ok(Some("the capture has no events"))
+    }
+    let mut blocks = 0u64
+    for s in found {
+        blocks += s.blocks
+    }
+    if blocks != events {
+        return Ok(Some("the places have \(blocks) of \(events) blocks"))
+    }
+    Ok(None)
+}
+
+fn read_capture(h: Host, file: String, replies: u64) -> Result[Capture, String] waits {
+    let text = step(
+        h,
+        "hirsel",
+        ["prof", "peak-mem", clone(file), "--limit", "16384", "--json"],
+        STAGE,
+        120,
+    )?
+    region r {
+        let doc = std.json.parse(r, text) ?=> |_| "the capture's report is not JSON"
+        let Some(table) = std.json.pointer(doc, "/result/result/allocations") else {
+            return Error("the capture's report has no allocations")
+        }
+        let found = sites(table)?
+        let why = lost(doc, found)?
+        let mut blocks = 0u64
+        let mut size = 0u64
+        for s in found {
+            blocks += s.blocks
+            size += s.size
+        }
+        Ok(Capture(replies: replies, blocks: blocks, size: size, lost: take why, sites: take found))
+    }
+}
+
+fn build_captured(h: Host, take name: String) -> Result[(), String] waits {
+    let args: List[
+        String,
+    ] = [
+        "prof",
+        "run",
+        clone(name),
+        "--release",
+        "--mem",
+        "--set",
+        "host.prof.mem_rate=1",
+        "--out", "\(name).hprof",
+        "--",
+        "none",
+    ]
+    let _ = run(h, "hirsel", args, STAGE, 600)?
+    Ok(())
+}
+
+/// The package of the server and its arguments.
+fn served_by(t: Trial) -> (String, List[String]) {
+    let port = "\(t.spec.port)"
+    if let Some(n) = t.lists {
+        return ("allocating-server", [port, "\(n)"])
+    }
+    if t.spec.protocol == Plain {
+        return ("server", [port])
+    }
+    let limit = "\(default_limits().connections)"
+    ("tls-server", [protocol_word(t.spec.protocol), port, limit, "100"])
+}
+
+/// A capture with any fault counts for nothing, and the workload runs again on another port.
+fn capture(take t: Trial) -> Result[Capture, String] waits {
+    let mut t = take t
+    let mut faults = string.new()
+    for _ in 0 .. ATTEMPTS {
+        match capture_once(t) {
+            Ok(take c) => return Ok(take c),
+            Error(take why) => string.push(mut faults, "\n    \(why)"),
+        }
+        t.spec.port += PORTS
+    }
+    Error("\(ATTEMPTS) attempts failed:\(faults)")
+}
+
+/// Runs one server under the profiler, asks it, and ends it. Only replies that are all correct count.
+fn capture_once(t: Trial) -> Result[Capture, String] waits {
+    let h = t.host
+    if t.spec.protocol != Http3 {
+        let soon: Until = At(h.clock, host.mono_ns(h.clock) + 100000000)
+        if let Ok(_) = host.connect(t.net, std.net.localhost(t.spec.port), soon) {
+            return Error("port \(t.spec.port) is taken")
+        }
+    }
+    let file = "\(t.spec.port).hprof"
+    let (package, arguments) = served_by(t)
+    let mut args: List[
+        String,
+    ] = [
+        "prof",
+        "run",
+        take package,
+        "--release",
+        "--mem",
+        "--set",
+        "host.prof.mem_rate=1",
+        "--out",
+        clone(file),
+        "--",
+    ]
+    for a in arguments {
+        list.push(mut args, clone(a))
+    }
+    let started = start(h, "hirsel", args, STAGE) ?=> |_| "cannot start hirsel"
+    let Spawned(take child, _, take out, take err) = take started
+    let mut child = take child
+    let asked = ask_once(h, t.net, t.spec)
+    let _ = exec.signal(mut child, SigTerm)
+    let until: Until = At(h.clock, host.mono_ns(h.clock) + 60000000000)
+    let ran = finish(
+        h,
+        "hirsel prof run",
+        Spawned(take child, None, take out, take err),
+        until,
+        60,
+    )?
+    if !succeeded(ran) {
+        return Error(
+            "the server failed: \(string.lossy_utf8(ran.stdout))\(string.lossy_utf8(ran.stderr))",
+        )
+    }
+    let replies = asked?
+    let found = read_capture(h, file, replies)?
+    step(h, "rm", ["\(STAGE)/\(file)"], "", 60)?
+    Ok(take found)
+}
+
+fn ask_once(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
+    if !accepts(h, net, s.protocol, s.port, 60) {
+        return Error("the server does not accept connections")
+    }
+    let mut before = 0u64
+    if s.shape == Resuming {
+        // The HTTP/3 server gives sessions from its first request on.
+        let mut first = clone(s)
+        first.shape = Fresh
+        first.measure_ms = SHORT_MS
+        before = replies_to(h, net, first)?
+    }
+    Ok(before + replies_to(h, net, s)?)
+}
+
+fn replies_to(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
+    let r = load(h, net, s, None)?
+    if !accounted(r) {
+        return Error("the classes do not add up to the schedule")
+    }
+    if let Some(why) = r.first_unlike {
+        return Error("\(r.unlike) connections were not as asked, the first: \(why)")
+    }
+    if let Some(why) = faulty(r) {
+        return Error(why)
+    }
+    // A late reply is correct too.
+    let replies = r.warm.correct + r.warm.late + r.measured.correct + r.measured.late
+    if replies == 0 {
+        return Error("no correct reply")
+    }
+    Ok(replies)
+}
+
+/// The most frequent places come first.
+type PlaceShare: codec {
+    place: String,
+    blocks_per_reply: f64,
+    bytes_per_reply: f64
+}
+
+/// What a workload allocates. The numbers are null when a capture lost anything.
+type Allocated: codec {
+    workload: String,
+    connections: u64,
+    pipeline: u64,
+    streams: u64,
+    replies: u64,
+    unknown: Option[String],
+    blocks_per_reply: Option[f64],
+    bytes_per_reply: Option[f64],
+    /// What the start, the connections and the end cost, apart from the replies.
+    blocks_besides: Option[f64],
+    bytes_besides: Option[f64],
+    places: List[PlaceShare]
+}
+
+/// What a server with open connections allocates while nobody asks anything.
+type Quiet: codec {
+    protocol: String,
+    connections: u64,
+    quiet_ms: u64,
+    unknown: Option[String],
+    blocks: Option[i64],
+    size: Option[i64]
+}
+
+type Known: codec {
+    blocks_per_reply: f64,
+    expected_blocks: u64,
+    bytes_per_reply: f64,
+    expected_bytes: u64
+}
+
+type AllocationReceipt: codec {
+    kind: String,
+    hirsel: CompilerPin,
+    unseen: String,
+    control_known: Known,
+    control_quiet: List[Quiet],
+    allocated: List[Allocated]
+}
+
+fn signed(n: u64) -> i64 {
+    int.truncate(n)
+}
+
+fn real(n: u64) -> f64 {
+    float.from_int(n)
+}
+
+fn either(a: Option[String], b: Option[String]) -> Option[String] {
+    match a {
+        Some(why) => Some(clone(why)),
+        None => clone(b),
+    }
+}
+
+fn allocated(name: String, s: Spec, short: Capture, long: Capture) -> Allocated {
+    let mut a = Allocated(
+        workload: clone(name),
+        connections: s.connections,
+        pipeline: s.pipeline,
+        streams: s.streams,
+        replies: 0,
+        unknown: either(short.lost, long.lost),
+        blocks_per_reply: None,
+        bytes_per_reply: None,
+        blocks_besides: None,
+        bytes_besides: None,
+        places: list.new(),
+    )
+    if option.is_some(a.unknown) {
+        return take a
+    }
+    if long.replies <= short.replies || long.blocks < short.blocks || long.size < short.size {
+        a.unknown = Some("the longer run did not do more")
+        return take a
+    }
+    a.replies = long.replies - short.replies
+    let more = real(a.replies)
+    let blocks = real(long.blocks - short.blocks) / more
+    let size = real(long.size - short.size) / more
+    a.blocks_per_reply = Some(blocks)
+    a.bytes_per_reply = Some(size)
+    a.blocks_besides = Some(real(short.blocks) - blocks * real(short.replies))
+    a.bytes_besides = Some(real(short.size) - size * real(short.replies))
+    for site in long.sites {
+        let mut before = (0u64, 0u64)
+        for old in short.sites {
+            if old.place == site.place {
+                before = (old.blocks, old.size)
+            }
+        }
+        let share = PlaceShare(
+            place: clone(site.place),
+            blocks_per_reply: (real(site.blocks) - real(before.0)) / more,
+            bytes_per_reply: (real(site.size) - real(before.1)) / more,
+        )
+        // A place that only the start uses has no share.
+        if share.blocks_per_reply < 0.0005 {
+            continue
+        }
+        let mut at = 0u64
+        while at < list.len(a.places) && a.places[at].blocks_per_reply >= share.blocks_per_reply {
+            at += 1
+        }
+        list.insert(mut a.places, at, take share)
+    }
+    take a
+}
+
+/// Runs the trials a few at a time and returns their captures in the same order. One that fails says
+/// why, and the others still count.
+fn capture_all(h: Host, take trials: List[Trial]) -> List[Capture] waits {
+    let mut found: List[Capture] = list.new()
+    let mut running: List[Task[Result[Capture, String]]] = list.new()
+    let mut left = list.len(trials)
+    for take t in trials {
+        list.push(mut running, task.spawn(h.tasks, bytes JOB_BYTES, take t, capture))
+        left -= 1
+        if list.len(running) == AT_ONCE || left == 0 {
+            let mut now = take running
+            running = list.new()
+            for take job in now {
+                let why = match task.join(take job) {
+                    Ok(Ok(take c)) => {
+                        list.push(mut found, take c)
+                        continue
+                    },
+                    Ok(Error(take why)) => take why,
+                    Error(_) => "the capture stopped early",
+                }
+                list.push(
+                    mut found,
+                    Capture(
+                        replies: 0,
+                        blocks: 0,
+                        size: 0,
+                        lost: Some(take why),
+                        sites: list.new(),
+                    ),
+                )
+            }
+        }
+    }
+    take found
+}
+
+/// A closed loop, so that the requests under way are as many as the workload allows. New connections
+/// come at a fixed rate: a session can only be resumed once its ticket has arrived.
+fn busy(r: Row, port: u16, pin: Inline[u8, 32], long: bool) -> Spec {
+    let kept = r.shape == Kept
+    let ms = if long {
+        LONG_MS
+    } else {
+        SHORT_MS
+    }
+    let (rate, measure_ms) = if kept {
+        (0u64, ms)
+    } else {
+        (200u64, 5 * ms)
+    }
+    let mut s = row_spec(r, port, pin, rate, WARM_MS, measure_ms, 1)
+    s.connections = order.min(r.connections, FEW)
+    s
+}
+
+/// The same requests, with or without a pause in which the connections stay open.
+fn calm(p: Protocol, port: u16, pin: Inline[u8, 32], quiet_ms: u64) -> Spec {
+    let mut s = row_spec(row(p, Json, Kept), port, pin, 1000, WARM_MS, SHORT_MS, 1)
+    s.connections = FEW
+    s.quiet_ms = quiet_ms
+    s
+}
+
+fn shown(n: f64) -> String {
+    let mut text = string.new()
+    float.push_fixed64(mut text, n, 2)
+    take text
+}
+
+pub fn allocations(
+    h: Host,
+    net: Net,
+    suite: Suite,
+    protocols: List[Protocol],
+    port: u16,
+) -> Result[(), String] waits {
+    let p = pins(h)?
+    same_hirsel(h, p.hirsel)?
+    if result.is_err(certificate_pin(h)) {
+        make_certificate(h, p)?
+    }
+    let pin = certificate_pin(h)?
+    stage(h)?
+    // The first capture of a package builds it, and the others do not wait for that. The servers refuse
+    // these arguments.
+    let mut builds: List[Task[Result[(), String]]] = list.new()
+    for name in ["server", "tls-server", "allocating-server"] {
+        list.push(mut builds, task.spawn(h.tasks, bytes 67108864, h, clone(name), build_captured))
+    }
+    join_all(take builds)?
+    let mut trials: List[Trial] = list.new()
+    let mut next = port
+    let mut names: List[(String, Spec)] = list.new()
+    for blocks in [0u64, KNOWN_LISTS] {
+        for long in [false, true] {
+            list.push(
+                mut trials,
+                Trial(
+                    host: h,
+                    net: net,
+                    lists: Some(blocks),
+                    spec: busy(one_at_a_time(), next, pin, long),
+                ),
+            )
+            next += 1
+        }
+    }
+    for protocol in protocols {
+        for quiet_ms in [0u64, QUIET_MS] {
+            let s = calm(protocol, next, pin, quiet_ms)
+            list.push(mut trials, Trial(host: h, net: net, lists: None, spec: s))
+            next += 1
+        }
+    }
+    for protocol in protocols {
+        for r in rows(suite, protocol) {
+            if r.shape == Resuming && !resumes(Hirsel, protocol) {
+                continue
+            }
+            for long in [false, true] {
+                let s = busy(r, next, pin, long)
+                list.push(mut trials, Trial(host: h, net: net, lists: None, spec: s))
+                list.push(mut names, (row_name(r), s))
+                next += 1
+            }
+        }
+    }
+    let found = capture_all(h, take trials)
+    let without = allocated("control", names[0].1, found[0], found[1])
+    let with_blocks = allocated("control", names[0].1, found[2], found[3])
+    let (
+        Some(few_blocks),
+        Some(few_bytes),
+        Some(more_blocks),
+        Some(more_bytes),
+    ) = (
+        without.blocks_per_reply,
+        without.bytes_per_reply,
+        with_blocks.blocks_per_reply,
+        with_blocks.bytes_per_reply,
+    ) else {
+        let why = option.unwrap_or(either(without.unknown, with_blocks.unknown), "no numbers")
+        return Error("the control that is known to allocate: \(why)")
+    }
+    let known = Known(
+        blocks_per_reply: more_blocks - few_blocks,
+        expected_blocks: KNOWN_BLOCKS,
+        bytes_per_reply: more_bytes - few_bytes,
+        expected_bytes: KNOWN_BYTES,
+    )
+    let off = known.blocks_per_reply - real(KNOWN_BLOCKS)
+    let off_bytes = known.bytes_per_reply / real(known.expected_bytes) - 1.0
+    // The two runs of a pair can differ by a few blocks that belong to no reply.
+    if off > 0.02 || off < -0.02 || off_bytes > 0.02 || off_bytes < -0.02 {
+        return Error(
+            "the control allocates \(KNOWN_BLOCKS) blocks and \(known.expected_bytes) bytes for each reply, and the captures show \(shown(known.blocks_per_reply)) and \(shown(known.bytes_per_reply))",
+        )
+    }
+    say(
+        h, "ok control: \(shown(known.blocks_per_reply)) of \(KNOWN_BLOCKS) known blocks and \(shown(known.bytes_per_reply)) of \(known.expected_bytes) known bytes for each reply",
+    )?
+    let mut at = 4u64
+    let mut quiet: List[Quiet] = list.new()
+    for protocol in protocols {
+        let (calm_one, paused) = (view found[at], view found[at + 1])
+        let mut q = Quiet(
+            protocol: protocol_name(protocol),
+            connections: FEW,
+            quiet_ms: QUIET_MS,
+            unknown: either(calm_one.lost, paused.lost),
+            blocks: None,
+            size: None,
+        )
+        if option.is_none(q.unknown) && calm_one.replies != paused.replies {
+            q.unknown = Some("the run with a pause had another number of replies")
+        }
+        let what = "\(protocol_word(protocol)), \(FEW) connections open and no request for \(QUIET_MS) ms"
+        match q.unknown {
+            Some(why) => say(h, "\(what): unknown: \(why)")?,
+            None => {
+                let blocks = signed(paused.blocks) - signed(calm_one.blocks)
+                let size = signed(paused.size) - signed(calm_one.size)
+                q.blocks = Some(blocks)
+                q.size = Some(size)
+                say(h, "\(what): \(blocks) blocks, \(size) bytes")?
+            },
+        }
+        list.push(mut quiet, take q)
+        at += 2
+    }
+    let mut all: List[Allocated] = list.new()
+    for i in 0 .. list.len(names) / 2 {
+        let (name, s) = names[2 * i]
+        let a = allocated(clone(name), s, found[at], found[at + 1])
+        at += 2
+        if let Some(why) = a.unknown {
+            say(h, "\(a.workload): unknown: \(why)")?
+        }
+        if let (Some(blocks), Some(size)) = (a.blocks_per_reply, a.bytes_per_reply) {
+            say(
+                h, "\(a.workload): \(shown(blocks)) blocks and \(shown(size)) bytes for each correct reply",
+            )?
+        }
+        for i in 0 .. order.min(list.len(a.places), 6) {
+            let s = view a.places[i]
+            say(h, "    \(shown(s.blocks_per_reply)) \(shown(s.bytes_per_reply)) \(s.place)")?
+        }
+        list.push(mut all, take a)
+    }
+    say(h, "not in these numbers: \(UNSEEN)")?
+    let receipt = AllocationReceipt(
+        kind: "every allocation of Hirsel's servers, from two captures of each workload",
+        hirsel: clone(p.hirsel),
+        unseen: clone(UNSEEN),
+        control_known: known,
+        control_quiet: take quiet,
+        allocated: take all,
+    )
+    let format: std.json.Format[
+        AllocationReceipt,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "the receipt has no format"
+    let mut text = string.new()
+    std.json.push_typed(mut text, format, receipt) ?=> |_| "cannot write the receipt"
+    string.push(mut text, "\n")
+    std.file.write(h.root, "target/allocations.json", string.as_bytes(text))
+        ?=> |_| "cannot write target/allocations.json"
+    say(h, "wrote target/allocations.json")
+}

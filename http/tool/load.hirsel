@@ -45,6 +45,8 @@ pub type Spec: cross {
     /// Requests a second, or 0 for a closed loop.
     rate: u64,
     warm_ms: u64,
+    /// How long nothing is due between the warm-up and the measured part. Not for a closed loop.
+    quiet_ms: u64,
     measure_ms: u64,
     on_time_ms: u64,
     units: u64
@@ -258,17 +260,22 @@ fn batches(s: Spec) -> u64 {
 }
 
 fn due(s: Spec, start: u64, batch: u64) -> u64 noalloc {
-    start + batch * s.pipeline * SECOND / s.rate
+    let after = batch * s.pipeline * SECOND / s.rate
+    if after < s.warm_ms * MS {
+        start + after
+    } else {
+        start + after + s.quiet_ms * MS
+    }
 }
 
-fn ends(l: Lane) -> u64 noalloc {
-    l.start + (l.spec.warm_ms + l.spec.measure_ms) * MS
+fn ends(s: Spec, start: u64) -> u64 noalloc {
+    start + (s.warm_ms + s.quiet_ms + s.measure_ms) * MS
 }
 
 /// When this lane's next batch is due. None when it has sent all.
 fn next_due(l: Lane, batch: u64, now: u64) -> Option[u64] noalloc {
     if l.spec.rate == 0 {
-        if now < ends(l) {
+        if now < ends(l.spec, l.start) {
             Some(order.max(now, l.start))
         } else {
             None
@@ -926,7 +933,7 @@ fn run_share(take h: Share) -> Tally waits {
         }
     }
     // The threads' times are read right after the load ends and go away with the thread.
-    host.sleep_until(h.clock, h.start + (h.spec.warm_ms + h.spec.measure_ms) * MS + SECOND / 4)
+    host.sleep_until(h.clock, ends(h.spec, h.start) + SECOND / 4)
     take t
 }
 
@@ -1055,7 +1062,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         Some(pid) => Some(cpu_ticks(h, pid)?),
         None => None,
     }
-    host.sleep_until(h.clock, start + (s.warm_ms + s.measure_ms) * MS)
+    host.sleep_until(h.clock, ends(s, start))
     let (ran_after, waited_after) = own_time(h, me)?
     let server_after = match server {
         Some(pid) => Some(cpu_ticks(h, pid)?),

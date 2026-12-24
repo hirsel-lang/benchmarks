@@ -168,6 +168,7 @@ pub fn row_spec(
         streams: r.streams,
         rate: rate,
         warm_ms: warm_ms,
+        quiet_ms: 0,
         measure_ms: measure_ms,
         on_time_ms: ON_TIME_MS,
         units: units,

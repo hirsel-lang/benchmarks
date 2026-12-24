@@ -1,5 +1,5 @@
 const USAGE: String =
-    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
 
 type Options {
     suite: Suite,
@@ -132,6 +132,7 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
                 streams: count(argv, 7)?,
                 rate: count(argv, 8)?,
                 warm_ms: count(argv, 9)?,
+                quiet_ms: 0,
                 measure_ms: count(argv, 10)?,
                 on_time_ms: ON_TIME_MS,
                 units: count(argv, 11)?,
@@ -148,6 +149,10 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
         "check" => {
             let o = options(argv)?
             check(h, net, err, o.port, o.axum)
+        },
+        "allocations" => {
+            let o = options(argv)?
+            allocations(h, net, o.suite, o.protocols, o.port)
         },
         "measure" => {
             let o = options(argv)?

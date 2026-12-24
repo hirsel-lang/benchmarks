@@ -190,8 +190,8 @@ fn port_if(used: bool, port: u16) -> u16 {
 }
 
 /// Waits until the server accepts a connection.
-fn accepts(h: Host, net: Net, protocol: Protocol, port: u16) -> bool waits {
-    let until = host.mono_ns(h.clock) + 10000000000
+fn accepts(h: Host, net: Net, protocol: Protocol, port: u16, seconds: u64) -> bool waits {
+    let until = host.mono_ns(h.clock) + seconds * SECOND
     while host.mono_ns(h.clock) < until {
         if protocol == Http3 {
             if let Ok(pin) = certificate_pin(h) {
@@ -250,7 +250,7 @@ pub fn start_server(
         list.push(mut args, clone(a))
     }
     step(h, "docker", args, "", 60)?
-    if !accepts(h, net, protocol, port_of(s, port)) {
+    if !accepts(h, net, protocol, port_of(s, port), 10) {
         return Error("\(name) does not accept connections")
     }
     let shown = step(

@@ -18,6 +18,7 @@ pkg_v1.Package(
         ("h2load.hirsel", "main"),
         ("check.hirsel", "main"),
         ("measure.hirsel", "main"),
+        ("allocations.hirsel", "main"),
         ("main.hirsel", "main"),
     ],
     dependencies: [

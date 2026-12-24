@@ -1,0 +1,85 @@
+/// The control of the allocation captures: `/plaintext`, where every reply passes through as many new
+/// lists of 4096 bytes as the program is told. It ends at SIGTERM.
+
+const SIZE: u64 = 4096
+
+type Service: shareable + send {
+    lists: u64
+}
+
+fn plaintext(
+    _req: std.http.Request,
+    _r: Region,
+    mut _b: std.http.Responder,
+    s: Service,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let mut body: Bytes = b"Hello, World!"
+    for _ in 0 .. s.lists {
+        let mut next: Bytes = list.with_capacity(SIZE)
+        list.append(mut next, body)
+        body = take next
+    }
+    let mut r = std.http.response(200, take body, false)?
+    std.http.header(mut r, b"server", b"Hirsel")?
+    std.http.header(mut r, b"content-type", b"text/plain")?
+    Ok(Reply(take r))
+}
+
+fn serve(lists: u64, port: u16, net: Net, clock: Clock, tasks: Tasks, err: Stderr) -> Result[(), Exit] waits {
+    let mut b: std.router.Builder[Service] = std.router.builder()
+    let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
+    let routes = result.unwrap(std.router.build(take b))
+    let Ok((take bound, _)) = host.listen(net, std.net.localhost(port), 1024) else {
+        let _ = stderr.write(err, "cannot listen\n")
+        return Error(Exit(status: 1))
+    }
+    let _ = std.http.serve(
+        Listeners([take bound], None),
+        clock,
+        tasks,
+        err,
+        std.http.defaults(),
+        take routes,
+        Service(lists: lists),
+    )
+    Ok(())
+}
+
+fn number(argv: Args, i: u64) -> Option[u64] {
+    let n: Result[u64, ParseError] = int.parse(args.get(argv, i)?)
+    result.ok(n)
+}
+
+/// `allocating-server PORT LISTS`
+pub fn main(
+    argv: Args,
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    process: Process,
+) -> Result[(), Exit] waits {
+    let (Some(port), Some(lists)) = (number(argv, 0), number(argv, 1)) else {
+        let _ = stderr.write(err, "usage: allocating-server PORT LISTS\n")
+        return Error(Exit(status: 2))
+    }
+    let to: u16 = int.truncate(port)
+    let running = task.spawn(tasks, bytes 1000000000, lists, to, net, clock, tasks, err, serve)
+    until_first(tasks, process, take running)
+    Ok(())
+}
+
+fn stopped(process: Process) -> Result[(), Exit] waits {
+    host.stopped(process)
+    Ok(())
+}
+
+/// Waits for SIGTERM or for the server's own end, and ends the other.
+fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) waits {
+    let mut both: TaskSet[Result[(), Exit]] = result.unwrap(task.set(2))
+    let _ = task.add(mut both, take running)
+    let _ = task.add(mut both, task.spawn(tasks, bytes 65536, process, stopped))
+    let _ = task.next(mut both, Never)
+    task.cancel_all(mut both)
+    let _ = task.next(mut both, Never)
+}

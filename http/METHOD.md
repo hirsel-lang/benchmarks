@@ -238,6 +238,43 @@ log led to one change of the generator: a connection that failed under overload 
 so the next one made a full handshake and the run was rejected instead of failed. No HTTP/1.1 run was
 rejected for that. The HTTP/2 rounds then began again from the start.
 
+## Allocations
+
+`http-bench allocations` counts how many blocks and bytes Hirsel's servers allocate for one correct reply.
+It is no latency or throughput run: every allocation is recorded with its place in the source, so the
+servers are slow. Do not add its numbers to counters from `hirsel prof stages`, which are for one task
+where these are for the whole process.
+
+A capture (`hirsel prof run --mem --set host.prof.mem_rate=1`) begins with the process and gives totals
+without times. So each workload runs twice, each time with a new server, the same start and warm-up, and
+100 or 400 ms under load. What the longer run has more, divided by the correct replies it has more, is
+the number for one reply. The rest, `blocks_besides` and `bytes_besides`, is the start, the connections
+and the end. At most 16 connections are open, in a closed loop. New connections come at 200 a second for
+500 or 2,000 ms, and there a reply's number includes its connection.
+
+A server ends only when it is killed, and then a capture has no final totals. So the servers run from
+copies with another entry, [stoppable/](stoppable/), which ends the program at SIGTERM.
+
+Two controls run with every use:
+
+- [allocating-server/](allocating-server/) copies each reply through five new lists of 4,096 bytes. The
+  captures have to show the ten blocks and 20,640 bytes more per reply that these are, or nothing is
+  reported.
+- 1,000 requests a second for the same time, without and with a pause of 2 s before the measured part.
+  The difference is what 16 open connections allocate while nobody asks. Timers and keep-alives can
+  make it more than zero.
+
+Over HTTP/3 a number also depends on how replies fall into packets and on timers, so two uses differ by up
+to a quarter. The others repeat within a few percent.
+
+A capture with a lost record, without any event, without final totals, or with one wrong or missing
+reply counts for nothing. The workload runs again, three times at most. After that its numbers are
+`null`, with the reason: unknown, not zero.
+
+The captures do not show the kernel's memory such as socket buffers, what C code gets from the C library,
+thread stacks and mapped files, or which connection or task allocated. They show allocated bytes, not
+copied ones, and nothing about the peers. Error replies and slow readers are not among the workloads.
+
 ## Checks
 
 `http-bench check` runs TechEmpower's own validators, unchanged, and small exact loads against all three

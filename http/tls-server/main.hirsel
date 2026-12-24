@@ -450,7 +450,8 @@ fn identity(d: Dir) -> Option[std.https.Identity] waits {
     Some(std.https.Identity(names: ["localhost"], chain: [take leaf], key: take sealed))
 }
 
-pub fn main(
+/// The server, without the grant of cores that it does not use.
+pub fn run(
     argv: Args,
     d: Dir,
     n: Net,
@@ -458,7 +459,6 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
     random: Random,
-    _cores: Cores,
 ) -> Result[(), Exit] waits {
     let (
         Some(port),
@@ -505,4 +505,17 @@ pub fn main(
         }
     }
     Error(Exit(status: 1))
+}
+
+pub fn main(
+    argv: Args,
+    d: Dir,
+    n: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    random: Random,
+    _cores: Cores,
+) -> Result[(), Exit] waits {
+    run(argv, d, n, clock, tasks, err, random)
 }

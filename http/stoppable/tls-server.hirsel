@@ -1,0 +1,44 @@
+// The server as it is, with an entry that ends it at SIGTERM. A memory capture is complete only
+// when the program itself ends.
+
+pub fn main(
+    argv: Args,
+    d: Dir,
+    n: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    random: Random,
+    _cores: Cores,
+    process: Process,
+) -> Result[(), Exit] waits {
+    let running = task.spawn(
+        tasks,
+        bytes 5000000000,
+        argv,
+        d,
+        n,
+        clock,
+        tasks,
+        err,
+        random,
+        served.run,
+    )
+    until_first(tasks, process, take running)
+    Ok(())
+}
+
+fn stopped(process: Process) -> Result[(), Exit] waits {
+    host.stopped(process)
+    Ok(())
+}
+
+/// Waits for SIGTERM or for the server's own end, and ends the other.
+fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) waits {
+    let mut both: TaskSet[Result[(), Exit]] = result.unwrap(task.set(2))
+    let _ = task.add(mut both, take running)
+    let _ = task.add(mut both, task.spawn(tasks, bytes 65536, process, stopped))
+    let _ = task.next(mut both, Never)
+    task.cancel_all(mut both)
+    let _ = task.next(mut both, Never)
+}

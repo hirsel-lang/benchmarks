@@ -87,6 +87,18 @@ other work off that core too. It runs 5 rounds, or as many as `--rounds` says, a
 `target/measurements.json` with the CPUs both sides really had. `perf` is needed for instruction
 counts. [METHOD.md](METHOD.md) explains each number, and when a run is rejected.
 
+## Count allocations
+
+```sh
+target/http-bench allocations --protocols plain,h1,h2,h3
+```
+
+This prints the blocks and bytes that Hirsel's servers allocate for each correct reply, and the places in
+the source that allocate most of them, and writes `target/allocations.json`. It takes one to three
+minutes and needs no free CPU, since it measures no time. `--suite vary` counts the workloads with
+[one changing header](METHOD.md#one-changing-header). [METHOD.md](METHOD.md#allocations) says how it
+counts and what it cannot see.
+
 ## Get the pinned Hirsel
 
 Only if `hirsel version` does not show the commit in pins.json. This also needs `jq`, and changes
