@@ -7,6 +7,7 @@ directory with pinned dependencies and the commands to reproduce it.
 |---|---|
 | [http](http/) | Plaintext and JSON over HTTP/1.1 beside Go and H2O, with TechEmpower's tests |
 | [language-index](language-index/) | 96 small programs beside C, from the Agentic Language Index |
+| [radix-retriever](radix-retriever/) | One-million-pixel LSD radix restore of `dog.gray`, ported from Kujo |
 | [twelve-dollar-server](twelve-dollar-server/) | A JSON API over SQLite on one virtual CPU, from the $12 server challenge |
 
 Licensed under [MIT](LICENSE).

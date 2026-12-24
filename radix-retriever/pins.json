@@ -1,0 +1,18 @@
+{
+  "hirsel": {
+    "release": "bootstrap-09acc7dd",
+    "commit": "09acc7ddb8f6783b2ba08d6ecbf814e8910615a7",
+    "compiler": "63ab06de1f45c44c4c0da99c6ce579f49acb21951fe9fbf13c9090b53d0269cb",
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-09acc7dd/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "bbbbfdd0dbac58e3884334b5d1051c0c5d48664e60da7fcc210e50f3d764ec19"
+  },
+  "fixture": {
+    "name": "dog.gray",
+    "repository": "https://github.com/kujolang/kujo",
+    "commit": "976109f8af9473fe140744d2eeb277f3be167587",
+    "path": "benchmarks/radix-cat/retriever/dog.gray",
+    "url": "https://raw.githubusercontent.com/kujolang/kujo/976109f8af9473fe140744d2eeb277f3be167587/benchmarks/radix-cat/retriever/dog.gray",
+    "bytes": 1000000,
+    "sha256": "1d7492772971ea9a61ac49f22689b8b636b9d29e57e3bbaf2a7593c1ea8574c1"
+  }
+}

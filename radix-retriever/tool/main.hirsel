@@ -1,0 +1,640 @@
+const KEPT: u64 = 16777216
+
+const BENCH_BIN: String = "target/radix-retriever-bench"
+
+const DEFAULT_INPUT: String = "target/dog.gray"
+
+const EXPECTED_SAMPLES_PER_ROUND: u64 = 109
+
+const WARMUP_COUNT: u64 = 1
+
+const MEASURED_COUNT: u64 = 108
+
+type CompilerPin: codec {
+    release: String,
+    commit: String,
+    compiler: String,
+    url: String,
+    sha256: String
+}
+
+type FixturePin: codec {
+    name: String,
+    repository: String,
+    commit: String,
+    path: String,
+    url: String,
+    bytes: u64,
+    sha256: String
+}
+
+type Pins: codec {
+    hirsel: CompilerPin,
+    fixture: FixturePin
+}
+
+type Host {
+    root: Dir,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    exec: HostExec
+}
+
+type Ran {
+    termination: Termination,
+    stdout: Bytes,
+    stderr: Bytes
+}
+
+type Stats {
+    count: u64,
+    mean_ns: u64,
+    median_ns: u64,
+    p95_ns: u64,
+    min_ns: u64,
+    max_ns: u64
+}
+
+fn read_text(root: Dir, path: String) -> Result[String, String] waits {
+    let mut text = string.new()
+    std.file.read_string(root, mut text, path) ?=> |_| "cannot read \(path)"
+    Ok(take text)
+}
+
+fn write_text(root: Dir, path: String, text: String) -> Result[(), String] waits {
+    std.file.write(root, path, string.as_bytes(text)) ?=> |_| "cannot write \(path)"
+    Ok(())
+}
+
+fn load_pins(root: Dir) -> Result[Pins, String] waits {
+    let text = read_text(root, "pins.json")?
+    let format: std.json.Format[
+        Pins,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "pins.json has no format"
+    let parsed = std.json.from_string(format, text, 65536) ?=> |_| "pins.json is not valid"
+    Ok(take parsed)
+}
+
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+    let mut from = take pipe
+    let mut data: Bytes = list.new()
+    loop {
+        list.reserve(mut data, 65536)
+        if host.recv_bounded(mut from, mut data, 65536, until)? == 0 {
+            return Ok(take data)
+        }
+    }
+}
+
+fn run_cmd(
+    h: Host,
+    program: String,
+    argv: List[String],
+    seconds: u64,
+) -> Result[Ran, String] waits {
+    let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
+    let mut words: List[Bytes] = list.new()
+    for arg in argv {
+        list.push(mut words, string.into_bytes(clone(arg)))
+    }
+    let command = HostCommand(
+        args: take words,
+        inherit_env: true,
+        set: list.new(),
+        remove: list.new(),
+        cwd: "",
+        stdin: Null,
+        stdout: Pipe,
+        stderr: Pipe,
+        foreground: false,
+    )
+    let spawned = if std.string.contains(program, "/") {
+        exec.host_path(h.exec, program, command)
+    } else {
+        exec.host_search(h.exec, program, command)
+    }
+        ?=> |_| "cannot start \(program)"
+    let Spawned(take child, _, take out, take err) = take spawned
+    let mut child = take child
+    let (Some(take out), Some(take err)) = (take out, take err) else {
+        return Error("\(program) has no output pipes")
+    }
+    let errors = task.spawn(h.tasks, bytes KEPT, take err, until, drain)
+    let stdout = drain(take out, until) ?=> |_| "\(program) did not finish in \(seconds) s"
+    let stderr = match task.join(take errors) {
+        Ok(Ok(take data)) => take data,
+        _ => return Error("\(program) did not finish in \(seconds) s"),
+    }
+    let termination = exec.wait(mut child, until)
+        ?=> |_| "\(program) did not finish in \(seconds) s"
+    Ok(Ran(termination: termination, stdout: take stdout, stderr: take stderr))
+}
+
+fn succeeded(r: Ran) -> bool {
+    match r.termination {
+        Exited(0) => true,
+        _ => false,
+    }
+}
+
+fn step(
+    h: Host,
+    program: String,
+    argv: List[String],
+    seconds: u64,
+) -> Result[String, String] waits {
+    let ran = run_cmd(h, program, argv, seconds)?
+    if !succeeded(ran) {
+        let mut why = "\(program) failed\n"
+        string.append_utf8_lossy(mut why, ran.stdout)
+        string.append_utf8_lossy(mut why, ran.stderr)
+        return Error(take why)
+    }
+    Ok(string.lossy_utf8(ran.stdout))
+}
+
+fn say(h: Host, line: String) -> Result[(), String] waits {
+    stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write stdout"
+    Ok(())
+}
+
+fn format_ns_as_ms(ns: u64) -> String {
+    let whole = ns / 1000000
+    let frac = ns % 1000000
+    let mut out = "\(whole)."
+    if frac < 100000 {
+        string.push(mut out, "0")
+    }
+    if frac < 10000 {
+        string.push(mut out, "0")
+    }
+    if frac < 1000 {
+        string.push(mut out, "0")
+    }
+    if frac < 100 {
+        string.push(mut out, "0")
+    }
+    if frac < 10 {
+        string.push(mut out, "0")
+    }
+    string.push(mut out, "\(frac)")
+    take out
+}
+
+fn parse_ms_line_to_ns(line: String) -> Result[u64, String] {
+    let trimmed = std.string.trim_ascii(line)
+    let Some((whole_str, frac_str)) = std.string.split_once(trimmed, ".") else {
+        return Error("expected decimal millisecond sample, got: \(trimmed)")
+    }
+    if string.byte_len(frac_str) != 6 {
+        return Error("expected 6 fractional digits in sample, got: \(trimmed)")
+    }
+    let whole: u64 = int.parse(whole_str) ?=> |_| "invalid integer part in sample: \(trimmed)"
+    let frac: u64 = int.parse(frac_str) ?=> |_| "invalid fractional part in sample: \(trimmed)"
+    let ns = whole * 1000000 + frac
+    if ns == 0 {
+        return Error("non-positive sample duration: \(trimmed)")
+    }
+    Ok(ns)
+}
+
+fn parse_round_output(text: String) -> Result[List[u64], String] {
+    let mut samples: List[u64] = list.new()
+    let mut at = 0u64
+    while let Some((line, next)) = std.string.next_line(text, at) {
+        at = next
+        let trimmed = std.string.trim_ascii(line)
+        if trimmed != "" {
+            list.push(mut samples, parse_ms_line_to_ns(trimmed)?)
+        }
+    }
+    if list.len(samples) != EXPECTED_SAMPLES_PER_ROUND {
+        return Error(
+            "expected \(EXPECTED_SAMPLES_PER_ROUND) samples per round, got \(list.len(samples))",
+        )
+    }
+    Ok(take samples)
+}
+
+fn compute_stats(xs: List[u64]) -> Result[Stats, String] {
+    let n = list.len(xs)
+    if n == 0 {
+        return Error("cannot summarize empty sample list")
+    }
+    let mut sorted = clone(xs)
+    list.sort_ordered(mut sorted)
+    let mut sum = 0u64
+    for x in sorted {
+        sum += x
+    }
+    let mean_ns = sum / n
+    let median_ns = if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        int.midpoint(sorted[n / 2 - 1], sorted[n / 2])
+    }
+    let p95_idx = ((n - 1) * 95) / 100
+    Ok(Stats(
+        count: n,
+        mean_ns: mean_ns,
+        median_ns: median_ns,
+        p95_ns: sorted[p95_idx],
+        min_ns: sorted[0],
+        max_ns: sorted[n - 1],
+    ))
+}
+
+fn verify_fixture(root: Dir, path: String, pin: FixturePin) -> Result[(), String] waits {
+    let mut data: Bytes = list.new()
+    std.file.read(root, mut data, path) ?=> |_| "cannot read fixture \(path)"
+    if list.len(data) != pin.bytes {
+        return Error("fixture \(path) has \(list.len(data)) bytes, expected \(pin.bytes)")
+    }
+    let digest = std.digest.sha256_hex(data)
+    if digest != pin.sha256 {
+        return Error("fixture \(path) sha256 mismatch: expected \(pin.sha256), got \(digest)")
+    }
+    Ok(())
+}
+
+fn ensure_fixture(h: Host, path: String, pin: FixturePin) -> Result[(), String] waits {
+    if result.is_err(std.dir.stat(h.root, path)) {
+        if let Some((parent, _)) = std.string.rsplit_once(path, "/") {
+            let _ = step(h, "mkdir", ["-p", clone(parent)], 30)?
+        }
+        let _ = step(h, "curl", ["-fsSL", clone(pin.url), "-o", clone(path)], 120)?
+    }
+    verify_fixture(h.root, path, pin)
+}
+
+fn build_bench(h: Host, hirsel: String) -> Result[u64, String] waits {
+    let _ = step(h, "mkdir", ["-p", "target"], 30)?
+    let _ = step(h, hirsel, ["build", "--release", "bench", "-o", clone(BENCH_BIN)], 600)?
+    let st = std.dir.stat(h.root, BENCH_BIN) ?=> |_| "cannot stat \(BENCH_BIN)"
+    Ok(st.size)
+}
+
+fn host_processor(h: Host) -> String waits {
+    let ran = match run_cmd(h, "cat", ["/proc/cpuinfo"], 10) {
+        Ok(take r) => take r,
+        Error(_) => return "unknown",
+    }
+    if !succeeded(ran) {
+        return "unknown"
+    }
+    let text = string.lossy_utf8(ran.stdout)
+    let mut at = 0u64
+    while let Some((line, next)) = std.string.next_line(text, at) {
+        at = next
+        if std.string.starts_with(line, "model name") {
+            if let Some((_, val)) = std.string.split_once(line, ":") {
+                return clone(std.string.trim_ascii(val))
+            }
+        }
+    }
+    "unknown"
+}
+
+fn host_kernel(h: Host) -> String waits {
+    match step(h, "uname", ["-srm"], 10) {
+        Ok(s) => clone(std.string.trim_ascii(s)),
+        Error(_) => "unknown",
+    }
+}
+
+fn host_nproc(h: Host) -> u64 waits {
+    match step(h, "nproc", list.new(), 10) {
+        Ok(s) => result.unwrap_or(int.parse(std.string.trim_ascii(s)), 0),
+        Error(_) => 0,
+    }
+}
+
+fn hirsel_version_line(h: Host, hirsel: String) -> String waits {
+    let text = match step(h, hirsel, ["--version"], 15) {
+        Ok(s) => s,
+        Error(_) => return "unknown",
+    }
+    let mut joined = string.new()
+    let mut at = 0u64
+    while let Some((line, next)) = std.string.next_line(text, at) {
+        at = next
+        let trimmed = std.string.trim_ascii(line)
+        if trimmed != "" {
+            if joined != "" {
+                string.push(mut joined, "; ")
+            }
+            string.push(mut joined, trimmed)
+        }
+    }
+    take joined
+}
+
+fn append_json_string(mut out: String, s: String) {
+    let mut buf: Bytes = list.new()
+    std.json.append_quoted(mut buf, s)
+    string.append_utf8_lossy(mut out, buf)
+}
+
+fn append_u64_array(mut out: String, xs: List[u64]) {
+    string.push(mut out, "[")
+    for i in 0 .. list.len(xs) {
+        if i > 0 {
+            string.push(mut out, ",")
+        }
+        string.push(mut out, "\(xs[i])")
+    }
+    string.push(mut out, "]")
+}
+
+fn append_ms_array(mut out: String, xs: List[u64]) {
+    string.push(mut out, "[")
+    for i in 0 .. list.len(xs) {
+        if i > 0 {
+            string.push(mut out, ",")
+        }
+        string.push(mut out, format_ns_as_ms(xs[i]))
+    }
+    string.push(mut out, "]")
+}
+
+fn format_results_json(
+    processor: String,
+    kernel: String,
+    nproc: u64,
+    cpu_pin: Option[u64],
+    hirsel_ver: String,
+    width: u64,
+    binary_bytes: u64,
+    command_line: String,
+    pin: FixturePin,
+    rounds_ns: List[List[u64]],
+    overall: Stats,
+) -> Result[String, String] {
+    let mut out = "{\n"
+    string.push(mut out, "  \"benchmark\": \"radix-retriever\",\n")
+    string.push(mut out, "  \"unit\": \"ms\",\n")
+    string.push(mut out, "  \"host\": {\n")
+    string.push(mut out, "    \"processor\": ")
+    append_json_string(mut out, processor)
+    string.push(mut out, ",\n    \"kernel\": ")
+    append_json_string(mut out, kernel)
+    string.push(mut out, ",\n    \"nproc\": \(nproc),\n")
+    string.push(mut out, "    \"cpu_pin\": ")
+    match cpu_pin {
+        Some(c) => string.push(mut out, "\(c)"),
+        None => string.push(mut out, "null"),
+    }
+    string.push(mut out, "\n  },\n")
+    string.push(mut out, "  \"build\": {\n")
+    string.push(mut out, "    \"hirsel\": ")
+    append_json_string(mut out, hirsel_ver)
+    string.push(mut out, ",\n    \"profile\": \"release\",\n")
+    string.push(mut out, "    \"record_width_bits\": \(width),\n")
+    string.push(mut out, "    \"binary_bytes\": \(binary_bytes)\n")
+    string.push(mut out, "  },\n")
+    string.push(mut out, "  \"command\": ")
+    append_json_string(mut out, command_line)
+    string.push(mut out, ",\n")
+    string.push(mut out, "  \"fixture\": {\n")
+    string.push(mut out, "    \"name\": ")
+    append_json_string(mut out, pin.name)
+    string.push(mut out, ",\n    \"bytes\": \(pin.bytes),\n")
+    string.push(mut out, "    \"sha256\": ")
+    append_json_string(mut out, pin.sha256)
+    string.push(mut out, ",\n    \"upstream_commit\": ")
+    append_json_string(mut out, pin.commit)
+    string.push(mut out, ",\n    \"upstream_url\": ")
+    append_json_string(mut out, pin.url)
+    string.push(mut out, "\n  },\n")
+    string.push(mut out, "  \"protocol\": {\n")
+    string.push(mut out, "    \"rounds\": \(list.len(rounds_ns)),\n")
+    string.push(mut out, "    \"warmup_per_round\": \(WARMUP_COUNT),\n")
+    string.push(mut out, "    \"measured_per_round\": \(MEASURED_COUNT),\n")
+    string.push(mut out, "    \"total_measured\": \(overall.count),\n")
+    string.push(mut out, "    \"seed\": 42,\n")
+    string.push(mut out, "    \"clock\": \"monotonic_ns\"\n")
+    string.push(mut out, "  },\n")
+    string.push(mut out, "  \"summary\": {\n")
+    string.push(mut out, "    \"measured_count\": \(overall.count),\n")
+    string.push(mut out, "    \"mean_ms\": \(format_ns_as_ms(overall.mean_ns)),\n")
+    string.push(mut out, "    \"median_ms\": \(format_ns_as_ms(overall.median_ns)),\n")
+    string.push(mut out, "    \"p95_ms\": \(format_ns_as_ms(overall.p95_ns)),\n")
+    string.push(mut out, "    \"min_ms\": \(format_ns_as_ms(overall.min_ns)),\n")
+    string.push(mut out, "    \"max_ms\": \(format_ns_as_ms(overall.max_ns)),\n")
+    string.push(mut out, "    \"mean_ns\": \(overall.mean_ns),\n")
+    string.push(mut out, "    \"median_ns\": \(overall.median_ns),\n")
+    string.push(mut out, "    \"p95_ns\": \(overall.p95_ns),\n")
+    string.push(mut out, "    \"min_ns\": \(overall.min_ns),\n")
+    string.push(mut out, "    \"max_ns\": \(overall.max_ns)\n")
+    string.push(mut out, "  },\n")
+    string.push(mut out, "  \"rounds\": [\n")
+    for r in 0 .. list.len(rounds_ns) {
+        let round = rounds_ns[r]
+        let mut measured: List[u64] = list.new()
+        for k in WARMUP_COUNT .. list.len(round) {
+            list.push(mut measured, round[k])
+        }
+        let st = compute_stats(measured)?
+        if r > 0 {
+            string.push(mut out, ",\n")
+        }
+        string.push(mut out, "    {\n")
+        string.push(mut out, "      \"round\": \(r),\n")
+        string.push(mut out, "      \"warmup_ms\": \(format_ns_as_ms(round[0])),\n")
+        string.push(mut out, "      \"mean_ms\": \(format_ns_as_ms(st.mean_ns)),\n")
+        string.push(mut out, "      \"median_ms\": \(format_ns_as_ms(st.median_ns)),\n")
+        string.push(mut out, "      \"min_ms\": \(format_ns_as_ms(st.min_ns)),\n")
+        string.push(mut out, "      \"max_ms\": \(format_ns_as_ms(st.max_ns)),\n")
+        string.push(mut out, "      \"samples_ms\": ")
+        append_ms_array(mut out, round)
+        string.push(mut out, ",\n      \"samples_ns\": ")
+        append_u64_array(mut out, round)
+        string.push(mut out, "\n    }")
+    }
+    string.push(mut out, "\n  ]\n}\n")
+    Ok(take out)
+}
+
+fn cmd_fetch(h: Host, pins: Pins, input: String) -> Result[(), String] waits {
+    ensure_fixture(h, input, pins.fixture)?;
+    say(h, "verified \(input) (\(pins.fixture.bytes) bytes, sha256 \(pins.fixture.sha256))")
+}
+
+fn cmd_check(h: Host, pins: Pins, hirsel: String, input: String) -> Result[(), String] waits {
+    ensure_fixture(h, input, pins.fixture)?;
+    let _ = build_bench(h, hirsel)?;
+    let out64 = step(h, BENCH_BIN, ["--check", "--width", "64", "--input", clone(input)], 120)?
+    if std.string.trim_ascii(out64) != "ok" {
+        return Error("64-bit check returned unexpected output: \(out64)")
+    }
+    let out32 = step(h, BENCH_BIN, ["--check", "--width", "32", "--input", clone(input)], 120)?
+    if std.string.trim_ascii(out32) != "ok" {
+        return Error("32-bit check returned unexpected output: \(out32)")
+    }
+    say(h, "check passed: 64-bit and 32-bit intermediate stability and full restoration verified")
+}
+
+fn cmd_measure(
+    h: Host,
+    pins: Pins,
+    hirsel: String,
+    input: String,
+    out_path: String,
+    rounds: u64,
+    width: u64,
+    cpu_pin: Option[u64],
+) -> Result[(), String] waits {
+    if rounds == 0 {
+        return Error("--rounds must be at least 1")
+    }
+    ensure_fixture(h, input, pins.fixture)?;
+    let binary_bytes = build_bench(h, clone(hirsel))?;
+    let check_out = step(
+        h,
+        BENCH_BIN,
+        ["--check", "--width", "\(width)", "--input", clone(input)],
+        120,
+    )?
+    if std.string.trim_ascii(check_out) != "ok" {
+        return Error("pre-measure check failed: \(check_out)")
+    }
+
+    let command_line = match cpu_pin {
+        Some(c) => "taskset -c \(c) \(BENCH_BIN) --width \(width) --input \(input)",
+        None => "\(BENCH_BIN) --width \(width) --input \(input)",
+    }
+
+    let mut rounds_ns: List[List[u64]] = list.new()
+    let mut all_measured: List[u64] = list.new()
+    for r in 0 .. rounds {
+        let raw = match cpu_pin {
+            Some(
+                c,
+            ) => step(
+                h,
+                "taskset",
+                ["-c", "\(c)", clone(BENCH_BIN), "--width", "\(width)", "--input", clone(input)],
+                600,
+            )?,
+            None => step(h, BENCH_BIN, ["--width", "\(width)", "--input", clone(input)], 600)?,
+        }
+        let samples = parse_round_output(raw)?
+        let mut measured: List[u64] = list.new()
+        for k in WARMUP_COUNT .. list.len(samples) {
+            list.push(mut measured, samples[k])
+            list.push(mut all_measured, samples[k])
+        }
+        let st = compute_stats(measured)?
+        say(
+            h, "round \(r): warmup \(format_ns_as_ms(samples[0])) ms, mean \(format_ns_as_ms(st.mean_ns)) ms, median \(format_ns_as_ms(st.median_ns)) ms",
+        )?;
+        list.push(mut rounds_ns, take samples)
+    }
+
+    let overall = compute_stats(all_measured)?
+    let json = format_results_json(
+        host_processor(h),
+        host_kernel(h),
+        host_nproc(h),
+        cpu_pin,
+        hirsel_version_line(h, hirsel),
+        width,
+        binary_bytes,
+        command_line,
+        pins.fixture,
+        rounds_ns,
+        overall,
+    )?;
+    if let Some((parent, _)) = std.string.rsplit_once(out_path, "/") {
+        let _ = step(h, "mkdir", ["-p", clone(parent)], 30)?
+    }
+    write_text(h.root, out_path, json)?;
+    say(
+        h, "overall (\(overall.count) measured, \(width)-bit): mean \(format_ns_as_ms(overall.mean_ns)) ms, median \(format_ns_as_ms(overall.median_ns)) ms, p95 \(format_ns_as_ms(overall.p95_ns)) ms -> \(out_path)",
+    )
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    exec: HostExec,
+) -> Result[(), String] waits {
+    let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: exec)
+    let Some(cmd) = args.get(argv, 0) else {
+        return Error("usage: radix-retriever <fetch|check|measure> [options]")
+    }
+    let mut hirsel = "hirsel"
+    let mut input = clone(DEFAULT_INPUT)
+    let mut out_path = "target/results.json"
+    let mut rounds = 4u64
+    let mut width = 64u64
+    let mut cpu_pin: Option[u64] = None
+    let mut i = 1u64
+    while i < args.len(argv) {
+        let arg = option.unwrap(args.get(argv, i))
+        match arg {
+            "--hirsel" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--hirsel requires a path")
+                }
+                hirsel = clone(val)
+            }
+            "--input" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--input requires a path")
+                }
+                input = clone(val)
+            }
+            "--out" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--out requires a path")
+                }
+                out_path = clone(val)
+            }
+            "--rounds" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--rounds requires an integer")
+                }
+                rounds = int.parse(val) ?=> |_| "invalid --rounds: \(val)"
+            }
+            "--width" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--width requires 64 or 32")
+                }
+                let parsed: u64 = int.parse(val) ?=> |_| "invalid --width: \(val)"
+                if parsed != 64 && parsed != 32 {
+                    return Error("--width must be 64 or 32, got \(parsed)")
+                }
+                width = parsed
+            }
+            "--cpu" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--cpu requires a CPU index")
+                }
+                let parsed: u64 = int.parse(val) ?=> |_| "invalid --cpu: \(val)"
+                cpu_pin = Some(parsed)
+            }
+            _ => return Error("unknown argument: \(arg)"),
+        }
+        i += 1
+    }
+    let pins = load_pins(h.root)?
+    match cmd {
+        "fetch" => cmd_fetch(h, pins, input),
+        "check" => cmd_check(h, pins, hirsel, input),
+        "measure" => cmd_measure(h, pins, hirsel, input, out_path, rounds, width, cpu_pin),
+        _ => Error("unknown command: \(cmd) (expected fetch, check, or measure)"),
+    }
+}

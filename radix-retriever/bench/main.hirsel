@@ -1,0 +1,439 @@
+const PIXEL_COUNT: u64 = 1000000
+
+const RADIX: u64 = 1000
+
+const TOTAL_RESTORES: u64 = 109
+
+const SEED_INIT: u64 = 42
+
+const PM_MUL: u64 = 48271
+
+const PM_MOD: u64 = 2147483647
+
+const DOG_SHA256: String = "1d7492772971ea9a61ac49f22689b8b636b9d29e57e3bbaf2a7593c1ea8574c1"
+
+type Options {
+    input: String,
+    width: u64,
+    check_only: bool
+}
+
+fn parse_options(argv: Args) -> Result[Options, String] {
+    let mut input = "target/dog.gray"
+    let mut width = 64u64
+    let mut check_only = false
+    let mut i = 0u64
+    while i < args.len(argv) {
+        let arg = option.unwrap(args.get(argv, i))
+        match arg {
+            "--input" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--input requires a path")
+                }
+                input = clone(val)
+            }
+            "--width" => {
+                i += 1
+                let Some(val) = args.get(argv, i) else {
+                    return Error("--width requires 64 or 32")
+                }
+                let parsed: u64 = int.parse(val) ?=> |_| "invalid --width: \(val)"
+                if parsed != 64 && parsed != 32 {
+                    return Error("--width must be 64 or 32, got \(parsed)")
+                }
+                width = parsed
+            }
+            "--check" => {
+                check_only = true
+            }
+            _ => return Error("unknown argument: \(arg)"),
+        }
+        i += 1
+    }
+    Ok(Options(input: take input, width: width, check_only: check_only))
+}
+
+fn load_image(root: Dir, path: String) -> Result[Bytes, String] waits {
+    let mut image: Bytes = list.new()
+    std.file.read(root, mut image, path) ?=> |_| "cannot read fixture: \(path)"
+    if list.len(image) != PIXEL_COUNT {
+        return Error("expected \(PIXEL_COUNT) bytes in \(path), got \(list.len(image))")
+    }
+    let actual = std.digest.sha256_hex(image)
+    if actual != DOG_SHA256 {
+        return Error("fixture sha256 mismatch: expected \(DOG_SHA256), got \(actual)")
+    }
+    Ok(take image)
+}
+
+fn format_ns_as_ms(ns: u64) -> String {
+    let whole = ns / 1000000
+    let frac = ns % 1000000
+    let mut out = "\(whole)."
+    if frac < 100000 {
+        string.push(mut out, "0")
+    }
+    if frac < 10000 {
+        string.push(mut out, "0")
+    }
+    if frac < 1000 {
+        string.push(mut out, "0")
+    }
+    if frac < 100 {
+        string.push(mut out, "0")
+    }
+    if frac < 10 {
+        string.push(mut out, "0")
+    }
+    string.push(mut out, "\(frac)")
+    take out
+}
+
+fn stable_merge_sort_by_col_u64(take input: List[u64]) -> List[u64] {
+    let mut data = take input
+    let n = list.len(data)
+    let mut aux: List[u64] = list.new()
+    list.reserve(mut aux, n)
+    for _ in 0 .. n {
+        list.push(mut aux, 0u64)
+    }
+    let mut width = 1u64
+    while width < n {
+        let mut left = 0u64
+        while left < n {
+            let mid = if left + width < n {
+                left + width
+            } else {
+                n
+            }
+            let right = if left + width * 2 < n {
+                left + width * 2
+            } else {
+                n
+            }
+            let mut i = left
+            let mut j = mid
+            let mut k = left
+            while i < mid && j < right {
+                if data[i] % RADIX <= data[j] % RADIX {
+                    aux[k] = data[i]
+                    i += 1
+                } else {
+                    aux[k] = data[j]
+                    j += 1
+                }
+                k += 1
+            }
+            while i < mid {
+                aux[k] = data[i]
+                i += 1
+                k += 1
+            }
+            while j < right {
+                aux[k] = data[j]
+                j += 1
+                k += 1
+            }
+            left += width * 2
+        }
+        for idx in 0 .. n {
+            data[idx] = aux[idx]
+        }
+        width *= 2
+    }
+    take data
+}
+
+fn stable_merge_sort_by_col_u32(take input: List[u32]) -> List[u32] {
+    let mut data = take input
+    let n = list.len(data)
+    let mut aux: List[u32] = list.new()
+    list.reserve(mut aux, n)
+    for _ in 0 .. n {
+        list.push(mut aux, 0u32)
+    }
+    let mut width = 1u64
+    while width < n {
+        let mut left = 0u64
+        while left < n {
+            let mid = if left + width < n {
+                left + width
+            } else {
+                n
+            }
+            let right = if left + width * 2 < n {
+                left + width * 2
+            } else {
+                n
+            }
+            let mut i = left
+            let mut j = mid
+            let mut k = left
+            while i < mid && j < right {
+                if data[i] % 1000u32 <= data[j] % 1000u32 {
+                    aux[k] = data[i]
+                    i += 1
+                } else {
+                    aux[k] = data[j]
+                    j += 1
+                }
+                k += 1
+            }
+            while i < mid {
+                aux[k] = data[i]
+                i += 1
+                k += 1
+            }
+            while j < right {
+                aux[k] = data[j]
+                j += 1
+                k += 1
+            }
+            left += width * 2
+        }
+        for idx in 0 .. n {
+            data[idx] = aux[idx]
+        }
+        width *= 2
+    }
+    take data
+}
+
+fn restore_u64(
+    mut pixels: List[u64],
+    mut scratch: List[u64],
+    mut cols: List[u64],
+    mut rows: List[u64],
+) {
+    for i in 0 .. RADIX {
+        cols[i] = 0
+        rows[i] = 0
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v = pixels[i]
+        let x = v % RADIX
+        let y = (v / RADIX) % RADIX
+        cols[x] += 1
+        rows[y] += 1
+    }
+    let mut a = 0u64
+    let mut b = 0u64
+    for i in 0 .. RADIX {
+        let c = cols[i]
+        let r = rows[i]
+        cols[i] = a
+        rows[i] = b
+        a += c
+        b += r
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v = pixels[i]
+        let x = v % RADIX
+        let pos = cols[x]
+        scratch[pos] = v
+        cols[x] = pos + 1
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v = scratch[i]
+        let y = (v / RADIX) % RADIX
+        let pos = rows[y]
+        pixels[pos] = v
+        rows[y] = pos + 1
+    }
+}
+
+fn restore_u32(
+    mut pixels: List[u32],
+    mut scratch: List[u32],
+    mut cols: List[u64],
+    mut rows: List[u64],
+) {
+    for i in 0 .. RADIX {
+        cols[i] = 0
+        rows[i] = 0
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v: u64 = int.widen(pixels[i])
+        let x = v % RADIX
+        let y = (v / RADIX) % RADIX
+        cols[x] += 1
+        rows[y] += 1
+    }
+    let mut a = 0u64
+    let mut b = 0u64
+    for i in 0 .. RADIX {
+        let c = cols[i]
+        let r = rows[i]
+        cols[i] = a
+        rows[i] = b
+        a += c
+        b += r
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v = pixels[i]
+        let x: u64 = int.widen(v % 1000u32)
+        let pos = cols[x]
+        scratch[pos] = v
+        cols[x] = pos + 1
+    }
+    for i in 0 .. PIXEL_COUNT {
+        let v = scratch[i]
+        let y: u64 = int.widen((v / 1000u32) % 1000u32)
+        let pos = rows[y]
+        pixels[pos] = v
+        rows[y] = pos + 1
+    }
+}
+
+fn run_u64(image: Bytes, clock: Clock, check_only: bool) -> Result[String, String] {
+    let mut original: List[u64] = list.new()
+    let mut pixels: List[u64] = list.new()
+    let mut scratch: List[u64] = list.new()
+    list.reserve(mut original, PIXEL_COUNT)
+    list.reserve(mut pixels, PIXEL_COUNT)
+    list.reserve(mut scratch, PIXEL_COUNT)
+    for i in 0 .. PIXEL_COUNT {
+        let v: u64 = int.widen(image[i]) * PIXEL_COUNT + i
+        list.push(mut original, v)
+        list.push(mut pixels, v)
+        list.push(mut scratch, i)
+    }
+    let mut cols: List[u64] = list.new()
+    let mut rows: List[u64] = list.new()
+    list.reserve(mut cols, RADIX)
+    list.reserve(mut rows, RADIX)
+    for _ in 0 .. RADIX {
+        list.push(mut cols, 0u64)
+        list.push(mut rows, 0u64)
+    }
+
+    let mut seed = SEED_INIT
+    if check_only {
+        let mut i = PIXEL_COUNT - 1
+        while i > 0 {
+            seed = (seed * PM_MUL) % PM_MOD
+            let j = seed % (i + 1)
+            let saved = pixels[j]
+            pixels[j] = pixels[i]
+            pixels[i] = saved
+            i -= 1
+        }
+        let mut shuffled = clone(pixels)
+        let expected = stable_merge_sort_by_col_u64(take shuffled)
+        restore_u64(mut pixels, mut scratch, mut cols, mut rows)
+        if scratch != expected {
+            return Error("intermediate first-pass stability check failed (u64)")
+        }
+        if pixels != original {
+            return Error("full restoration check failed (u64)")
+        }
+        return Ok("ok\n")
+    }
+
+    let mut output = string.new()
+    for run_id in 0 .. TOTAL_RESTORES {
+        let mut i = PIXEL_COUNT - 1
+        while i > 0 {
+            seed = (seed * PM_MUL) % PM_MOD
+            let j = seed % (i + 1)
+            let saved = pixels[j]
+            pixels[j] = pixels[i]
+            pixels[i] = saved
+            i -= 1
+        }
+        let start_ns = host.mono_ns(clock)
+        restore_u64(mut pixels, mut scratch, mut cols, mut rows)
+        let end_ns = host.mono_ns(clock)
+        if end_ns < start_ns {
+            return Error("monotonic clock stepped backward at run \(run_id)")
+        }
+        if pixels != original {
+            return Error("radix restoration failed at run \(run_id)")
+        }
+        string.push(mut output, "\(format_ns_as_ms(end_ns - start_ns))\n")
+    }
+    Ok(take output)
+}
+
+fn run_u32(image: Bytes, clock: Clock, check_only: bool) -> Result[String, String] {
+    let mut original: List[u32] = list.new()
+    let mut pixels: List[u32] = list.new()
+    let mut scratch: List[u32] = list.new()
+    list.reserve(mut original, PIXEL_COUNT)
+    list.reserve(mut pixels, PIXEL_COUNT)
+    list.reserve(mut scratch, PIXEL_COUNT)
+    for i in 0 .. PIXEL_COUNT {
+        let v: u32 = int.narrow(int.widen(image[i]) * PIXEL_COUNT + i)
+        list.push(mut original, v)
+        list.push(mut pixels, v)
+        list.push(mut scratch, int.narrow(i))
+    }
+    let mut cols: List[u64] = list.new()
+    let mut rows: List[u64] = list.new()
+    list.reserve(mut cols, RADIX)
+    list.reserve(mut rows, RADIX)
+    for _ in 0 .. RADIX {
+        list.push(mut cols, 0u64)
+        list.push(mut rows, 0u64)
+    }
+
+    let mut seed = SEED_INIT
+    if check_only {
+        let mut i = PIXEL_COUNT - 1
+        while i > 0 {
+            seed = (seed * PM_MUL) % PM_MOD
+            let j = seed % (i + 1)
+            let saved = pixels[j]
+            pixels[j] = pixels[i]
+            pixels[i] = saved
+            i -= 1
+        }
+        let mut shuffled = clone(pixels)
+        let expected = stable_merge_sort_by_col_u32(take shuffled)
+        restore_u32(mut pixels, mut scratch, mut cols, mut rows)
+        if scratch != expected {
+            return Error("intermediate first-pass stability check failed (u32)")
+        }
+        if pixels != original {
+            return Error("full restoration check failed (u32)")
+        }
+        return Ok("ok\n")
+    }
+
+    let mut output = string.new()
+    for run_id in 0 .. TOTAL_RESTORES {
+        let mut i = PIXEL_COUNT - 1
+        while i > 0 {
+            seed = (seed * PM_MUL) % PM_MOD
+            let j = seed % (i + 1)
+            let saved = pixels[j]
+            pixels[j] = pixels[i]
+            pixels[i] = saved
+            i -= 1
+        }
+        let start_ns = host.mono_ns(clock)
+        restore_u32(mut pixels, mut scratch, mut cols, mut rows)
+        let end_ns = host.mono_ns(clock)
+        if end_ns < start_ns {
+            return Error("monotonic clock stepped backward at run \(run_id)")
+        }
+        if pixels != original {
+            return Error("radix restoration failed at run \(run_id)")
+        }
+        string.push(mut output, "\(format_ns_as_ms(end_ns - start_ns))\n")
+    }
+    Ok(take output)
+}
+
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] waits {
+    let opts = parse_options(argv)?
+    let image = load_image(root, opts.input)?
+    let text = if opts.width == 64 {
+        run_u64(image, clock, opts.check_only)?
+    } else {
+        run_u32(image, clock, opts.check_only)?
+    }
+    stdout.write(out, text) ?=> |_| "cannot write stdout"
+    Ok(())
+}
