@@ -261,8 +261,9 @@ Two controls run with every use:
   captures have to show the ten blocks and 20,640 bytes more per reply that these are, or nothing is
   reported.
 - 1,000 requests a second for the same time, without and with a pause of 2 s before the measured part.
-  The difference is what 16 open connections allocate while nobody asks. Timers and keep-alives can
-  make it more than zero.
+  The difference is what the pause adds: what timers allocate during it, and what the server freed on
+  the 16 idle connections and allocates again for the first requests afterwards. It is not what open
+  connections allocate while nobody asks.
 
 Over HTTP/3 a number also depends on how replies fall into packets and on timers, so two uses differ by up
 to a quarter. The others repeat within a few percent.

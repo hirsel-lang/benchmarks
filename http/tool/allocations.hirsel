@@ -376,7 +376,8 @@ type Allocated: codec {
     places: List[PlaceShare]
 }
 
-/// What a server with open connections allocates while nobody asks anything.
+/// What a pause between requests adds: what the server allocates during it, and what it had freed and
+/// allocates again for the first requests afterwards.
 type Quiet: codec {
     protocol: String,
     connections: u64,
@@ -648,7 +649,7 @@ pub fn allocations(
         if option.is_none(q.unknown) && calm_one.replies != paused.replies {
             q.unknown = Some("the run with a pause had another number of replies")
         }
-        let what = "\(protocol_word(protocol)), \(FEW) connections open and no request for \(QUIET_MS) ms"
+        let what = "\(protocol_word(protocol)), allocated because of a pause of \(QUIET_MS) ms, \(FEW) connections"
         match q.unknown {
             Some(why) => say(h, "\(what): unknown: \(why)")?,
             None => {
