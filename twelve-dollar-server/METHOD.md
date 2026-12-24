@@ -68,9 +68,12 @@ Every figure includes these costs and limits of the release in [pins.json](pins.
 - The kernel's work to map memory grows with the number of open connections, because each one's
   stack leaves a gap that Linux tries and refuses. With 10,000 idle connections the server spent
   most of its CPU there and requests failed.
+- A Hirsel program may open TCP sockets with 2 GiB of kernel buffers in all, and each socket counts
+  with the kernel's default size even when it uses less. With Linux's usual defaults, a process
+  that holds 14,562 connections closes every further one at once.
 
-The last three make idle connections expensive, so the defaults close them after 250 ms. Hirsel's
-main branch has fixed all three.
+The second, third and fourth make idle connections expensive, so the defaults close them after
+250 ms. Hirsel's main branch has fixed those three.
 
 ## Metrics
 

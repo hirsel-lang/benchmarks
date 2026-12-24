@@ -299,7 +299,7 @@ pub fn main(
         batch: allowed.batch,
         opened: take opened_tx,
     )
-    let _database = task.spawn(tasks, bytes 16777216, take owner, database.run)
+    let _database = task.spawn(tasks, bytes database.OWNER_BYTES, take owner, database.run)
     match channel.receive(opened_rx) {
         Ok(None) => {},
         Ok(Some(message)) => {

@@ -14,8 +14,12 @@ type Setting {
     max: u64
 }
 
+/// The program's `root_limit` has room for this many connections. A connection has one request at a
+/// time, so more waiting requests or a larger batch would never be used.
+const MOST: u64 = 100000
+
 /// A connection takes about 65 KB, and only while it is open.
-const CONNECTIONS: Setting = Setting(name: "MAX_CONNECTIONS", fallback: 4000, max: 1000000)
+const CONNECTIONS: Setting = Setting(name: "MAX_CONNECTIONS", fallback: 4000, max: MOST)
 
 const IDLE: Setting = Setting(name: "IDLE_TIMEOUT_MS", fallback: 250, max: 86400000)
 
@@ -23,10 +27,10 @@ const IDLE: Setting = Setting(name: "IDLE_TIMEOUT_MS", fallback: 250, max: 86400
 const BACKLOG: Setting = Setting(name: "LISTEN_BACKLOG", fallback: 4096, max: 65535)
 
 /// Requests waiting for the database. A request that meets a full queue waits for room.
-const QUEUE: Setting = Setting(name: "DATABASE_QUEUE", fallback: 16384, max: 1000000)
+const QUEUE: Setting = Setting(name: "DATABASE_QUEUE", fallback: 16384, max: MOST)
 
 /// Requests taken from the queue before the waiting writes commit.
-const BATCH: Setting = Setting(name: "DATABASE_BATCH", fallback: 256, max: 1000000)
+const BATCH: Setting = Setting(name: "DATABASE_BATCH", fallback: 256, max: MOST)
 
 fn read(e: Env, s: Setting) -> Result[u64, String] {
     match env.get(e, s.name) {
@@ -46,6 +50,18 @@ fn value(s: Setting, text: String) -> Result[u64, String] {
         Ok(n) if n >= 1 && n <= s.max => Ok(n),
         _ => Error(wanted(s)),
     }
+}
+
+/// The largest value of every setting.
+pub fn largest() -> Limits {
+    Limits(
+        connections: CONNECTIONS.max,
+        address_connections: CONNECTIONS.max,
+        idle_ms: IDLE.max,
+        backlog: int.truncate(BACKLOG.max),
+        queue: QUEUE.max,
+        batch: BATCH.max,
+    )
 }
 
 /// The first setting that is not usable stops the server instead of being adjusted.

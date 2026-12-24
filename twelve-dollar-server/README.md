@@ -71,16 +71,18 @@ message that names the setting.
 
 | Variable | Default | Largest | What it limits |
 |---|---|---|---|
-| `MAX_CONNECTIONS` | 4,000 | 1,000,000 | Open connections. The next one gets a 503 |
-| `MAX_CONNECTIONS_PER_ADDRESS` | `MAX_CONNECTIONS` | 1,000,000 | Open connections from one address |
+| `MAX_CONNECTIONS` | 4,000 | 100,000 | Open connections. The next one gets a 503 |
+| `MAX_CONNECTIONS_PER_ADDRESS` | `MAX_CONNECTIONS` | 100,000 | Open connections from one address |
 | `IDLE_TIMEOUT_MS` | 250 | 86,400,000 | Time a connection may stay open without a request |
 | `LISTEN_BACKLOG` | 4,096 | 65,535 | Connections waiting to be accepted. Linux lowers it to `net.core.somaxconn` |
-| `DATABASE_QUEUE` | 16,384 | 1,000,000 | Requests waiting for the database. When it is full, more requests wait for room |
-| `DATABASE_BATCH` | 256 | 1,000,000 | Requests taken from the queue before the waiting writes commit |
+| `DATABASE_QUEUE` | 16,384 | 100,000 | Requests waiting for the database. When it is full, more requests wait for room |
+| `DATABASE_BATCH` | 256 | 100,000 | Requests taken from the queue before the waiting writes commit |
 
-An open connection takes about 65 KB, so 20,000 of them take 1.3 GB. A process also needs a file
-descriptor for each one (`ulimit -n`), and by default Linux gives it enough memory mappings for
-about 32,000 (`vm.max_map_count`).
+An open connection takes about 65 KB, so 20,000 of them take 1.3 GB. The server doesn't check that
+the machine has the memory for `MAX_CONNECTIONS`. The pinned Hirsel release closes every connection
+above about 14,500 without a reply ([METHOD.md](METHOD.md#what-the-pinned-hirsel-release-adds)).
+A process also needs a file descriptor for each one (`ulimit -n`), and by default Linux gives it
+enough memory mappings for about 32,000 (`vm.max_map_count`).
 
 The challenge's users pause for at least three seconds between requests, so with the default
 idle time most requests open a new connection. [METHOD.md](METHOD.md#what-the-pinned-hirsel-release-adds)

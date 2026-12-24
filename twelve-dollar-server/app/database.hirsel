@@ -219,6 +219,9 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
     }
 }
 
+/// Room for the largest batch of the longest posts with their answers, about 6 KB each.
+pub const OWNER_BYTES: u64 = 1073741824
+
 pub type Owner: send {
     f: Foreign[sqlite.Sqlite],
     dir: Dir,

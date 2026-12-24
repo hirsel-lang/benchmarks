@@ -106,6 +106,31 @@ fn a_failed_ping_answers_degraded(
     )
 }
 
+@test
+fn the_largest_settings_fit_the_root_limit() -> Result[(), String] {
+    let l = limits.largest()
+    let server = std
+        .test
+        .expect_some(std.http.supervisor_bytes(
+        config(l),
+        bytes[std.router.Router[Client]],
+        0,
+        1,
+        bytes[Client] + 256,
+        bytes[Client],
+        0,
+        0,
+        None,
+        None,
+    ))?
+    let queue = l.queue * bytes[database.Job]
+    let needed = server + queue + database.OWNER_BYTES
+    if needed > runtime.root_limit() {
+        return Error("the largest settings need \(needed) bytes")
+    }
+    Ok(())
+}
+
 fn roomy(connections: u64) -> limits.Limits noalloc {
     limits.Limits(
         connections,

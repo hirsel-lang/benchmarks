@@ -22,7 +22,7 @@ pkg_v1.Package(
     ],
     tests: Some(Tests(
         sources: [("database_test.hirsel", "database"), ("health_test.hirsel", "main"), ("limits_test.hirsel", "limits")],
-        root_limit: Some(1610612736),
+        root_limit: Some(17179869184),
         grants: [
             Clock,
             Dir("."),
@@ -45,5 +45,5 @@ pkg_v1.Package(
             Tasks,
         ]),
     )),
-    build: Some(Build(root_limit: Some(1610612736))),
+    build: Some(Build(root_limit: Some(17179869184))),
 )
