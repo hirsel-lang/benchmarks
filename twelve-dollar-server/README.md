@@ -6,7 +6,7 @@ feed API over a 250 MB SQLite database, load-tested on a box with one virtual CP
 memory.
 
 **Status: local only.** This server has not been submitted to the challenge or run on its
-benchmark machine. The pinned test suite passes 42 of 42 checks. No load result is published yet.
+benchmark machine. The pinned test suite passes 42 of 42 checks.
 
 ## Run it
 
@@ -24,6 +24,21 @@ Set `LLVM_PREFIX` if LLVM is outside `/usr`, for example `LLVM_PREFIX=/usr/lib/l
 
 `make bench` runs the challenge's load test on your machine, and `make routes` measures each
 route's CPU time. [METHOD.md](METHOD.md) explains the settings and the receipt.
+
+## Local results
+
+One run each of the challenge's load test, with a 60-second ramp and a 5-minute hold. The server
+had one CPU and 2 GB of an 8-CPU AMD EPYC virtual machine, and the load generator ran on six of
+its other CPUs.
+
+| Users | Requests/s | Failed | p95 | p99 | Memory | Receipt |
+|---|---|---|---|---|---|---|
+| 10,000 | 934 | 0 | 6.9 ms | 25.5 ms | 79 MB | [users-10000](results/epyc-vm/users-10000/receipt.json) |
+| 14,000 | 1,307 | 0 | 5.6 ms | 25.8 ms | 101 MB | [users-14000](results/epyc-vm/users-14000/receipt.json) |
+
+The server ran out of CPU in two shorter runs with 20,000 users on this machine, and 12% and 25%
+of requests failed. These figures can't be compared with the challenge's scores:
+[METHOD.md](METHOD.md#differences-from-the-challenges-machine) lists the differences.
 
 ## How it works
 

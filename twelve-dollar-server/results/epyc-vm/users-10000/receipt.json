@@ -1,0 +1,247 @@
+{
+  "schema": "hirsel-benchmarks/receipt/1",
+  "suite": "twelve-dollar-server",
+  "case": "local/users=10000/hold=5m",
+  "subject": {
+    "name": "hirsel",
+    "version": "bootstrap-f6e2ac89",
+    "release": {
+      "tag": "bootstrap-f6e2ac89",
+      "source_commit": "f6e2ac89b4da869aef02d0296c840e1c55c27980",
+      "prerelease": true
+    },
+    "artifacts": [
+      {
+        "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-f6e2ac89/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+        "sha256": "2f310795e2eb3fce91500b24ed748910ea4832680ce69d81d5a9fe9891bf8eb1"
+      }
+    ],
+    "compiler_sha256": "795e9b8ceb43b8c6e17c8e6268db1df15c76f734908d4bb3feccd20ec448b321",
+    "server_sha256": "6cf74a81a63a0d53a5c8d8bca8c6f3d80256a3f51aa5a7ad3f717ceee6a27fb9"
+  },
+  "peers": [
+    {
+      "name": "twelve-dollar-server-challenge",
+      "version": "b2a8f20fe7a09b468aecd1796794099af6b93da4"
+    },
+    {
+      "name": "hirsel.ai/sqlite",
+      "version": "4578e1e9279c3a154eda749b0edbbc61bee4d91b"
+    },
+    {
+      "name": "k6",
+      "version": "2.4.0",
+      "artifacts": [
+        {
+          "url": "https://github.com/grafana/k6/releases/download/v2.4.0/k6-v2.4.0-linux-amd64.tar.gz",
+          "sha256": "5a5ecf23529ccf93135bc7e5b0c1cd5126ecf5f2672e22eed1556a0ab74abb87"
+        }
+      ]
+    }
+  ],
+  "protocol": "HTTP/1.1 over loopback",
+  "durability": {
+    "arm": "none",
+    "ack_contract": "A write commits to the WAL before its reply. With synchronous=NORMAL a power loss can lose recent commits.",
+    "kill_drill": null
+  },
+  "host": {
+    "topology": "single-host",
+    "nodes": [
+      {
+        "cpu_model": "AMD EPYC",
+        "cpus": 8,
+        "memory_bytes": 16764207104,
+        "kernel": "7.0.0-44-generic",
+        "storage": "ext4",
+        "role": "subject",
+        "cpuset": "7",
+        "memory_limit_bytes": 2147483648
+      },
+      {
+        "cpu_model": "AMD EPYC",
+        "cpus": 8,
+        "memory_bytes": 16764207104,
+        "kernel": "7.0.0-44-generic",
+        "storage": "ext4",
+        "role": "loadgen",
+        "cpuset": "0-5"
+      }
+    ]
+  },
+  "gate": {
+    "checks": [
+      {
+        "name": "p95_ms",
+        "value": 6.9078569999999955,
+        "limit": 500,
+        "pass": true
+      },
+      {
+        "name": "p99_ms",
+        "value": 25.462381519999937,
+        "limit": 1000,
+        "pass": true
+      },
+      {
+        "name": "failed_ratio",
+        "value": 0,
+        "limit": 0.01,
+        "pass": true
+      },
+      {
+        "name": "k6_exit",
+        "value": 0,
+        "limit": 0,
+        "pass": true
+      },
+      {
+        "name": "ramp_up",
+        "value": "60s",
+        "limit": "60s",
+        "pass": true
+      },
+      {
+        "name": "hold",
+        "value": "5m",
+        "limit": "5m",
+        "pass": true
+      },
+      {
+        "name": "server_state",
+        "value": "active",
+        "limit": "active",
+        "pass": true
+      },
+      {
+        "name": "harness_dirty",
+        "value": false,
+        "limit": false,
+        "pass": true
+      },
+      {
+        "name": "toolchain",
+        "value": "795e9b8ceb43b8c6e17c8e6268db1df15c76f734908d4bb3feccd20ec448b321",
+        "limit": "795e9b8ceb43b8c6e17c8e6268db1df15c76f734908d4bb3feccd20ec448b321",
+        "pass": true
+      }
+    ]
+  },
+  "qualified": true,
+  "refusals": [],
+  "metrics": {
+    "users": {
+      "value": 10000,
+      "unit": "users"
+    },
+    "requests": {
+      "value": 373559,
+      "unit": "requests"
+    },
+    "request_rate": {
+      "value": 933.8156304273367,
+      "unit": "requests/s"
+    },
+    "latency_p95": {
+      "value": 6.9078569999999955,
+      "unit": "ms"
+    },
+    "latency_p99": {
+      "value": 25.462381519999937,
+      "unit": "ms"
+    },
+    "latency_max": {
+      "value": 582.473802,
+      "unit": "ms"
+    },
+    "failed_ratio": {
+      "value": 0,
+      "unit": "ratio"
+    },
+    "server_cpu_per_request": {
+      "value": 520.821987959064,
+      "unit": "us"
+    },
+    "server_memory_peak": {
+      "value": 78974976,
+      "unit": "bytes"
+    },
+    "server_user_per_request": {
+      "value": 286.82003378315073,
+      "unit": "us"
+    },
+    "server_system_per_request": {
+      "value": 234.0019541759133,
+      "unit": "us"
+    },
+    "connections_peak": {
+      "value": 299,
+      "unit": "connections"
+    },
+    "host_load1_before": {
+      "value": 1.06,
+      "unit": "tasks"
+    }
+  },
+  "routes": {
+    "GET /posts/:id": {
+      "avg": 2.478718266807287,
+      "med": 1.046683,
+      "p(95)": 6.789821599999998,
+      "p(99)": 24.17997072000002,
+      "max": 570.488433
+    },
+    "POST /posts": {
+      "p(95)": 7.1262030999999775,
+      "p(99)": 48.445940859999666,
+      "max": 555.586006,
+      "avg": 3.102253374677003,
+      "med": 1.253088
+    },
+    "GET /feed": {
+      "avg": 2.581802181845614,
+      "med": 1.170475,
+      "p(95)": 6.967968399999998,
+      "p(99)": 24.55537208000006,
+      "max": 578.781383
+    },
+    "POST /posts/:id/like": {
+      "max": 582.473802,
+      "avg": 2.8443339009284196,
+      "med": 1.2778649999999998,
+      "p(95)": 7.296170199999999,
+      "p(99)": 35.62698150999934
+    }
+  },
+  "statuses": {
+    "200": 344226,
+    "0": 0,
+    "201": 29333,
+    "500": 0,
+    "503": 0
+  },
+  "reproduce": {
+    "command": "make -C twelve-dollar-server bench USERS=10000 RAMP_UP=60s HOLD=5m SERVER_CPU=7 LOAD_CPUS=0-5",
+    "requires": [
+      "x86-64 Linux with a systemd user session"
+    ]
+  },
+  "raw": [
+    {
+      "path": "k6.json",
+      "sha256": "cb4af496a52f4b76c1e1a308afbef3eed97d25f722d9d67fff49326b0ca1c3da",
+      "bytes": 6287
+    },
+    {
+      "path": "server.json",
+      "sha256": "f8a85b340fd7ec202e3a907b1022f7104df714295831a40c9b313e59390d233f",
+      "bytes": 168
+    }
+  ],
+  "harness": {
+    "repo": "https://github.com/hirsel-lang/benchmarks",
+    "commit": "80651f0713fa6e79d00b0553be3bfc3ac3c96c85",
+    "dirty": false
+  },
+  "measured_at": "2026-12-24T00:19:16Z"
+}
