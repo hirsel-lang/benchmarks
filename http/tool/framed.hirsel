@@ -32,7 +32,7 @@ pub type Three {
     socket: UdpSocket,
     c: Option[quic.ConnectionHandle],
     h: Option[h3.Connection],
-    requests: List[List[h3.qpack.Field]],
+    requests: List[h3.qpack.Fields],
     events: List[quic.Event],
     found: List[h3.Event],
     open: List[(quic.StreamId, Message)],
@@ -250,17 +250,11 @@ pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, T
         stamps: None,
     )
     let socket = host.udp_open(net, false, options) ?=> |_| Unlike("no UDP socket")
-    let mut requests: List[List[h3.qpack.Field]] = list.new()
+    let mut requests: List[h3.qpack.Fields] = list.new()
     for kind in 0 .. kinds(test) {
-        let mut request: List[h3.qpack.Field] = list.new()
+        let mut request = h3.qpack.empty_fields()
         for (name, value) in asked(test, kind, port) {
-            list.push(
-                mut request,
-                h3.qpack.Field(
-                    name: clone(string.as_bytes(name)),
-                    value: clone(string.as_bytes(value)),
-                ),
-            )
+            h3.qpack.push(mut request, string.as_bytes(name), string.as_bytes(value), false)
         }
         list.push(mut requests, take request)
     }
@@ -427,8 +421,11 @@ pub fn hear_three(
                 Responded(id, head) => {
                     if let Some(at) = asked_at(k.open, id) {
                         k.open[at].1.status = head.status
-                        for f in head.fields {
-                            field(mut s, mut k.open[at].1, f.name, f.value, wall)
+                        // The first field is `:status`.
+                        for f in 1 .. h3.qpack.count(head.fields) {
+                            let name = h3.qpack.name(head.fields, f)
+                            let value = h3.qpack.value(head.fields, f)
+                            field(mut s, mut k.open[at].1, name, value, wall)
                         }
                     }
                 },

@@ -282,11 +282,9 @@ type Endpoint {
     site: Site,
     random: Random,
     tickets: bool,
-    pending: List[Pending]
-}
-
-fn field(name: Bytes, value: Bytes) -> h3.qpack.Field {
-    h3.qpack.Field(name: clone(name), value: clone(value))
+    pending: List[Pending],
+    /// The last reply's header fields, kept for their storage.
+    head: h3.qpack.Fields
 }
 
 /// h3_server has no setting for session tickets, but its handler holds the QUIC endpoint. The first
@@ -315,21 +313,18 @@ fn reply(
     mut q: quic.Endpoint,
     id: quic.StreamId,
     path: Bytes,
+    mut fields: h3.qpack.Fields,
 ) -> Result[(), h3.Error] {
     let Answer(status, kind: take kind, variant: take variant, body: take body) = answer(s, path)
-    let mut fields: List[
-        h3.qpack.Field,
-    ] = [
-        field(b"server", b"Hirsel"),
-        field(b"date", date(s.clock)),
-        field(b"content-type", kind),
-        field(b"content-length", string.as_bytes("\(list.len(body))")),
-    ]
+    h3.qpack.clear(mut fields)
+    h3.qpack.push(mut fields, b"server", b"Hirsel", false)
+    h3.qpack.push(mut fields, b"date", date(s.clock), false)
+    h3.qpack.push(mut fields, b"content-type", kind, false)
+    h3.qpack.push(mut fields, b"content-length", string.as_bytes("\(list.len(body))"), false)
     if let Some(value) = variant {
-        list.push(mut fields, field(b"x-variant", value))
+        h3.qpack.push(mut fields, b"x-variant", value, false)
     }
-    h3.respond(mut h, mut q, id, status, fields, false)?
-    h3.send_data(mut h, mut q, id, quic.payload_whole(shared.new(take body)), true)?
+    h3.finish_with(mut h, mut q, id, status, fields, body)?
     h3.release(mut h, mut q, id)
 }
 
@@ -345,11 +340,11 @@ fn handle(
     }
     match event {
         Requested(id, request, end) => {
-            let Some(path) = view request.path else {
+            let Some(path) = h3.message.path(request) else {
                 return Error(Message)
             }
             if end {
-                reply(s.site, mut h, mut q, id, path)?
+                reply(s.site, mut h, mut q, id, path, mut s.head)?
             } else {
                 list.push(mut s.pending, Pending(c: c, id: id, path: clone(path)))
             }
@@ -358,7 +353,7 @@ fn handle(
             for i in 0 .. list.len(s.pending) {
                 if s.pending[i].c == c && s.pending[i].id == id {
                     let asked = list.swap_remove(mut s.pending, i)
-                    reply(s.site, mut h, mut q, id, asked.path)?
+                    reply(s.site, mut h, mut q, id, asked.path, mut s.head)?
                     break
                 }
             }
@@ -396,7 +391,13 @@ fn make_h3(
     )
     Some((
         h3_server.options(take transport),
-        Endpoint(site: site(clock)?, random: random, tickets: false, pending: list.new()),
+        Endpoint(
+            site: site(clock)?,
+            random: random,
+            tickets: false,
+            pending: list.new(),
+            head: h3.qpack.empty_fields(),
+        ),
     ))
 }
 
