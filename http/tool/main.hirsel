@@ -1,7 +1,8 @@
 const USAGE: String =
-    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--protocols plain|h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench load PORT plaintext|json plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
 
 type Options {
+    suite: Suite,
     protocols: List[Protocol],
     port: u16,
     server_cpu: Option[u64],
@@ -12,6 +13,7 @@ type Options {
 
 fn options(argv: Args) -> Result[Options, String] {
     let mut o = Options(
+        suite: Tests,
         protocols: [Plain],
         port: 28480,
         server_cpu: None,
@@ -44,6 +46,13 @@ fn options(argv: Args) -> Result[Options, String] {
                 while let Some((name, after)) = std.string.split_once(rest, ",") {
                     list.push(mut o.protocols, protocol(string.from(name))?)
                     rest = string.from(after)
+                }
+            },
+            "--suite" => {
+                o.suite = match word(argv, i + 1) {
+                    "tests" => Tests,
+                    "vary" => Vary,
+                    _ => return Error(clone(USAGE)),
                 }
             },
             "--rounds" => {
@@ -91,12 +100,14 @@ fn port(argv: Args, i: u64) -> Result[u16, String] {
     Ok(int.truncate(n))
 }
 
-fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
+fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] waits {
     match word(argv, 0) {
         "load" => {
             let test: Test = match word(argv, 2) {
                 "plaintext" => Plaintext,
                 "json" => Json,
+                "fixed" => Still,
+                "rotating" => Turning,
                 _ => return Error(clone(USAGE)),
             }
             let protocol = protocol(word(argv, 3))?
@@ -136,7 +147,7 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
         },
         "check" => {
             let o = options(argv)?
-            check(h, net, o.port, o.axum)
+            check(h, net, err, o.port, o.axum)
         },
         "measure" => {
             let o = options(argv)?
@@ -147,6 +158,7 @@ fn execute(h: Host, net: Net, argv: Args) -> Result[(), String] waits {
                 h,
                 net,
                 Setup(
+                    suite: o.suite,
                     protocols: clone(o.protocols),
                     port: o.port,
                     server_cpu: server_cpu,
@@ -171,6 +183,7 @@ pub fn main(
     out: Stdout,
     err: Stderr,
     clock: Clock,
+    _cores: Cores,
     tasks: Tasks,
     random: Random,
     host_exec: HostExec,
@@ -184,7 +197,7 @@ pub fn main(
         random: random,
         exec: host_exec,
     )
-    match execute(h, net, argv) {
+    match execute(h, net, err, argv) {
         Ok(()) => Ok(()),
         Error(why) => {
             let _ = stderr.write(err, "http-bench: \(why)\n")

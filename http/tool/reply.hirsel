@@ -1,12 +1,52 @@
-// Checks every byte of every reply. The first reply on a connection is parsed in full. A later one
-// that repeats it byte for byte outside the Date value is as valid, and only its Date is read again.
+// Checks every byte of every reply. The first reply of a kind on a connection is parsed in full. A
+// later one that repeats it byte for byte outside the Date value is as valid, and only its Date is
+// read again.
 
-pub type Test: key + cross = Plaintext | Json
+/// `Turning` asks for `/vary/0` to `/vary/7` in turn, whose replies differ in one header. `Still`
+/// always asks for the same one of them.
+pub type Test: key + cross = Plaintext | Json | Still | Turning
 
 pub fn test_name(t: Test) -> String {
     match t {
         Plaintext => "plaintext",
         Json => "json",
+        Still => "vary fixed",
+        Turning => "vary rotating",
+    }
+}
+
+/// How many different requests a connection sends in turn.
+pub fn kinds(t: Test) -> u64 {
+    match t {
+        Turning => 8,
+        _ => 1,
+    }
+}
+
+/// The value of `X-Variant` in the reply to `/vary/N`.
+pub fn variant(n: u64) -> String {
+    match n {
+        0 => "aaaa",
+        1 => "bbbbbbbbbbb",
+        2 => "ccccccccccccccccccc",
+        3 => "dddddddddddddddddddddddddd",
+        4 => "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+        5 => "fffffffffffffffffffffffffffffffffffffffff",
+        6 => "gggggggggggggggggggggggggggggggggggggggggggggggggggg",
+        _ => "hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh",
+    }
+}
+
+/// The path that `Still` asks for. Its value is as long as the eight are on average.
+pub const STILL: u64 = 4
+
+/// What `X-Variant` has to be in the reply to a test's request of this kind. None: any other reply
+/// has no such header.
+fn wanted(t: Test, kind: u64) -> Option[String] {
+    match t {
+        Still => Some(variant(STILL)),
+        Turning => Some(variant(kind)),
+        _ => None,
     }
 }
 
@@ -14,7 +54,7 @@ pub fn test_name(t: Test) -> String {
 pub fn pipeline(t: Test) -> u64 {
     match t {
         Plaintext => 16,
-        Json => 1,
+        _ => 1,
     }
 }
 
@@ -23,10 +63,17 @@ pub type Verdict: key = Right | Refused | Wrong
 /// What the bytes from an offset hold.
 pub type Found = Partial | Whole(verdict: Verdict, end: u64) | Broken
 
+/// The last right reply to a request of one kind.
+type Sample: send {
+    bytes: Bytes,
+    date_at: u64
+}
+
+/// `date` is the last Date value, because servers send the same one for a second.
 pub type Seen: send {
     test: Test,
-    sample: Bytes,
-    date_at: u64,
+    samples: List[Sample],
+    date: Bytes,
     date_ms: u64
 }
 
@@ -34,7 +81,11 @@ pub type Seen: send {
 const DATE_SLACK_MS: u64 = 3000
 
 pub fn seen(test: Test) -> Seen {
-    Seen(test: test, sample: list.new(), date_at: 0, date_ms: 0)
+    let mut samples: List[Sample] = list.new()
+    for _ in 0 .. kinds(test) {
+        list.push(mut samples, Sample(bytes: list.new(), date_at: 0))
+    }
+    Seen(test: test, samples: take samples, date: list.new(), date_ms: 0)
 }
 
 fn fresh(date_ms: u64, now_ms: u64) -> bool noalloc {
@@ -54,8 +105,8 @@ fn date(value: Bytes, now_ms: u64) -> Option[u64] noalloc {
 
 fn typed(test: Test, value: Bytes) -> bool {
     let kind = match test {
-        Plaintext => "text/plain",
         Json => "application/json",
+        _ => "text/plain",
     }
     for suffix in ["", ";charset=utf-8", "; charset=utf-8", ";charset=UTF-8", "; charset=UTF-8"] {
         if value == string.as_bytes("\(kind)\(suffix)") {
@@ -69,13 +120,14 @@ fn typed(test: Test, value: Bytes) -> bool {
 /// and lets a JSON encoder end with a newline, as Go's does.
 fn answers(test: Test, body: Bytes) -> bool noalloc {
     match test {
-        Plaintext => body == b"Hello, World!",
         Json => body == b"{\"message\":\"Hello, World!\"}"
             || body == b"{\"message\":\"Hello, World!\"}\n",
+        _ => body == b"Hello, World!",
     }
 }
 
-fn parse(mut s: Seen, b: Bytes, now_ms: u64) -> Found {
+/// Reads the reply at the start of `b` to a request of this kind.
+fn parse(mut s: Seen, b: Bytes, kind_asked: u64, now_ms: u64) -> Found {
     let mut h = std.http1.head()
     match std.http1.response(b, mut h) {
         Partial => return Partial,
@@ -88,6 +140,8 @@ fn parse(mut s: Seen, b: Bytes, now_ms: u64) -> Found {
     let mut dates = 0u64
     let mut date_at = 0u64
     let mut date_ms = 0u64
+    let wanted = wanted(s.test, kind_asked)
+    let mut variants = 0u64
     let mut fine = h.version == 1
     for i in 0 .. h.count {
         let f = h.fields[i]
@@ -125,6 +179,9 @@ fn parse(mut s: Seen, b: Bytes, now_ms: u64) -> Found {
                     fine = false
                 },
             }
+        } else if std.http1.equal_ascii(name, b"x-variant") {
+            variants += 1
+            fine = fine && is_variant(wanted, value)
         }
     }
     let Some(length) = length else {
@@ -142,29 +199,47 @@ fn parse(mut s: Seen, b: Bytes, now_ms: u64) -> Found {
         || kind != 1
         || server != 1
         || dates != 1
+        || variants != expected_variants(wanted)
         || !answers(s.test, list.slice(b, h.end, end)) {
         return Whole(verdict: Wrong, end: end)
     }
-    s.sample = clone(list.slice(b, 0, end))
-    s.date_at = date_at
+    s.samples[kind_asked] = Sample(bytes: clone(list.slice(b, 0, end)), date_at: date_at)
+    s.date = clone(list.slice(b, date_at, date_at + std.http_date.DATE_BYTES))
     s.date_ms = date_ms
     Whole(verdict: Right, end: end)
 }
 
-/// Reads the reply that starts at `at`. `end` counts from the start of `b`.
-pub fn next(mut s: Seen, b: Bytes, at: u64, now_ms: u64) -> Found {
-    let size = list.len(s.sample)
+/// Whether a value is the whole expected one, not only as long or alike at the start.
+fn is_variant(wanted: Option[String], value: Bytes) -> bool noalloc {
+    match wanted {
+        Some(text) => value == string.as_bytes(text),
+        None => false,
+    }
+}
+
+fn expected_variants(wanted: Option[String]) -> u64 noalloc {
+    if option.is_some(wanted) {
+        1
+    } else {
+        0
+    }
+}
+
+/// Reads the reply that starts at `at`, to a request of this kind. `end` counts from the start of
+/// `b`. A reply is only compared with the last right one of its own kind.
+pub fn next(mut s: Seen, b: Bytes, at: u64, kind_asked: u64, now_ms: u64) -> Found {
+    let sample = s.samples[kind_asked]
+    let size = list.len(sample.bytes)
     if size > 0 && list.len(b) - at >= size {
-        let date_end = s.date_at + std.http_date.DATE_BYTES
-        if list.slice(b, at, at + s.date_at) == list.slice(s.sample, 0, s.date_at)
-            && list.slice(b, at + date_end, at + size) == list.slice(s.sample, date_end, size) {
-            let value = list.slice(b, at + s.date_at, at + date_end)
-            if value == list.slice(s.sample, s.date_at, date_end) && fresh(s.date_ms, now_ms) {
-                return Whole(verdict: Right, end: at + size)
-            }
+        let date_end = sample.date_at + std.http_date.DATE_BYTES
+        if list.slice(b, at, at + sample.date_at) == list.slice(sample.bytes, 0, sample.date_at)
+            && list.slice(b, at + date_end, at + size) == list.slice(sample.bytes, date_end, size)
+            && list.slice(b, at + sample.date_at, at + date_end) == s.date
+            && fresh(s.date_ms, now_ms) {
+            return Whole(verdict: Right, end: at + size)
         }
     }
-    match parse(mut s, list.slice(b, at, list.len(b)), now_ms) {
+    match parse(mut s, list.slice(b, at, list.len(b)), kind_asked, now_ms) {
         Whole(verdict, end) => Whole(verdict: verdict, end: at + end),
         take other => take other,
     }
@@ -177,23 +252,28 @@ pub type Message: send {
     kind: u64,
     server: u64,
     dates: u64,
+    kind_asked: u64,
+    variants: u64,
     fine: bool,
     body: Bytes
 }
 
-pub fn message() -> Message {
+/// The reply to a request of this kind, before any of it came.
+pub fn message(kind_asked: u64) -> Message {
     Message(
         status: 0,
         length: None,
         kind: 0,
         server: 0,
         dates: 0,
+        kind_asked: kind_asked,
+        variants: 0,
         fine: true,
         body: list.with_capacity(32),
     )
 }
 
-/// Takes one field. `s` keeps the last Date, because servers send the same one for a second.
+/// Takes one field.
 pub fn field(mut s: Seen, mut m: Message, name: Bytes, value: Bytes, now_ms: u64) {
     if name == b":status" {
         let status: Result[u16, ParseError] = int.parse(string.lossy_utf8(value))
@@ -211,12 +291,15 @@ pub fn field(mut s: Seen, mut m: Message, name: Bytes, value: Bytes, now_ms: u64
         m.fine = m.fine && list.len(value) > 0
     } else if name == b"date" {
         m.dates += 1
-        if value != s.sample {
+        if value != s.date {
             m.fine = m.fine && list.len(value) == std.http_date.DATE_BYTES
             s.date_ms = option.unwrap_or(date(value, now_ms), 0)
-            s.sample = clone(value)
+            s.date = clone(value)
         }
         m.fine = m.fine && fresh(s.date_ms, now_ms)
+    } else if name == b"x-variant" {
+        m.variants += 1
+        m.fine = m.fine && is_variant(wanted(s.test, m.kind_asked), value)
     }
 }
 
@@ -234,6 +317,7 @@ pub fn judged(test: Test, m: Message) -> Verdict {
         && m.kind == 1
         && m.server == 1
         && m.dates == 1
+        && m.variants == expected_variants(wanted(test, m.kind_asked))
         && answers(test, m.body) {
         Right
     } else {

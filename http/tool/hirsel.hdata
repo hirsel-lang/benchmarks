@@ -36,6 +36,21 @@ pkg_v1.Package(
             ),
         ),
         (
+            "h2_server",
+            Published(
+                package: "hirsel.ai/h2_server",
+                major: 1,
+                root: "sha256:b214d66565b0aed5b7055f80b26b59476fa735c649e10322363de0844f805aa9",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/h2",
+                    rev: "1f36c397983ac0a6c4107fce6e16e651cbdafe85",
+                    reference: Some("refs/heads/main"),
+                    dir: Some("server"),
+                ),
+                authority: [Net, Clock, Stderr, Tasks, Secret, Cores],
+            ),
+        ),
+        (
             "h3",
             Published(
                 package: "hirsel.ai/h3",
@@ -67,6 +82,7 @@ pkg_v1.Package(
     program: Some(Program(
         grants: Some([
             Clock,
+            Cores(0),
             Dir("."),
             HostExec,
             Net(Connect(cidr: "127.0.0.1/32", first_port: 1, last_port: 65535)),

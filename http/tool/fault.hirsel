@@ -9,6 +9,11 @@ pub type Fault: key + cross =
     | StaleDate
     | Dropped
     | Refusing
+    | Stale
+    | Swapped
+    | OtherEnd
+    | TwoVariants
+    | Reordered
 
 /// Each fault under the name its control reports.
 pub fn every_fault() -> List[(String, Fault)] {
@@ -23,7 +28,57 @@ pub fn every_fault() -> List[(String, Fault)] {
     ]
 }
 
-/// One reply in every `every` on a connection has the fault.
+/// The faults of one header, on `/vary/N`. Every reply is well formed and one of them would be right
+/// for another request. `Reordered` is none: streams may be answered in another order.
+pub fn vary_faults(p: Protocol) -> List[(String, Fault)] {
+    let mut found: List[
+        (String, Fault),
+    ] = [
+        ("none", Sound),
+        ("stale-variant", Stale),
+        ("same-prefix-variant", OtherEnd),
+        ("two-variants", TwoVariants),
+    ]
+    if p == Http2 {
+        list.push(mut found, ("none, answered out of order", Reordered))
+        list.push(mut found, ("swapped-streams", Swapped))
+    }
+    take found
+}
+
+/// The values of `X-Variant` in the reply to `/vary/N`.
+fn variants(f: Fault, n: u64) -> List[String] {
+    match f {
+        Stale if n == 3 => [variant(2)],
+        Swapped if n < 2 => [variant(1 - n)],
+        OtherEnd if n == 3 => ["\(string.slice(variant(3), 0, string.byte_len(variant(3)) - 1))x"],
+        TwoVariants if n == 3 => [variant(3), variant(3)],
+        _ => [variant(n)],
+    }
+}
+
+/// How many of the eight variants a fault concerns.
+pub fn faulty_variants(f: Fault) -> u64 {
+    match f {
+        Swapped => 2,
+        Stale | OtherEnd | TwoVariants => 1,
+        _ => 0,
+    }
+}
+
+/// N, when the path begins with `/vary/N`.
+fn asked_variant(path: Bytes) -> Option[u64] {
+    if std.list.starts_with(path, b"/vary/")
+        && list.len(path) > 6
+        && path[6] >= b'0'
+        && path[6] <= b'7' {
+        let digit: u64 = int.widen(path[6] - b'0')
+        return Some(digit)
+    }
+    None
+}
+
+/// One reply in every `every` on a connection has the fault, or some of the eight variants have it.
 pub type Faults: send {
     net: Net,
     clock: Clock,
@@ -40,7 +95,7 @@ type Served: send {
     every: u64
 }
 
-fn reply(test: Test, f: Fault, wall_ms: u64) -> Bytes {
+fn reply(test: Test, f: Fault, extra: String, wall_ms: u64) -> Bytes {
     let status = if f == Refusing {
         "503 Service Unavailable"
     } else {
@@ -52,8 +107,8 @@ fn reply(test: Test, f: Fault, wall_ms: u64) -> Bytes {
         "HTTP/1.1"
     }
     let (kind, body) = match test {
-        Plaintext => ("text/plain", "Hello, World!"),
         Json => ("application/json", "{\"message\":\"Hello, World!\"}"),
+        _ => ("text/plain", "Hello, World!"),
     }
     let kind = if f == WrongHeader {
         "text/html"
@@ -61,7 +116,7 @@ fn reply(test: Test, f: Fault, wall_ms: u64) -> Bytes {
         kind
     }
     let mut out = string.into_bytes(
-        "\(version) \(status)\r\nServer: fault\r\nContent-Type: \(kind)\r\nContent-Length: \(string.byte_len(body))\r\nDate: ",
+        "\(version) \(status)\r\nServer: fault\r\nContent-Type: \(kind)\r\nContent-Length: \(string.byte_len(body))\r\n\(extra)Date: ",
     )
     let day = if f == StaleDate {
         order.min(wall_ms, 86400000)
@@ -105,6 +160,12 @@ fn serve_faults(take s: Served) waits {
             } else {
                 Plaintext
             }
+            let mut extra = string.new()
+            if let Some(n) = asked_variant(list.slice(buf, order.min(at + 4, end), end)) {
+                for value in variants(fault, n) {
+                    string.push(mut extra, "X-Variant: \(value)\r\n")
+                }
+            }
             at = end + 4
             count += 1
             let now: Fault = if count % every == 0 {
@@ -113,7 +174,7 @@ fn serve_faults(take s: Served) waits {
                 Sound
             }
             if now != Dropped {
-                list.extend(mut out, reply(test, now, wall))
+                list.extend(mut out, reply(test, now, extra, wall))
             }
         }
         buf = clone(list.slice(buf, at, list.len(buf)))
@@ -138,5 +199,104 @@ pub fn run_faults(take f: Faults) -> Result[(), String] waits {
         }
         let served = Served(socket: take socket, clock: f.clock, fault: f.fault, every: f.every)
         list.push(mut open, task.spawn(f.tasks, bytes 1048576, take served, serve_faults))
+    }
+}
+
+// HTTP/2
+
+type FaultSite: shareable + send {
+    clock: Clock,
+    fault: Fault
+}
+
+fn answer_h2(s: FaultSite, take stream: h2.conn.Stream) waits {
+    let mut asked: Option[u64] = None
+    loop {
+        match h2.conn.next(stream) {
+            Ok(Head(fields, end)) => {
+                if let Some(i) = h2.hpack.find(fields, b":path") {
+                    asked = asked_variant(h2.hpack.value(fields, i))
+                }
+                if end {
+                    break
+                }
+            },
+            Ok(Body(_, true)) | Ok(Tail(_)) => break,
+            Ok(Body(_, false)) => {},
+            Error(_) => return,
+        }
+    }
+    let Some(n) = asked else {
+        return
+    }
+    if s.fault == Reordered && n % 2 == 0 {
+        host.sleep_until(s.clock, host.mono_ns(s.clock) + 2000000)
+    }
+    let Ok(take f) = h2.hpack.fields(512, 8) else {
+        return
+    }
+    let mut head = take f
+    let mut date: Bytes = list.new()
+    if let Some(now) = std.time.from_unix_ms(int.narrow(host.wall_ms(s.clock))) {
+        std.http_date.push(mut date, now)
+    }
+    h2.hpack.push(mut head, b":status", b"200", false)
+    h2.hpack.push(mut head, b"server", b"fault", false)
+    h2.hpack.push(mut head, b"date", date, false)
+    h2.hpack.push(mut head, b"content-type", b"text/plain", false)
+    h2.hpack.push(mut head, b"content-length", b"13", false)
+    for value in variants(s.fault, n) {
+        h2.hpack.push(mut head, b"x-variant", string.as_bytes(value), false)
+    }
+    if let Ok(()) = h2.conn.respond(stream, head, false) {
+        let _ = h2.conn.write(stream, b"Hello, World!", true)
+    }
+}
+
+fn make_fault_site(
+    take seed: (Clock, Fault),
+    _index: u64,
+) -> Option[(h2.conn.Options, FaultSite)] waits {
+    let (clock, fault) = take seed
+    let mut options = h2.conn.options()
+    options.task_bytes = 8388608
+    Some((take options, FaultSite(clock: clock, fault: fault)))
+}
+
+/// Serves `/vary/N` over HTTP/2 with the servers' own certificate, until it is cancelled.
+pub fn run_h2_faults(take f: Faults, root: Dir, err: Stderr) -> Result[(), String] waits {
+    let mut leaf: Bytes = list.new()
+    let mut key: Bytes = list.new()
+    std.file.read(root, mut leaf, "target/tls/leaf.der") ?=> |_| "cannot read the certificate"
+    std.file.read(root, mut key, "target/tls/leaf.key.der") ?=> |_| "cannot read the key"
+    let sealed = secret.seal(take key, "tls_serve") ?=> |_| "the key is not usable"
+    let Ok((take bound, _)) = host.listen(f.net, std.net.localhost(f.port), 1024) else {
+        return Error("cannot listen on port \(f.port)")
+    }
+    let (take ready, take _started): (Sender[()], Receiver[()]) = channel.new(1)
+    let (take _stop, take stopped): (Sender[Until], Receiver[Until]) = channel.new(1)
+    let limits = h2_server.ServerLimits(
+        units: 1,
+        unit_bytes: 268435456,
+        connections_per_unit: 32,
+        queue_per_unit: 32,
+        startup_ns: 10000000000,
+        drain_ns: 1000000000,
+    )
+    let served = h2_server.serve(
+        [take bound],
+        f.clock,
+        f.tasks,
+        err,
+        [std.https.Identity(names: ["localhost"], chain: [take leaf], key: take sealed)],
+        limits,
+        h2_server.Control(cores: None, ready: take ready, stop: take stopped),
+        [(f.clock, f.fault)],
+        make_fault_site,
+        answer_h2,
+    )
+    match served {
+        Ok(_) => Ok(()),
+        Error(_) => Error("the HTTP/2 server with a fault did not run"),
     }
 }

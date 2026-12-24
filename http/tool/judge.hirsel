@@ -58,6 +58,13 @@ pub fn faulty(r: Report) -> Option[String] {
 
 /// Why the server missed the objective.
 pub fn missed(r: Report) -> Option[String] {
+    if r.rate == 0 {
+        // A closed loop has no objective for its latency, but every reply has to be right.
+        return match faulty(r) {
+            None if r.measured.correct == 0 => Some("no correct reply"),
+            why => why,
+        }
+    }
     if r.measured.wrong > 0 || r.warm.wrong > 0 || r.unasked > 0 {
         return faulty(r)
     }

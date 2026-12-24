@@ -2,14 +2,27 @@
 
 pub type Server: key + cross = Hirsel | Go | H2o | Axum
 
-/// The servers that speak a protocol. Go's standard library has no HTTP/3, and TechEmpower's Axum
-/// program has no TLS. Axum takes part only where it was built.
-pub fn servers(p: Protocol, axum: bool) -> List[Server] {
+/// The servers that take part. Axum does so only where it was built.
+pub fn servers(suite: Suite, p: Protocol, axum: bool) -> List[Server] {
     match p {
-        Plain if axum => [Hirsel, Go, H2o, Axum],
+        Plain if axum && suite == Tests => [Hirsel, Go, H2o, Axum],
         Http3 => [Hirsel, H2o],
         _ => [Hirsel, Go, H2o],
     }
+}
+
+/// The servers that do not take part, and why.
+pub fn absent(suite: Suite, p: Protocol) -> List[(Server, String)] {
+    let mut found: List[(Server, String)] = list.new()
+    if p != Plain {
+        list.push(mut found, (Axum, "TechEmpower's program has no TLS"))
+    } else if suite == Vary {
+        list.push(mut found, (Axum, "TechEmpower's program has no such route"))
+    }
+    if p == Http3 {
+        list.push(mut found, (Go, "Go's standard library has no HTTP/3"))
+    }
+    take found
 }
 
 pub fn server_name(s: Server) -> String {
@@ -60,6 +73,7 @@ fn container(s: Server, p: Protocol) -> String {
 
 fn arguments(
     p: Pins,
+    suite: Suite,
     s: Server,
     protocol: Protocol,
     here: String,
@@ -68,10 +82,24 @@ fn arguments(
 ) -> Result[List[String], String] {
     let word = protocol_word(protocol)
     let mut args: List[String] = list.new()
-    if protocol != Plain {
+    if protocol != Plain || suite == Vary {
         args = ["--volume", "\(here)/target/tls:/tls:ro"]
     }
     let more: List[String] = match (s, protocol) {
+        // H2O's own server listens for all protocols, and only one port is used.
+        (
+            H2o,
+            _,
+        ) if suite
+            == Vary => [
+            "--volume", "\(here)/h2o-http3:/conf:ro",
+            "--env", "H2O_PORT=\(port_if(protocol != Plain, port))",
+            "--env", "H2O_PLAIN_PORT=\(port_if(protocol == Plain, port))",
+            "http-bench-h2o-http3",
+            "h2o",
+            "-c",
+            "/conf/vary.conf",
+        ],
         (
             Hirsel,
             Plain,
@@ -93,7 +121,7 @@ fn arguments(
             "100",
         ],
         (Axum, _) => ["http-bench-axum"],
-        (Go, Plain) => ["http-bench-go", "./app", "-bind", "127.0.0.1:\(port)"],
+        (Go, Plain) if suite == Tests => ["http-bench-go", "./app", "-bind", "127.0.0.1:\(port)"],
         (
             Go,
             _
@@ -154,6 +182,15 @@ fn arguments(
     Ok(take args)
 }
 
+/// The port that is used, or one that nobody asks.
+fn port_if(used: bool, port: u16) -> u16 {
+    if used {
+        port
+    } else {
+        port + 1000
+    }
+}
+
 /// Waits until the server accepts a connection.
 fn accepts(h: Host, net: Net, protocol: Protocol, port: u16) -> bool waits {
     let until = host.mono_ns(h.clock) + 10000000000
@@ -183,6 +220,7 @@ pub fn start_server(
     h: Host,
     net: Net,
     p: Pins,
+    suite: Suite,
     s: Server,
     protocol: Protocol,
     port: u16,
@@ -209,7 +247,8 @@ pub fn start_server(
         "2g",
         "--cpuset-cpus", "\(cpu)",
     ]
-    for a in arguments(p, s, protocol, string.from(std.string.trim_ascii(here)), port, limits)? {
+    let trimmed = string.from(std.string.trim_ascii(here))
+    for a in arguments(p, suite, s, protocol, trimmed, port, limits)? {
         list.push(mut args, clone(a))
     }
     step(h, "docker", args, "", 60)?
@@ -238,7 +277,7 @@ pub fn stop_server(h: Host, s: Server, protocol: Protocol) -> Result[(), String]
 
 pub fn stop_all(h: Host) -> Result[(), String] waits {
     for protocol in [Plain, Http1, Http2, Http3] {
-        for s in servers(protocol, true) {
+        for s in servers(Tests, protocol, true) {
             stop_server(h, s, protocol)?
         }
     }

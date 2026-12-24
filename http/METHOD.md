@@ -112,6 +112,48 @@ then resumed HTTP/3 connections are checked but not measured.
 repeats the loads at the common rate, except the resumed ones. It has to report the same protocol, TLS
 version, cipher and key exchange.
 
+## One changing header
+
+`--suite vary` asks for eight routes, `/vary/0` to `/vary/7`. Each answers `Hello, World!` with one more
+header, `X-Variant`, whose value has 4, 11, 19, 26, 34, 41, 52 or 60 bytes. The routes and values are
+those of [cleverNet's comparison](https://github.com/cleverlang/clevernet/tree/bda8c2930b57f1a42e8fdaf62607e6efc0c6f977/bench/rivals)
+(Apache-2.0 WITH LLVM-exception). A server that keeps the last encoded head, or a compressed one, gains
+less when every reply on a connection differs from the one before.
+
+| Workload | Connections | Streams per connection |
+|---|---:|---:|
+| `vary` and `h1 vary` | 32 | one request at a time |
+| `h2 vary` and `h3 vary` | 16 | 1 |
+| `h2 vary streams` and `h3 vary streams` | 16 | 32 |
+
+Each exists twice. `rotating` asks for the eight routes in turn on every connection, and the connections
+begin at different ones. `fixed` always asks for `/vary/4`, whose 34 bytes are the length nearest to the
+mean of the eight, 31.
+
+A reply has to have exactly one `X-Variant` with the whole value that belongs to its request: by the
+order of requests on HTTP/1.1, and by the stream on HTTP/2 and HTTP/3. A later reply is accepted by
+comparison only with an earlier right reply to the same route.
+
+There are two kinds of result, never mixed. The scheduled runs are the same as for the other workloads.
+In the `closed loop` runs every connection, or every stream, sends its next request as soon as the last
+one is answered, for 5 s after 1 s of warm-up. Such a run gives a throughput and has no latency
+objective, since a slow server also gets fewer requests. One wrong or missing reply fails it, and the
+limit on the generator's CPU time rejects it, because the generator would be what was measured.
+
+What is not the same for all servers here:
+
+| | Hirsel | Go | H2O |
+|---|---|---|---|
+| Program | the same as for the other workloads | [go-tls/main.go](go-tls/main.go), also without TLS | its own server, [h2o-http3/vary.conf](h2o-http3/vary.conf) |
+| The reply | made for each request | made for each request | a file and a header from its settings, through a redirect inside the server |
+| Connections | at most 512 | no limit | 1,024, its default |
+| Streams per connection | HTTP/2: what 8 MiB pays for, about 120; HTTP/3: 100 | HTTP/2: 250, its default | 100, its default |
+
+Axum is missing: TechEmpower's program has no such route, and it is used unchanged. The receipt lists
+every missing server with the reason. The certificate is the one of the other workloads, ECDSA with
+P-256, where cleverNet's own comparison uses Ed25519. That one also ran on another machine, so its
+numbers do not compare with these.
+
 ## The generator
 
 [tool/load.hirsel](tool/load.hirsel) is one program for all servers. Each batch is due at a fixed
@@ -208,6 +250,12 @@ reply, an old date, a dropped reply, a 503 and an overloaded generator. It has n
 With TLS it runs every workload, small, against every server, and h2load against each. It then shows
 that a run does not count when HTTP/2 is asked of a server with only HTTP/1.1, HTTP/3 of a server with
 only HTTP/2, a session of a server that gives none, or when the certificate is another one.
+
+With one changing header it runs every workload against every server too, and a closed loop. Servers with
+one fault each then answer an eighth of the requests with the variant of the request before, with a
+value that differs only in its last byte, or with the right header twice, over HTTP/1.1 and HTTP/2. Over
+HTTP/2 one also swaps the replies of two streams. Every one of these replies has to be noticed. Right
+replies that come in another order than the requests have to pass.
 
 At the common rate without TLS, [wrk2](https://github.com/giltene/wrk2) repeats each load as a second opinion on
 rate and latency. Its timers work in whole milliseconds, so its median is about 1 ms higher.

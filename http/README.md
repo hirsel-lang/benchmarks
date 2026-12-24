@@ -34,9 +34,11 @@ servers, and checks:
 - on every connection with TLS: protocol, TLS version, cipher, key exchange, certificate, and whether
   it resumed a session
 - with h2load, that another client gets the same from every server with TLS
+- the same for eight routes whose replies differ in [one header](METHOD.md#one-changing-header), over all
+  four kinds of connection
 - that the checks refuse a wrong byte, a short body, a wrong header, an HTTP/1.0 reply, an old date,
-  a dropped reply, a 503, an overloaded generator, another certificate, and a server that falls back
-  from HTTP/3 to HTTP/2 or from HTTP/2 to HTTP/1.1
+  a dropped reply, a 503, an overloaded generator, another certificate, a server that falls back
+  from HTTP/3 to HTTP/2 or from HTTP/2 to HTTP/1.1, and a reply that belongs to another request
 
 The first run takes 10 to 30 minutes, most of it building H2O twice, h2load and Axum. `check --no-axum`
 leaves Axum out.
@@ -70,6 +72,12 @@ With TLS:
 taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h1
 taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h2
 taskset -c 2-7 target/http-bench measure --server-cpu 0 --protocols h3
+```
+
+With [one changing header](METHOD.md#one-changing-header), not measured yet:
+
+```sh
+taskset -c 2-7 target/http-bench measure --server-cpu 0 --suite vary --protocols plain,h1,h2,h3
 ```
 
 Each of these takes an hour or more and overwrites `target/measurements.json`.

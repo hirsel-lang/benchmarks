@@ -19,7 +19,8 @@ pub type Two {
     c: h2.engine.Connection,
     pool: h2.engine.StreamPool,
     scratch: h2.engine.Scratch,
-    request: h2.hpack.Fields,
+    /// One request of each kind.
+    requests: List[h2.hpack.Fields],
     out: Bytes,
     plain: Bytes,
     open: List[Open],
@@ -31,7 +32,7 @@ pub type Three {
     socket: UdpSocket,
     c: Option[quic.ConnectionHandle],
     h: Option[h3.Connection],
-    request: List[h3.qpack.Field],
+    requests: List[List[h3.qpack.Field]],
     events: List[quic.Event],
     found: List[h3.Event],
     open: List[(quic.StreamId, Message)],
@@ -47,13 +48,14 @@ pub fn alpn(p: Protocol) -> String {
     }
 }
 
-/// The path and Accept value of TechEmpower's requests.
-pub fn target(t: Test) -> (String, String) {
+/// The path of a test's request of this kind, and TechEmpower's Accept value.
+pub fn target(t: Test, kind: u64) -> (String, String) {
+    let text =
+        "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7"
     match t {
-        Plaintext => (
-            "/plaintext",
-            "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
-        ),
+        Plaintext => ("/plaintext", text),
+        Still => ("/vary/\(STILL)", text),
+        Turning => ("/vary/\(kind)", text),
         Json => (
             "/json",
             "application/json,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7",
@@ -61,8 +63,8 @@ pub fn target(t: Test) -> (String, String) {
     }
 }
 
-fn asked(test: Test, port: u16) -> List[(String, String)] {
-    let (path, accept) = target(test)
+fn asked(test: Test, kind: u64, port: u16) -> List[(String, String)] {
+    let (path, accept) = target(test, kind)
     [
         (":method", "GET"),
         (":scheme", "https"),
@@ -78,9 +80,13 @@ pub fn two(take stream: Secure, test: Test, port: u16, now: u64) -> Result[Two, 
     let pool = h2.engine.connection_pool(limits) ?=> |_| Unlike("no room for HTTP/2")
     let scratch = h2.engine.scratch(clone(limits)) ?=> |_| Unlike("no room for HTTP/2")
     let mut c = h2.engine.new(Client, clone(limits), pool) ?=> |_| Unlike("no room for HTTP/2")
-    let mut request = h2.hpack.fields(1024, 8) ?=> |_| Unlike("no room for HTTP/2")
-    for (name, value) in asked(test, port) {
-        h2.hpack.push(mut request, string.as_bytes(name), string.as_bytes(value), false)
+    let mut requests: List[h2.hpack.Fields] = list.new()
+    for kind in 0 .. kinds(test) {
+        let mut request = h2.hpack.fields(1024, 8) ?=> |_| Unlike("no room for HTTP/2")
+        for (name, value) in asked(test, kind, port) {
+            h2.hpack.push(mut request, string.as_bytes(name), string.as_bytes(value), false)
+        }
+        list.push(mut requests, take request)
     }
     let mut out: Bytes = list.with_capacity(4096)
     h2.engine.start(mut c, mut out)
@@ -89,7 +95,7 @@ pub fn two(take stream: Secure, test: Test, port: u16, now: u64) -> Result[Two, 
         c: take c,
         pool: take pool,
         scratch: take scratch,
-        request: take request,
+        requests: take requests,
         out: take out,
         plain: list.with_capacity(RECORD),
         open: list.new(),
@@ -97,11 +103,11 @@ pub fn two(take stream: Secure, test: Test, port: u16, now: u64) -> Result[Two, 
     ))
 }
 
-/// Puts one request on a stream. None when the server allows no other stream now.
-pub fn ask_two(mut k: Two) -> Result[Option[u64], Trouble] {
-    match h2.engine.open(mut k.c, mut k.pool, k.request, true, mut k.scratch, mut k.out) {
+/// Puts one request of this kind on a stream. None when the server allows no other stream now.
+pub fn ask_two(mut k: Two, kind: u64) -> Result[Option[u64], Trouble] {
+    match h2.engine.open(mut k.c, mut k.pool, k.requests[kind], true, mut k.scratch, mut k.out) {
         Ok(id) => {
-            list.push(mut k.open, Open(id: int.widen(id), message: message()))
+            list.push(mut k.open, Open(id: int.widen(id), message: message(kind)))
             Ok(Some(int.widen(id)))
         },
         Error(StreamLimit) => Ok(None),
@@ -244,22 +250,26 @@ pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, T
         stamps: None,
     )
     let socket = host.udp_open(net, false, options) ?=> |_| Unlike("no UDP socket")
-    let mut request: List[h3.qpack.Field] = list.new()
-    for (name, value) in asked(test, port) {
-        list.push(
-            mut request,
-            h3.qpack.Field(
-                name: clone(string.as_bytes(name)),
-                value: clone(string.as_bytes(value)),
-            ),
-        )
+    let mut requests: List[List[h3.qpack.Field]] = list.new()
+    for kind in 0 .. kinds(test) {
+        let mut request: List[h3.qpack.Field] = list.new()
+        for (name, value) in asked(test, kind, port) {
+            list.push(
+                mut request,
+                h3.qpack.Field(
+                    name: clone(string.as_bytes(name)),
+                    value: clone(string.as_bytes(value)),
+                ),
+            )
+        }
+        list.push(mut requests, take request)
     }
     Ok(Three(
         q: take q,
         socket: take socket,
         c: None,
         h: None,
-        request: take request,
+        requests: take requests,
         events: list.new(),
         found: list.new(),
         open: list.new(),
@@ -382,11 +392,11 @@ pub fn dial_three(
     ))
 }
 
-pub fn ask_three(mut k: Three) -> Result[Option[u64], Trouble] {
+pub fn ask_three(mut k: Three, kind: u64) -> Result[Option[u64], Trouble] {
     if let Some(mut h) = k.h {
-        return match h3.request(mut h, mut k.q, k.request, true) {
+        return match h3.request(mut h, mut k.q, k.requests[kind], true) {
             Ok(id) => {
-                list.push(mut k.open, (id, message()))
+                list.push(mut k.open, (id, message(kind)))
                 Ok(Some(number(id)))
             },
             Error(Transport(_) | Capacity) => Ok(None),

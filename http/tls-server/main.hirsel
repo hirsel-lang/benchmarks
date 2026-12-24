@@ -1,5 +1,6 @@
-/// TechEmpower's plaintext and JSON replies over TLS 1.3, on HTTP/1.1 with std.http, on HTTP/2 with
-/// h2_server or on HTTP/3 with h3_server. One process serves one protocol.
+/// TechEmpower's plaintext and JSON replies, and `/vary/0` to `/vary/7`, over TLS 1.3: on HTTP/1.1
+/// with std.http, on HTTP/2 with h2_server or on HTTP/3 with h3_server. One process serves one
+/// protocol.
 
 const USAGE: String = "usage: tls-server h1|h2|h3 PORT CONNECTIONS STREAMS\n"
 
@@ -43,18 +44,56 @@ fn date(clock: Clock) -> Bytes {
     take text
 }
 
-/// The status, media type and body for a path.
-fn answer(s: Site, path: Bytes) -> (u16, Bytes, Bytes) {
+/// The value of `X-Variant` on `/vary/0` to `/vary/7`.
+fn variant(number: View[String]) -> Option[Bytes] {
+    let n: u64 = result.ok(int.parse(number))?
+    match n {
+        0 => Some(b"aaaa"),
+        1 => Some(b"bbbbbbbbbbb"),
+        2 => Some(b"ccccccccccccccccccc"),
+        3 => Some(b"dddddddddddddddddddddddddd"),
+        4 => Some(b"eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"),
+        5 => Some(b"fffffffffffffffffffffffffffffffffffffffff"),
+        6 => Some(b"gggggggggggggggggggggggggggggggggggggggggggggggggggg"),
+        7 => Some(b"hhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhhh"),
+        _ => None,
+    }
+}
+
+/// `variant` is the value of `X-Variant`, where the reply has one.
+type Answer {
+    status: u16,
+    kind: Bytes,
+    variant: Option[Bytes],
+    body: Bytes
+}
+
+/// The reply for a path.
+fn answer(s: Site, path: Bytes) -> Answer {
+    let mut a = Answer(status: 200, kind: b"text/plain", variant: None, body: b"Hello, World!")
     if path == b"/plaintext" {
-        return (200, b"text/plain", b"Hello, World!")
+        return take a
     }
     if path == b"/json" {
         if let Some(take body) = hello(s) {
-            return (200, b"application/json", take body)
+            a.kind = b"application/json"
+            a.body = take body
+            return take a
         }
-        return (500, b"text/plain", list.new())
+        a.status = 500
+    } else {
+        if std.list.starts_with(path, b"/vary/") {
+            if let Some(number) = string.view_utf8(list.slice(path, 6, list.len(path))) {
+                a.variant = variant(number)
+                if option.is_some(a.variant) {
+                    return take a
+                }
+            }
+        }
+        a.status = 404
     }
-    (404, b"text/plain", list.new())
+    list.clear(mut a.body)
+    take a
 }
 
 // HTTP/1.1
@@ -84,10 +123,26 @@ fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Site)
     Ok(Reply(take r))
 }
 
+/// The same reply as `/plaintext`, with a header whose value depends on the path.
+fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Site) -> Reply waits {
+    let Some(number) = std.http.capture(req, "n") else {
+        return std.http.empty_reply(404, true)
+    }
+    let Some(take value) = variant(number) else {
+        return std.http.empty_reply(404, true)
+    }
+    let mut r = std.http.response(200, b"Hello, World!", false)?
+    std.http.header(mut r, b"server", b"Hirsel")?
+    std.http.header(mut r, b"content-type", b"text/plain")?
+    std.http.header(mut r, b"x-variant", take value)?
+    Ok(Reply(take r))
+}
+
 fn routes() -> std.router.Router[Site] {
     let mut b: std.router.Builder[Site] = std.router.builder()
     let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
     let _ = std.router.add(mut b, "GET", "/json", std.router.raw(json))
+    let _ = std.router.add(mut b, "GET", "/vary/{n}", std.router.raw(vary))
     result.unwrap(std.router.build(take b))
 }
 
@@ -141,8 +196,8 @@ fn respond(s: Site, take stream: h2.conn.Stream) waits {
             Error(_) => return,
         }
     }
-    let (status, take kind, take body) = answer(s, path)
-    let Ok(take f) = h2.hpack.fields(256, 5) else {
+    let Answer(status, kind: take kind, variant: take variant, body: take body) = answer(s, path)
+    let Ok(take f) = h2.hpack.fields(256, 6) else {
         return
     }
     let mut head = take f
@@ -151,6 +206,9 @@ fn respond(s: Site, take stream: h2.conn.Stream) waits {
     h2.hpack.push(mut head, b"date", date(s.clock), false)
     h2.hpack.push(mut head, b"content-type", kind, false)
     h2.hpack.push(mut head, b"content-length", string.as_bytes("\(list.len(body))"), false)
+    if let Some(value) = variant {
+        h2.hpack.push(mut head, b"x-variant", value, false)
+    }
     if let Ok(()) = h2.conn.respond(stream, head, false) {
         let _ = h2.conn.write(stream, body, true)
     }
@@ -267,8 +325,13 @@ fn handle(
                     break
                 }
             }
-            let (status, take kind, take body) = answer(s.site, path)
-            let fields: List[
+            let Answer(
+                status,
+                kind: take kind,
+                variant: take variant,
+                body: take body,
+            ) = answer(s.site, path)
+            let mut fields: List[
                 h3.qpack.Field,
             ] = [
                 field(b"server", b"Hirsel"),
@@ -276,6 +339,9 @@ fn handle(
                 field(b"content-type", kind),
                 field(b"content-length", string.as_bytes("\(list.len(body))")),
             ]
+            if let Some(value) = variant {
+                list.push(mut fields, field(b"x-variant", value))
+            }
             h3.respond(mut h, mut q, id, status, fields, false)?
             h3.send_data(mut h, mut q, id, quic.payload_whole(shared.new(take body)), true)?
             h3.release(mut h, mut q, id)?
