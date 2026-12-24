@@ -3,7 +3,7 @@ pkg_v1.Package(
     version: "1.0.0",
     min_hirsel: "0.6.0",
     charge: ChargeV1,
-    sources: [("main.hirsel", "main"), ("database.hirsel", "database"), ("token.hirsel", "token")],
+    sources: [("main.hirsel", "main"), ("database.hirsel", "database"), ("token.hirsel", "token"), ("limits.hirsel", "limits")],
     dependencies: [
         (
             "sqlite",
@@ -21,7 +21,7 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
     tests: Some(Tests(
-        sources: [("database_test.hirsel", "database"), ("health_test.hirsel", "main")],
+        sources: [("database_test.hirsel", "database"), ("health_test.hirsel", "main"), ("limits_test.hirsel", "limits")],
         root_limit: Some(1610612736),
         grants: [
             Clock,
@@ -38,7 +38,7 @@ pkg_v1.Package(
         grants: Some([
             Clock,
             Dir("."),
-            Env(["SQLITE_PATH", "HOST", "PORT", "JWT_SECRET"]),
+            Env(["SQLITE_PATH", "HOST", "PORT", "JWT_SECRET", "MAX_CONNECTIONS", "MAX_CONNECTIONS_PER_ADDRESS", "IDLE_TIMEOUT_MS", "LISTEN_BACKLOG", "DATABASE_QUEUE", "DATABASE_BATCH"]),
             Foreign("hirsel.ai/sqlite@1/sqlite/Sqlite"),
             Net(Listen(cidr: "0.0.0.0/0", first_port: 1, last_port: 65535)),
             Stderr,

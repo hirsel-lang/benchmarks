@@ -41,7 +41,7 @@ These use the versions in [pins.json](pins.json) and write only to `target/`.
 | Command | What it does | Also needs |
 |---|---|---|
 | `make check` | Runs the challenge's unmodified `test/run.sh`, 42 checks, on a fresh database | Node.js 18 or later, `sqlite3`, `openssl` |
-| `make test` | Makes SQLite's ping fail and checks that `/health` answers 503 with the error, which the challenge's suite doesn't cover | nothing |
+| `make test` | Checks what the challenge's suite doesn't: the 503 from `/health` when SQLite's ping fails, 4,200 connections open at once with one more refused, and settings out of range | nothing |
 | `make sqlite` | Compiles SQLite from source and compares it with the archive the server links | `openssl`, `unzip` |
 | `make routes` | Measures each route's CPU time and latency | the needs of `make check`, systemd |
 | `make bench` | Runs the challenge's load test and writes a receipt | the needs of `make sqlite` and `make routes` |
@@ -64,6 +64,28 @@ The server ran out of CPU in two shorter runs with 20,000 users on this machine,
 of requests failed. These figures can't be compared with the challenge's scores:
 [METHOD.md](METHOD.md#differences-from-the-challenges-machine) lists the differences.
 
+## Settings
+
+The environment sets every limit. A value outside its range stops the server at startup with a
+message that names the setting.
+
+| Variable | Default | Largest | What it limits |
+|---|---|---|---|
+| `MAX_CONNECTIONS` | 4,000 | 1,000,000 | Open connections. The next one gets a 503 |
+| `MAX_CONNECTIONS_PER_ADDRESS` | `MAX_CONNECTIONS` | 1,000,000 | Open connections from one address |
+| `IDLE_TIMEOUT_MS` | 250 | 86,400,000 | Time a connection may stay open without a request |
+| `LISTEN_BACKLOG` | 4,096 | 65,535 | Connections waiting to be accepted. Linux lowers it to `net.core.somaxconn` |
+| `DATABASE_QUEUE` | 16,384 | 1,000,000 | Requests waiting for the database. When it is full, more requests wait for room |
+| `DATABASE_BATCH` | 256 | 1,000,000 | Requests taken from the queue before the waiting writes commit |
+
+An open connection takes about 65 KB, so 20,000 of them take 1.3 GB. A process also needs a file
+descriptor for each one (`ulimit -n`), and by default Linux gives it enough memory mappings for
+about 32,000 (`vm.max_map_count`).
+
+The challenge's users pause for at least three seconds between requests, so with the default
+idle time most requests open a new connection. [METHOD.md](METHOD.md#what-the-pinned-hirsel-release-adds)
+explains why the defaults don't keep connections open.
+
 ## How it works
 
 - [app/main.hirsel](app/main.hirsel) serves HTTP/1.1 with `std.http` and has the five routes.
@@ -78,11 +100,6 @@ The server caches no responses, rows or token checks. SQLite is unpatched 3.54.1
 [hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite) at the commit in
 [app/hirsel.lock](app/hirsel.lock). That package includes a compiled archive. `make sqlite`
 compiles the same archive from SQLite's published source and fails if one byte differs.
-
-The server closes a connection after 250 ms without a request. The challenge's users pause for at
-least three seconds between requests, so a longer limit only keeps idle connections open. It
-accepts 4,000 connections at a time and answers more with 503, because the pinned Hirsel release
-can wait on at most 4,096 sockets.
 
 The challenge's signing key is 23 bytes, shorter than `std.jwt` accepts for HS256, so this
 server checks tokens itself with the standard library's HMAC.

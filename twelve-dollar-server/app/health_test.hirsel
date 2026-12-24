@@ -60,6 +60,7 @@ fn a_failed_ping_answers_degraded(
         name: string.from("feed.db"),
         clock: clock,
         jobs: take jobs,
+        batch: 4,
         opened: take opened,
     )
     let _database = task.spawn(tasks, bytes 16777216, take owner, database.run_with_failing_ping)
@@ -89,7 +90,7 @@ fn a_failed_ping_answers_degraded(
         clock,
         tasks,
         err,
-        config(),
+        config(roomy(16)),
         routes(),
         bytes[Client] + 256,
         make,
@@ -103,4 +104,118 @@ fn a_failed_ping_answers_degraded(
         got,
         "\r\n\r\n{\"status\":\"degraded\",\"db\":\"unreachable\",\"error\":\"integer overflow\"}",
     )
+}
+
+fn roomy(connections: u64) -> limits.Limits noalloc {
+    limits.Limits(
+        connections,
+        address_connections: connections,
+        idle_ms: 60000,
+        backlog: 4096,
+        queue: 1,
+        batch: 4,
+    )
+}
+
+type Crowd: send {
+    net: Net,
+    clock: Clock,
+    addr: Addr,
+    limit: u64,
+    report: Sender[Result[(), String]],
+    stop: Sender[u64]
+}
+
+type Guest: send {
+    input: ReadHalf,
+    output: WriteHalf
+}
+
+fn join(c: Crowd, until: Until) -> Result[Guest, String] waits {
+    let socket = std.test.expect_ok(host.connect(c.net, c.addr, until))?
+    let (take input, take output) = net.split(take socket)
+    Ok(Guest(input: take input, output: take output))
+}
+
+/// The start of the response to one request on a connection that stays open.
+fn answer(mut g: Guest, until: Until) -> String waits {
+    let request = b"GET /missing HTTP/1.1\r\nHost: a\r\n\r\n"
+    let mut got: Bytes = list.with_capacity(1024)
+    let _ = host.send_pair(mut g.output, request, b"", until)
+    let _ = host.recv_bounded(mut g.input, mut got, 1024, until)
+    result.unwrap_or(string.from_utf8(take got), string.new())
+}
+
+/// Opens every allowed connection, asks each again while all are open, and checks that one more
+/// is refused until one of them ends.
+fn fill(c: Crowd) -> Result[(), String] waits {
+    let until = At(c.clock, std.clock.deadline_after_ms(host.mono_ns(c.clock), 60000))
+    let mut guests: List[Guest] = list.with_capacity(c.limit)
+    for _ in 0 .. c.limit {
+        list.push(mut guests, join(c, until)?)
+    }
+    for i in 0 .. c.limit {
+        std.test.str_starts_with(answer(mut guests[i], until), "HTTP/1.1 404")?
+    }
+    let mut extra = join(c, until)?
+    std.test.str_starts_with(answer(mut extra, until), "HTTP/1.1 503")?
+    for i in 0 .. c.limit {
+        std.test.str_starts_with(answer(mut guests[i], until), "HTTP/1.1 404")?
+    }
+    let _ = list.pop(mut guests)
+    let mut next = join(c, until)?
+    std.test.str_starts_with(answer(mut next, until), "HTTP/1.1 404")
+}
+
+fn crowd(take c: Crowd) waits {
+    let _ = channel.try_send(c.report, fill(c))
+    let _ = channel.try_send(c.stop, 0)
+}
+
+@test
+fn more_than_4096_connections_stay_open_and_one_too_many_is_refused(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+) -> Result[(), String] waits {
+    let limit: u64 = 4200
+    let (listener, addr) = result.unwrap(host.listen(net, std.net.localhost(0), 4096))
+    let mut listeners: List[Listener] = list.with_capacity(1)
+    list.push(mut listeners, take listener)
+    let (
+        report,
+        report_rx,
+    ): (Sender[Result[(), String]], Receiver[Result[(), String]]) = channel.new(1)
+    let (stop, stop_rx): (Sender[u64], Receiver[u64]) = channel.new(1)
+    let _crowd = task.spawn(
+        tasks,
+        bytes 16777216,
+        Crowd(net, clock, addr, limit, report: take report, stop: take stop),
+        crowd,
+    )
+    // No request in this test reaches the database.
+    let (jobs_tx, _jobs): (Sender[database.Job], Receiver[database.Job]) = channel.new(1)
+    let key = result.unwrap(secret.seal(string.into_bytes(string.from("unused")), "verify"))
+    let make: scoped[view] fn() -> Client = fn() -> Client {
+        Client(
+            jobs: channel.sender(jobs_tx),
+            key: secret.share(key),
+            clock: clock,
+            started_ns: host.mono_ns(clock),
+        )
+    }
+    let served = std.http.serve_with_factory(
+        take listeners,
+        clock,
+        tasks,
+        err,
+        config(roomy(limit)),
+        routes(),
+        bytes[Client] + 256,
+        make,
+        Some(take stop_rx),
+    )
+    std.test.require(std.test.expect_ok(take served))
+    std.test.require(std.test.expect_ok(channel.receive(report_rx)))
 }

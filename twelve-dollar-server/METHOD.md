@@ -63,9 +63,14 @@ Every figure includes these costs and limits of the release in [pins.json](pins.
 - A C call that may wait goes through a helper thread when the program has other tasks. Every
   SQLite call here is declared as one that may wait, because it can read the disk, so each one
   pays for two thread switches.
-- The program can wait on at most 4,096 sockets. The server refuses connections above 4,000.
 - The scheduler's work to queue a task grows with the number of open connections.
-- To accept a connection, `std.http` looks at every connection slot, and this server has 4,000.
+- To accept a connection, `std.http` looks at every slot, and there are `MAX_CONNECTIONS` of them.
+- The kernel's work to map memory grows with the number of open connections, because each one's
+  stack leaves a gap that Linux tries and refuses. With 10,000 idle connections the server spent
+  most of its CPU there and requests failed.
+
+The last three make idle connections expensive, so the defaults close them after 250 ms. Hirsel's
+main branch has fixed all three.
 
 ## Metrics
 

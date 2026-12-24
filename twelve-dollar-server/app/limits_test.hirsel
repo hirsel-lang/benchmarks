@@ -1,0 +1,14 @@
+@test
+fn a_setting_outside_its_range_is_refused() -> Result[(), String] {
+    let s = Setting(name: "N", fallback: 7, max: 100)
+    for (text, want) in [("1", 1u64), ("100", 100u64)] {
+        std.test.eq_u64(std.test.expect_ok(value(s, text))?, want)?
+    }
+    for text in ["", "0", "101", "-1", " 5", "5 ", "1e3", "0x10", "18446744073709551617"] {
+        match value(s, text) {
+            Ok(n) => return Error("\"\(text)\" was read as \(n)"),
+            Error(why) => std.test.eq_str(why, "N must be a whole number from 1 to 100")?,
+        }
+    }
+    Ok(())
+}

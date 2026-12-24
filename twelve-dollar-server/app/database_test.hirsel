@@ -2,7 +2,7 @@
 pub fn run_with_failing_ping(take owner: Owner) waits {
     let mut store = result.unwrap(open_with_failing_ping(owner.f, owner.dir, owner.name))
     let _ = channel.try_send(owner.opened, None)
-    serve(mut store, owner.jobs, owner.clock)
+    serve(mut store, owner.jobs, owner.batch, owner.clock)
 }
 
 fn open_with_failing_ping(

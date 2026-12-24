@@ -13,9 +13,6 @@ pub type Job: send {
     reply: Sender[Answer]
 }
 
-/// Jobs taken from the queue before the waiting writes commit.
-const BATCH: u64 = 256
-
 const POST: String =
     "json_object('id',p.id,'body',p.body,'created_at',p.created_at,'author',u.username,'like_count',(SELECT count(*) FROM likes l WHERE l.post_id=p.id))"
 
@@ -228,6 +225,7 @@ pub type Owner: send {
     name: String,
     clock: Clock,
     jobs: Receiver[Job],
+    batch: u64,
     opened: Sender[Option[String]]
 }
 
@@ -241,11 +239,11 @@ pub fn run(take owner: Owner) waits {
         },
     }
     let _ = channel.try_send(owner.opened, None)
-    serve(mut store, owner.jobs, owner.clock)
+    serve(mut store, owner.jobs, owner.batch, owner.clock)
 }
 
 /// Reads run in arrival order, each with its own query, and see committed rows only.
-fn serve(mut store: Store, jobs: Receiver[Job], clock: Clock) waits {
+fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits {
     while let Ok(take first) = channel.receive(jobs) {
         let mut writes: List[Job] = list.new()
         let mut next: Option[Job] = Some(take first)
@@ -258,7 +256,7 @@ fn serve(mut store: Store, jobs: Receiver[Job], clock: Clock) waits {
                 _ => list.push(mut writes, take job),
             }
             taken += 1
-            next = if taken < BATCH {
+            next = if taken < batch {
                 match channel.try_receive(jobs) {
                     Ok(take j) => Some(take j),
                     Error(_) => None,

@@ -1,11 +1,3 @@
-/// The pinned toolchain parks at most 4096 sockets, and a listener that cannot park ends the server.
-const CONNECTIONS: u64 = 4000
-
-/// People pause for seconds between requests, so idle connections close to make room for others.
-const IDLE_MS: u64 = 250
-
-const QUEUE: u64 = 16384
-
 const BODY_LIMIT: u64 = 500
 
 type Client: send {
@@ -230,13 +222,13 @@ fn routes() -> std.router.Router[Client] {
     result.unwrap(std.router.build(take b))
 }
 
-fn config() -> std.http.Config {
+fn config(l: limits.Limits) -> std.http.Config {
     let mut c = std.http.defaults()
-    c.sockets_max = CONNECTIONS
-    c.http_max = CONNECTIONS
-    c.conns_max = CONNECTIONS
-    c.ip_sockets_max = CONNECTIONS
-    c.idle_ms = IDLE_MS
+    c.sockets_max = l.connections
+    c.http_max = l.connections
+    c.conns_max = l.connections
+    c.ip_sockets_max = l.address_connections
+    c.idle_ms = l.idle_ms
     c.head_max = 4096
     c.pipeline_max = 4096
     c.body_inline = 4096
@@ -286,7 +278,17 @@ pub fn main(
         let _ = stderr.write(err, "PORT is not a port number\n")
         return Error(Exit(status: 2))
     }
-    let (jobs_tx, jobs_rx): (Sender[database.Job], Receiver[database.Job]) = channel.new(QUEUE)
+    let allowed = match limits.from_env(e) {
+        Ok(l) => l,
+        Error(message) => {
+            let _ = stderr.write(err, "\(message)\n")
+            return Error(Exit(status: 2))
+        },
+    }
+    let (
+        jobs_tx,
+        jobs_rx,
+    ): (Sender[database.Job], Receiver[database.Job]) = channel.new(allowed.queue)
     let (opened_tx, opened_rx): (Sender[Option[String]], Receiver[Option[String]]) = channel.new(1)
     let owner = database.Owner(
         f: f,
@@ -294,6 +296,7 @@ pub fn main(
         name: leaf(variable(e, "SQLITE_PATH", "feed.db")),
         clock: clock,
         jobs: take jobs_rx,
+        batch: allowed.batch,
         opened: take opened_tx,
     )
     let _database = task.spawn(tasks, bytes 16777216, take owner, database.run)
@@ -305,7 +308,7 @@ pub fn main(
         },
         Error(_) => return Error(Exit(status: 1)),
     }
-    let (listener, _) = match host.listen(net, Addr(ip: ip, port: port), 4096) {
+    let (listener, _) = match host.listen(net, Addr(ip: ip, port: port), allowed.backlog) {
         Ok(take l) => take l,
         Error(_) => {
             let _ = stderr.write(err, "cannot listen on HOST:PORT\n")
@@ -327,7 +330,7 @@ pub fn main(
         clock,
         tasks,
         err,
-        config(),
+        config(allowed),
         routes(),
         bytes[Client] + 256,
         make,

@@ -1,0 +1,71 @@
+/// What the server admits. Each value has a default and can be set by the environment.
+pub type Limits {
+    connections: u64,
+    address_connections: u64,
+    idle_ms: u64,
+    backlog: u16,
+    queue: u64,
+    batch: u64
+}
+
+type Setting {
+    name: String,
+    fallback: u64,
+    max: u64
+}
+
+/// A connection takes about 65 KB, and only while it is open.
+const CONNECTIONS: Setting = Setting(name: "MAX_CONNECTIONS", fallback: 4000, max: 1000000)
+
+const IDLE: Setting = Setting(name: "IDLE_TIMEOUT_MS", fallback: 250, max: 86400000)
+
+/// Linux lowers a larger backlog to net.core.somaxconn.
+const BACKLOG: Setting = Setting(name: "LISTEN_BACKLOG", fallback: 4096, max: 65535)
+
+/// Requests waiting for the database. A request that meets a full queue waits for room.
+const QUEUE: Setting = Setting(name: "DATABASE_QUEUE", fallback: 16384, max: 1000000)
+
+/// Requests taken from the queue before the waiting writes commit.
+const BATCH: Setting = Setting(name: "DATABASE_BATCH", fallback: 256, max: 1000000)
+
+fn read(e: Env, s: Setting) -> Result[u64, String] {
+    match env.get(e, s.name) {
+        Ok(None) => Ok(s.fallback),
+        Ok(Some(text)) => value(s, text),
+        Error(_) => Error(wanted(s)),
+    }
+}
+
+fn wanted(s: Setting) -> String {
+    "\(s.name) must be a whole number from 1 to \(s.max)"
+}
+
+fn value(s: Setting, text: String) -> Result[u64, String] {
+    let parsed: Result[u64, ParseError] = int.parse(text)
+    match parsed {
+        Ok(n) if n >= 1 && n <= s.max => Ok(n),
+        _ => Error(wanted(s)),
+    }
+}
+
+/// The first setting that is not usable stops the server instead of being adjusted.
+pub fn from_env(e: Env) -> Result[Limits, String] {
+    let connections = read(e, CONNECTIONS)?
+    // One address may use every connection unless the environment says otherwise.
+    let address = read(
+        e,
+        Setting(name: "MAX_CONNECTIONS_PER_ADDRESS", fallback: connections, max: CONNECTIONS.max),
+    )?
+    let idle_ms = read(e, IDLE)?
+    let backlog = read(e, BACKLOG)?
+    let queue = read(e, QUEUE)?
+    let batch = read(e, BATCH)?
+    Ok(Limits(
+        connections,
+        address_connections: address,
+        idle_ms,
+        backlog: int.truncate(backlog),
+        queue,
+        batch,
+    ))
+}
