@@ -169,14 +169,19 @@ fn one(
     let after = cpu_times(h, at)?
     let server_stolen = share_stolen(before.server, after.server)
     let generator_stolen = share_stolen(before.generator, after.generator)
+    let high_load = load1_exceeds_limit(machine_load)
     let disturbed = order.max(server_stolen, generator_stolen) > STOLEN_PER_MILLE
-    let verdict = if disturbed {
+    let verdict = if high_load {
+        "rejected: host load1 \(machine_load) >= 0.25"
+    } else if disturbed {
         "rejected: the hypervisor took more than \(STOLEN_PER_MILLE / 10)% of the server's or the generator's time"
     } else {
         verdict(report)
     }
     let outcome: Outcome = if disturbed {
         Disturbed
+    } else if high_load {
+        NotCounted
     } else if verdict == "pass" {
         Passed
     } else if std.string.starts_with(verdict, "fail") {
@@ -586,7 +591,7 @@ fn wrk2(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, Str
 
 /// h2load at the same rate, or with as many new connections per second.
 /// At rate 0 it sends as fast as the server answers.
-fn paced(h: Host, at: Placed, r: Row, rate: u64) -> Result[String, String] waits {
+fn paced(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] waits {
     let threads = "-t\(order.min(at.units, r.connections))"
     let args: List[String] = if rate == 0 {
         [take threads, "-c\(r.connections)", "-m\(r.streams)", "-D5", "--warm-up-time=1"]
@@ -603,7 +608,7 @@ fn paced(h: Host, at: Placed, r: Row, rate: u64) -> Result[String, String] waits
         let n = rate * 5
         [take threads, "-n\(n)", "-c\(n)", "-m1", "-r\(order.max(rate / at.units, 1) * at.units)"]
     }
-    let text = h2load(h, r.protocol, r.test, at.port, at.generator, args)?
+    let text = h2load(h, r.protocol, r.test, port_of(s, at.port), at.generator, args)?
     match h2load_differs(text, r.protocol) {
         Some(why) => Ok("\(why)\n\(text)"),
         None => Ok(take text),
@@ -852,7 +857,7 @@ fn cross_check(
                     let output = if with_wrk2 {
                         wrk2(h, at, s, r, pace)?
                     } else {
-                        paced(h, at, r, pace)?
+                        paced(h, at, s, r, pace)?
                     }
                     list.push(
                         mut checks,

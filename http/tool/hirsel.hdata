@@ -82,6 +82,12 @@ pkg_v1.Package(
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
+    tests: Some(Tests(
+        sources: [("judge_test.hirsel", "main")],
+        root_limit: Some(17179869184),
+        grants: [],
+        runs: [],
+    )),
     program: Some(Program(
         grants: Some([
             Clock,

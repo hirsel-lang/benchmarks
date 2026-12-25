@@ -1,0 +1,68 @@
+fn sample_report(rate: u64, gen_cpu_ms: u64, gen_wait_ms: u64) -> Report {
+    let ok = Classes(correct: 1000, late: 0, wrong: 0, refused: 0, closed: 0, gave_up: 0, unsent: 0)
+    Report(
+        protocol: protocol_name(Plain),
+        shape: "kept",
+        connections: 64,
+        pipeline: 1,
+        streams: 1,
+        opened: 64,
+        resumed: 0,
+        unlike: 0,
+        first_unlike: None,
+        rate: rate,
+        warm_ms: 500,
+        measure_ms: 1000,
+        on_time_ms: ON_TIME_MS,
+        scheduled: 1000,
+        measured: ok,
+        warm_scheduled: 1000,
+        warm: ok,
+        unasked: 0,
+        lost_connections: 0,
+        lagged: 0,
+        in_flight_milli: 1000,
+        p50_ns: Some(500000),
+        p95_ns: Some(2000000),
+        p99_ns: Some(4000000),
+        p999_ns: Some(8000000),
+        generator_cpus: 4,
+        generator_cpu_ms: gen_cpu_ms,
+        generator_wait_ms: gen_wait_ms,
+        server_cpu_ms: Some(500),
+    )
+}
+
+@test
+fn judge_rejects_closed_loop_rate_zero() {
+    let open = sample_report(10000, 1000, 0)
+    let closed = sample_report(0, 1000, 0)
+    assert(verdict(open) == "pass")
+    assert(std.string.starts_with(verdict(closed), "rejected:"))
+}
+
+@test
+fn judge_enforces_70_percent_generator_cpu_ceiling() {
+    // 4 CPUs * 1000 ms = 4000 ms budget; 70% is 2800 ms.
+    let under = sample_report(10000, 2799, 0)
+    let at_limit = sample_report(10000, 2800, 0)
+    let over = sample_report(10000, 2000, 900)
+    assert(verdict(under) == "pass")
+    assert(std.string.starts_with(verdict(at_limit), "rejected: the generator needed"))
+    assert(std.string.starts_with(verdict(over), "rejected: the generator needed"))
+}
+
+@test
+fn judge_enforces_load1_under_0_25() {
+    let ok = sample_report(10000, 1000, 0)
+    assert(!load1_exceeds_limit("0.00 0.00 0.00"))
+    assert(!load1_exceeds_limit("0.24 0.10 0.05"))
+    assert(!load1_exceeds_limit("0.249 0.10 0.05"))
+    assert(load1_exceeds_limit("0.25 0.10 0.05"))
+    assert(load1_exceeds_limit("11.67 8.00 4.00"))
+    assert(load1_exceeds_limit(""))
+    assert(load1_exceeds_limit("-0.10 0.00 0.00"))
+    assert(verdict_with_load(clone(ok), "0.24 0.10 0.05") == "pass")
+    assert(std.string.starts_with(verdict_with_load(clone(ok), "0.25 0.10 0.05"), "rejected:"))
+    assert(std.string.starts_with(verdict_with_load(ok, "11.67 8.00 4.00"), "rejected:"))
+}

@@ -10,6 +10,8 @@ const WARMUP_COUNT: u64 = 1
 
 const MEASURED_COUNT: u64 = 108
 
+const LOAD1_LIMIT_CENTI: u64 = 25
+
 type CompilerPin: codec {
     release: String,
     commit: String,
@@ -311,6 +313,64 @@ fn host_nproc(h: Host) -> u64 waits {
     }
 }
 
+fn parse_load1_centi(text: String) -> Result[(String, u64), String] {
+    let trimmed = std.string.trim_ascii(text)
+    if trimmed == "" {
+        return Error("empty /proc/loadavg")
+    }
+    let token = match std.string.split_once(trimmed, " ") {
+        Some((first, _)) => string.from(first),
+        None => string.from(trimmed),
+    }
+    let (whole_s, frac_s) = match std.string.split_once(token, ".") {
+        Some((w, f)) => (string.from(w), string.from(f)),
+        None => (clone(token), string.new()),
+    }
+    if whole_s == "" {
+        return Error("invalid loadavg: \(token)")
+    }
+    let wb = string.as_bytes(whole_s)
+    for i in 0 .. list.len(wb) {
+        if wb[i] < 48 || wb[i] > 57 {
+            return Error("invalid loadavg: \(token)")
+        }
+    }
+    let whole: u64 = int.parse(whole_s) ?=> |_| "invalid loadavg: \(token)"
+    let mut centi = 0u64
+    let fb = string.as_bytes(frac_s)
+    if list.len(fb) > 0 {
+        for i in 0 .. list.len(fb) {
+            if fb[i] < 48 || fb[i] > 57 {
+                return Error("invalid loadavg: \(token)")
+            }
+        }
+        let d1: u64 = int.widen(fb[0] - 48)
+        let d2: u64 = if list.len(fb) > 1 {
+            int.widen(fb[1] - 48)
+        } else {
+            0
+        }
+        centi = d1 * 10 + d2
+    }
+    if whole > 1000000 {
+        return Ok((token, 100000000))
+    }
+    Ok((token, whole * 100 + centi))
+}
+
+fn check_load1(text: String) -> Result[String, String] {
+    let (token, centi) = parse_load1_centi(text)?
+    if centi >= LOAD1_LIMIT_CENTI {
+        return Error("host load1 \(token) >= 0.25 (refusing to measure on busy host)")
+    }
+    Ok(token)
+}
+
+fn host_load1(h: Host) -> Result[String, String] waits {
+    let raw = step(h, "cat", ["/proc/loadavg"], 10)?
+    check_load1(raw)
+}
+
 fn hirsel_version_line(h: Host, hirsel: String) -> String waits {
     let text = match step(h, hirsel, ["--version"], 15) {
         Ok(s) => s,
@@ -364,6 +424,7 @@ fn format_results_json(
     kernel: String,
     nproc: u64,
     cpu_pin: Option[u64],
+    load1_before: String,
     hirsel_ver: String,
     width: u64,
     binary_bytes: u64,
@@ -386,7 +447,7 @@ fn format_results_json(
         Some(c) => string.push(mut out, "\(c)"),
         None => string.push(mut out, "null"),
     }
-    string.push(mut out, "\n  },\n")
+    string.push(mut out, ",\n    \"load1_before\": \(load1_before)\n  },\n")
     string.push(mut out, "  \"build\": {\n")
     string.push(mut out, "    \"hirsel\": ")
     append_json_string(mut out, hirsel_ver)
@@ -500,6 +561,7 @@ fn cmd_measure(
     if std.string.trim_ascii(check_out) != "ok" {
         return Error("pre-measure check failed: \(check_out)")
     }
+    let load1_before = host_load1(h)?
 
     let command_line = match cpu_pin {
         Some(c) => "taskset -c \(c) \(BENCH_BIN) --width \(width) --input \(input)",
@@ -539,6 +601,7 @@ fn cmd_measure(
         host_kernel(h),
         host_nproc(h),
         cpu_pin,
+        load1_before,
         hirsel_version_line(h, hirsel),
         width,
         binary_bytes,

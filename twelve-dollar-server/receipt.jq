@@ -16,7 +16,8 @@ $pins[0] as $p
     check("hold"; $hold; "5m"; $hold == "5m"),
     check("server_state"; $s.ActiveState; "active"; $s.ActiveState == "active"),
     check("harness_dirty"; $dirty; false; $dirty | not),
-    check("toolchain"; $toolchain[:64]; $pinned_toolchain[:64]; $toolchain[:64] == $pinned_toolchain[:64])
+    check("toolchain"; $toolchain[:64]; $pinned_toolchain[:64]; $toolchain[:64] == $pinned_toolchain[:64]),
+    check("host_load1_before"; $load1; 0.25; ($load1 | number) != null and $load1 >= 0 and $load1 < 0.25)
   ] as $checks
 | {
     cpu_model: $cpu,

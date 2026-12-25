@@ -1,0 +1,11 @@
+@test
+fn check_load1_enforces_0_25_gate() {
+    assert(result.is_ok(check_load1("0.00 0.00 0.00 1/200 123")))
+    assert(result.is_ok(check_load1("0.24 0.10 0.05 1/200 123")))
+    assert(result.is_ok(check_load1("0.249 0.10 0.05")))
+    assert(result.is_err(check_load1("0.25 0.10 0.05 1/200 123")))
+    assert(result.is_err(check_load1("2.50 1.40 0.80 3/200 123")))
+    assert(result.is_err(check_load1("11.67 8.00 4.00 8/200 123")))
+    assert(result.is_err(check_load1("")))
+    assert(result.is_err(check_load1("-0.10 0.00 0.00")))
+}

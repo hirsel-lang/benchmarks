@@ -6,9 +6,70 @@ pub const P99_NS: u64 = 10000000
 
 pub const ON_TIME_MS: u64 = 100
 
+/// Generator CPU + runqueue wait must stay strictly below 70% of its CPUs.
+pub const GENERATOR_CPU_LIMIT_PERCENT: u64 = 70
+
+/// Host 1-minute load average must stay strictly below 0.25 (25 centi-load).
+pub const LOAD1_LIMIT_CENTI: u64 = 25
+
 /// Whether every scheduled request is in exactly one class.
 pub fn accounted(r: Report) -> bool {
     total(r.measured) == r.scheduled && total(r.warm) == r.warm_scheduled
+}
+
+/// Parses the first token of `/proc/loadavg` into truncated centi-load (`0.249` -> `24`, `0.25` -> `25`).
+/// Returns `None` on empty, negative, or malformed input.
+pub fn parse_load1_centi(load_avg: String) -> Option[u64] {
+    let trimmed = std.string.trim_ascii(load_avg)
+    if trimmed == "" {
+        return None
+    }
+    let token = match std.string.split_once(trimmed, " ") {
+        Some((first, _)) => string.from(first),
+        None => string.from(trimmed),
+    }
+    let (whole_s, frac_s) = match std.string.split_once(token, ".") {
+        Some((w, f)) => (string.from(w), string.from(f)),
+        None => (token, string.new()),
+    }
+    if whole_s == "" {
+        return None
+    }
+    let wb = string.as_bytes(whole_s)
+    for i in 0 .. list.len(wb) {
+        if wb[i] < 48 || wb[i] > 57 {
+            return None
+        }
+    }
+    let whole: u64 = result.ok(int.parse(whole_s))?
+    let mut centi = 0u64
+    let fb = string.as_bytes(frac_s)
+    if list.len(fb) > 0 {
+        for i in 0 .. list.len(fb) {
+            if fb[i] < 48 || fb[i] > 57 {
+                return None
+            }
+        }
+        let d1: u64 = int.widen(fb[0] - 48)
+        let d2: u64 = if list.len(fb) > 1 {
+            int.widen(fb[1] - 48)
+        } else {
+            0
+        }
+        centi = d1 * 10 + d2
+    }
+    if whole > 1000000 {
+        return Some(100000000)
+    }
+    Some(whole * 100 + centi)
+}
+
+/// True when `load1 >= 0.25` or when `load_avg` cannot be parsed (fail-closed).
+pub fn load1_exceeds_limit(load_avg: String) -> bool {
+    match parse_load1_centi(load_avg) {
+        Some(centi) => centi >= LOAD1_LIMIT_CENTI,
+        None => true,
+    }
 }
 
 /// What the generator says of a server that gives no session.
@@ -16,6 +77,9 @@ pub const NO_SESSION: String = "a server that gives no session to resume"
 
 /// Why the run says nothing about the server.
 pub fn rejected(r: Report) -> Option[String] {
+    if r.rate == 0 {
+        return Some("closed-loop run (rate == 0) is rejected for latency qualification")
+    }
     if !accounted(r) {
         return Some("the classes do not add up to the schedule")
     }
@@ -25,8 +89,9 @@ pub fn rejected(r: Report) -> Option[String] {
     if r.protocol != protocol_name(Plain) && r.opened == 0 {
         return Some("no \(r.protocol) connection")
     }
-    if (r.generator_cpu_ms + r.generator_wait_ms) * 100 > 80 * r.generator_cpus * r.measure_ms {
-        return Some("the generator needed more than 80% of its CPUs")
+    if (r.generator_cpu_ms + r.generator_wait_ms) * 100
+        >= GENERATOR_CPU_LIMIT_PERCENT * r.generator_cpus * r.measure_ms {
+        return Some("the generator needed at least \(GENERATOR_CPU_LIMIT_PERCENT)% of its CPUs")
     }
     if r.lagged * 100 > r.scheduled {
         return Some("the generator sent more than 1% of the requests late")
@@ -86,4 +151,12 @@ pub fn verdict(r: Report) -> String {
         Some(why) => "fail: \(why)",
         None => "pass",
     }
+}
+
+/// "pass", "fail: why" or "rejected: why", also enforcing `load1 < 0.25`.
+pub fn verdict_with_load(r: Report, load_before: String) -> String {
+    if load1_exceeds_limit(load_before) {
+        return "rejected: host load1 \(load_before) >= 0.25"
+    }
+    verdict(r)
 }
