@@ -44,9 +44,9 @@ All three rows passed identical work-count and 64-bit checksum parity checks, bu
 - `slot-churn`: Hirsel `TaskSet` provides non-aborting `remove(id) -> Option[Task[T]]`, reinsertion, and generational ABA stale-ID rejection; `tokio::task::JoinSet` has no non-aborting handle extraction API.
 - `smoke` / `heavy`: Composite 8-kernel digests include `chained-unit` and `slot-churn`.
 
-## Analysis of Largest Gaps (Hardware Counter Evidence)
+## Analysis of Largest Gaps (Observed Counters & Hypotheses)
 
-Single-run `perf stat` diagnostics on the exact same `bazelbox-04` cores explain each gap:
+Single-run whole-process `perf stat` diagnostics on the exact same `bazelbox-04` cores provide user-space instruction/cycle counts (`instructions:u`, `cycles:u`) and total `page-faults` alongside the paired medians above. Because `instructions:u` and `cycles:u` exclude kernel execution, CPU frequency was not fixed (`powersave` with turbo `on`), and `page-faults` counts all process faults without identifying their source, the measurements below establish correlations only; causal attributions are labeled explicitly as hypotheses.
 
 | Row | Hirsel `instructions:u` | Tokio `instructions:u` | Hirsel `cycles:u` | Tokio `cycles:u` | Hirsel `page-faults` | Tokio `page-faults` |
 |---|---:|---:|---:|---:|---:|---:|
@@ -57,15 +57,28 @@ Single-run `perf stat` diagnostics on the exact same `bazelbox-04` cores explain
 | `timer-ties` | 54.8M | **16.4M** | 66.6M | **9.0M** | 4,131 | **175** |
 | `mixed-ring` | 105.4M | **36.7M** | 78.9M | **26.0M** | 632 | **178** |
 
-1. **Largest gap — Stackful fiber allocation & page-fault kernel overhead (`fork-join` 11.51x, `timer-ties` 10.67x, `chained-local` 8.10x)**:
-   - On `fork-join`, Hirsel executes only **2.5x** more user instructions (`41.9M` vs `16.7M`) and **5.0x** more user cycles (`36.0M` vs `7.2M`, ~8 ms of user CPU time), yet takes **29.2 ms** in-process. The remaining **~21 ms (~72% of runtime)** is kernel overhead from **5,425 page faults** (vs 306 in Tokio) and `mmap`/`mprotect` stack/guard-page churn across 1,023 simultaneously live stackful fibers (`16.21 MiB` RSS vs `3.23 MiB`).
-   - `chained-local` (256 simultaneously nested fibers: `1,882` vs `125` page faults, `9.21` vs `2.69 MiB` RSS) and `timer-ties` (512 simultaneously parked waiters: `4,131` vs `175` page faults, `18.23` vs `2.98 MiB` RSS, IPC dropping to `0.82` from cold stack/TLB misses) show the exact same fiber-stack footprint bottleneck compared to Tokio's ~100-byte heap-allocated stackless futures.
-2. **Hirsel's strongest win — Bounded MPSC channel throughput (`fanin-clean` 0.58x, 1.72x faster than Tokio)**:
-   - With only 16 concurrent producers (`117` vs `105` page faults, `2.48` vs `2.74 MiB` RSS), fiber allocation is amortized across 262,144 messages. Hirsel's bounded channel executes **35% fewer user instructions** (`811` vs `1,250` inst/msg) and **52% fewer user cycles** than Tokio's `mpsc::channel`.
-3. **Inversion under per-message handle cloning (`fanin-cancel` 2.88x vs `fanin-clean` 0.58x)**:
-   - Despite delivering 4x fewer messages (`65,536` vs `262,144`), Hirsel's instruction count *increases* from `212.7M` (`811` inst/op) to `284.4M` (`4,330` inst/op), whereas Tokio drops linearly from `327.7M` to `93.4M` (`1,423` inst/op). In `fanin-cancel`, every message constructs an `AccountedToken` cloning `channel.sender(dropped)` on send and dropping it on consume, pointing directly at per-message `Sender` handle clone/drop cost (~3,500 inst/token) as a concrete optimization target.
-4. **Cross-unit isolation overhead (`mixed-ring` 2.28x on 4 P-cores)**:
-   - Hirsel runs 2.87x more user instructions (`105.4M` vs `36.7M`) with nearly identical OS context switches (`170` vs `151`) while maintaining memory-isolated `spawn_unit` heaps and `conn` transfers for each ring, every 4th link, and each CPU worker.
+1. **Largest gaps — `fork-join` (`11.51x`), `timer-ties` (`10.67x`), and `chained-local` (`8.10x`)**:
+   - **Observed**:
+     - `fork-join` (`fork-join 10 8`, `1,023` binary-tree nodes per round / `8,184` total ops): Hirsel runs in `29.185 ms` vs `2.536 ms` (`11.51x`) with `2.51x` more `instructions:u` (`41.9M` vs `16.7M`), `5.00x` more `cycles:u` (`36.0M` vs `7.2M`), `5,425` vs `306` `page-faults`, and `16.21` vs `3.23 MiB` peak RSS. Note that `1,023` is the total tree node count per round, not a measured simultaneous live-fiber peak.
+     - `chained-local` (`chained local 256 32`, 256-deep nested spawn-join chain per round / `8,192` total ops): `13.818 ms` vs `1.706 ms` (`8.10x`), `53.6M` vs `18.2M` `instructions:u` (`2.95x`), `39.8M` vs `7.7M` `cycles:u` (`5.17x`), `1,882` vs `125` `page-faults`, and `9.21` vs `2.69 MiB` peak RSS.
+     - `timer-ties` (`timer-ties 512 8 3 8`, 512 waiters per round / `4,096` total ops; qualified comparison): `22.655 ms` vs `2.122 ms` (`10.67x`), `54.8M` vs `16.4M` `instructions:u` (`3.34x`), `66.6M` vs `9.0M` `cycles:u` (`7.40x`; user IPC `0.82` vs `1.82`), `4,131` vs `175` `page-faults`, and `18.23` vs `2.98 MiB` peak RSS.
+     - On all three rows, the in-process time ratio (`8.10x`–`11.51x`) exceeds both the `instructions:u` ratio (`2.51x`–`3.34x`) and the `cycles:u` ratio (`5.00x`–`7.40x`), and coincides with much higher `page-faults` and peak RSS. User-only cycles cannot apportion an exact kernel vs user time share.
+   - **Hypotheses**:
+     - Per-task stack/arena allocation, virtual-memory syscalls (`mmap`/`mprotect`), and minor page faults in Hirsel's runtime may account for a substantial portion of the excess time, `page-faults`, and RSS relative to Tokio's small heap-allocated state-machine futures.
+     - Lower user IPC on `timer-ties` (`0.82` vs `1.82`) could reflect cache or TLB misses over a larger footprint, branch mispredictions, or timer/scheduler data-structure stalls; IPC alone does not identify the stall source.
+   - **How to test**: Collect `perf stat` with separated user/kernel events (`cycles:u`, `cycles:k`, `instructions:u`, `instructions:k`, `dTLB-load-misses`, `LLC-load-misses`, `branch-misses`, and `cpu-clock`/`task-clock`) at fixed frequency (or with `APERF`/`MPERF`), plus `strace -c` and `perf record -e page-faults,cycles:k,cycles:u` with call stacks to attribute kernel time, syscalls, and fault origins.
+2. **Hirsel's strongest win — `fanin-clean` (`0.58x`, Hirsel `1.72x` faster than Tokio)**:
+   - **Observed**: On `fanin clean 16 1024 8 16` (`262,144` ops, 16 producers per round), Hirsel completes in `31.472 ms` vs `54.206 ms` (`120.1` vs `206.8 ns/op`), with `35%` fewer `instructions:u` (`212.7M` vs `327.7M`, `~811` vs `~1,250` user inst/op), `52%` fewer `cycles:u` (`89.2M` vs `186.3M`), and comparable `page-faults` (`117` vs `105`) and peak RSS (`2.48` vs `2.74 MiB`).
+   - **Hypothesis**: With 16 producers amortized over `262,144` messages, steady-state bounded-channel send/recv and single-core wakeups dominate over task allocation, and Hirsel's channel fast path executes fewer user instructions per message than Tokio's `mpsc::channel`.
+   - **How to test**: Profile `fanin-clean` with `perf record -e instructions:u,cycles:u` and symbol-level breakdown on both binaries to confirm send/recv and local scheduling dominate.
+3. **Inversion on `fanin-cancel` (`2.88x`, qualified comparison) relative to `fanin-clean` (`0.58x`)**:
+   - **Observed**: On `fanin cancel 16 512 4 16` (`65,664` ops = `65,536` delivered + `128` cancelled across 16 rounds), Hirsel runs in `50.663 ms` vs `17.614 ms` (`2.88x`), executing `284.4M` vs `93.4M` `instructions:u` (`~4,330` vs `~1,420` user inst/op) and `117.3M` vs `60.6M` `cycles:u`, with `222` vs `107` `page-faults` and `2.98` vs `2.71 MiB` peak RSS. Across the two workloads, Hirsel's total `instructions:u` rises (`212.7M` to `284.4M`) despite `4x` fewer ops, whereas Tokio's falls (`327.7M` to `93.4M`).
+   - **Hypotheses**: Because `fanin-cancel` differs from `fanin-clean` in multiple respects — per-message `AccountedToken` cloning `channel.sender(dropped)` on send and dropping it on consume, smaller channel capacity (`4` vs `8`), `clock.idle` quiescence, and cancellation/drop accounting — comparing aggregate counters across the two workloads cannot isolate an instruction cost for any single operation. Candidate contributors include per-message `Sender` clone/drop overhead, increased backpressure/parking at capacity `4`, and cancellation/quiescence bookkeeping.
+   - **How to test**: Capture symbol-level `perf record -e instructions:u,cycles:u` flamegraphs on `fanin-cancel`, and run controlled single-variable ablations (e.g., `fanin clean` at capacity `4` vs `8`, and `AccountedToken` with vs without handle cloning).
+4. **Cross-unit isolation comparison — `mixed-ring` (`2.28x` on 4 P-cores, qualified comparison)**:
+   - **Observed**: On `mixed-ring 4 16 128 32768 4` pinned to CPUs `0,2,8,10` (`32,768` ops), Hirsel runs in `8.642 ms` vs `3.787 ms` (`2.28x`), executing `2.87x` more `instructions:u` (`105.4M` vs `36.7M`), `3.03x` more `cycles:u` (`78.9M` vs `26.0M`), `632` vs `178` `page-faults`, `4.23` vs `3.47 MiB` peak RSS, and `170` vs `151` OS context switches.
+   - **Hypotheses**: The extra user instructions, cycles, and page faults are consistent with Hirsel's memory-isolated `spawn_unit` heaps and `conn` boundaries (used for each ring, every 4th link, and each CPU worker) relative to Tokio's shared-heap `multi_thread` pool over `mpsc`/`oneshot`, though multi-worker scheduling or synchronization overhead may also contribute.
+   - **How to test**: Capture `perf record` call stacks on `mixed-ring` to separate unit-spawn / `conn` transport from ring-relay and CPU work, and compare against a local-task ring variant on the same 4 P-cores.
 
 ## Reproducible Commands
 
