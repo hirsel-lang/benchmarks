@@ -1,0 +1,326 @@
+[
+  {
+    "name": "empty",
+    "args": [
+      "-n",
+      "empty"
+    ],
+    "stdin": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "bf-fib",
+    "args": [
+      "-sRrf",
+      "kova/bench/out/build_vs_run/src/jaq-6ff4cef8c8ed6ad4bcf6684771e5776786896cfc/examples/bf.jq",
+      "kova/bench/out/build_vs_run/src/jaq-6ff4cef8c8ed6ad4bcf6684771e5776786896cfc/examples/fib.bf"
+    ],
+    "stdin": "",
+    "sha256": "c384f951bd60f8c2e641578b1f13a7b6c53871ce518eec5e95707fa9276105d6"
+  },
+  {
+    "name": "defs",
+    "args": [
+      "-n",
+      "-f",
+      "inputs/defs.jq"
+    ],
+    "stdin": "",
+    "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+  },
+  {
+    "name": "upto",
+    "args": [
+      "def upto($max): if . < $max then ., (.+1 | upto($max)) end; . as $max | 0 | [upto($max)] | length"
+    ],
+    "stdin": "8192\n",
+    "sha256": "520b4452fa8705afc6356d4266d532352099a9ba2876e4515f3f74431552312a"
+  },
+  {
+    "name": "reduce-update",
+    "args": [
+      "reduce range(.) as $x ([[]]; .[0] += [$x]) | length"
+    ],
+    "stdin": "16384\n",
+    "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  {
+    "name": "reverse",
+    "args": [
+      "[range(.)] | reverse | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "sort",
+    "args": [
+      "[range(.) | -.] | sort | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "group-by",
+    "args": [
+      "[range(0; .)] | group_by(. % 2) | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+  },
+  {
+    "name": "min-max",
+    "args": [
+      "[range(.)] | min, max | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "a0f1418d7cc95f921549cdd12021f36ee950bd9007c58b5aa8fcc831cc8c3141"
+  },
+  {
+    "name": "add",
+    "args": [
+      "[range(.) | [.]] | add | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "kv",
+    "args": [
+      "[range(.) | {(tostring): .}] | add | length"
+    ],
+    "stdin": "131072\n",
+    "sha256": "38ea4bbef6fea8d73df79e1cfd9ee0e1e8aa44b963877e0285c6e892018cacda"
+  },
+  {
+    "name": "kv-update",
+    "args": [
+      "[range(.) | {(tostring): .}] | add | .[] += 1 | length"
+    ],
+    "stdin": "131072\n",
+    "sha256": "38ea4bbef6fea8d73df79e1cfd9ee0e1e8aa44b963877e0285c6e892018cacda"
+  },
+  {
+    "name": "kv-entries",
+    "args": [
+      "[range(.) | {(tostring): .}] | add | with_entries(.value += 1) | length"
+    ],
+    "stdin": "131072\n",
+    "sha256": "38ea4bbef6fea8d73df79e1cfd9ee0e1e8aa44b963877e0285c6e892018cacda"
+  },
+  {
+    "name": "ex-implode",
+    "args": [
+      "[limit(.; repeat(\"a\"))] | add | explode | implode | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "reduce",
+    "args": [
+      "reduce range(.) as $x ([]; . + [$x + .[-1]]) | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "try-catch",
+    "args": [
+      "[range(.) | try error catch .] | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "repeat",
+    "args": [
+      "[limit(.; repeat(1))] | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "from",
+    "args": [
+      "[limit(.; 0 | recurse(.+1))] | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "last",
+    "args": [
+      "last(range(.)) | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "24ebd0e7f1fafaa653bfc9af64ce508ef7cd6c89b017168d50bd5bf2d6cc14c0"
+  },
+  {
+    "name": "pyramid",
+    "args": [
+      "def pyramid($max): def rec: if . < $max then ., (.+1 | rec), . end; rec; . as $max | 0 | [pyramid($max)] | length | length"
+    ],
+    "stdin": "524288\n",
+    "sha256": "e1a1c2f848432d3f9fe68c441105a8f60596913f06bfbaf86d61f31d151f812d"
+  },
+  {
+    "name": "tree-contains",
+    "args": [
+      "nth(.; 0 | recurse([., .])) | [contains(.)] | length"
+    ],
+    "stdin": "23\n",
+    "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  {
+    "name": "tree-flatten",
+    "args": [
+      "nth(.; 0 | recurse([., .])) | flatten | length"
+    ],
+    "stdin": "17\n",
+    "sha256": "38ea4bbef6fea8d73df79e1cfd9ee0e1e8aa44b963877e0285c6e892018cacda"
+  },
+  {
+    "name": "tree-update",
+    "args": [
+      "nth(.; 0 | recurse([., .])) | (.. | scalars) |= .+1 | length"
+    ],
+    "stdin": "17\n",
+    "sha256": "53c234e5e8472b6ac51c1ae1cab3fe06fad053beb8ebfd8977b010655bfdd3c3"
+  },
+  {
+    "name": "tree-paths",
+    "args": [
+      "nth(.; 0 | recurse([., .])) | [paths] | length"
+    ],
+    "stdin": "17\n",
+    "sha256": "64004e026029d50ddefa6e6e65638d9fd2842c01838c646837797ed9f0252525"
+  },
+  {
+    "name": "to-fromjson",
+    "args": [
+      "[range(.) | tojson] | join(\",\") | \"[\" + . + \"]\" | fromjson | length"
+    ],
+    "stdin": "65536\n",
+    "sha256": "0f3633c0ecb81f7639c3fe70873b438e74fb8960c68f7c39e6a8eac795e70a32"
+  },
+  {
+    "name": "ack",
+    "args": [
+      "def ack($m; $n):\n  if $m == 0 then $n + 1\n  elif $n == 0 then ack($m-1; 1)\n  else ack($m-1; ack($m; $n-1))\n  end;\nack(3; .) | length"
+    ],
+    "stdin": "7\n",
+    "sha256": "f9705582555e6a70ce101f9053f690d1927d82bb811f8a2d0d1c130e64ff554d"
+  },
+  {
+    "name": "range-prop",
+    "args": [
+      "# verifies that for a range of inputs,\n# range($from; $upto; $by) yields\n# max(0, \u2308($upto - $from) / $by\u2309) outputs\n# (if $by is not 0 and $upto, $from, and $by are integer)\n[\n  { from: 1, upto: range(-.; .), by: range(-.; .) | select(. != 0) } |\n  ([range(.from; .upto; .by)] | length) ==\n  ([(.upto - .from) / .by | ceil, 0] | max)\n] | length"
+    ],
+    "stdin": "128\n",
+    "sha256": "12d1acd3ad1149f81f4df3030f817cb110b580e5d0d17c6f9efe79217ab9d774"
+  },
+  {
+    "name": "cumsum",
+    "args": [
+      "[foreach range(.) as $x (0; . + $x)] | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "be3b3a973edc5f34763d5808c7d0866e068ff309898e83e80bb37674405ce7a7"
+  },
+  {
+    "name": "cumsum-xy",
+    "args": [
+      "[foreach range(.) as $x (0; . + $x; $x, .)] | length"
+    ],
+    "stdin": "1048576\n",
+    "sha256": "ef801656107acf2762ce10512091bba7ae297ce0f4bc9be76b789f7ba54a4136"
+  },
+  {
+    "name": "str-slice",
+    "args": [
+      "\"a\" * . | [range(length) as $x | .[$x:], .[:-$x]] | length"
+    ],
+    "stdin": "8192\n",
+    "sha256": "33f50728129313570f6b953c08b559d9cb5f673e981e647cee4dc10d6cd48e99"
+  },
+  {
+    "name": "zq-tiny",
+    "args": [
+      ".a",
+      "kova/bench/out/build_vs_run/src/zq-794f544380df7be5ffae9ac192dbfffd5392580c/benchmarks/data/tiny.json"
+    ],
+    "stdin": "",
+    "sha256": "4355a46b19d348dc2f57c046f8ef63d4538ebb936000f3c9ee954a27460dd865"
+  },
+  {
+    "name": "zq-id",
+    "args": [
+      "-c",
+      ".id",
+      "inputs/huge.jsonl"
+    ],
+    "stdin": "",
+    "sha256": "90433fcbd9e16297e6a7c1dacb1056394743194776e52f78ebf0a44b80b6b14f"
+  },
+  {
+    "name": "zq-complex",
+    "args": [
+      "-c",
+      "{id: .id, mod3: (.id % 3), big: (.id > 7500000), kind: (.values // .meta // .data // \"none\" | type)}",
+      "inputs/huge.jsonl"
+    ],
+    "stdin": "",
+    "sha256": "b4a8447ff45faf0d92aab275e3c51249f8ac9ad070c306aa33bdf84a413f3076"
+  },
+  {
+    "name": "zq-select",
+    "args": [
+      "-c",
+      "select(.id > 750000) | .id",
+      "inputs/huge.jsonl"
+    ],
+    "stdin": "",
+    "sha256": "a7ae1df81fc952f403dbc1710700d4059980ccab4adaa8e749e94bb2ebd1171e"
+  },
+  {
+    "name": "zq-select-wide",
+    "args": [
+      "-c",
+      "select(.id > 75000)",
+      "inputs/huge_wide.jsonl"
+    ],
+    "stdin": "",
+    "sha256": "dddec4c57eb5b0567ee6234bae476d132b703109a780ccc252ec5315ac056e8d"
+  },
+  {
+    "name": "events-levels",
+    "args": [
+      "-r",
+      ".level",
+      "inputs/events.ndjson"
+    ],
+    "stdin": "",
+    "sha256": "ac26a0e072f369fb7d5db587cb3d8f2759e0bc2ffdbf24c713fb878d1dad89d9"
+  },
+  {
+    "name": "events-select",
+    "args": [
+      "-c",
+      "select(.status >= 400) | {id, level, ms}",
+      "inputs/events.ndjson"
+    ],
+    "stdin": "",
+    "sha256": "065c239b693b666f7c34ad35c947889813f28334f881bfcdbb03430428483992"
+  },
+  {
+    "name": "events-array",
+    "args": [
+      "-r",
+      ".[] | select(.status >= 500) | .id",
+      "inputs/array15m.json"
+    ],
+    "stdin": "",
+    "sha256": "745647943717b4cb9ef3e64cd2505667fc128c9a070896a1d51ca63c21d8b625"
+  }
+]

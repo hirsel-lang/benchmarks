@@ -1,0 +1,23 @@
+exec_v1.Policy(profiles: [
+    ("hjq", Profile(
+        image: "@ROOT@/target/bin/hjq",
+        argv0: "hjq",
+        args: [[Rest]],
+        env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
+        dirs: [("root", "@ROOT@/target")],
+    )),
+    ("jq", Profile(
+        image: "@ROOT@/target/bin/jq",
+        argv0: "jq",
+        args: [[Rest]],
+        env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
+        dirs: [("root", "@ROOT@/target")],
+    )),
+    ("kjq", Profile(
+        image: "@ROOT@/target/bin/kjq",
+        argv0: "kjq",
+        args: [[Rest]],
+        env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
+        dirs: [("root", "@ROOT@/target")],
+    )),
+])

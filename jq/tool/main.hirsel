@@ -1,0 +1,156 @@
+type Case: codec {
+    name: String,
+    args: List[String],
+    stdin: String,
+    sha256: String
+}
+
+fn run(t: Tasks, e: Exec, c: Clock, name: String, row: Case) -> Result[u64, String] waits {
+    let mut args: List[Bytes] = []
+    for arg in row.args {
+        list.push(mut args, clone(string.as_bytes(arg)))
+    }
+    let launch = Launch(
+        program: clone(name),
+        args: take args,
+        env: [],
+        dir: "root",
+        path: "",
+        io: Streams(stdin: Piped, stdout: Piped, stderr: Piped),
+    )
+    let input = clone(string.as_bytes(row.stdin))
+    let cap = if std.string.starts_with(row.name, "zq-")
+        || std.string.starts_with(row.name, "events-") {
+        134217728u64
+    } else {
+        1048576u64
+    }
+    let start = host.mono_ns(c)
+    let reply = std.exec.exchange(
+        t,
+        e,
+        launch,
+        take input,
+        bytes cap,
+        bytes 1048576,
+        c,
+        start + 120000000000,
+    )
+        ?=> |_| "launch-or-worker"
+    let elapsed = host.mono_ns(c) - start
+    match reply.stop {
+        Some(Deadline) => return Error("deadline"),
+        Some(StdoutLimit) => return Error("stdout-limit"),
+        Some(StderrLimit) => return Error("stderr-limit"),
+        None => (),
+    }
+    match reply.termination {
+        Some(Exited(0)) => (),
+        Some(Exited(code)) => return Error("exit-\(code)"),
+        Some(Signalled(code)) => return Error("signal-\(code)"),
+        None => return Error("no-exit"),
+    }
+    let (Sent, Eof, Eof) = (reply.input, reply.stdout.end, reply.stderr.end) else {
+        return Error("incomplete-io")
+    }
+    let digest = std.sha256.hex(reply.stdout.data)
+    if digest != row.sha256 {
+        return Error("wrong-\(digest)")
+    }
+    Ok(elapsed)
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    out: Stdout,
+    clock: Clock,
+    tasks: Tasks,
+    exec: Exec,
+) -> Result[(), String] waits {
+    let mut text = string.new()
+    std.file.read_string(root, mut text, "cases.json") ?=> |_| "cannot read cases.json"
+    let format: std.json.Format[
+        List[Case],
+    ] = std.json.interop(RejectUnknown) ?=> |_| "no case format"
+    let rows = std.json.from_string(format, text, 65536) ?=> |_| "invalid cases.json"
+    if list.len(rows) != 38 {
+        return Error("expected 38 filters")
+    }
+    let engines = ["hjq", "jq", "kjq"]
+    let Some(directory) = args.get(argv, 0) else {
+        return Error("expected an output directory and optional filter name")
+    }
+    if directory == "" {
+        return Error("expected an output directory and optional filter name")
+    }
+    if let Some(_) = args.get(argv, 2) {
+        return Error("expected an output directory and optional filter name")
+    }
+    let filter = args.get(argv, 1)
+    if let Some(key) = filter {
+        let mut found = false
+        for row in rows {
+            if row.name == key {
+                found = true
+                break
+            }
+        }
+        if !found {
+            return Error("unknown filter")
+        }
+    }
+    let mut table = "filter\thjq_ns\tjq_ns\tkjq_ns\n"
+    let mut failed = false
+    stdout.write(out, "filter\tengine\tround\tstatus\twall_ns\n") ?=> |_| "output"
+    for row in rows {
+        if let Some(key) = filter && key != row.name {
+            continue
+        }
+        let mut failures = ["", "", ""]
+        let mut samples: List[List[u64]] = [[], [], []]
+        for round in 0u64 .. 4u64 {
+            for j in 0u64 .. 3u64 {
+                let i = (j + round) % 3
+                if failures[i] != "" {
+                    continue
+                }
+                let name = view engines[i]
+                let cell = match run(tasks, exec, clock, name, row) {
+                    Ok(ns) => if round == 0 {
+                        "verified\t-"
+                    } else {
+                        list.push(mut samples[i], ns)
+                        "ok\t\(ns)"
+                    },
+                    Error(take why) => {
+                        failures[i] = clone(why)
+                        failed = true
+                        "\(why)\t-"
+                    },
+                }
+                stdout.write(out, "\(row.name)\t\(name)\t\(round)\t\(cell)\n") ?=> |_| "output"
+            }
+        }
+        string.push(mut table, row.name)
+        for i in 0u64 .. 3u64 {
+            let cell = if failures[i] == "" && list.len(samples[i]) == 3 {
+                list.sort_ordered(mut samples[i])
+                "\(samples[i][1])"
+            } else if failures[i] != "" {
+                clone(failures[i])
+            } else {
+                failed = true
+                "incomplete-samples"
+            }
+            string.push(mut table, "\t\(cell)")
+        }
+        string.push(mut table, "\n")
+        std.file.write(root, "\(directory)/summary.tsv", string.as_bytes(table))
+            ?=> |_| "cannot write summary"
+    }
+    if failed {
+        return Error("incomplete comparison, see status column")
+    }
+    Ok(())
+}
