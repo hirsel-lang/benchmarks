@@ -2,6 +2,9 @@
 fn claims_validate_the_whole_object_and_use_the_last_value() {
     let s =
         "{\"username\":false,\"sub\":\"0\",\"exp\":2,\"extra\":[{},null],\"sub\":\"42\",\"user\\u006eame\":\"a\\tb\",\"exp\":4}"
+    assert(refused(claims("{\"exp\":4e2,\"sub\":\"1\",\"username\":\"a\"}", 3), InvalidToken))
+    assert(refused(claims("{\"exp\":04,\"sub\":\"1\",\"username\":\"a\"}", 3), InvalidToken))
+    assert(refused(claims("{\"exp\":4.1,\"sub\":\"1\",\"username\":\"a\"}", 3), InvalidToken))
     let got = result.unwrap(claims(s, 3))
     assert(got.user == 42 && got.username == "a\tb")
     assert(refused(claims(s, 4), InvalidToken))

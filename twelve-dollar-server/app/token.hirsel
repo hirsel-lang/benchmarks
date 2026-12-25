@@ -15,14 +15,11 @@ fn read_member(s: String, mut c: std.json.Cursor) -> Result[Field, std.json.Erro
             Ok(Text(take out))
         },
         JsonNumber => {
-            let from = std.json.cursor_offset(c)
-            std.json.skip_value(s, mut c)?
-            let text = string.slice(s, from, std.json.cursor_offset(c))
-            let parsed: Result[u64, ParseError] = int.parse(text)
-            match parsed {
-                Ok(n) => Ok(Number(n)),
-                Error(_) => Ok(Other),
+            if let Ok(n) = std.json.read_u64(s, mut c) {
+                return Ok(Number(n))
             }
+            std.json.skip_value(s, mut c)?
+            Ok(Other)
         },
         _ => {
             std.json.skip_value(s, mut c)?
@@ -60,17 +57,6 @@ pub fn member(s: String, name: String) -> Result[Field, std.json.Error] {
             Ok(take found)
         },
     )
-}
-
-fn segment(part: Bytes) -> Option[String] {
-    let mut raw: Bytes = list.with_capacity(list.len(part))
-    if !std.base64.decode_url_unpadded(mut raw, part) {
-        return None
-    }
-    match string.from_utf8(take raw) {
-        Ok(take text) => Some(take text),
-        Error(_) => None,
-    }
 }
 
 /// Parses a decimal integer greater than zero that fits SQLite's row id.
@@ -111,23 +97,34 @@ pub fn check(
     let Some(second) = std.list.find_byte(jwt, first + 1, list.len(jwt), b'.') else {
         return Error(InvalidToken)
     }
-    let mut tag: Bytes = list.with_capacity(48)
-    if list.len(jwt) - second != 44
-        || !std.base64.decode_url_unpadded(mut tag, list.slice(jwt, second + 1, list.len(jwt))) {
+    if list.len(jwt) - second != 44 {
         return Error(InvalidToken)
     }
-    match secret.verify_hmac_sha256(key, list.slice(jwt, 0, second), tag) {
+    let largest = order.max(43u64, order.max(first, second - first - 1))
+    let mut decoded: Bytes = list.with_capacity(largest * 3 / 4)
+    if !std.base64.decode_url_unpadded(mut decoded, list.slice(jwt, second + 1, list.len(jwt))) {
+        return Error(InvalidToken)
+    }
+    match secret.verify_hmac_sha256(key, list.slice(jwt, 0, second), decoded) {
         Ok(true) => {},
         _ => return Error(InvalidToken),
     }
-    let Some(take head) = segment(list.slice(jwt, 0, first)) else {
+    list.clear(mut decoded)
+    if !std.base64.decode_url_unpadded(mut decoded, list.slice(jwt, 0, first)) {
+        return Error(InvalidToken)
+    }
+    let Some(head) = string.view_utf8(decoded) else {
         return Error(InvalidToken)
     }
     match member(head, "alg") {
         Ok(Text(alg)) if alg == "HS256" => {},
         _ => return Error(InvalidToken),
     }
-    let Some(take payload) = segment(list.slice(jwt, first + 1, second)) else {
+    list.clear(mut decoded)
+    if !std.base64.decode_url_unpadded(mut decoded, list.slice(jwt, first + 1, second)) {
+        return Error(InvalidToken)
+    }
+    let Some(payload) = string.view_utf8(decoded) else {
         return Error(InvalidToken)
     }
     claims(payload, now_s)

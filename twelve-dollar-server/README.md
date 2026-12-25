@@ -102,8 +102,10 @@ explains why, and
   token on every authenticated request.
 - [app/database.hirsel](app/database.hirsel) runs SQLite in the server's process. One task owns
   the connection and its prepared statements. Every read runs its own query. Waiting writes share
-  a transaction, and each reply waits for the commit. The database uses WAL with
-  `synchronous=NORMAL`.
+  a transaction, and each reply waits for the commit. When a write starts a batch and the queue
+  has more work but too little to fill the batch, the owner waits 1 ms before draining
+  the queue. This trades some latency for fewer commits under load. A lone request starts
+  immediately. The database uses WAL with `synchronous=NORMAL` and foreign keys enabled.
 
 The server caches no responses, rows or token checks. SQLite is unpatched 3.54.1, from
 [hirsel-lang/sqlite](https://github.com/hirsel-lang/sqlite) at the commit in

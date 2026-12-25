@@ -29,7 +29,7 @@ fn mixed_write_batch(
 ) -> Result[(), sqlite.SqliteError] waits {
     let mut store = open_with_failing_ping(f, d, "writes.db")?
     sqlite.exec(mut store.db, "insert into users values (1,'one')")?
-    let (to, replies): (Sender[Answer], Receiver[Answer]) = channel.new(8)
+    let (to, replies): (Sender[Answer], Receiver[Answer]) = channel.new(12)
     let jobs: List[
         Job,
     ] = [
@@ -40,6 +40,10 @@ fn mixed_write_batch(
         Job(work: Create(2, "rejected"), reply: channel.sender(to)),
         Job(work: Like(1, 1), reply: channel.sender(to)),
         Job(work: Create(1, "second"), reply: channel.sender(to)),
+        Job(work: Like(1, 2), reply: channel.sender(to)),
+        Job(work: Like(1, 999), reply: channel.sender(to)),
+        Job(work: Like(2, 1), reply: channel.sender(to)),
+        Job(work: Like(2, 999), reply: channel.sender(to)),
         Job(work: Like(1, 2), reply: take to),
     ]
     commit(mut store, clock, take jobs)
@@ -74,6 +78,22 @@ fn mixed_write_batch(
     match result.unwrap(channel.try_receive(replies)) {
         Liked(false) => {},
         _ => fail("like after second post failed"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Missing => {},
+        _ => fail("missing post accepted"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Failed(message) if message == "FOREIGN KEY constraint failed" => {},
+        _ => fail("missing user accepted"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Missing => {},
+        _ => fail("missing post must take precedence"),
+    }
+    match result.unwrap(channel.try_receive(replies)) {
+        Liked(true) => {},
+        _ => fail("duplicate after a failed like"),
     }
     let mut reader = sqlite.open(f, d, "writes.db")?
     let mut check = sqlite.prepare(

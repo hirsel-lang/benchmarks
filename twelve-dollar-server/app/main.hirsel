@@ -133,10 +133,16 @@ fn create(
         Error(e) => return unauthorized(e),
     }
     let mut raw: Bytes = list.new()
-    if let Error(e) = std.http.read_body(mut out, mut raw) {
-        return Ok(Reply(std.http.response(e.status, list.new(), e.close)?))
+    let bytes_in = match std.http.inline_body(req) {
+        Some(data) => view data,
+        None => {
+            if let Error(e) = std.http.read_body(mut out, mut raw) {
+                return Ok(Reply(std.http.response(e.status, list.new(), e.close)?))
+            }
+            view raw
+        },
     }
-    let Ok(take text) = string.from_utf8(take raw) else {
+    let Some(text) = string.view_utf8(bytes_in) else {
         return refuse(400, "malformed JSON body")
     }
     let body = match token.member(text, "body") {
@@ -144,26 +150,34 @@ fn create(
         Ok(_) => return refuse(400, "body is required"),
         Error(_) => return refuse(400, "malformed JSON body"),
     }
-    let kept = string.from(std.string.trim(body))
+    let trimmed = std.string.trim(body)
+    let kept = if string.byte_len(trimmed) == string.byte_len(body) {
+        take body
+    } else {
+        string.from(trimmed)
+    }
     if string.is_empty(kept) {
         return refuse(400, "body is required")
     }
-    if characters(kept) > BODY_LIMIT {
+    if string.byte_len(kept) > BODY_LIMIT && characters(kept) > BODY_LIMIT {
         return refuse(400, "body must be at most 500 characters")
     }
     match ask(c, Create(claims.user, clone(kept))) {
         Created(id, at) => {
-            let mut b = std.json.builder()
-            std.json.begin_object(mut b)
-            std.json.builder_field_object(mut b, "post")
-            std.json.builder_field_i64(mut b, "id", id)
-            std.json.builder_field_str(mut b, "body", kept)
-            std.json.builder_field_str(mut b, "created_at", at)
-            std.json.builder_field_str(mut b, "author", claims.username)
-            std.json.builder_field_u64(mut b, "like_count", 0)
-            std.json.end_object(mut b)
-            std.json.end_object(mut b)
-            json(201, string.into_bytes(std.json.finish_builder(take b)))
+            let mut response = string.with_capacity(
+                128 + string.byte_len(kept) + string.byte_len(claims.username),
+            )
+            let writer = std.json.Writer(pretty: false)
+            string.push(mut response, "{\"post\":{\"id\":")
+            std.json.write_i64(writer, mut response, id)
+            string.push(mut response, ",\"body\":")
+            std.json.push_quoted(mut response, kept)
+            string.push(mut response, ",\"created_at\":")
+            std.json.push_quoted(mut response, at)
+            string.push(mut response, ",\"author\":")
+            std.json.push_quoted(mut response, claims.username)
+            string.push(mut response, ",\"like_count\":0}}")
+            json(201, string.into_bytes(take response))
         },
         _ => internal(),
     }
@@ -179,19 +193,20 @@ fn like(req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client
     }
     match ask(c, Like(claims.user, id)) {
         Liked(already) => {
-            let mut b = std.json.builder()
-            std.json.begin_object(mut b)
-            std.json.builder_field_bool(mut b, "liked", true)
-            std.json.builder_field_bool(mut b, "already_liked", already)
-            std.json.builder_field_i64(mut b, "post_id", id)
-            std.json.end_object(mut b)
+            let mut response = string.with_capacity(72)
+            let writer = std.json.Writer(pretty: false)
+            string.push(mut response, "{\"liked\":true,\"already_liked\":")
+            std.json.write_bool(writer, mut response, already)
+            string.push(mut response, ",\"post_id\":")
+            std.json.write_i64(writer, mut response, id)
+            string.push_char(mut response, '}')
             json(
                 if already {
                     200
                 } else {
                     201
                 },
-                string.into_bytes(std.json.finish_builder(take b)),
+                string.into_bytes(take response),
             )
         },
         Missing => refuse(404, "post not found"),

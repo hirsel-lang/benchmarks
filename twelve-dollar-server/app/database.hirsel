@@ -21,6 +21,7 @@ type Store: send {
     ping: sqlite.Stmt,
     feed: sqlite.Stmt,
     post: sqlite.Stmt,
+    exists: sqlite.Stmt,
     writes: sqlite.Batch,
     rows: sqlite.Rows
 }
@@ -33,7 +34,7 @@ fn open_store(
     let mut db = sqlite.open(f, dir, name)?
     sqlite.exec(
         mut db,
-        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA cache_size=-65536;",
+        "PRAGMA journal_mode=WAL; PRAGMA synchronous=NORMAL; PRAGMA foreign_keys=ON; PRAGMA cache_size=-65536;",
     )?
     let ping = sqlite.prepare(mut db, "SELECT 1")?
     let feed = sqlite.prepare(
@@ -42,12 +43,14 @@ fn open_store(
     let post = sqlite.prepare(
         mut db, "SELECT json_object('post',\(POST)) FROM posts p JOIN users u ON u.id=p.user_id WHERE p.id=?1",
     )?
+    let exists = sqlite.prepare(mut db, "SELECT 1 FROM posts WHERE id=?1")?
     let writes = sqlite.prepare_batch(
         mut db,
         [
             "INSERT INTO posts (user_id,body,created_at) VALUES (?1,?2,?3)",
             "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,(SELECT id FROM posts WHERE id=?2),?3) ON CONFLICT (user_id,post_id) DO NOTHING",
             "SELECT last_insert_rowid()",
+            "INSERT INTO likes (user_id,post_id,created_at) VALUES (?1,?2,?3) ON CONFLICT (user_id,post_id) DO NOTHING",
         ],
     )?
     Ok(Store(
@@ -55,6 +58,7 @@ fn open_store(
         ping: take ping,
         feed: take feed,
         post: take post,
+        exists: take exists,
         writes: take writes,
         rows: sqlite.rows(),
     ))
@@ -101,9 +105,9 @@ fn ping(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
     Ok(Alive)
 }
 
-fn timestamp(clock: Clock) -> String {
-    let mut out = string.new()
-    if let Some(now) = std.time.from_unix_ms(host.wall_ms(clock)) {
+fn timestamp(ms: u64) -> String {
+    let mut out = string.with_capacity(24)
+    if let Some(now) = std.time.from_unix_ms(ms) {
         let _ = std.time.push_rfc3339(mut out, now, 0, 3)
     }
     take out
@@ -120,20 +124,34 @@ fn answer(to: Sender[Answer], take result: Result[Answer, sqlite.SqliteError]) {
     )
 }
 
-/// The post lookup yields NULL only when the post is missing. A missing
-/// user still raises a foreign key error.
 const NOT_NULL: i32 = 1299
 
+const FOREIGN_KEY: i32 = 787
+
+fn missing(mut store: Store, id: i64) -> Result[bool, sqlite.SqliteError] waits {
+    sqlite.bind_i64(mut store.exists, 1, id)?
+    sqlite.collect(mut store.exists, mut store.rows, 16)?
+    Ok(sqlite.row_count(store.rows) == 0)
+}
+
 fn write_answer(
+    mut store: Store,
+    check_post: bool,
     work: Work,
     results: List[Result[sqlite.Outcome, sqlite.SqliteError]],
     at: u64,
     now: String,
-) -> Answer {
+) -> Answer waits {
     match results[at] {
         Error(e) => {
-            if let Like(_, _) = work {
-                if e.code == NOT_NULL {
+            if let Like(_, id) = work {
+                if check_post && e.code == FOREIGN_KEY {
+                    match missing(mut store, id) {
+                        Ok(true) => return Missing,
+                        Ok(false) => {},
+                        Error(err) => return Failed(string.from(err.message)),
+                    }
+                } else if !check_post && e.code == NOT_NULL {
                     return Missing
                 }
             }
@@ -157,29 +175,49 @@ fn write_answer(
 /// Runs the waiting writes in one transaction. No reply leaves before its commit.
 fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
     let count = list.len(jobs)
-    let mut times: List[String] = list.with_capacity(count)
-    for job in jobs {
-        let now = timestamp(clock)
-        match job.work {
+    // A later create could change the answer to an earlier like's existence check.
+    let mut after_creates = count
+    while after_creates != 0 {
+        if let Create(_, _) = jobs[after_creates - 1].work {
+            break
+        }
+        after_creates -= 1
+    }
+    let mut times: List[String] = list.with_capacity(after_creates)
+    let mut parameters: List[sqlite.Parameter] = [IntValue(0), IntValue(0), TextValue("")]
+    let mut previous: Option[u64] = None
+    for i in 0u64 .. count {
+        let ms = host.wall_ms(clock)
+        if previous != Some(ms) {
+            parameters[2] = TextValue(timestamp(ms))
+            previous = Some(ms)
+        }
+        match jobs[i].work {
             Create(user, body) => {
+                parameters[0] = IntValue(user)
+                parameters[1] = TextValue(string.from(body))
+                sqlite.enqueue(mut store.writes, 0, parameters)
+                sqlite.enqueue(mut store.writes, 2, [])
+                let TextValue(now) = parameters[2] else {
+                    fail("missing timestamp")
+                }
+                list.push(mut times, string.from(now))
+            },
+            Like(user, id) => {
+                parameters[0] = IntValue(user)
+                parameters[1] = IntValue(id)
                 sqlite.enqueue(
                     mut store.writes,
-                    0,
-                    [IntValue(user), TextValue(string.from(body)), TextValue(string.from(now))],
+                    if i < after_creates {
+                        1
+                    } else {
+                        3
+                    },
+                    parameters,
                 )
-                sqlite.enqueue(mut store.writes, 2, [])
             },
-            Like(
-                user,
-                id,
-            ) => sqlite.enqueue(
-                mut store.writes,
-                1,
-                [IntValue(user), IntValue(id), TextValue(string.from(now))],
-            ),
             _ => fail("expected a write"),
         }
-        list.push(mut times, take now)
     }
     match sqlite.run_batch(mut store.writes, 16 * count) {
         Error(e) => for job in jobs {
@@ -187,13 +225,22 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
         },
         Ok(results) => {
             let mut at = 0u64
+            let mut created = 0u64
             for i in 0u64 .. count {
                 let job = jobs[i]
-                answer(job.reply, Ok(write_answer(job.work, results, at, times[i])))
-                at += match job.work {
-                    Create(_, _) => 2,
-                    _ => 1,
+                let now = match job.work {
+                    Create(_, _) => view times[created],
+                    _ => "",
                 }
+                answer(
+                    job.reply,
+                    Ok(write_answer(mut store, i >= after_creates, job.work, results, at, now)),
+                )
+                if let Create(_, _) = job.work {
+                    created += 1
+                    at += 1
+                }
+                at += 1
             }
         },
     }
@@ -228,6 +275,13 @@ pub fn run(take owner: Owner) waits {
 /// Reads run in arrival order, each with its own query, and see committed rows only.
 fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits {
     while let Ok(take first) = channel.receive(jobs) {
+        let queued = channel.depth(jobs)
+        if queued > 0 && queued + 1 < batch {
+            match first.work {
+                Like(_, _) | Create(_, _) => std.clock.sleep_ns(clock, 1_000_000),
+                _ => {},
+            }
+        }
         let mut writes: List[Job] = list.new()
         let mut next: Option[Job] = Some(take first)
         let mut taken: u64 = 0
