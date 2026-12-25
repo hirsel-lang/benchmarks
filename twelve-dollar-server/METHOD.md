@@ -58,69 +58,111 @@ machine.
 
 ## Comparison with Go and Axum
 
-This compares the same server source built with the pinned release and with Hirsel's main branch,
-and two of the challenge's own submissions at the pinned commit: `go-nethttp-tbsvttr` (Go 1.27.1)
-and `rust-axum-tbsvttr` (Rust 1.93.0). All four ran on one 8-CPU AMD EPYC virtual machine on
-24 December 2026. Each server had one CPU, 2 GB and no swap, and k6 had six other CPUs. All four
-pass the challenge's 42 checks.
-
-The main-branch compiler is commit `c14addfea7` plus the change that landed as `43a84320c6`. The app
-is at `b789017`, whose SQLite package hands every query to a helper thread. The app has since moved
-to a package that runs short reads without one. [runs.json](results/comparison/runs.json) has every run. These runs didn't use
-`make bench`, so they have no qualifying receipt.
+This compares the server built with the pinned release with two of the challenge's own submissions
+at the pinned commit: `go-nethttp-tbsvttr` (Go 1.27.1) and `rust-axum-tbsvttr` (Rust 1.93.0). All
+ran on one 8-CPU AMD EPYC virtual machine on 24 December 2026. Each server had one CPU, 2 GB and no
+swap, and k6 had six other CPUs. All pass the challenge's 42 checks. These runs didn't use
+`make bench`, so they have no qualifying receipt. The app was at `b789017`, whose SQLite package
+hands every query to a helper thread. It has since moved to one that doesn't.
 
 CPU time per request at 10,000 users, the mean of two one-minute holds in the order A, B, B, A:
 
 | Server | User | System | Total | Instructions |
 |---|---|---|---|---|
 | Hirsel, pinned release | 220 µs | 206 µs | 426 µs | 615,000 |
-| Hirsel, main branch | 178 µs | 176 µs | 354 µs | 402,000 |
 | Go | 202 µs | 112 µs | 314 µs | 423,000 |
 | Axum | 104 µs | 82 µs | 186 µs | 260,000 |
 
-Both Hirsel builds close idle connections after 250 ms, so nearly every request opens one. In these
-runs Go and Axum kept all 10,000 open.
+The Hirsel server closes idle connections after 250 ms, so nearly every request opens one. In these
+runs Go and Axum kept all 10,000 open, so the servers didn't do the same work.
 
-CPU time per request in µs for each route on its own, on an open connection and on a new one:
+The pinned release passed the full test at 17,000 and 23,000 users, and in one of two runs at
+20,000. Go passed every run up to 29,000, the most it was given, and Axum every run up to 32,000.
+In the failed run 1.9% of requests failed and p99 was 3.7 s.
 
-| Route | Pinned | Main | Go | Axum |
+## Comparison with Axum on the main branch
+
+This compares the server built with Hirsel's main branch with `rust-axum-tbsvttr`, and gives both
+the same work: connections that stay open, or a new one for each request. The compiler is commit
+`0c27ffd548` plus the change that landed as `3de618b890`, and the app is at `b8d63f0`. No release has
+these changes yet. The app passes the 42 checks. After five `kill -9`s under load, all 48,965 posts
+it had acknowledged were in the database.
+
+The runs are from 25 December 2026 on two computers with an Intel i9-13900. Each server had one
+logical CPU, 2 GB and no swap. [runs.json](results/comparison/runs.json) has every run under
+`axum_and_main`, with how busy the server's CPU, the other thread of its core and the load
+generator's CPUs were. No request failed except where the text says so.
+
+CPU time per request in µs for each route on its own, from 64 clients that never pause. The figures
+are medians of four runs on open connections and two with new ones, on an otherwise quiet computer:
+
+| Route | Axum, open | Hirsel, open | Axum, new | Hirsel, new |
 |---|---|---|---|---|
-| `GET /health` | 45, 123 | 50, 98 | 28, 78 | 13, 40 |
-| `GET /feed` | 92, 207 | 94, 130 | 102, 115 | 61, 70 |
-| `GET /posts/:id` | 71, 171 | 59, 116 | 46, 84 | 22, 52 |
-| `POST /posts/:id/like` | 149, 213 | 95, 158 | 87, 126 | 67, 83 |
-| `POST /posts` | 80, 164 | 70, 114 | 63, 83 | 36, 61 |
+| `GET /health` | 4.7 | 7.2 | 12.7 | 24.0 |
+| `GET /nope` | 4.2 | 6.0 | 12.5 | 21.0 |
+| `GET /feed` | 21.8 | 25.6 | 28.4 | 45.0 |
+| `GET /posts/:id` | 7.8 | 12.8 | 16.1 | 33.1 |
+| `POST /posts/:id/like` | 20.6 | 24.8 | 28.1 | 46.8 |
+| `POST /posts` | 12.4 | 13.2 | 20.4 | 34.0 |
 
-Runs of the full test that met the challenge's limits, with its 60-second ramp and 5-minute hold:
+`GET /nope` is a 404 that runs no SQL. The clients kept a server's CPU 41% to 78% busy, and in the
+fastest routes the generator's CPUs were 90% busy, so these runs don't show the most requests a server
+can answer.
 
-| Users | Hirsel, pinned | Hirsel, main | Go | Axum |
-|---|---|---|---|---|
-| 17,000 | 1 of 1 | | | |
-| 20,000 | 1 of 2 | | | |
-| 23,000 | 1 of 1 | 2 of 2 | 2 of 2 | |
-| 26,000 | | 1 of 1 | 1 of 1 | |
-| 29,000 | | 2 of 3 | 2 of 2 | 2 of 2 |
-| 32,000 | | 2 of 2 | | 1 of 1 |
+- On open connections Hirsel uses 7% more CPU than Axum for `POST /posts`, 17% more for the feed
+  and 21% more for a like. The difference is 1 to 5 µs on every route.
+- A new connection costs Axum 7 to 8 µs and Hirsel 15 to 22 µs. This is the largest difference.
+- The submission opens its database with `locking_mode=EXCLUSIVE`, so no other process can read it
+  while the server runs. This app doesn't. Two runs of each with that setting and Axum's cache size
+  showed no difference larger than the one between two runs of the same build.
 
-- These runs don't show how many users any of the servers can take. At 32,000 the
-  virtual machine had only 1 to 3 GB of memory left, so nothing larger was tried.
-- Hirsel failed about 0.5% of requests in both runs at 32,000. A short stall let connections reach
-  the limit of 4,000, and the server refused more until it caught up.
-- During the failed run at 29,000, the hypervisor took 11% of the generator's CPU time, against 1%
-  in the two that passed. That may not be the cause: the pinned release passed at 17,000 with 17%.
-- The pinned release failed 1.9% of requests in its failed run, and p99 was 3.7 s.
+The challenge's users at 10,000, for one minute, with the order of the servers balanced:
+
+| | Axum | Hirsel |
+|---|---|---|
+| CPU per request, open connections | 33 to 80 µs | 48 to 142 µs |
+| CPU per request, new connections | 38 and 86 µs | 73 and 156 µs |
+| Instructions per request, open connections | 272,000 | 378,000 |
+| Peak memory, open connections | 265 MB | 224 MB |
+
+The CPU is under 15% busy here and changes its clock speed, which is why the times vary so much. Their
+order never did: in each pair of neighbouring runs Hirsel used 1.5 to 1.9 times as much. A connection
+that has been idle for a second gives up its task, and the next request has to start one.
+
+An idle connection takes 6.9 KB in the Hirsel server and 20.7 KB in Axum, measured with 10,000 open.
+
+### The full test
+
+The challenge's unmodified load, with its 60-second ramp and 5-minute hold. The three servers ran at
+the same time on their own cores with their own load CPUs, and changed places after each round. Other
+programs were running on this computer. "Kept open" is `MAX_CONNECTIONS=60000` and
+`IDLE_TIMEOUT_MS=75000`.
+
+| Users | Server | Passed | CPU per request | p99 | Peak memory |
+|---|---|---|---|---|---|
+| 20,000 | Axum | 3 of 3 | 44 to 48 µs | 1.1 to 1.7 ms | 566 to 578 MB |
+| 20,000 | Hirsel, defaults | 3 of 3 | 100 to 106 µs | 0.9 to 1.8 ms | 139 to 150 MB |
+| 20,000 | Hirsel, kept open | 3 of 3 | 86 to 90 µs | 1.2 to 1.9 ms | 407 to 426 MB |
+| 29,000 | Axum | 3 of 3 | 37 to 41 µs | 1.8 to 2.3 ms | 811 to 817 MB |
+| 29,000 | Hirsel, defaults | 3 of 3 | 80 to 91 µs | 1.6 to 47.0 ms | 177 to 385 MB |
+| 29,000 | Hirsel, kept open | 3 of 3 | 69 to 72 µs | 1.8 to 3.1 ms | 549 to 557 MB |
+
+All of them answered the same 1,870 or 2,710 requests per second, because the users set the pace. In
+one run at 29,000 users with the defaults, 0.04% of requests failed. A request took up to 1.2 s in
+that run, long enough for new connections to reach the limit of 4,000. The highest count seen was
+2,747, but it was read only every 3 seconds. With connections kept open, no request failed.
+
+These runs don't show how many users either server can take.
 
 ### Keeping connections open
 
-With `MAX_CONNECTIONS=60000` and `IDLE_TIMEOUT_MS=75000`, the main-branch build passed 26,000 users
-twice and used about 20% less CPU per request. It used 1.8 GB of its 2 GB, and a shorter run with
-29,000 users ended when Linux killed it for exceeding 2 GB.
+With the pinned release, the defaults of 4,000 connections and 250 ms are the safer choice. An open
+connection takes about 65 KB there. An earlier build of the main branch with the same cost used 1.8 GB
+at 26,000 users, and Linux killed it at 29,000 for exceeding 2 GB.
 
-A higher limit alone did not help. With `MAX_CONNECTIONS=20000` and the default idle time, one run at
-32,000 users failed: connections reached 20,000 during a stall, and p99 was 6.8 s. The lower limit
-refuses some clients and recovers sooner. With 20,000 connections and an idle time of 75 seconds,
-38% of requests failed at 30,000 users, because the open connections were all taken. So the
-defaults stay at 4,000 connections and 250 ms.
+Main now holds 29,000 open connections in about 550 MB. Keeping them open used 13% to 22% less CPU per
+request than the defaults and refused nothing, so a server built with it should set the two values
+above. The defaults can change once a release has these changes.
 
 ## What the pinned Hirsel release adds
 
@@ -144,7 +186,7 @@ Every figure above includes these costs and limits of the release in [pins.json]
 
 These make idle connections expensive, so the defaults close them after 250 ms. Hirsel's main branch
 has fixed all six, and no release has the fixes yet. A call that goes through a helper still costs
-two thread switches there.
+two thread switches there, and waiting writes share one such call.
 
 ## Metrics
 

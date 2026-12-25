@@ -64,10 +64,11 @@ The server ran out of CPU in two shorter runs with 20,000 users on this machine,
 of requests failed. These figures can't be compared with the challenge's scores:
 [METHOD.md](METHOD.md#differences-from-the-challenges-machine) lists the differences.
 
-On another virtual machine, a build with Hirsel's main branch passed two runs at 32,000 users. It used
-354 µs of CPU per request at 10,000 users, against 426 µs with the pinned release, 314 µs for the
-challenge's Go submission and 186 µs for its Axum submission.
-[METHOD.md](METHOD.md#comparison-with-go-and-axum) has the comparison and its limits.
+Built with Hirsel's main branch, the server passed all six runs at 20,000 and 29,000 users, and six
+more with its connections kept open. Per request it uses 7% to 65% more CPU than the challenge's Axum
+submission on an open connection, depending on the route, and about 1.6 to 2.1 times as much when each request
+opens one. An idle connection takes a third of the memory.
+[METHOD.md](METHOD.md#comparison-with-axum-on-the-main-branch) has the comparison and its limits.
 
 ## Settings
 
