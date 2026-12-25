@@ -1,6 +1,6 @@
 HIRSEL ?= hirsel
 HJQ ?= target/hjq
-HJQ_REV := 07e6eb16baacda6336fe04734694c124b4b7721f
+HJQ_REV := f334382c827f493ea54df36f358c90b5ac0291d7
 KOVA := 1a0ea9365aaa1f46d55ded52a994b9f62d01d3c6
 CPU ?= $(shell awk '/Cpus_allowed_list/ {split($$2,a,/[-,]/); print a[1]}' /proc/self/status)
 POLICY := target/exec.policy hjq,jq,kjq
