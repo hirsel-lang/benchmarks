@@ -20,4 +20,11 @@ exec_v1.Policy(profiles: [
         env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
         dirs: [("root", "@ROOT@/target")],
     )),
+    ("bjq", Profile(
+        image: "@ROOT@/target/bin/bjq",
+        argv0: "bjq",
+        args: [[Rest]],
+        env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
+        dirs: [("root", "@ROOT@/target")],
+    )),
 ])

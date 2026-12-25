@@ -77,7 +77,8 @@ pub fn main(
     if list.len(rows) != 38 {
         return Error("expected 38 filters")
     }
-    let engines = ["hjq", "jq", "kjq"]
+    let engines: List[String] = ["hjq", "jq", "kjq", "bjq"]
+    let count = list.len(engines)
     let Some(directory) = args.get(argv, 0) else {
         return Error("expected an output directory and optional filter name")
     }
@@ -100,18 +101,27 @@ pub fn main(
             return Error("unknown filter")
         }
     }
-    let mut table = "filter\thjq_ns\tjq_ns\tkjq_ns\n"
+    let mut table = "filter"
+    for engine in engines {
+        string.push(mut table, "\t\(engine)_ns")
+    }
+    string.push(mut table, "\n")
+    let mut offset = 0u64
     let mut failed = false
     stdout.write(out, "filter\tengine\tround\tstatus\twall_ns\n") ?=> |_| "output"
     for row in rows {
         if let Some(key) = filter && key != row.name {
             continue
         }
-        let mut failures = ["", "", ""]
-        let mut samples: List[List[u64]] = [[], [], []]
+        let mut failures: List[String] = []
+        let mut samples: List[List[u64]] = []
+        for _ in engines {
+            list.push(mut failures, "")
+            list.push(mut samples, [])
+        }
         for round in 0u64 .. 4u64 {
-            for j in 0u64 .. 3u64 {
-                let i = (j + round) % 3
+            for j in 0u64 .. count {
+                let i = (offset + j + round) % count
                 if failures[i] != "" {
                     continue
                 }
@@ -133,7 +143,8 @@ pub fn main(
             }
         }
         string.push(mut table, row.name)
-        for i in 0u64 .. 3u64 {
+        offset += 1
+        for i in 0u64 .. count {
             let cell = if failures[i] == "" && list.len(samples[i]) == 3 {
                 list.sort_ordered(mut samples[i])
                 "\(samples[i][1])"

@@ -1,6 +1,7 @@
 # jq filters
 
-Compare [hjq](https://github.com/hirsel-lang/hjq), jq 1.8.2 and kjq 0.1.1 on the same core.
+Compare [hjq](https://github.com/hirsel-lang/hjq/tree/cb3c84d85bf50beec6d09f14c684714364567ad0),
+jq 1.8.2, kjq 0.1.1 and [bjq 0.1.2](https://anoma.ly/release/bjq/cli/stable.json) on the same core.
 The [Hirsel driver](tool/main.hirsel) checks every invocation and prints the median wall
 time in nanoseconds beside any failures. A failed filter has no score.
 
@@ -12,14 +13,21 @@ and generates about 210 MiB of data. Set HIRSEL to an absolute compiler path to 
 make conformance
 make measure FILTER=zq-tiny
 make measure
+make -k conformance measure CPU=2 BJQ=/path/to/local/bjq
 ```
 
-These commands are independent. Conformance runs the [complete pinned jq CLI suite](https://github.com/hirsel-lang/hjq/tree/main/tests)
-against each engine. Inspect the six logs under `target/hjq/target/results/`.
+Conformance runs the [pinned jq CLI suite](https://github.com/hirsel-lang/hjq/tree/cb3c84d85bf50beec6d09f14c684714364567ad0/tests)
+against each engine. Inspect all eight logs under `target/conformance.*/`.
+The 879 value cases compare JSON streams and require exit 3 for rejected filters.
+The 881 strict cases also check bytes, status and diagnostics and include two
+shell scripts, each counted once. Each log lists every failure without waivers.
 Measure runs all 38 filters by default. Select one allowed core with `CPU=2` or
-point `HJQ` to a local checkout to measure an edit. Both commands return nonzero
+point `HJQ` to a local checkout to measure an edit. The default bjq download
+uses the [pinned Linux x64 archive and SHA-256](Makefile). Set `BJQ` to use
+a local binary instead. Both commands return nonzero
 on any discrepancy, including a reference failure. jq itself rejects the
-100,000 definitions case, which should produce an empty stream.
+100,000 definitions case, which should produce an empty stream. Use `make -k`
+to run both commands even if one reports discrepancies.
 
 ## Method
 
@@ -33,7 +41,7 @@ cases and three event-log queries. The upstream generator builds the files.
 come from jq 1.8.2 except for the empty stream specified above.
 
 Each engine gets one verification run and three measured runs per filter.
-The first engine rotates between rounds. Each sample includes process startup,
+The first engine rotates between rounds and filters. Each sample includes process startup,
 stdin transfer, parsing, execution, output capture and exit. Checking SHA-256
 is outside that interval. A deadline of 120 seconds, truncated pipes, a nonzero
 exit or even one changed output byte invalidates the cell. The driver caps
@@ -42,6 +50,7 @@ This measures single-invocation wall time. Kova's published CPU times use
 different batching for short filters.
 
 Each invocation keeps a fresh `target/run.*/` directory with raw `results.tsv`,
-side-by-side `summary.tsv`, CPU, compiler version, hjq revision and executable
-and manifest hashes. Round zero verifies output. Compare only complete cells
+side-by-side `summary.tsv`, CPU, compiler and CLI versions, hjq revision and
+executable and manifest hashes. kjq identifies as jq 1.8.2 via `--version`.
+Round zero verifies output. Compare only complete cells
 on matching filters. Small process timings can vary substantially between runs.
