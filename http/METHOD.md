@@ -55,7 +55,9 @@ Everything uses the loopback interface of one machine.
 
 `/plaintext` is requested with 16 requests per batch on each connection, `/json` one at a time, with
 TechEmpower's request headers. Both use 256 connections, TechEmpower's lowest plaintext level and its
-second highest JSON level. `/json` encodes an object for every request.
+second highest JSON level. `/json` encodes an object for every request. On HTTP/1.1, Hirsel's
+`/plaintext` and `/vary/{n}` handlers pass the static literal body through `std.http.response_frozen`
+(matching Axum's static string) while keeping dynamic headers and JSON encoding unchanged.
 
 Two workloads are ours: `plaintext single`, without pipelining, and `json new connections`, where each
 request opens its own connection.

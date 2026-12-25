@@ -100,13 +100,15 @@ fn answer(s: Site, path: Bytes) -> Answer {
 
 type Reply = Result[std.http.Outcome, std.http.HandlerError]
 
+// Fixed bodies use `response_frozen` so the literal stays in static storage
+// rather than allocating a Bytes list and freezing it on every reply.
 fn plaintext(
     _req: std.http.Request,
     _r: Region,
     mut _b: std.http.Responder,
     _s: Site,
 ) -> Reply waits {
-    let mut r = std.http.response(200, b"Hello, World!", false)?
+    let mut r = std.http.response_frozen(200, b"Hello, World!", false)?
     std.http.header(mut r, b"server", b"Hirsel")?
     std.http.header(mut r, b"content-type", b"text/plain")?
     Ok(Reply(take r))
@@ -131,7 +133,7 @@ fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Site)
     let Some(take value) = variant(number) else {
         return std.http.empty_reply(404, true)
     }
-    let mut r = std.http.response(200, b"Hello, World!", false)?
+    let mut r = std.http.response_frozen(200, b"Hello, World!", false)?
     std.http.header(mut r, b"server", b"Hirsel")?
     std.http.header(mut r, b"content-type", b"text/plain")?
     std.http.header(mut r, b"x-variant", take value)?
