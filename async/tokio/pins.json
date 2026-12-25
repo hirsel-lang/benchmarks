@@ -1,0 +1,29 @@
+{
+  "hirsel_contract": {
+    "repository": "https://github.com/hirsel-lang/hirsel",
+    "commit": "c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1",
+    "path": "tools/perf/portable/workloads/runtime/async_stress"
+  },
+  "tokio": {
+    "version": "1.53.2",
+    "commit": "ff0c4068a4ba5f3af0fe3c5657ba42879b6ea599",
+    "url": "https://static.crates.io/crates/tokio/tokio-1.53.2.crate",
+    "sha256": "e95f91fcc7a621e8b030f6aa23c71fe9838ae2fb4d8118b75602a328f5144044",
+    "features": [
+      "rt",
+      "rt-multi-thread",
+      "sync",
+      "time",
+      "test-util"
+    ]
+  },
+  "pin_project_lite": {
+    "version": "0.2.19",
+    "url": "https://static.crates.io/crates/pin-project-lite/pin-project-lite-0.2.19.crate",
+    "sha256": "f120c8d5021b34abd2f2ffd7ee96687cbcd6c54a3e68d86b6169f4a5cd480ffe"
+  },
+  "rustc_flags": {
+    "deps": "-C opt-level=3",
+    "bin": "-C opt-level=3 -C lto=thin -C codegen-units=1"
+  }
+}

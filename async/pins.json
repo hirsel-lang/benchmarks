@@ -1,0 +1,58 @@
+{
+  "hirsel_source": {
+    "repository": "https://github.com/hirsel-lang/hirsel",
+    "commit": "c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1",
+    "package_dir": "tools/perf/portable/workloads/runtime/async_stress",
+    "files": [
+      {
+        "name": "main.hirsel",
+        "path": "tools/perf/portable/workloads/runtime/async_stress/main.hirsel",
+        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress/main.hirsel",
+        "bytes": 34608,
+        "sha256": "53cd94bcfce96bd6c14e56d2311137183063e614d2455c7283fff8ca8cab9617"
+      },
+      {
+        "name": "hirsel.hdata",
+        "path": "tools/perf/portable/workloads/runtime/async_stress/hirsel.hdata",
+        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress/hirsel.hdata",
+        "bytes": 348,
+        "sha256": "143ea2f90c057c9083a7cda5e7022e4611213f875d745a6252cfb7509a0142b0"
+      }
+    ]
+  },
+  "public_precedents": [
+    {
+      "name": "tokio",
+      "tag": "tokio-1.53.2",
+      "commit": "ff0c4068a4ba5f3af0fe3c5657ba42879b6ea599",
+      "repository": "https://github.com/tokio-rs/tokio",
+      "files": [
+        "benches/rt_multi_threaded.rs",
+        "benches/sync_mpsc.rs",
+        "tokio/tests/task_join_set.rs",
+        "tokio/tests/time_pause.rs"
+      ]
+    },
+    {
+      "name": "go",
+      "tag": "go1.27.5",
+      "commit": "f5502b774a978526436e7e00b1ddcdd37467d183",
+      "repository": "https://github.com/golang/go",
+      "files": [
+        "src/runtime/chan_test.go",
+        "src/context/context_test.go",
+        "src/time/tick_test.go"
+      ]
+    },
+    {
+      "name": "caf-benchmarks",
+      "commit": "bf9621e4e6da368a65019eaeeb1634cc61bd9af9",
+      "repository": "https://github.com/actor-framework/benchmarks",
+      "files": [
+        "src/caf/actor_creation.cpp",
+        "src/caf/mailbox_performance.cpp",
+        "src/caf/mixed_case.cpp"
+      ]
+    }
+  ]
+}

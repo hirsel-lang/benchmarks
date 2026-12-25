@@ -1,0 +1,1556 @@
+// Paired async benchmark driver for Hirsel vs Rust/Tokio.
+// Pure Hirsel, zero shell/Python wrappers.
+//
+// Commands:
+//   fetch [--hirsel-repo PATH]
+//   build [--hirsel PATH] [--hirsel-repo PATH]
+//   measure --hirsel-bin PATH --peer-bin PATH [--peer-name NAME]
+//           [--cpu N] [--mixed-cpu CPUS] [--warmup N] [--samples N] [--rows LIST]
+//           [--out JSON] [--report MD]
+//           [--hirsel-version STR] [--hirsel-flags STR]
+//           [--peer-version STR] [--peer-flags STR]
+//   self-test --hirsel-bin PATH [--cpu N]
+
+const KEPT: u64 = 16777216
+
+const HIRSEL_SRC_DIR: String = "target/hirsel-src"
+
+const HIRSEL_BIN: String = "target/hirsel_async_stress"
+
+const DEFAULT_CPU: String = "4"
+
+const DEFAULT_WARMUP: u64 = 1
+
+const DEFAULT_SAMPLES: u64 = 7
+
+const MIN_SAMPLES: u64 = 5
+
+const USAGE: u8 = 2u8
+
+type PinnedFile: codec {
+    name: String,
+    path: String,
+    url: String,
+    bytes: u64,
+    sha256: String,
+}
+
+type HirselSourcePin: codec {
+    repository: String,
+    commit: String,
+    package_dir: String,
+    files: List[PinnedFile],
+}
+
+type PublicPrecedent: codec {
+    name: String,
+    tag: Option[String],
+    commit: String,
+    repository: String,
+    files: List[String],
+}
+
+type Pins: codec {
+    hirsel_source: HirselSourcePin,
+    public_precedents: List[PublicPrecedent],
+}
+
+type Host {
+    root: Dir,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    exec: HostExec,
+}
+
+type Ran {
+    termination: Termination,
+    stdout: Bytes,
+    stderr: Bytes,
+    wall_ns: u64,
+}
+
+type RowSpec {
+    id: String,
+    tier: String,
+    qualification: String,
+    use_multi_cpu: bool,
+    description: String,
+    argv: List[String],
+    mode: String,
+    submode_key: String,
+    submode_val: String,
+    expected_ops: u64,
+    expected_checksum: u64,
+    extra_checks: List[(String, u64)],
+    timeout_s: u64,
+}
+
+type ArmSample {
+    ok: bool,
+    reason: String,
+    exit_code: i64,
+    wall_ns: u64,
+    in_process_ns: u64,
+    startup_teardown_ns: u64,
+    peak_rss_bytes: u64,
+    mode: String,
+    submode: String,
+    ops: u64,
+    checksum: u64,
+    extras: List[(String, u64)],
+}
+
+type PairSample {
+    round: u64,
+    warmup: bool,
+    order: String,
+    ok: bool,
+    reason: String,
+    hirsel: ArmSample,
+    peer: ArmSample,
+}
+
+type Stats {
+    count: u64,
+    median: u64,
+    min: u64,
+    max: u64,
+    p95: u64,
+    mean: u64,
+}
+
+type RowResult {
+    spec: RowSpec,
+    pinned_cpus: String,
+    valid: bool,
+    ranked: bool,
+    status: String,
+    reason: String,
+    samples: List[PairSample],
+}
+
+type HostInfo {
+    hostname: String,
+    processor: String,
+    kernel: String,
+    nproc: u64,
+    cpu: String,
+    mixed_cpu: String,
+    governor: String,
+    turbo: String,
+}
+
+type BinMeta {
+    name: String,
+    path: String,
+    version: String,
+    flags: String,
+    bytes: u64,
+    sha256: String,
+}
+
+fn read_text(root: Dir, path: String) -> Result[String, String] waits {
+    let mut text = string.new()
+    std.file.read_string(root, mut text, path) ?=> |_| "cannot read \(path)"
+    Ok(take text)
+}
+
+fn write_text(root: Dir, path: String, text: String) -> Result[(), String] waits {
+    std.file.write(root, path, string.as_bytes(text)) ?=> |_| "cannot write \(path)"
+    Ok(())
+}
+
+fn file_sha256_and_size(root: Dir, path: String) -> Result[(u64, String), String] waits {
+    let mut data: Bytes = list.new()
+    std.file.read(root, mut data, path) ?=> |_| "cannot read \(path)"
+    let n = list.len(data)
+    let hex = std.digest.sha256_hex(data)
+    Ok((n, hex))
+}
+
+fn load_pins(root: Dir) -> Result[Pins, String] waits {
+    let text = read_text(root, "pins.json")?
+    let format: std.json.Format[
+        Pins,
+    ] = std.json.interop(RejectUnknown) ?=> |_| "pins.json has no format"
+    let parsed = std.json.from_string(format, text, 65536) ?=> |_| "pins.json is not valid"
+    Ok(take parsed)
+}
+
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+    let mut from = take pipe
+    let mut data: Bytes = list.new()
+    loop {
+        list.reserve(mut data, 65536)
+        if host.recv_bounded(mut from, mut data, 65536, until)? == 0 {
+            return Ok(take data)
+        }
+    }
+}
+
+fn run_cmd(
+    h: Host,
+    program: String,
+    argv: List[String],
+    seconds: u64,
+) -> Result[Ran, String] waits {
+    let start = host.mono_ns(h.clock)
+    let until: Until = At(h.clock, start + seconds * 1000000000)
+    let mut words: List[Bytes] = list.new()
+    for arg in argv {
+        list.push(mut words, string.into_bytes(clone(arg)))
+    }
+    let command = HostCommand(
+        args: take words,
+        inherit_env: true,
+        set: list.new(),
+        remove: list.new(),
+        cwd: "",
+        stdin: Null,
+        stdout: Pipe,
+        stderr: Pipe,
+        foreground: false,
+    )
+    let spawned = if std.string.contains(program, "/") {
+        exec.host_path(h.exec, program, command)
+    } else {
+        exec.host_search(h.exec, program, command)
+    }
+        ?=> |_| "cannot start \(program)"
+    let Spawned(take child, _, take out, take err) = take spawned
+    let mut child = take child
+    let (Some(take out), Some(take err)) = (take out, take err) else {
+        return Error("\(program) has no output pipes")
+    }
+    let errors = task.spawn(h.tasks, bytes KEPT, take err, until, drain)
+    let stdout = drain(take out, until) ?=> |_| "\(program) did not finish in \(seconds) s"
+    let stderr = match task.join(take errors) {
+        Ok(Ok(take data)) => take data,
+        _ => return Error("\(program) did not finish in \(seconds) s"),
+    }
+    let termination = exec.wait(mut child, until)
+        ?=> |_| "\(program) did not finish in \(seconds) s"
+    let wall_ns = host.mono_ns(h.clock) - start
+    Ok(Ran(termination, stdout: take stdout, stderr: take stderr, wall_ns))
+}
+
+fn exit_code_of(t: Termination) -> i64 {
+    match t {
+        Exited(c) => int.widen(c),
+        Signalled(s) => 0i64 - int.widen::[u8, i64](s),
+    }
+}
+
+fn succeeded(r: Ran) -> bool {
+    match r.termination {
+        Exited(0) => true,
+        _ => false,
+    }
+}
+
+fn step(
+    h: Host,
+    program: String,
+    argv: List[String],
+    seconds: u64,
+) -> Result[String, String] waits {
+    let ran = run_cmd(h, program, argv, seconds)?
+    if !succeeded(ran) {
+        let mut why = "\(program) failed (exit \(exit_code_of(ran.termination)))\n"
+        string.append_utf8_lossy(mut why, ran.stdout)
+        string.append_utf8_lossy(mut why, ran.stderr)
+        return Error(take why)
+    }
+    Ok(string.lossy_utf8(ran.stdout))
+}
+
+fn say(h: Host, line: String) -> Result[(), String] waits {
+    stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write stdout"
+    Ok(())
+}
+
+fn note_err(h: Host, line: String) waits {
+    let _ = stderr.write(h.err, "\(line)\n")
+}
+
+// --- Pin fetching & Hirsel build ---
+
+fn verify_pinned_file(root: Dir, dest: String, f: PinnedFile) -> Result[(), String] waits {
+    let (n, hex) = file_sha256_and_size(root, clone(dest))?
+    if n != f.bytes {
+        return Error("\(dest): expected \(f.bytes) bytes, got \(n)")
+    }
+    if hex != f.sha256 {
+        return Error("\(dest): sha256 mismatch (expected \(f.sha256), got \(hex))")
+    }
+    Ok(())
+}
+
+fn fetch_hirsel_source(
+    h: Host,
+    pins: Pins,
+    hirsel_repo: Option[String],
+) -> Result[(), String] waits {
+    let _ = step(h, "mkdir", ["-p", clone(HIRSEL_SRC_DIR)], 30)?
+    for f in pins.hirsel_source.files {
+        let dest = "\(HIRSEL_SRC_DIR)/\(f.name)"
+        let already_ok = result.is_ok(verify_pinned_file(h.root, clone(dest), clone(f)))
+        if !already_ok {
+            match hirsel_repo {
+                Some(repo) => {
+                    let rev_path = "\(pins.hirsel_source.commit):\(f.path)"
+                    let content = step(h, "git", ["-C", clone(repo), "show", rev_path], 60)?
+                    write_text(h.root, clone(dest), content)?
+                },
+                None => {
+                    let _ = step(h, "curl", ["-fsSL", clone(f.url), "-o", clone(dest)], 120)?
+                },
+            }
+        }
+        verify_pinned_file(h.root, dest, f)?
+    }
+    Ok(())
+}
+
+fn build_hirsel_bench(
+    h: Host,
+    pins: Pins,
+    hirsel: String,
+    hirsel_repo: Option[String],
+) -> Result[BinMeta, String] waits {
+    fetch_hirsel_source(h, pins, hirsel_repo)?
+    let _ = step(h, "mkdir", ["-p", "target"], 30)?
+    let _ = step(
+        h,
+        clone(hirsel),
+        [
+            "build",
+            clone(HIRSEL_SRC_DIR),
+            "--release",
+            "--grant",
+            "Tasks",
+            "--grant",
+            "Clock",
+            "--grant",
+            "Stdout",
+            "-o",
+            clone(HIRSEL_BIN),
+        ],
+        600,
+    )?
+    let (n, hex) = file_sha256_and_size(h.root, clone(HIRSEL_BIN))?
+    let ver = match step(h, clone(hirsel), ["--version"], 15) {
+        Ok(s) => clone(std.string.trim_ascii(s)),
+        Error(_) => "unknown",
+    }
+    Ok(BinMeta(
+        name: "hirsel",
+        path: clone(HIRSEL_BIN),
+        version: ver,
+        flags: "--release --grant Tasks --grant Clock --grant Stdout",
+        bytes: n,
+        sha256: hex,
+    ))
+}
+
+// --- Row catalog ---
+
+fn all_row_specs() -> List[RowSpec] {
+    [
+        RowSpec(
+            id: "chained-local",
+            tier: "direct",
+            qualification: "",
+            use_multi_cpu: false,
+            description: "Nested spawn-join chain (depth 256, 32 rounds, single P-core)",
+            argv: ["chained", "local", "256", "32"],
+            mode: "chained",
+            submode_key: "kind",
+            submode_val: "local",
+            expected_ops: 8192u64,
+            expected_checksum: 1052672u64,
+            extra_checks: [("depth", 256u64), ("rounds", 32u64)],
+            timeout_s: 120u64,
+        ),
+        RowSpec(
+            id: "fanin-clean",
+            tier: "direct",
+            qualification: "",
+            use_multi_cpu: false,
+            description: "Bounded MPSC fan-in backpressure, clean full drain (16x1024, cap 8, 16 rounds, single P-core)",
+            argv: ["fanin", "clean", "16", "1024", "8", "16"],
+            mode: "fanin",
+            submode_key: "variant",
+            submode_val: "clean",
+            expected_ops: 262144u64,
+            expected_checksum: 1966214086656u64,
+            extra_checks: [
+                ("producers", 16u64),
+                ("msgs", 1024u64),
+                ("cap", 8u64),
+                ("rounds", 16u64),
+                ("delivered", 262144u64),
+                ("cancelled", 0u64),
+            ],
+            timeout_s: 120u64,
+        ),
+        RowSpec(
+            id: "fork-join",
+            tier: "direct",
+            qualification: "",
+            use_multi_cpu: false,
+            description: "Binary fork-join task tree (depth 10, 1023 nodes/round, 8 rounds, single P-core)",
+            argv: ["fork-join", "10", "8"],
+            mode: "fork-join",
+            submode_key: "",
+            submode_val: "",
+            expected_ops: 8184u64,
+            expected_checksum: 4190208u64,
+            extra_checks: [("depth", 10u64), ("rounds", 8u64), ("nodes_per_round", 1023u64)],
+            timeout_s: 120u64,
+        ),
+        RowSpec(
+            id: "fanin-cancel",
+            tier: "qualified",
+            qualification: "Different quiescence mechanisms: Hirsel uses native clock.idle(hand) + task.cancel + linear resource drop; Tokio emulates quiescence via NotifyOnFirstPending + yield_now() + JoinHandle::abort().",
+            use_multi_cpu: false,
+            description: "Bounded MPSC fan-in with mid-flight cancellation of blocked odd producers (16x512, cap 4, 16 rounds, single P-core)",
+            argv: ["fanin", "cancel", "16", "512", "4", "16"],
+            mode: "fanin",
+            submode_key: "variant",
+            submode_val: "cancel",
+            expected_ops: 65664u64,
+            expected_checksum: 458768809984u64,
+            extra_checks: [
+                ("producers", 16u64),
+                ("msgs", 512u64),
+                ("cap", 4u64),
+                ("rounds", 16u64),
+                ("delivered", 65536u64),
+                ("cancelled", 128u64),
+            ],
+            timeout_s: 120u64,
+        ),
+        RowSpec(
+            id: "timer-ties",
+            tier: "qualified",
+            qualification: "Different virtual clock granularity and quiescence: Hirsel uses nanosecond virtual clock (100-800 ns) with clock.idle/advance_to; Tokio uses 1 ms hashed wheel (1-8 ms) with start_paused(true) auto-advance + NotifyOnFirstPending.",
+            use_multi_cpu: false,
+            description: "Paused/virtual clock tied deadline buckets with mid-tie cancellation (512 waiters, 8 buckets, 8 rounds, single P-core)",
+            argv: ["timer-ties", "512", "8", "3", "8"],
+            mode: "timer-ties",
+            submode_key: "",
+            submode_val: "",
+            expected_ops: 4096u64,
+            expected_checksum: 700416u64,
+            extra_checks: [
+                ("waiters", 512u64),
+                ("buckets", 8u64),
+                ("rounds", 8u64),
+                ("woken", 2728u64),
+                ("cancelled", 1368u64),
+            ],
+            timeout_s: 120u64,
+        ),
+        RowSpec(
+            id: "mixed-ring",
+            tier: "qualified",
+            qualification: "Different isolation models on equal physical P-cores: Hirsel spawns memory-isolated units (spawn_unit) for rings, every 4th link, and CPU workers over conn; Tokio runs shared-heap tasks on multi_thread over mpsc/oneshot.",
+            use_multi_cpu: true,
+            description: "Token rings + concurrent CPU work (4 rings x 16 links x 128 hops + 32768 CPU steps, 4 rounds, matched physical P-cores)",
+            argv: ["mixed-ring", "4", "16", "128", "32768", "4"],
+            mode: "mixed-ring",
+            submode_key: "",
+            submode_val: "",
+            expected_ops: 32768u64,
+            expected_checksum: 15243335070182170840u64,
+            extra_checks: [
+                ("rings", 4u64),
+                ("ring_size", 16u64),
+                ("hops", 128u64),
+                ("rounds", 4u64),
+                ("cpu_checksum", 2848196580159258640u64),
+            ],
+            timeout_s: 120u64,
+        ),
+    ]
+}
+
+fn default_row_ids() -> List[String] {
+    ["chained-local", "fanin-clean", "fork-join", "fanin-cancel", "timer-ties", "mixed-ring"]
+}
+
+fn select_rows(filter_csv: Option[String]) -> Result[List[RowSpec], String] {
+    let catalog = all_row_specs()
+    let wanted: List[String] = match filter_csv {
+        None => default_row_ids(),
+        Some(csv) => {
+            let mut ids: List[String] = list.new()
+            let mut rest = clone(csv)
+            loop {
+                match std.string.split_once(rest, ",") {
+                    Some((head, tail)) => {
+                        let t = clone(std.string.trim_ascii(head))
+                        if t != "" {
+                            list.push(mut ids, take t)
+                        }
+                        rest = clone(tail)
+                    },
+                    None => {
+                        let t = clone(std.string.trim_ascii(rest))
+                        if t != "" {
+                            list.push(mut ids, take t)
+                        }
+                        break
+                    },
+                }
+            }
+            take ids
+        },
+    }
+    let mut out: List[RowSpec] = list.new()
+    for id in wanted {
+        let mut found = false
+        for r in catalog {
+            if r.id == id {
+                list.push(mut out, clone(r))
+                found = true
+                break
+            }
+        }
+        if !found {
+            return Error("unknown row id: \(id)")
+        }
+    }
+    if list.is_empty(out) {
+        return Error("no rows selected")
+    }
+    Ok(take out)
+}
+
+// --- Single invocation & strict JSON verification ---
+
+fn fail_arm(reason: String, exit_code: i64, wall_ns: u64, peak_rss_bytes: u64) -> ArmSample {
+    ArmSample(
+        ok: false,
+        reason: clone(reason),
+        exit_code,
+        wall_ns,
+        in_process_ns: 0u64,
+        startup_teardown_ns: 0u64,
+        peak_rss_bytes,
+        mode: "",
+        submode: "",
+        ops: 0u64,
+        checksum: 0u64,
+        extras: list.new(),
+    )
+}
+
+fn run_one_arm(
+    h: Host,
+    bin: String,
+    argv: List[String],
+    spec: RowSpec,
+    cpu: String,
+    rss_file: String,
+) -> ArmSample waits {
+    // Ensure no stale RSS file exists before running.
+    let _ = run_cmd(h, "rm", ["-f", clone(rss_file)], 10)
+    let mut cmd: List[
+        String,
+    ] = ["-c", clone(cpu), "/usr/bin/time", "-f", "%M", "-o", clone(rss_file), "--", clone(bin)]
+    for a in argv {
+        list.push(mut cmd, clone(a))
+    }
+    let ran = match run_cmd(h, "taskset", cmd, spec.timeout_s) {
+        Ok(take r) => take r,
+        Error(why) => {
+            let _ = run_cmd(h, "rm", ["-f", clone(rss_file)], 10)
+            return fail_arm(why, -1i64, 0u64, 0u64)
+        },
+    }
+    let exit_code = exit_code_of(ran.termination)
+    let mut peak_rss_bytes = 0u64
+    let rss_read = read_text(h.root, clone(rss_file))
+    let rm_res = run_cmd(h, "rm", ["-f", clone(rss_file)], 10)
+    let cleanup_ok = match rm_res {
+        Ok(r) => succeeded(r) && result.is_err(std.dir.stat(h.root, clone(rss_file))),
+        Error(_) => false,
+    }
+    if let Ok(rss_text) = rss_read {
+        let trimmed = std.string.trim_ascii(rss_text)
+        if let Ok(kib) = int.parse::[u64](trimmed) {
+            peak_rss_bytes = kib * 1024u64
+        }
+    }
+    if !cleanup_ok {
+        return fail_arm(
+            "failed to clean temporary RSS file \(rss_file)",
+            exit_code,
+            ran.wall_ns,
+            peak_rss_bytes,
+        )
+    }
+    if exit_code != 0i64 {
+        let err_snip = string.lossy_utf8(ran.stderr)
+        return fail_arm(
+            "non-zero exit \(exit_code): \(std.string.trim_ascii(err_snip))",
+            exit_code,
+            ran.wall_ns,
+            peak_rss_bytes,
+        )
+    }
+    if list.len(ran.stderr) > 0u64 {
+        let err_snip = string.lossy_utf8(ran.stderr)
+        return fail_arm(
+            "unexpected stderr output: \(std.string.trim_ascii(err_snip))",
+            exit_code,
+            ran.wall_ns,
+            peak_rss_bytes,
+        )
+    }
+    if peak_rss_bytes == 0u64 {
+        return fail_arm("missing or zero peak RSS from /usr/bin/time", exit_code, ran.wall_ns, 0u64)
+    }
+    let out_text = string.lossy_utf8(ran.stdout)
+    let trimmed_out = clone(std.string.trim_ascii(out_text))
+    if trimmed_out == "" {
+        return fail_arm("empty stdout", exit_code, ran.wall_ns, peak_rss_bytes)
+    }
+    if std.string.contains(trimmed_out, "\n") {
+        return fail_arm(
+            "expected single JSON line on stdout, got multiple lines",
+            exit_code,
+            ran.wall_ns,
+            peak_rss_bytes,
+        )
+    }
+    region r {
+        let Ok(doc) = std.json.parse(r, trimmed_out) else {
+            return fail_arm("stdout is not valid JSON", exit_code, ran.wall_ns, peak_rss_bytes)
+        }
+        let Ok(mode_ref) = std.json.text_field(doc, "mode") else {
+            return fail_arm(
+                "JSON missing string field 'mode'",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        let mode = string.from(mode_ref)
+        if mode != spec.mode {
+            return fail_arm(
+                "mode mismatch: expected '\(spec.mode)', got '\(mode)'",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        let mut submode = string.new()
+        if spec.submode_key != "" {
+            let Ok(sub_ref) = std.json.text_field(doc, spec.submode_key) else {
+                return fail_arm(
+                    "JSON missing string field '\(spec.submode_key)'",
+                    exit_code,
+                    ran.wall_ns,
+                    peak_rss_bytes,
+                )
+            }
+            submode = string.from(sub_ref)
+            if submode != spec.submode_val {
+                return fail_arm(
+                    "\(spec.submode_key) mismatch: expected '\(spec.submode_val)', got '\(submode)'",
+                    exit_code,
+                    ran.wall_ns,
+                    peak_rss_bytes,
+                )
+            }
+        }
+        let Ok(ops) = std.json.u64_field(doc, "ops") else {
+            return fail_arm("JSON missing u64 field 'ops'", exit_code, ran.wall_ns, peak_rss_bytes)
+        }
+        if ops != spec.expected_ops {
+            return fail_arm(
+                "ops mismatch: expected \(spec.expected_ops), got \(ops)",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        let Ok(checksum) = std.json.u64_field(doc, "checksum") else {
+            return fail_arm(
+                "JSON missing u64 field 'checksum'",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        if checksum != spec.expected_checksum {
+            return fail_arm(
+                "checksum mismatch: expected \(spec.expected_checksum), got \(checksum)",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        let Ok(in_process_ns) = std.json.u64_field(doc, "total_ns") else {
+            return fail_arm(
+                "JSON missing u64 field 'total_ns'",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        if in_process_ns == 0u64 {
+            return fail_arm("non-positive total_ns", exit_code, ran.wall_ns, peak_rss_bytes)
+        }
+        if ran.wall_ns < in_process_ns {
+            return fail_arm(
+                "wall_ns (\(ran.wall_ns)) < in_process_ns (\(in_process_ns))",
+                exit_code,
+                ran.wall_ns,
+                peak_rss_bytes,
+            )
+        }
+        let mut extras: List[(String, u64)] = list.new()
+        for (k, want) in spec.extra_checks {
+            let Ok(got) = std.json.u64_field(doc, k) else {
+                return fail_arm(
+                    "JSON missing u64 field '\(k)'",
+                    exit_code,
+                    ran.wall_ns,
+                    peak_rss_bytes,
+                )
+            }
+            if got != want {
+                return fail_arm(
+                    "field '\(k)' mismatch: expected \(want), got \(got)",
+                    exit_code,
+                    ran.wall_ns,
+                    peak_rss_bytes,
+                )
+            }
+            list.push(mut extras, (clone(k), got))
+        }
+        ArmSample(
+            ok: true,
+            reason: "",
+            exit_code,
+            wall_ns: ran.wall_ns,
+            in_process_ns,
+            startup_teardown_ns: ran.wall_ns - in_process_ns,
+            peak_rss_bytes,
+            mode,
+            submode,
+            ops,
+            checksum,
+            extras,
+        )
+    }
+}
+
+fn check_pair_parity(h: ArmSample, p: ArmSample) -> Result[(), String] {
+    if !h.ok {
+        return Error("hirsel invalid: \(h.reason)")
+    }
+    if !p.ok {
+        return Error("peer invalid: \(p.reason)")
+    }
+    if h.mode != p.mode {
+        return Error("cross-engine mode mismatch: hirsel=\(h.mode) peer=\(p.mode)")
+    }
+    if h.submode != p.submode {
+        return Error("cross-engine submode mismatch: hirsel=\(h.submode) peer=\(p.submode)")
+    }
+    if h.ops != p.ops {
+        return Error("cross-engine ops mismatch: hirsel=\(h.ops) peer=\(p.ops)")
+    }
+    if h.checksum != p.checksum {
+        return Error("cross-engine checksum mismatch: hirsel=\(h.checksum) peer=\(p.checksum)")
+    }
+    if list.len(h.extras) != list.len(p.extras) {
+        return Error("cross-engine extra field count mismatch")
+    }
+    for i in 0u64 .. list.len(h.extras) {
+        let (hk, hv) = h.extras[i]
+        let (pk, pv) = p.extras[i]
+        if hk != pk || hv != pv {
+            return Error("cross-engine field '\(hk)' mismatch: hirsel=\(hv) peer=\(pv)")
+        }
+    }
+    Ok(())
+}
+
+fn run_paired_row(
+    h: Host,
+    spec: RowSpec,
+    hirsel_bin: String,
+    hirsel_argv: List[String],
+    peer_bin: String,
+    peer_argv: List[String],
+    cpu: String,
+    warmup: u64,
+    samples: u64,
+) -> RowResult waits {
+    let _ = run_cmd(h, "mkdir", ["-p", "target/tmp"], 10)
+    let total_rounds = warmup + samples
+    let mut pairs: List[PairSample] = list.new()
+    let mut row_valid = true
+    let mut row_reason = string.new()
+    for round in 0u64 .. total_rounds {
+        let is_warmup = round < warmup
+        let hirsel_first = round % 2 == 0
+        let order = if hirsel_first {
+            "hirsel-then-peer"
+        } else {
+            "peer-then-hirsel"
+        }
+        let h_rss = "target/tmp/rss-\(spec.id)-r\(round)-h.txt"
+        let p_rss = "target/tmp/rss-\(spec.id)-r\(round)-p.txt"
+        let (h_arm, p_arm) = if hirsel_first {
+            let ha = run_one_arm(
+                h,
+                clone(hirsel_bin),
+                clone(hirsel_argv),
+                clone(spec),
+                clone(cpu),
+                h_rss,
+            )
+            let pa = run_one_arm(
+                h,
+                clone(peer_bin),
+                clone(peer_argv),
+                clone(spec),
+                clone(cpu),
+                p_rss,
+            )
+            (ha, pa)
+        } else {
+            let pa = run_one_arm(
+                h,
+                clone(peer_bin),
+                clone(peer_argv),
+                clone(spec),
+                clone(cpu),
+                p_rss,
+            )
+            let ha = run_one_arm(
+                h,
+                clone(hirsel_bin),
+                clone(hirsel_argv),
+                clone(spec),
+                clone(cpu),
+                h_rss,
+            )
+            (ha, pa)
+        }
+        let (pair_ok, pair_reason) = match check_pair_parity(clone(h_arm), clone(p_arm)) {
+            Ok(()) => (true, ""),
+            Error(why) => (false, why),
+        }
+        if !pair_ok && row_valid {
+            row_valid = false
+            row_reason = "round \(round) (\(order)): \(pair_reason)"
+        }
+        list.push(
+            mut pairs,
+            PairSample(
+                round,
+                warmup: is_warmup,
+                order,
+                ok: pair_ok,
+                reason: pair_reason,
+                hirsel: h_arm,
+                peer: p_arm,
+            ),
+        )
+    }
+    RowResult(
+        spec: clone(spec),
+        pinned_cpus: clone(cpu),
+        valid: row_valid,
+        ranked: row_valid && spec.tier == "direct",
+        status: if !row_valid {
+            "INVALID"
+        } else if spec.tier == "direct" {
+            "OK"
+        } else {
+            "QUALIFIED"
+        },
+        reason: row_reason,
+        samples: pairs,
+    )
+}
+
+// --- Statistics & formatting ---
+
+fn compute_stats(xs: List[u64]) -> Result[Stats, String] {
+    let n = list.len(xs)
+    if n == 0u64 {
+        return Error("empty sample list")
+    }
+    let mut sorted = clone(xs)
+    list.sort_ordered(mut sorted)
+    let mut sum = 0u64
+    for x in sorted {
+        sum += x
+    }
+    let median = if n % 2 == 1 {
+        sorted[n / 2]
+    } else {
+        int.midpoint(sorted[n / 2 - 1], sorted[n / 2])
+    }
+    let p95 = sorted[((n - 1) * 95) / 100]
+    Ok(Stats(count: n, median, min: sorted[0], max: sorted[n - 1], p95, mean: sum / n))
+}
+
+fn format_scaled(num: u64, den: u64, digits: u64) -> String {
+    if den == 0u64 {
+        return "0"
+    }
+    let mut scale = 1u64
+    for _ in 0u64 .. digits {
+        scale *= 10u64
+    }
+    let whole = num / den
+    let rem = num % den
+    let frac = (rem * scale + den / 2u64) / den
+    let (w, f) = if frac >= scale {
+        (whole + 1u64, frac - scale)
+    } else {
+        (whole, frac)
+    }
+    let mut out = "\(w)."
+    let mut div = scale / 10u64
+    while div >= 10u64 {
+        if f < div {
+            string.push(mut out, "0")
+        }
+        div /= 10u64
+    }
+    string.push(mut out, "\(f)")
+    take out
+}
+
+// --- Host metadata ---
+
+fn read_sysfs(h: Host, path: String) -> String waits {
+    match step(h, "cat", [clone(path)], 5) {
+        Ok(s) => clone(std.string.trim_ascii(s)),
+        Error(_) => "unknown",
+    }
+}
+
+fn collect_host_info(h: Host, cpu: String, mixed_cpu: String) -> HostInfo waits {
+    let hostname = match step(h, "hostname", list.new(), 5) {
+        Ok(s) => clone(std.string.trim_ascii(s)),
+        Error(_) => "unknown",
+    }
+    let kernel = match step(h, "uname", ["-srm"], 5) {
+        Ok(s) => clone(std.string.trim_ascii(s)),
+        Error(_) => "unknown",
+    }
+    let nproc = match step(h, "nproc", list.new(), 5) {
+        Ok(s) => result.unwrap_or(int.parse::[u64](std.string.trim_ascii(s)), 0u64),
+        Error(_) => 0u64,
+    }
+    let mut processor = string.from("unknown")
+    if let Ok(cpuinfo) = step(h, "cat", ["/proc/cpuinfo"], 5) {
+        let mut at = 0u64
+        while let Some((line, next)) = std.string.next_line(cpuinfo, at) {
+            at = next
+            if std.string.starts_with(line, "model name") {
+                if let Some((_, val)) = std.string.split_once(line, ":") {
+                    processor = clone(std.string.trim_ascii(val))
+                    break
+                }
+            }
+        }
+    }
+    let governor = read_sysfs(h, "/sys/devices/system/cpu/cpu\(cpu)/cpufreq/scaling_governor")
+    let no_turbo = read_sysfs(h, "/sys/devices/system/cpu/intel_pstate/no_turbo")
+    let turbo = if no_turbo == "0" {
+        "on"
+    } else if no_turbo == "1" {
+        "off"
+    } else {
+        no_turbo
+    }
+    HostInfo(
+        hostname,
+        processor,
+        kernel,
+        nproc,
+        cpu: clone(cpu),
+        mixed_cpu: clone(mixed_cpu),
+        governor,
+        turbo,
+    )
+}
+
+// --- JSON & Markdown output ---
+
+fn write_arm_json(mut j: std.json.Builder, a: ArmSample) {
+    std.json.begin_object(mut j)
+    std.json.builder_field_bool(mut j, "ok", a.ok)
+    std.json.builder_field_str(mut j, "reason", a.reason)
+    std.json.builder_field_i64(mut j, "exit_code", a.exit_code)
+    std.json.builder_field_u64(mut j, "wall_ns", a.wall_ns)
+    std.json.builder_field_u64(mut j, "in_process_ns", a.in_process_ns)
+    std.json.builder_field_u64(mut j, "startup_teardown_ns", a.startup_teardown_ns)
+    std.json.builder_field_u64(mut j, "peak_rss_bytes", a.peak_rss_bytes)
+    std.json.builder_field_str(mut j, "mode", a.mode)
+    std.json.builder_field_str(mut j, "submode", a.submode)
+    std.json.builder_field_u64(mut j, "ops", a.ops)
+    std.json.builder_field_u64(mut j, "checksum", a.checksum)
+    std.json.builder_field_str(mut j, "checksum_str", "\(a.checksum)")
+    std.json.builder_key(mut j, "extras")
+    std.json.begin_object(mut j)
+    for (k, v) in a.extras {
+        std.json.builder_field_u64(mut j, k, v)
+    }
+    std.json.end_object(mut j)
+    std.json.end_object(mut j)
+}
+
+fn write_stats_json(mut j: std.json.Builder, key: String, s: Stats) {
+    std.json.builder_key(mut j, key)
+    std.json.begin_object(mut j)
+    std.json.builder_field_u64(mut j, "count", s.count)
+    std.json.builder_field_u64(mut j, "median", s.median)
+    std.json.builder_field_u64(mut j, "min", s.min)
+    std.json.builder_field_u64(mut j, "max", s.max)
+    std.json.builder_field_u64(mut j, "p95", s.p95)
+    std.json.builder_field_u64(mut j, "mean", s.mean)
+    std.json.end_object(mut j)
+}
+
+fn write_bin_meta_json(mut j: std.json.Builder, key: String, b: BinMeta) {
+    std.json.builder_key(mut j, key)
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "name", b.name)
+    std.json.builder_field_str(mut j, "path", b.path)
+    std.json.builder_field_str(mut j, "version", b.version)
+    std.json.builder_field_str(mut j, "flags", b.flags)
+    std.json.builder_field_u64(mut j, "bytes", b.bytes)
+    std.json.builder_field_str(mut j, "sha256", b.sha256)
+    std.json.end_object(mut j)
+}
+
+fn measured_series(r: RowResult, pick_hirsel: bool, field: String) -> List[u64] {
+    let mut xs: List[u64] = list.new()
+    for p in r.samples {
+        if !p.warmup && p.ok {
+            let arm = if pick_hirsel {
+                p.hirsel
+            } else {
+                p.peer
+            }
+            let v = if field == "in_process_ns" {
+                arm.in_process_ns
+            } else if field == "wall_ns" {
+                arm.wall_ns
+            } else if field == "startup_teardown_ns" {
+                arm.startup_teardown_ns
+            } else {
+                arm.peak_rss_bytes
+            }
+            list.push(mut xs, v)
+        }
+    }
+    take xs
+}
+
+fn build_result_json(
+    pins: Pins,
+    host_info: HostInfo,
+    hirsel_meta: BinMeta,
+    peer_meta: BinMeta,
+    warmup: u64,
+    samples: u64,
+    rows: List[RowResult],
+) -> String {
+    let mut j = std.json.builder()
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "schema", "hirsel.public.async_paired/1")
+    std.json.builder_field_str(mut j, "hirsel_source_commit", pins.hirsel_source.commit)
+    std.json.builder_key(mut j, "host")
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "hostname", host_info.hostname)
+    std.json.builder_field_str(mut j, "processor", host_info.processor)
+    std.json.builder_field_str(mut j, "kernel", host_info.kernel)
+    std.json.builder_field_u64(mut j, "nproc", host_info.nproc)
+    std.json.builder_field_str(mut j, "pinned_cpu", host_info.cpu)
+    std.json.builder_field_str(mut j, "mixed_pinned_cpus", host_info.mixed_cpu)
+    std.json.builder_field_str(mut j, "governor", host_info.governor)
+    std.json.builder_field_str(mut j, "turbo", host_info.turbo)
+    std.json.end_object(mut j)
+
+    std.json.builder_key(mut j, "config")
+    std.json.begin_object(mut j)
+    std.json.builder_field_u64(mut j, "warmup_rounds", warmup)
+    std.json.builder_field_u64(mut j, "measured_samples", samples)
+    std.json.builder_field_bool(mut j, "rotating_order", true)
+    std.json.builder_field_str(mut j, "isolation", "single-p-core taskset + /usr/bin/time -f %M")
+    std.json.end_object(mut j)
+
+    write_bin_meta_json(mut j, "hirsel", hirsel_meta)
+    write_bin_meta_json(mut j, "peer", peer_meta)
+
+    std.json.builder_key(mut j, "rows")
+    std.json.begin_array(mut j)
+    for r in rows {
+        std.json.begin_object(mut j)
+        std.json.builder_field_str(mut j, "id", r.spec.id)
+        std.json.builder_field_str(mut j, "tier", r.spec.tier)
+        std.json.builder_field_str(mut j, "qualification", r.spec.qualification)
+        std.json.builder_field_str(mut j, "pinned_cpus", r.pinned_cpus)
+        std.json.builder_field_str(mut j, "description", r.spec.description)
+        std.json.builder_key(mut j, "argv")
+        std.json.begin_array(mut j)
+        for a in r.spec.argv {
+            std.json.builder_string(mut j, a)
+        }
+        std.json.end_array(mut j)
+        std.json.builder_field_u64(mut j, "expected_ops", r.spec.expected_ops)
+        std.json.builder_field_u64(mut j, "expected_checksum", r.spec.expected_checksum)
+        std.json.builder_field_str(mut j, "expected_checksum_str", "\(r.spec.expected_checksum)")
+        std.json.builder_field_bool(mut j, "valid", r.valid)
+        std.json.builder_field_bool(mut j, "ranked", r.ranked)
+        std.json.builder_field_str(mut j, "status", r.status)
+        std.json.builder_field_str(mut j, "reason", r.reason)
+
+        if r.valid {
+            let h_in = result
+                .unwrap(compute_stats(measured_series(clone(r), true, "in_process_ns")))
+            let p_in = result
+                .unwrap(compute_stats(measured_series(clone(r), false, "in_process_ns")))
+            let h_wall = result.unwrap(compute_stats(measured_series(clone(r), true, "wall_ns")))
+            let p_wall = result.unwrap(compute_stats(measured_series(clone(r), false, "wall_ns")))
+            let h_start = result
+                .unwrap(compute_stats(measured_series(clone(r), true, "startup_teardown_ns")))
+            let p_start = result
+                .unwrap(compute_stats(measured_series(clone(r), false, "startup_teardown_ns")))
+            let h_rss = result
+                .unwrap(compute_stats(measured_series(clone(r), true, "peak_rss_bytes")))
+            let p_rss = result
+                .unwrap(compute_stats(measured_series(clone(r), false, "peak_rss_bytes")))
+
+            std.json.builder_key(mut j, "summary")
+            std.json.begin_object(mut j)
+            std.json.builder_field_str(
+                mut j,
+                "hirsel_over_peer_in_process_ratio",
+                format_scaled(h_in.median, p_in.median, 3),
+            )
+            std.json.builder_field_str(
+                mut j,
+                "hirsel_over_peer_wall_ratio",
+                format_scaled(h_wall.median, p_wall.median, 3),
+            )
+            std.json.builder_field_str(
+                mut j,
+                "hirsel_median_ns_per_op",
+                format_scaled(h_in.median, r.spec.expected_ops, 2),
+            )
+            std.json.builder_field_str(
+                mut j,
+                "peer_median_ns_per_op",
+                format_scaled(p_in.median, r.spec.expected_ops, 2),
+            )
+            write_stats_json(mut j, "hirsel_in_process_ns", h_in)
+            write_stats_json(mut j, "peer_in_process_ns", p_in)
+            write_stats_json(mut j, "hirsel_wall_ns", h_wall)
+            write_stats_json(mut j, "peer_wall_ns", p_wall)
+            write_stats_json(mut j, "hirsel_startup_teardown_ns", h_start)
+            write_stats_json(mut j, "peer_startup_teardown_ns", p_start)
+            write_stats_json(mut j, "hirsel_peak_rss_bytes", h_rss)
+            write_stats_json(mut j, "peer_peak_rss_bytes", p_rss)
+            std.json.end_object(mut j)
+        }
+
+        std.json.builder_key(mut j, "samples")
+        std.json.begin_array(mut j)
+        for p in r.samples {
+            std.json.begin_object(mut j)
+            std.json.builder_field_u64(mut j, "round", p.round)
+            std.json.builder_field_bool(mut j, "warmup", p.warmup)
+            std.json.builder_field_str(mut j, "order", p.order)
+            std.json.builder_field_bool(mut j, "ok", p.ok)
+            std.json.builder_field_str(mut j, "reason", p.reason)
+            std.json.builder_key(mut j, "hirsel")
+            write_arm_json(mut j, p.hirsel)
+            std.json.builder_key(mut j, "peer")
+            write_arm_json(mut j, p.peer)
+            std.json.end_object(mut j)
+        }
+        std.json.end_array(mut j)
+        std.json.end_object(mut j)
+    }
+    std.json.end_array(mut j)
+
+    std.json.builder_key(mut j, "excluded_from_rankings")
+    std.json.begin_array(mut j)
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "id", "chained-unit")
+    std.json.builder_field_str(
+        mut j,
+        "why",
+        "Hirsel spawn_unit creates an isolated per-unit heap and capability boundary; Tokio has no equivalent isolated-heap unit primitive.",
+    )
+    std.json.end_object(mut j)
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "id", "slot-churn")
+    std.json.builder_field_str(
+        mut j,
+        "why",
+        "Hirsel TaskSet supports non-aborting remove(id) -> Task, reinsertion, and generational ABA stale-ID rejection; tokio::task::JoinSet has no non-aborting handle extraction API.",
+    )
+    std.json.end_object(mut j)
+    std.json.begin_object(mut j)
+    std.json.builder_field_str(mut j, "id", "smoke / heavy")
+    std.json.builder_field_str(
+        mut j,
+        "why",
+        "Composite 8-kernel digests include chained-unit and slot-churn; no simulated substitutes are used.",
+    )
+    std.json.end_object(mut j)
+    std.json.end_array(mut j)
+
+    std.json.end_object(mut j)
+    std.json.finish_builder(take j)
+}
+
+fn append_md_row(mut out: String, r: RowResult) {
+    if r.valid {
+        let h_in = result.unwrap(compute_stats(measured_series(clone(r), true, "in_process_ns")))
+        let p_in = result.unwrap(compute_stats(measured_series(clone(r), false, "in_process_ns")))
+        let h_wall = result.unwrap(compute_stats(measured_series(clone(r), true, "wall_ns")))
+        let p_wall = result.unwrap(compute_stats(measured_series(clone(r), false, "wall_ns")))
+        let h_start = result
+            .unwrap(compute_stats(measured_series(clone(r), true, "startup_teardown_ns")))
+        let p_start = result
+            .unwrap(compute_stats(measured_series(clone(r), false, "startup_teardown_ns")))
+        let h_rss = result.unwrap(compute_stats(measured_series(clone(r), true, "peak_rss_bytes")))
+        let p_rss = result.unwrap(compute_stats(measured_series(clone(r), false, "peak_rss_bytes")))
+
+        let h_in_ms = format_scaled(h_in.median, 1000000u64, 3)
+        let p_in_ms = format_scaled(p_in.median, 1000000u64, 3)
+        let ratio = format_scaled(h_in.median, p_in.median, 2)
+        let h_ns_op = format_scaled(h_in.median, r.spec.expected_ops, 1)
+        let p_ns_op = format_scaled(p_in.median, r.spec.expected_ops, 1)
+        let h_w_ms = format_scaled(h_wall.median, 1000000u64, 2)
+        let h_s_ms = format_scaled(h_start.median, 1000000u64, 2)
+        let p_w_ms = format_scaled(p_wall.median, 1000000u64, 2)
+        let p_s_ms = format_scaled(p_start.median, 1000000u64, 2)
+        let h_mib = format_scaled(h_rss.median, 1048576u64, 2)
+        let p_mib = format_scaled(p_rss.median, 1048576u64, 2)
+        string.push(
+            mut out, "| `\(r.spec.id)` | `\(r.pinned_cpus)` | \(r.spec.expected_ops) | \(h_in_ms) | \(p_in_ms) | \(ratio)x | \(h_ns_op) | \(p_ns_op) | \(h_w_ms) / \(h_s_ms) | \(p_w_ms) / \(p_s_ms) | \(h_mib) | \(p_mib) | \(r.status) |\n",
+        )
+    } else {
+        string.push(
+            mut out, "| `\(r.spec.id)` | `\(r.pinned_cpus)` | \(r.spec.expected_ops) | — | — | unranked | — | — | — | — | — | — | INVALID (\(r.reason)) |\n",
+        )
+    }
+}
+
+fn build_report_md(
+    host_info: HostInfo,
+    hirsel_meta: BinMeta,
+    peer_meta: BinMeta,
+    warmup: u64,
+    samples: u64,
+    rows: List[RowResult],
+) -> String {
+    let mut out = string.new()
+    string.push(mut out, "# Paired Async Benchmark Results (Hirsel vs \(peer_meta.name))\n\n")
+    string.push(
+        mut out, "- **Host**: `\(host_info.hostname)` — `\(host_info.processor)` (`\(host_info.kernel)`, \(host_info.nproc) CPUs)\n",
+    )
+    string.push(
+        mut out, "- **Pinning**: local rows on single P-core `taskset -c \(host_info.cpu)`; `mixed-ring` on matched physical P-cores `taskset -c \(host_info.mixed_cpu)` (governor `\(host_info.governor)`, turbo `\(host_info.turbo)`)\n",
+    )
+    string.push(
+        mut out, "- **Sampling**: \(warmup) excluded warmup + \(samples) measured paired samples per row, rotating execution order (`hirsel-then-peer` / `peer-then-hirsel`)\n",
+    )
+    string.push(
+        mut out, "- **Hirsel**: `\(hirsel_meta.version)` (`\(hirsel_meta.flags)`), binary \(hirsel_meta.bytes) B (`sha256:\(hirsel_meta.sha256)`)\n",
+    )
+    string.push(
+        mut out, "- **\(peer_meta.name)**: `\(peer_meta.version)` (`\(peer_meta.flags)`), binary \(peer_meta.bytes) B (`sha256:\(peer_meta.sha256)`)\n\n",
+    )
+
+    let hdr = "| Row | CPUs | Ops | Hirsel in-proc (ms) | \(peer_meta.name) in-proc (ms) | Ratio (H/P) | Hirsel ns/op | \(peer_meta.name) ns/op | Hirsel wall / startup (ms) | \(peer_meta.name) wall / startup (ms) | Hirsel RSS (MiB) | \(peer_meta.name) RSS (MiB) | Status |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n"
+
+    string.push(mut out, "## Direct Matched Rankings\n\n")
+    string.push(mut out, clone(hdr))
+    for r in rows {
+        if r.spec.tier == "direct" {
+            append_md_row(mut out, clone(r))
+        }
+    }
+
+    string.push(mut out, "\n## Qualified Comparisons (Excluded from Direct Rankings)\n\n")
+    string.push(mut out, hdr)
+    for r in rows {
+        if r.spec.tier != "direct" {
+            append_md_row(mut out, clone(r))
+        }
+    }
+    string.push(mut out, "\n### Qualifications\n\n")
+    for r in rows {
+        if r.spec.tier != "direct" && r.spec.qualification != "" {
+            string.push(mut out, "- **`\(r.spec.id)`**: \(r.spec.qualification)\n")
+        }
+    }
+    take out
+}
+
+// --- Self-test (proves real negative rejection) ---
+
+fn run_self_test(h: Host, hirsel_bin: String, cpu: String) -> Result[(), String] waits {
+    let spec = RowSpec(
+        id: "selftest-chained",
+        tier: "direct",
+        qualification: "",
+        use_multi_cpu: false,
+        description: "Self-test chained local 64x4",
+        argv: ["chained", "local", "64", "4"],
+        mode: "chained",
+        submode_key: "kind",
+        submode_val: "local",
+        expected_ops: 256u64,
+        expected_checksum: 8320u64,
+        extra_checks: [("depth", 64u64), ("rounds", 4u64)],
+        timeout_s: 30u64,
+    )
+    // 1. Positive control: identical work on both sides must pass and rank.
+    let pos = run_paired_row(
+        h,
+        clone(spec),
+        clone(hirsel_bin),
+        clone(spec.argv),
+        clone(hirsel_bin),
+        clone(spec.argv),
+        clone(cpu),
+        1u64,
+        2u64,
+    )
+    if !pos.valid || !pos.ranked {
+        return Error("self-test positive control failed unexpectedly: \(pos.reason)")
+    }
+    say(h, "self-test PASS 1/3: identical work accepted and ranked (ops=256, checksum=8320)")?
+
+    // 2. Real negative: peer exits 0 with valid JSON, but does different work (depth 32 instead of 64).
+    let neg_diff = run_paired_row(
+        h,
+        clone(spec),
+        clone(hirsel_bin),
+        clone(spec.argv),
+        clone(hirsel_bin),
+        ["chained", "local", "32", "4"],
+        clone(cpu),
+        0u64,
+        1u64,
+    )
+    if neg_diff.valid || neg_diff.ranked {
+        return Error("self-test negative #1 FAILED: driver accepted different work!")
+    }
+    if !std.string.contains(neg_diff.reason, "ops mismatch") {
+        return Error("self-test negative #1 wrong reason: \(neg_diff.reason)")
+    }
+    say(h, "self-test PASS 2/3: different work rejected & unranked (\(neg_diff.reason))")?
+
+    // 3. Real negative: peer fails with non-zero exit.
+    let neg_exit = run_paired_row(
+        h,
+        clone(spec),
+        clone(hirsel_bin),
+        clone(spec.argv),
+        "/usr/bin/false",
+        list.new(),
+        clone(cpu),
+        0u64,
+        1u64,
+    )
+    if neg_exit.valid || neg_exit.ranked {
+        return Error("self-test negative #2 FAILED: driver accepted non-zero exit!")
+    }
+    if !std.string.contains(neg_exit.reason, "non-zero exit") {
+        return Error("self-test negative #2 wrong reason: \(neg_exit.reason)")
+    }
+    say(h, "self-test PASS 3/3: non-zero exit rejected & unranked (\(neg_exit.reason))")?
+    Ok(())
+}
+
+// --- CLI parsing ---
+
+fn get_opt(argv: Args, key: String) -> Option[String] {
+    let n = args.len(argv)
+    let mut i = 1u64
+    while i + 1 < n {
+        if let Some(a) = args.get(argv, i) {
+            if a == key {
+                return match args.get(argv, i + 1) {
+                    Some(v) => Some(clone(v)),
+                    None => None,
+                }
+            }
+        }
+        i += 1
+    }
+    None
+}
+
+fn get_u64_opt(argv: Args, key: String, default: u64) -> Result[u64, String] {
+    match get_opt(argv, clone(key)) {
+        None => Ok(default),
+        Some(v) => Ok(int.parse::[u64](v) ?=> |_| "invalid integer for \(key): \(v)"),
+    }
+}
+
+fn run_cli(argv: Args, h: Host) -> Result[(), String] waits {
+    let Some(cmd) = args.get(argv, 0) else {
+        return Error("usage: async-bench-driver <fetch|build|measure|self-test> [options]")
+    }
+    let pins = load_pins(h.root)?
+    if cmd == "fetch" {
+        let repo = get_opt(argv, "--hirsel-repo")
+        fetch_hirsel_source(h, pins, repo)?
+        say(h, "verified pinned Hirsel async_stress source at \(HIRSEL_SRC_DIR)")?
+        return Ok(())
+    }
+    if cmd == "build" {
+        let hirsel = option.unwrap_or(get_opt(argv, "--hirsel"), "hirsel")
+        let repo = get_opt(argv, "--hirsel-repo")
+        let meta = build_hirsel_bench(h, pins, hirsel, repo)?
+        say(h, "built \(meta.path) (\(meta.bytes) B, sha256:\(meta.sha256)) using \(meta.version)")?
+        return Ok(())
+    }
+    if cmd == "self-test" {
+        let hirsel_bin = option.unwrap_or(get_opt(argv, "--hirsel-bin"), clone(HIRSEL_BIN))
+        let cpu = option.unwrap_or(get_opt(argv, "--cpu"), clone(DEFAULT_CPU))
+        return run_self_test(h, hirsel_bin, cpu)
+    }
+    if cmd == "measure" {
+        let hirsel_bin = option.unwrap_or(get_opt(argv, "--hirsel-bin"), clone(HIRSEL_BIN))
+        let Some(peer_bin) = get_opt(argv, "--peer-bin") else {
+            return Error("measure requires --peer-bin PATH")
+        }
+        let peer_name = option.unwrap_or(get_opt(argv, "--peer-name"), "tokio")
+        let cpu = option.unwrap_or(get_opt(argv, "--cpu"), clone(DEFAULT_CPU))
+        let mixed_cpu = option.unwrap_or(get_opt(argv, "--mixed-cpu"), clone(cpu))
+        let warmup = get_u64_opt(argv, "--warmup", DEFAULT_WARMUP)?
+        let samples = get_u64_opt(argv, "--samples", DEFAULT_SAMPLES)?
+        if samples < MIN_SAMPLES {
+            return Error("--samples must be at least \(MIN_SAMPLES) (got \(samples))")
+        }
+        let rows_opt = get_opt(argv, "--rows")
+        let selected = select_rows(rows_opt)?
+        let out_json = get_opt(argv, "--out")
+        let out_md = get_opt(argv, "--report")
+
+        let (h_bytes, h_sha) = file_sha256_and_size(h.root, clone(hirsel_bin))?
+        let (p_bytes, p_sha) = file_sha256_and_size(h.root, clone(peer_bin))?
+        let hirsel_meta = BinMeta(
+            name: "hirsel",
+            path: clone(hirsel_bin),
+            version: option.unwrap_or(get_opt(argv, "--hirsel-version"), "unknown"),
+            flags: option.unwrap_or(
+                get_opt(argv, "--hirsel-flags"),
+                "--release --grant Tasks --grant Clock --grant Stdout",
+            ),
+            bytes: h_bytes,
+            sha256: h_sha,
+        )
+        let peer_meta = BinMeta(
+            name: clone(peer_name),
+            path: clone(peer_bin),
+            version: option.unwrap_or(get_opt(argv, "--peer-version"), "unknown"),
+            flags: option.unwrap_or(get_opt(argv, "--peer-flags"), "unknown"),
+            bytes: p_bytes,
+            sha256: p_sha,
+        )
+
+        let host_info = collect_host_info(h, clone(cpu), clone(mixed_cpu))
+        let mut results: List[RowResult] = list.new()
+        let mut all_ok = true
+        for spec in selected {
+            let row_cpu = if spec.use_multi_cpu {
+                clone(mixed_cpu)
+            } else {
+                clone(cpu)
+            }
+            say(
+                h, "measuring \(spec.id) [\(spec.tier)] (\(warmup) warmup + \(samples) paired samples on CPU \(row_cpu))...",
+            )?
+            let res = run_paired_row(
+                h,
+                clone(spec),
+                clone(hirsel_bin),
+                clone(spec.argv),
+                clone(peer_bin),
+                clone(spec.argv),
+                row_cpu,
+                warmup,
+                samples,
+            )
+            if !res.valid {
+                all_ok = false
+                say(h, "  INVALID \(spec.id): \(res.reason)")?
+            } else {
+                say(h, "  \(res.status) \(spec.id)")?
+            }
+            list.push(mut results, take res)
+        }
+
+        let json_text = build_result_json(
+            pins,
+            clone(host_info),
+            clone(hirsel_meta),
+            clone(peer_meta),
+            warmup,
+            samples,
+            clone(results),
+        )
+        let md_text = build_report_md(host_info, hirsel_meta, peer_meta, warmup, samples, results)
+        if let Some(p) = out_json {
+            write_text(h.root, clone(p), "\(json_text)\n")?
+            say(h, "wrote raw paired JSON: \(p)")?
+        }
+        if let Some(p) = out_md {
+            write_text(h.root, clone(p), clone(md_text))?
+            say(h, "wrote markdown summary: \(p)")?
+        }
+        say(h, "")?
+        say(h, md_text)?
+        if !all_ok {
+            return Error("one or more paired rows were INVALID and excluded from rankings")
+        }
+        return Ok(())
+    }
+    Error("unknown command: \(cmd)")
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    clock: Clock,
+    tasks: Tasks,
+    exec: HostExec,
+    out: Stdout,
+    err: Stderr,
+) -> Result[(), Exit] waits {
+    let h = Host(root, out, err, clock, tasks, exec)
+    match run_cli(argv, h) {
+        Ok(()) => Ok(()),
+        Error(why) => {
+            note_err(h, "error: \(why)")
+            Error(Exit(status: USAGE))
+        },
+    }
+}

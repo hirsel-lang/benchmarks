@@ -1,0 +1,534 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "async",
+  "title": "Paired Hirsel vs current-thread Rust/Tokio async runtime benchmarks on one P-core",
+  "setup": [
+    [
+      "bash",
+      "-c",
+      "cd -- \"$1\" && export HIRSEL_CACHE_DIR=$2 && \"$3\" build --release tool --frozen --grant Exec=host -o \"$4/async-bench-driver\" && \"$4/async-bench-driver\" build --hirsel \"$3\" && cp target/hirsel_async_stress \"$4/hirsel_async_stress\" && make -C tokio build && cp tokio/target/async_stress_tokio \"$4/tokio_async_stress\"",
+      "bash",
+      "{workload}",
+      "{setup}/cache",
+      "{toolchain}/hirsel",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "chained-local",
+      "tier": "direct",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "chained",
+            "local",
+            "256",
+            "32"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "chained",
+            "local",
+            "256",
+            "32"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "chained",
+          "/kind": "local",
+          "/depth": 256,
+          "/rounds": 32,
+          "/ops": 8192,
+          "/checksum": 1052672
+        },
+        "same": [
+          "/mode",
+          "/kind",
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "fanin-clean",
+      "tier": "direct",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "fanin",
+            "clean",
+            "16",
+            "1024",
+            "8",
+            "16"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "fanin",
+            "clean",
+            "16",
+            "1024",
+            "8",
+            "16"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "fanin",
+          "/variant": "clean",
+          "/producers": 16,
+          "/msgs": 1024,
+          "/cap": 8,
+          "/rounds": 16,
+          "/ops": 262144,
+          "/delivered": 262144,
+          "/cancelled": 0,
+          "/checksum": 1966214086656
+        },
+        "same": [
+          "/mode",
+          "/variant",
+          "/ops",
+          "/delivered",
+          "/cancelled",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "fanin-cancel",
+      "tier": "qualified",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "fanin",
+            "cancel",
+            "16",
+            "512",
+            "4",
+            "16"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "fanin",
+            "cancel",
+            "16",
+            "512",
+            "4",
+            "16"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "fanin",
+          "/variant": "cancel",
+          "/producers": 16,
+          "/msgs": 512,
+          "/cap": 4,
+          "/rounds": 16,
+          "/ops": 65664,
+          "/delivered": 65536,
+          "/cancelled": 128,
+          "/checksum": 458768809984
+        },
+        "same": [
+          "/mode",
+          "/variant",
+          "/ops",
+          "/delivered",
+          "/cancelled",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "fork-join",
+      "tier": "direct",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "fork-join",
+            "10",
+            "8"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "fork-join",
+            "10",
+            "8"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "fork-join",
+          "/depth": 10,
+          "/rounds": 8,
+          "/nodes_per_round": 1023,
+          "/ops": 8184,
+          "/checksum": 4190208
+        },
+        "same": [
+          "/mode",
+          "/nodes_per_round",
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "mixed-ring",
+      "tier": "qualified",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "mixed-ring",
+            "4",
+            "16",
+            "128",
+            "32768",
+            "4"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "mixed-ring",
+            "4",
+            "16",
+            "128",
+            "32768",
+            "4"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "mixed-ring",
+          "/rings": 4,
+          "/ring_size": 16,
+          "/hops": 128,
+          "/rounds": 4,
+          "/ops": 32768,
+          "/cpu_checksum": 2848196580159258640,
+          "/checksum": 15243335070182170840
+        },
+        "same": [
+          "/mode",
+          "/ops",
+          "/cpu_checksum",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "timer-ties",
+      "tier": "qualified",
+      "samples": 7,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel_async_stress",
+            "timer-ties",
+            "512",
+            "8",
+            "3",
+            "8"
+          ]
+        },
+        {
+          "engine": "tokio",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/tokio_async_stress",
+            "timer-ties",
+            "512",
+            "8",
+            "3",
+            "8"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "in_process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "limit_pct": 10
+        },
+        {
+          "name": "ns_per_op",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/total_ns",
+          "per": "/ops"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/mode": "timer-ties",
+          "/waiters": 512,
+          "/buckets": 8,
+          "/rounds": 8,
+          "/ops": 4096,
+          "/woken": 2728,
+          "/cancelled": 1368,
+          "/checksum": 700416
+        },
+        "same": [
+          "/mode",
+          "/ops",
+          "/woken",
+          "/cancelled",
+          "/checksum"
+        ]
+      }
+    }
+  ]
+}
