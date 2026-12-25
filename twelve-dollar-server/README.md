@@ -103,7 +103,7 @@ explains why, and
 - [app/database.hirsel](app/database.hirsel) runs SQLite in the server's process. One task owns
   the connection and its prepared statements. Every read runs its own query. Waiting writes share
   a transaction, and each reply waits for the commit. When a write starts a batch and the queue
-  has more work but too little to fill the batch, the owner waits 1 ms before draining
+  has more work but too little to fill the batch, the owner waits 250 µs before draining
   the queue. This trades some latency for fewer commits under load. A lone request starts
   immediately. The database uses WAL with `synchronous=NORMAL` and foreign keys enabled.
 

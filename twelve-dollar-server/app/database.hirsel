@@ -278,7 +278,7 @@ fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits 
         let queued = channel.depth(jobs)
         if queued > 0 && queued + 1 < batch {
             match first.work {
-                Like(_, _) | Create(_, _) => std.clock.sleep_ns(clock, 1_000_000),
+                Like(_, _) | Create(_, _) => std.clock.sleep_ns(clock, 250_000),
                 _ => {},
             }
         }
