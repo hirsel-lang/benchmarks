@@ -1,6 +1,6 @@
 # Search files and streams
 
-Compare [hgrep](https://github.com/hirsel-lang/hgrep/tree/2e824f11b5efa4c7e5a8f3a300b4302d0ef8e0c7),
+Compare [hgrep](https://github.com/hirsel-lang/hgrep/tree/2b085c6a5e5488a2fa062f8ca2c1eac2b3c6958b),
 [bgrep 0.1.9](https://anoma.ly/release/bgrep/cli/stable.json) and
 [ripgrep 15.1.0](https://github.com/BurntSushi/ripgrep/releases/tag/15.1.0)
 on one logical CPU. Run from this directory on x86-64 Linux with Hirsel, GNU

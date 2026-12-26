@@ -1,6 +1,6 @@
 # jq filters
 
-Compare [hjq](https://github.com/hirsel-lang/hjq/tree/cb3c84d85bf50beec6d09f14c684714364567ad0),
+Compare [hjq](https://github.com/hirsel-lang/hjq/tree/6cb3e65d93ede9f3a0ab6a4bf750e938e6ddf3fa),
 jq 1.8.2, kjq 0.1.1 and [bjq 0.1.2](https://anoma.ly/release/bjq/cli/stable.json) on the same core.
 The [Hirsel driver](../cli/main.hirsel) checks every invocation and prints the median wall
 time in nanoseconds beside any failures. A failed filter has no score.
@@ -17,7 +17,7 @@ make measure
 make -k conformance measure CPU=2 BJQ=/path/to/local/bjq
 ```
 
-Conformance runs the [pinned jq CLI suite](https://github.com/hirsel-lang/hjq/tree/cb3c84d85bf50beec6d09f14c684714364567ad0/tests)
+Conformance runs the [pinned jq CLI suite](https://github.com/hirsel-lang/hjq/tree/6cb3e65d93ede9f3a0ab6a4bf750e938e6ddf3fa/tests)
 against each engine. Inspect all eight logs under `target/conformance.*/`.
 The 879 value cases compare JSON streams and require exit 3 for rejected filters.
 The 881 strict cases also check bytes, status and diagnostics and include two
