@@ -1,0 +1,102 @@
+type Trace: cross {
+    start: u64,
+    end: u64,
+    data: Bytes
+}
+
+fn read(root: Dir, path: String) -> Result[Bytes, String] waits {
+    let mut blob: Bytes = list.new()
+    std.file.read(root, mut blob, path) ?=> |_| "cannot read \(path)"
+    Ok(take blob)
+}
+
+fn infer(take m: Shared[Model], take prompt: List[u64], steps: u64, clock: Clock) -> Trace waits {
+    let mut s = state(m)
+    let mut outputs = zeros(steps * m.vocab)
+    let mut tokens = std.list.filled(steps, 0u32)
+    let mut token = prompt[0]
+    let start = host.mono_ns(clock)
+    for pos in 0 .. steps {
+        let best = forward(m, mut s, token, pos)
+        token = if pos + 1 < list.len(prompt) {
+            prompt[pos + 1]
+        } else {
+            best
+        }
+        tokens[pos] = int.narrow(token)
+        list.copy_from_slice(mut outputs, pos * m.vocab, s.logits)
+    }
+    let end = host.mono_ns(clock)
+    let mut data: Bytes = list.with_capacity(4 * (1 + list.len(prompt) + steps + steps * m.vocab))
+    let count: u32 = int.narrow(list.len(prompt))
+    list.put_word_le(mut data, count)
+    for id in prompt {
+        let v: u32 = int.narrow(id)
+        list.put_word_le(mut data, v)
+    }
+    for id in tokens {
+        list.put_word_le(mut data, id)
+    }
+    for score in outputs {
+        list.put_word_le(mut data, float.to_bits32(score))
+    }
+    Trace(start: start, end: end, data: take data)
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    out: Stdout,
+    clock: Clock,
+    tasks: Tasks,
+    cores: Cores,
+) -> Result[(), String] waits {
+    let file = option.unwrap(args.get(argv, 0))
+    if file == "generate" {
+        let kv: u64 = int.parse(option.unwrap(args.get(argv, 1))) ?=> |_| "invalid KV heads"
+        if kv != 2 && kv != 4 {
+            return Error("choose 2 or 4 KV heads")
+        }
+        std.file.write(root, "target/fp.bin", checkpoint(0, kv)) ?=> |_| "cannot write FP32"
+        std.file.write(root, "target/q.bin", checkpoint(32, kv)) ?=> |_| "cannot write Q8"
+        std.file.write(root, "target/tok.bin", vocabulary()) ?=> |_| "cannot write tokenizer"
+        return Ok(())
+    }
+    let m = shared.new(model(read(root, file)?)?)
+    let v = tokenizer(read(root, option.unwrap(args.get(argv, 1)))?, m.vocab)
+    let ids = encode(v, option.unwrap(args.get(argv, 2)))
+    let steps: u64 = int.parse(option.unwrap(args.get(argv, 3))) ?=> |_| "invalid steps"
+    let width: u64 = int.parse(option.unwrap(args.get(argv, 4))) ?=> |_| "invalid width"
+    if steps > m.seq || steps < list.len(ids) || (width != 1 && width != 2) {
+        return Error("invalid run dimensions")
+    }
+    let trace = if width == 2 {
+        let job = task.spawn_unit_on(
+            tasks,
+            cores,
+            bytes 1073741824,
+            shared.share(m),
+            clone(ids),
+            steps,
+            clock,
+            infer,
+        )
+        let mut a = infer(take m, take ids, steps, clock)
+        let b = task.join(take job) ?=> |_| "parallel inference failed"
+        if a.data != b.data {
+            return Error("inference streams disagree")
+        }
+        if b.start < a.start {
+            a.start = b.start
+        }
+        if b.end > a.end {
+            a.end = b.end
+        }
+        take a
+    } else {
+        infer(take m, take ids, steps, clock)
+    }
+    std.file.write(root, "target/h.out", trace.data) ?=> |_| "cannot write trace"
+    stdout.write(out, "\(steps*width) \(trace.end-trace.start)\n") ?=> |_| "stdout"
+    Ok(())
+}

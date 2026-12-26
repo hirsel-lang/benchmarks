@@ -1,0 +1,154 @@
+const INF: u32 = 1073741823
+
+fn bfs(g: Csr) -> List[u32] {
+    let n = list.len(g.offsets) - 1
+    let mut parent = std.list.filled(n, INF)
+    let mut q: List[u64] = list.with_capacity(n)
+    list.push(mut q, g.source)
+    parent[g.source] = int.narrow(g.source)
+    let mut head = 0u64
+    let mut level = 1u32
+    let mut seen = std.list.filled(n, 0u32)
+    seen[g.source] = level
+    let mut work = g.offsets[g.source + 1] - g.offsets[g.source]
+    while head < list.len(q) {
+        let stop = list.len(q)
+        let bottom_up = work > list.len(g.dst) / 16
+        work = 0
+        if bottom_up {
+            for v in 0 .. n {
+                if seen[v] == 0 {
+                    for e in g.offsets[v] .. g.offsets[v + 1] {
+                        if seen[int.widen(g.dst[e])] == level {
+                            parent[v] = g.dst[e]
+                            seen[v] = level + 1
+                            work += g.offsets[v + 1] - g.offsets[v]
+                            list.push(mut q, v)
+                            break
+                        }
+                    }
+                }
+            }
+        } else {
+            for i in head .. stop {
+                let u = q[i]
+                for e in g.offsets[u] .. g.offsets[u + 1] {
+                    let v: u64 = int.widen(g.dst[e])
+                    if seen[v] == 0 {
+                        parent[v] = int.narrow(u)
+                        seen[v] = level + 1
+                        work += g.offsets[v + 1] - g.offsets[v]
+                        list.push(mut q, v)
+                    }
+                }
+            }
+        }
+        head = stop
+        level += 1
+    }
+    take parent
+}
+
+fn components(g: Csr) -> List[u32] {
+    let n = list.len(g.offsets) - 1
+    let mut ids = std.list.filled(n, INF)
+    let mut stack: List[u64] = list.with_capacity(n)
+    for root in 0 .. n {
+        if ids[root] == INF {
+            let label: u32 = int.narrow(root)
+            list.push(mut stack, root)
+            ids[root] = label
+            while let Some(u) = list.pop(mut stack) {
+                for e in g.offsets[u] .. g.offsets[u + 1] {
+                    let v: u64 = int.widen(g.dst[e])
+                    if ids[v] == INF {
+                        ids[v] = label
+                        list.push(mut stack, v)
+                    }
+                }
+            }
+        }
+    }
+    take ids
+}
+
+fn sssp(g: Csr) -> List[u32] {
+    let mut dist = std.list.filled(list.len(g.offsets) - 1, INF)
+    let mut bins: List[List[u64]] = list.with_capacity(256)
+    for _ in 0u64 .. 256 {
+        list.push(mut bins, list.new())
+    }
+    dist[g.source] = 0
+    list.push(mut bins[0], g.source)
+    let mut pending = 1u64
+    let mut cost = 0u32
+    while pending > 0 {
+        let slot: u64 = int.widen(cost & 255)
+        while let Some(u) = list.pop(mut bins[slot]) {
+            pending -= 1
+            if dist[u] == cost {
+                for e in g.offsets[u] .. g.offsets[u + 1] {
+                    let v: u64 = int.widen(g.dst[e])
+                    let w: u32 = int.widen(g.weight[e])
+                    let d = cost + w
+                    if d < dist[v] {
+                        dist[v] = d
+                        list.push(mut bins[int.widen(d & 255)], v)
+                        pending += 1
+                    }
+                }
+            }
+        }
+        cost += 1
+    }
+    take dist
+}
+
+fn pagerank(g: Csr) -> List[f32] {
+    let n = list.len(g.offsets) - 1
+    let count: f32 = float.from_int(n)
+    let base = (1.0f32 - 0.85f32) / count
+    let mut scores = std.list.filled(n, 1.0f32 / count)
+    let mut send = std.list.filled(n, 0.0f32)
+    let mut degrees = std.list.filled(n, 0.0f32)
+    for i in 0 .. n {
+        degrees[i] = float.from_int(g.offsets[i + 1] - g.offsets[i])
+    }
+    for _ in 0u64 .. 20 {
+        for i in 0 .. n {
+            send[i] = scores[i] / degrees[i]
+        }
+        for u in 0 .. n {
+            let mut sum = 0.0f32
+            for e in g.offsets[u] .. g.offsets[u + 1] {
+                sum += send[int.widen(g.dst[e])]
+            }
+            scores[u] = base + 0.85f32 * sum
+        }
+    }
+    take scores
+}
+
+fn triangles(g: Csr) -> u64 {
+    let mut count = 0u64
+    for u in 0 .. list.len(g.offsets) - 1 {
+        let row = g.offsets[u]
+        for j in row .. g.offsets[u + 1] {
+            let v: u64 = int.widen(g.dst[j])
+            if v >= u {
+                break
+            }
+            let mut k = g.offsets[v]
+            for i in row .. j {
+                let w = g.dst[i]
+                while g.dst[k] < w {
+                    k += 1
+                }
+                if g.dst[k] == w {
+                    count += 1
+                }
+            }
+        }
+    }
+    count
+}

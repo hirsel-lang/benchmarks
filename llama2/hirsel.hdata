@@ -1,0 +1,11 @@
+pkg_v1.Package(
+    name: "local/llama2",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main"), ("fixture.hirsel", "main"), ("model.hirsel", "main"), ("forward.hirsel", "main"), ("tokenizer.hirsel", "main")],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    tests: Some(Tests(sources: [("laws.hirsel", "main")], grants: [], runs: [])),
+    program: Some(Program(grants: Some([Dir("."), Clock, Stdout, Tasks, Cores(1)]))),
+    build: Some(Build(root_limit: Some(4294967296))),
+)

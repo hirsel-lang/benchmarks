@@ -1,0 +1,26 @@
+@test
+fn byte_fallback_and_merges() {
+    let vocab = tokenizer(vocabulary(), 384)
+    let ids = encode(vocab, "Once upon a time")
+    let expected: List[u64] = [1, 357, 361, 362, 366]
+    assert(ids == expected)
+    let bytes_ids = encode(vocab, "é")
+    let fallback: List[u64] = [1, 259, 198, 172]
+    assert(bytes_ids == fallback)
+}
+
+@test
+fn signed_groups_and_rounding() {
+    let mut a = Activations(q: std.list.filled(16, 0i16), scales: zeros(2))
+    let x: List[
+        f32,
+    ] = [127.0, -127.0, 1.5, -1.5, 0.5, -0.5, 0.0, 0.0, 254.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 0.0]
+    quantize(mut a, x, 8)
+    let expected: List[i16] = [127, -127, 2, -2, 1, -1, 0, 0, 127, 0, 0, 0, 0, 0, 0, 0]
+    assert(a.q == expected)
+    let store = Storage(q: clone(expected), scales: [1.0, 0.5], packed: list.new())
+    let w = Tensor(base: 0, rows: 1, cols: 16)
+    let mut out = zeros(1)
+    matvec(store, mut out, w, x, a, 8)
+    assert(float.eq(out[0], 48397.0f32))
+}

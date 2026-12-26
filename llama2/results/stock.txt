@@ -1,0 +1,9 @@
+GCC 15.2.0 -O3 -march=native -ffp-contract=off -pthread -DSTOCK_MATH
+Mini GQA, Once upon a time, 32 steps, 1 worker on CPU 25
+cmp -n 152 target/h.out target/c.out passed in both modes (count + prompt + token IDs).
+FP32 cmp first different byte 6297
+ca18c5f4d9dfd80158a20b9d11133c1799ebf02db3f4cd8a28dda464fe539d0b  Hirsel
+b7cb163aa8f7c85517e2e63aa5fe926397d53bccab95e0dbd5ff13a2133bce40  C
+Q8 cmp first different byte 29337
+3d80b60d499f4338d59aba64be6ad65d08f40fb7096305ec866f060f934815e7  Hirsel
+91d021c407ceb2b28a42849f6ca93b189bc013cb4c09aaebe141fd8e1754e86f  C

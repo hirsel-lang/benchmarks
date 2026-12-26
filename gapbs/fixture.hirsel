@@ -1,0 +1,150 @@
+type Twister {
+    words: List[u32],
+    at: u64
+}
+
+fn seeded(seed: u32) -> Twister {
+    let mut w: List[u32] = [seed]
+    list.reserve(mut w, 624)
+    for i in 1u64 .. 624 {
+        let x = w[i - 1]
+        list.push(
+            mut w,
+            int.wrapping_add(int.wrapping_mul(1812433253u32, x ^ (x >> 30)), int.narrow(i)),
+        )
+    }
+    Twister(words: take w, at: 0)
+}
+
+fn draw(mut r: Twister) -> u64 {
+    let i = r.at
+    r.at = (i + 1) % 624
+    let x = (r.words[i] & 0x80000000) | (r.words[r.at] & 0x7fffffff)
+    let odd = if (x & 1) == 1 {
+        0x9908b0dfu32
+    } else {
+        0u32
+    }
+    let mut y = r.words[(i + 397) % 624] ^ (x >> 1) ^ odd
+    r.words[i] = y
+    y = y ^ (y >> 11)
+    y = y ^ ((y << 7) & 0x9d2c5680)
+    y = y ^ ((y << 15) & 0xefc60000)
+    int.widen(y ^ (y >> 18))
+}
+
+fn uniform(mut rng: Twister, n: u64) -> u64 {
+    loop {
+        let product = draw(mut rng) * n
+        if product % 4294967296 >= 4294967296 % n {
+            return product >> 32
+        }
+    }
+}
+
+fn permutation(n: u64) -> List[u64] {
+    let mut p: List[u64] = list.with_capacity(n)
+    for v in 0 .. n {
+        list.push(mut p, v)
+    }
+    let mut rng = seeded(27491095)
+    list.swap(mut p, 1, uniform(mut rng, 2))
+    let mut i = 2u64
+    while i < n {
+        let pair = uniform(mut rng, (i + 1) * (i + 2))
+        list.swap(mut p, i, pair / (i + 2))
+        list.swap(mut p, i + 1, pair % (i + 2))
+        i += 2
+    }
+    take p
+}
+
+fn generate(scale: u64, degree: u64) -> Bytes {
+    let n = 1u64 << int.narrow(scale)
+    let p = permutation(n)
+    let mut edges: List[u64] = list.with_capacity(2 * n * degree)
+    let mut max_id = 0u64
+    let mut rng = seeded(27491095)
+    let mut weights = seeded(27491095)
+    for e in 0 .. n * degree {
+        if e > 0 && e % 262144 == 0 {
+            let seed: u32 = int.narrow(27491095 + e / 262144)
+            rng = seeded(seed)
+            weights = seeded(seed)
+        }
+        let mut u = 0u64
+        let mut v = 0u64
+        for _ in 0 .. scale {
+            let x = draw(mut rng)
+            u *= 2
+            v *= 2
+            if x < 3264175144 {
+                if x > 2448131358 {
+                    v += 1
+                }
+            } else {
+                u += 1
+                if x > 4080218930 {
+                    v += 1
+                }
+            }
+        }
+        u = p[u]
+        v = p[v]
+        if u > max_id {
+            max_id = u
+        }
+        if v > max_id {
+            max_id = v
+        }
+        let mut raw = draw(mut weights)
+        while raw == 4294967295 {
+            raw = draw(mut weights)
+        }
+        let weight = 1 + raw % 255
+        if u != v {
+            list.push(mut edges, (u << 24) | (v << 8) | weight)
+            list.push(mut edges, (v << 24) | (u << 8) | weight)
+        }
+    }
+    list.sort_ordered(mut edges)
+    let mut data: Bytes = list.new()
+    list.put_word_le(mut data, max_id + 1)
+    let mut prev = int.U64_MAX
+    for edge in edges {
+        if (edge >> 8) != prev {
+            list.put_word_le(mut data, edge)
+            prev = edge >> 8
+        }
+    }
+    take data
+}
+
+type Csr: cross + shareable {
+    offsets: List[u64],
+    dst: List[u32],
+    weight: Bytes,
+    source: u64
+}
+
+fn load(data: Bytes) -> Csr {
+    let n: u64 = list.word_le(data, 0)
+    let mut off = std.list.filled(n + 1, 0u64)
+    let m = list.len(data) / 8 - 1
+    let mut dst: List[u32] = list.with_capacity(m)
+    let mut weights: Bytes = list.with_capacity(m)
+    for i in 0 .. m {
+        let e: u64 = list.word_le(data, 8 + i * 8)
+        off[(e >> 24) + 1] += 1
+        list.push(mut dst, int.narrow((e >> 8) & 65535))
+        list.push(mut weights, int.truncate(e))
+    }
+    let mut source = 0u64
+    for i in 0 .. n {
+        off[i + 1] += off[i]
+        if off[source] == off[source + 1] {
+            source = i
+        }
+    }
+    Csr(offsets: take off, dst: take dst, weight: take weights, source: source)
+}

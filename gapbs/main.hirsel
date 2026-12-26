@@ -1,0 +1,139 @@
+type Sample: cross {
+    start: u64,
+    end: u64,
+    data: Bytes,
+    summary: String
+}
+
+fn run(take g: Shared[Csr], take name: String, clock: Clock) -> Sample waits {
+    let mut data: Bytes = list.new()
+    let mut summary = ""
+    let start = host.mono_ns(clock)
+    let mut end = start
+    if name == "pr" {
+        let scores = pagerank(g)
+        end = host.mono_ns(clock)
+        let mut norm = 0.0f64
+        for score in scores {
+            norm += float.widen(float.abs(score))
+            list.put_word_le(mut data, float.to_bits32(score))
+        }
+        summary = "L1_bits=\(float.to_bits64(norm))"
+    } else if name == "tc" {
+        let count = triangles(g)
+        end = host.mono_ns(clock)
+        list.put_word_le(mut data, count)
+        summary = "triangles=\(count)"
+    } else {
+        let result = if name == "bfs" {
+            bfs(g)
+        } else if name == "cc" {
+            components(g)
+        } else {
+            sssp(g)
+        }
+        end = host.mono_ns(clock)
+        let mut sum = 0u64
+        let mut hash = 0u64
+        for i in 0 .. list.len(result) {
+            let mut value = result[i]
+            if name == "bfs" && value != INF {
+                let mut v = i
+                value = 0
+                while v != g.source {
+                    v = int.widen(result[v])
+                    value += 1
+                }
+            }
+            list.put_word_le(mut data, value)
+            let x: u64 = int.widen(value)
+            if name == "cc" {
+                if i == x {
+                    sum += 1
+                }
+                hash = int.wrapping_add(int.wrapping_mul(hash, 1000003), x)
+            } else if value != INF {
+                sum += x
+            }
+        }
+        summary = if name == "cc" {
+            "count=\(sum) hash=\(hash)"
+        } else {
+            "sum=\(sum)"
+        }
+    }
+    Sample(start: start, end: end, data: take data, summary: take summary)
+}
+
+fn worker(
+    take g: Shared[Csr],
+    take name: String,
+    clock: Clock,
+    take ready: Client[Client[u64]],
+) -> Sample waits {
+    let (go, inbox) = result.unwrap(conn.new::[u64](1, bytes 0))
+    result.unwrap(conn.send(ready, take go))
+    let _ = result.unwrap(conn.receive(inbox))
+    run(take g, take name, clock)
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    clock: Clock,
+    out: Stdout,
+    tasks: Tasks,
+    cores: Cores,
+) -> Result[(), String] waits {
+    let name = option.unwrap(args.get(argv, 0))
+    let width: u64 = int.parse(option.unwrap(args.get(argv, 1))) ?=> |_| "invalid width"
+    if name == "generate" {
+        if width < 4 || width > 15 {
+            return Error("scale must be 4..15")
+        }
+        let blob = generate(width, 16)
+        std.file.write(root, "target/graph", blob) ?=> |_| "cannot write graph"
+        return Ok(())
+    }
+    if width != 1 && width != 2 {
+        return Error("width must be 1 or 2")
+    }
+    if name != "bfs" && name != "sssp" && name != "cc" && name != "pr" && name != "tc" {
+        return Error("unknown kernel")
+    }
+    let mut blob: Bytes = list.new()
+    std.file.read(root, mut blob, "target/graph") ?=> |_| "cannot read graph"
+    let g = shared.new(load(blob))
+    let a = if width == 2 {
+        let (ready, inbox) = result.unwrap(conn.new::[Client[u64]](1, bytes 256))
+        let job = task.spawn_unit_on(
+            tasks,
+            cores,
+            bytes 536870912,
+            shared.share(g),
+            clone(name),
+            clock,
+            take ready,
+            worker,
+        )
+        let go = result.unwrap(conn.receive(inbox))
+        result.unwrap(conn.send(go, 1u64))
+        let mut x = run(take g, clone(name), clock)
+        let y = task.join(take job) ?=> |_| "second query failed"
+        if x.data != y.data {
+            return Error("queries differ")
+        }
+        if y.start < x.start {
+            x.start = y.start
+        }
+        if y.end > x.end {
+            x.end = y.end
+        }
+        take x
+    } else {
+        run(take g, clone(name), clock)
+    }
+    std.file.write(root, "target/h.out", a.data) ?=> |_| "cannot write result"
+    stdout.write(out, "\(name) \(width) \(a.summary) \(a.end-a.start)\n") ?=> |_| "stdout"
+    Ok(())
+}

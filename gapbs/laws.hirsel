@@ -1,0 +1,26 @@
+@test
+fn reference_stream() {
+    let mut r = seeded(5489)
+    assert(draw(mut r) == 3499211612)
+    assert(draw(mut r) == 581869302)
+}
+
+@test
+fn triangle_with_isolate_and_cheaper_indirect_route() {
+    let g = Csr(
+        offsets: [0, 2, 4, 6, 6],
+        dst: [1, 2, 0, 2, 0, 1],
+        weight: [7, 1, 7, 2, 1, 2],
+        source: 0,
+    )
+    let parents: List[u32] = [0, 0, 0, INF]
+    let costs: List[u32] = [0, 3, 1, INF]
+    let labels: List[u32] = [0, 0, 0, 3]
+    assert(bfs(g) == parents)
+    assert(sssp(g) == costs)
+    assert(components(g) == labels)
+    assert(triangles(g) == 1)
+    let scores = pagerank(g)
+    assert(float.eq(scores[0], 0.25f32))
+    assert(float.eq(scores[3], (1.0f32 - 0.85f32) / 4.0f32))
+}
