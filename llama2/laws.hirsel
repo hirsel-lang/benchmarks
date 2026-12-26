@@ -1,3 +1,53 @@
+fn approx_eq(a: f32, b: f32, tol: f32) -> bool {
+    float.eq(a, a) && float.eq(b, b) && float.le(float.abs(a - b), tol)
+}
+
+fn put_floats(mut blob: Bytes, xs: List[f32]) {
+    for v in xs {
+        list.put_word_le(mut blob, float.to_bits32(v))
+    }
+}
+
+fn build_tiny_fp_model(
+    w_q: List[f32],
+    w_k: List[f32],
+    w_v: List[f32],
+    w_o: List[f32],
+    w_1: List[f32],
+    w_2: List[f32],
+    w_3: List[f32],
+    tokens: List[f32],
+) -> Model {
+    // dim=4, hidden=4, layers=1, heads=2, kv_heads=2, vocab=4, seq=4
+    let mut blob: Bytes = list.new()
+    for field in [4u32, 4u32, 1u32, 2u32, 2u32] {
+        list.put_word_le(mut blob, field)
+    }
+    // shared classifier (positive vocab = 4)
+    list.put_word_le(mut blob, 4i32)
+    list.put_word_le(mut blob, 4u32)
+    // token embeddings (4 x 4)
+    put_floats(mut blob, tokens)
+    // att_norm (1 x 4) = 1.0
+    unit_norms(mut blob, 4)
+    // wq, wk, wv, wo (each 4 x 4)
+    put_floats(mut blob, w_q)
+    put_floats(mut blob, w_k)
+    put_floats(mut blob, w_v)
+    put_floats(mut blob, w_o)
+    // ffn_norm (1 x 4) = 1.0
+    unit_norms(mut blob, 4)
+    // w1, w2, w3 (each 4 x 4)
+    put_floats(mut blob, w_1)
+    put_floats(mut blob, w_2)
+    put_floats(mut blob, w_3)
+    // final_norm (4) = 1.0
+    unit_norms(mut blob, 4)
+    // freq_cis_real + freq_cis_imag skipped by model(): 4 * seq * (d / heads) bytes = 4*4*2 = 32 bytes
+    list.fill(mut blob, 32, 0u8)
+    result.unwrap(model(blob))
+}
+
 @test
 fn byte_fallback_and_merges() {
     let vocab = tokenizer(vocabulary(), 384)
@@ -23,4 +73,372 @@ fn signed_groups_and_rounding() {
     let mut out = zeros(1)
     matvec(store, mut out, w, x, a, 8)
     assert(float.eq(out[0], 48397.0f32))
+}
+
+@test
+fn rmsnorm_values_scale_invariance_and_offset() {
+    let x: List[f32] = [3.0f32, 4.0f32, 0.0f32, 0.0f32]
+    // Weights at offset 4..8, preceded by sentinel values
+    let weights: List[f32] = [99.0f32, 99.0f32, 99.0f32, 99.0f32, 2.0f32, 1.0f32, 5.0f32, 3.0f32]
+    let mut out = zeros(4)
+    norm(mut out, x, weights, 4)
+    // mean(x^2) = (9 + 16) / 4 = 6.25, scale = 1 / sqrt(6.25001) ~= 0.39999968
+    let scale = 1.0f32 / float.sqrt(6.25f32 + 0.00001f32)
+    assert(approx_eq(out[0], 2.0f32 * scale * 3.0f32, 1.0e-5f32))
+    assert(approx_eq(out[1], 1.0f32 * scale * 4.0f32, 1.0e-5f32))
+    assert(approx_eq(out[2], 0.0f32, 1.0e-6f32))
+    assert(approx_eq(out[3], 0.0f32, 1.0e-6f32))
+
+    // Positive scaling invariance (for large c, eps becomes negligible)
+    let scaled: List[f32] = [3000.0f32, 4000.0f32, 0.0f32, 0.0f32]
+    let mut out_scaled = zeros(4)
+    norm(mut out_scaled, scaled, weights, 4)
+    for i in 0u64 .. 4 {
+        assert(approx_eq(out[i], out_scaled[i], 1.0e-5f32))
+    }
+
+    // Odd symmetry: norm(-x) == -norm(x)
+    let neg_x: List[f32] = [-3.0f32, -4.0f32, 0.0f32, 0.0f32]
+    let mut out_neg = zeros(4)
+    norm(mut out_neg, neg_x, weights, 4)
+    for i in 0u64 .. 4 {
+        assert(approx_eq(out_neg[i], -out[i], 1.0e-6f32))
+    }
+
+    // Zero vector produces finite zeros (no NaN)
+    let mut out_zero = zeros(4)
+    norm(mut out_zero, zeros(4), weights, 4)
+    for i in 0u64 .. 4 {
+        assert(float.eq(out_zero[i], 0.0f32))
+    }
+}
+
+@test
+fn rope_frequencies_orthogonality_and_relative_phase() {
+    let m = result.unwrap(model(checkpoint(0, 2)))
+    let s = state(m)
+    let head_dim = m.dim / m.heads
+    assert(list.len(s.freq) == head_dim / 2)
+    // Verify exact RoPE frequency schedule: freq[i] = 10000^(-2i / head_dim)
+    assert(approx_eq(s.freq[0], 1.0f32, 1.0e-6f32))
+    for i in 0u64 .. head_dim / 2 {
+        let exp: f32 = float.from_int(2 * i) / float.from_int(head_dim)
+        let want = 1.0f32 / std.float.pow_f32(10000.0f32, exp)
+        assert(approx_eq(s.freq[i], want, 1.0e-6f32))
+        if i > 0 {
+            assert(float.lt(s.freq[i], s.freq[i - 1]))
+        }
+    }
+
+    // Rotation orthogonality: preserves norm and inner product, pos=0 is identity
+    let u0: List[f32] = [1.5f32, -2.25f32, 0.75f32, 3.0f32]
+    let v0: List[f32] = [-0.5f32, 1.25f32, 2.0f32, -1.0f32]
+    let dot0 = u0[0] * v0[0] + u0[1] * v0[1] + u0[2] * v0[2] + u0[3] * v0[3]
+    let norm_u0 = u0[0] * u0[0] + u0[1] * u0[1] + u0[2] * u0[2] + u0[3] * u0[3]
+
+    let mut u_id = clone(u0)
+    let (s0, c0) = std.float.sin_cos_f32(0.0f32)
+    rotate(mut u_id, 0, s0, c0)
+    rotate(mut u_id, 2, s0, c0)
+    for i in 0u64 .. 4 {
+        assert(approx_eq(u_id[i], u0[i], 1.0e-6f32))
+    }
+
+    let mut ur = clone(u0)
+    let mut vr = clone(v0)
+    for pair in 0u64 .. 2 {
+        let (sin, cos) = std.float.sin_cos_f32(7.0f32 * s.freq[pair])
+        rotate(mut ur, 2 * pair, sin, cos)
+        rotate(mut vr, 2 * pair, sin, cos)
+    }
+    let norm_ur = ur[0] * ur[0] + ur[1] * ur[1] + ur[2] * ur[2] + ur[3] * ur[3]
+    let dot_r = ur[0] * vr[0] + ur[1] * vr[1] + ur[2] * vr[2] + ur[3] * vr[3]
+    assert(approx_eq(norm_ur, norm_u0, 1.0e-5f32))
+    assert(approx_eq(dot_r, dot0, 1.0e-5f32))
+
+    // Relative position property: <R(p1) q, R(p2) k> depends ONLY on (p2 - p1)
+    let mut q1 = clone(u0)
+    let mut k1 = clone(v0)
+    let mut q2 = clone(u0)
+    let mut k2 = clone(v0)
+    for pair in 0u64 .. 2 {
+        let (sp1, cp1) = std.float.sin_cos_f32(3.0f32 * s.freq[pair])
+        let (sp2, cp2) = std.float.sin_cos_f32(11.0f32 * s.freq[pair])
+        rotate(mut q1, 2 * pair, sp1, cp1)
+        rotate(mut k1, 2 * pair, sp2, cp2)
+        let (sp3, cp3) = std.float.sin_cos_f32(7.0f32 * s.freq[pair])
+        let (sp4, cp4) = std.float.sin_cos_f32(15.0f32 * s.freq[pair])
+        rotate(mut q2, 2 * pair, sp3, cp3)
+        rotate(mut k2, 2 * pair, sp4, cp4)
+    }
+    let rel1 = q1[0] * k1[0] + q1[1] * k1[1] + q1[2] * k1[2] + q1[3] * k1[3]
+    let rel2 = q2[0] * k2[0] + q2[1] * k2[1] + q2[2] * k2[2] + q2[3] * k2[3]
+    assert(approx_eq(rel1, rel2, 1.0e-5f32))
+}
+
+@test
+fn causal_attention_mask_blocks_future_tokens() {
+    for group in [0u64, 32u64] {
+        let m = result.unwrap(model(checkpoint(group, 2)))
+        let mut s_clean = state(m)
+        let mut s_poison = state(m)
+        // Pre-fill ALL future KV cache slots with huge values to verify zero causal leakage
+        for i in 0u64 .. list.len(s_poison.keys) {
+            s_poison.keys[i] = if i % 2 == 0 {
+                1.0e12f32
+            } else {
+                -1.0e12f32
+            }
+            s_poison.values[i] = 1.0e12f32
+        }
+        let prefix: List[u64] = [1, 357, 361, 362]
+        for pos in 0u64 .. list.len(prefix) {
+            let tok = prefix[pos]
+            let best_clean = forward(m, mut s_clean, tok, pos)
+            let best_poison = forward(m, mut s_poison, tok, pos)
+            assert(best_clean == best_poison)
+            for v in 0u64 .. m.vocab {
+                assert(float.to_bits32(s_clean.logits[v]) == float.to_bits32(s_poison.logits[v]))
+            }
+        }
+        // Divergence at pos=4 MUST NOT retroactively affect pos=0..3
+        let mut s_alt = state(m)
+        for pos in 0u64 .. 3u64 {
+            let _ = forward(m, mut s_alt, prefix[pos], pos)
+        }
+        let logits_pos2_a = clone(s_alt.logits)
+        let _ = forward(m, mut s_alt, 99, 3)
+        let _ = forward(m, mut s_alt, 123, 4)
+
+        let mut s_alt2 = state(m)
+        for pos in 0u64 .. 3u64 {
+            let _ = forward(m, mut s_alt2, prefix[pos], pos)
+        }
+        for v in 0u64 .. m.vocab {
+            assert(float.to_bits32(logits_pos2_a[v]) == float.to_bits32(s_alt2.logits[v]))
+        }
+    }
+}
+
+@test
+fn swiglu_activation_and_ffn_contract() {
+    let z16 = zeros(16)
+    let eye: List[f32] = [
+        1.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 1.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 1.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 1.0f32,
+    ]
+    let gate_w: List[f32] = [
+        2.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, -1.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 3.0f32,
+    ]
+    // Token 0 embedding = [2.0, -2.0, 4.0, 0.0], rest zero
+    let tokens: List[f32] = [
+        2.0f32, -2.0f32, 4.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32,
+        0.0f32, 0.0f32, 0.0f32, 0.0f32,
+    ]
+    let m = build_tiny_fp_model(
+        clone(z16),
+        clone(z16),
+        clone(z16),
+        clone(z16),
+        clone(eye),
+        clone(eye),
+        gate_w,
+        clone(tokens),
+    )
+    let mut s = state(m)
+    let _ = forward(m, mut s, 0, 0)
+
+    // Compute exact expected state after attention (0 residual) + FFN SwiGLU residual:
+    // xb = norm(x0) with unit weights; h = xb; gate = [2*xb[0], -1*xb[1], 0*xb[2], 3*xb[3]]
+    let x0: List[f32] = [2.0f32, -2.0f32, 4.0f32, 0.0f32]
+    let rms_scale = 1.0f32 / float.sqrt((4.0f32 + 4.0f32 + 16.0f32) / 4.0f32 + 0.00001f32)
+    let g_scale: List[f32] = [2.0f32, -1.0f32, 0.0f32, 3.0f32]
+    for i in 0u64 .. 4 {
+        let h = x0[i] * rms_scale
+        let silu = h / (1.0f32 + std.float.exp_f32(-h))
+        let want_x = x0[i] + silu * (g_scale[i] * h)
+        assert(approx_eq(s.x[i], want_x, 1.0e-5f32))
+    }
+    // Check SiLU identity silu(v) - silu(-v) == v and silu(0) == 0
+    for v in [0.0f32, 0.5f32, 2.0f32, 5.0f32] {
+        let sp = v / (1.0f32 + std.float.exp_f32(-v))
+        let sm = -v / (1.0f32 + std.float.exp_f32(v))
+        assert(approx_eq(sp - sm, v, 1.0e-5f32))
+    }
+}
+
+@test
+fn softmax_numerical_stability_and_simplex() {
+    // Reference softmax on [0, 1, 2]
+    let mut base: List[f32] = [0.0f32, 1.0f32, 2.0f32, 999.0f32]
+    softmax(mut base, 3)
+    assert(float.eq(base[3], 999.0f32))
+    let mut sum = 0.0f32
+    for i in 0u64 .. 3 {
+        assert(float.gt(base[i], 0.0f32) && float.lt(base[i], 1.0f32))
+        sum += base[i]
+    }
+    assert(approx_eq(sum, 1.0f32, 1.0e-6f32))
+    assert(float.lt(base[0], base[1]) && float.lt(base[1], base[2]))
+
+    // Large positive logits (+1000 would overflow raw exp_f32 without max subtraction)
+    let mut hi: List[f32] = [1000.0f32, 1001.0f32, 1002.0f32]
+    softmax(mut hi, 3)
+    for i in 0u64 .. 3 {
+        assert(approx_eq(hi[i], base[i], 1.0e-6f32))
+    }
+
+    // Large negative logits (-1000 would underflow raw exp_f32 to 0/0 = NaN without max subtraction)
+    let mut lo: List[f32] = [-1002.0f32, -1001.0f32, -1000.0f32]
+    softmax(mut lo, 3)
+    for i in 0u64 .. 3 {
+        assert(approx_eq(lo[i], base[i], 1.0e-6f32))
+    }
+
+    // Single-element softmax
+    let mut single: List[f32] = [-500.0f32, 42.0f32]
+    softmax(mut single, 1)
+    assert(approx_eq(single[0], 1.0f32, 1.0e-6f32))
+    assert(float.eq(single[1], 42.0f32))
+}
+
+@test
+fn q8_0_quantize_error_bounds_and_block_boundaries() {
+    // Exercise block boundary sizes: 8, 16, 24, 32 (SIMD unroll), 40 (32+8 tail), 64 (2x32)
+    for group in [8u64, 16u64, 24u64, 32u64, 40u64, 64u64] {
+        let cols = group * 3
+        let mut x: List[f32] = list.with_capacity(cols)
+        for i in 0u64 .. cols {
+            // Middle block is all-zero to test zero-scale stability
+            if i >= group && i < 2 * group {
+                list.push(mut x, 0.0f32)
+            } else {
+                let signed: i64 = int.narrow((i * 37 + 11) % 201) - 100
+                let v: f32 = float.from_int(signed) * 0.03125f32
+                list.push(mut x, v)
+            }
+        }
+        let mut a = Activations(q: std.list.filled(cols, 0i16), scales: zeros(3))
+        quantize(mut a, x, group)
+
+        // Zero block must have exact 0 scale and 0 quantized values (no NaN)
+        assert(float.eq(a.scales[1], 0.0f32))
+        for j in group .. 2 * group {
+            assert(a.q[j] == 0i16)
+        }
+        // Error bound on every element: |x[j] - q[j]*scale[b]| <= 0.5 * scale[b] + eps
+        for b in 0u64 .. 3 {
+            let sc = a.scales[b]
+            assert(float.eq(sc, sc) && float.ge(sc, 0.0f32))
+            for j in b * group .. (b + 1) * group {
+                assert(a.q[j] >= -127i16 && a.q[j] <= 127i16)
+                let dq: f32 = float.from_int(a.q[j]) * sc
+                assert(approx_eq(dq, x[j], 0.5f32 * sc + 1.0e-5f32))
+            }
+        }
+
+        // Cross-check SIMD Q8 matvec against exact scalar reference across 2 rows
+        let rows = 2u64
+        let mut wq: List[i16] = list.with_capacity(rows * cols)
+        let mut wscales: List[f32] = list.with_capacity(rows * 3)
+        for r in 0u64 .. rows {
+            for b in 0u64 .. 3 {
+                let bs: f32 = float.from_int(r * 3 + b + 1) * 0.015625f32
+                list.push(mut wscales, bs)
+            }
+            for j in 0u64 .. cols {
+                let v: i16 = int.narrow(((r * 53 + j * 19 + 7) % 255)) - 127i16
+                list.push(mut wq, v)
+            }
+        }
+        let store = Storage(q: clone(wq), scales: clone(wscales), packed: list.new())
+        let w = Tensor(base: 0, rows: rows, cols: cols)
+        let mut out = zeros(rows)
+        matvec(store, mut out, w, x, a, group)
+        for r in 0u64 .. rows {
+            let mut ref_sum = 0.0f32
+            for b in 0u64 .. 3 {
+                let mut dot = 0i32
+                for j in b * group .. (b + 1) * group {
+                    let xj: i32 = int.widen(a.q[j])
+                    let wj: i32 = int.widen(wq[r * cols + j])
+                    dot += xj * wj
+                }
+                ref_sum += float.from_int(dot) * wscales[r * 3 + b] * a.scales[b]
+            }
+            assert(approx_eq(out[r], ref_sum, 1.0e-4f32))
+        }
+    }
+
+    // Invalid Q8 checkpoint headers are rejected cleanly
+    let mut bad_group = checkpoint(32, 2)
+    // Set group size at offset 37 to 12 (not a multiple of 8)
+    bad_group[37] = 12
+    bad_group[38] = 0
+    bad_group[39] = 0
+    bad_group[40] = 0
+    assert(result.is_err(model(bad_group)))
+}
+
+fn build_bpe_vocab(score_ab: f32, score_bc: f32, include_abc: bool, score_abc: f32) -> Vocab {
+    let mut buf: Bytes = list.new()
+    list.put_word_le(mut buf, 16u32)
+    entry(mut buf, "<unk>", 0.0f32)
+    entry(mut buf, "<s>", 0.0f32)
+    entry(mut buf, "</s>", 0.0f32)
+    for i in 0u64 .. 256 {
+        entry(mut buf, "<b\(i)>", 0.0f32)
+    }
+    // id 259=" ", 260="a", 261="b", 262="c", 263="ab", 264="bc", [265="abc"]
+    entry(mut buf, " ", 0.0f32)
+    entry(mut buf, "a", 0.0f32)
+    entry(mut buf, "b", 0.0f32)
+    entry(mut buf, "c", 0.0f32)
+    entry(mut buf, "ab", score_ab)
+    entry(mut buf, "bc", score_bc)
+    if include_abc {
+        entry(mut buf, "abc", score_abc)
+        tokenizer(buf, 266)
+    } else {
+        tokenizer(buf, 265)
+    }
+}
+
+@test
+fn bpe_merge_priority_and_utf8_byte_fallback() {
+    // 1. Higher score on "ab" (10) beats "bc" (5), then chained merge into "abc" (1)
+    let v_ab_chain = build_bpe_vocab(10.0f32, 5.0f32, true, 1.0f32)
+    let want_abc: List[u64] = [1, 259, 265]
+    assert(encode(v_ab_chain, "abc") == want_abc)
+
+    // 2. Without "abc", merge priority strictly selects higher-scoring pair
+    let v_ab = build_bpe_vocab(10.0f32, 5.0f32, false, 0.0f32)
+    let want_ab_c: List[u64] = [1, 259, 263, 262]
+    assert(encode(v_ab, "abc") == want_ab_c)
+
+    let v_bc = build_bpe_vocab(5.0f32, 10.0f32, false, 0.0f32)
+    let want_a_bc: List[u64] = [1, 259, 260, 264]
+    assert(encode(v_bc, "abc") == want_a_bc)
+
+    // 3. Empty string produces BOS only (no dummy space prefix)
+    let want_empty: List[u64] = [1]
+    assert(encode(v_ab, "") == want_empty)
+
+    // 4. Multi-byte UTF-8 byte fallback: 2-byte "é", 3-byte "€", 4-byte "😀", and mixed "a€é"
+    // "€" = 0xe2 0x82 0xac -> byte ids 229, 133, 175
+    let want_euro: List[u64] = [1, 259, 229, 133, 175]
+    assert(encode(v_ab, "€") == want_euro)
+    // "😀" = 0xf0 0x9f 0x98 0x80 -> byte ids 243, 162, 155, 131
+    let want_grin: List[u64] = [1, 259, 243, 162, 155, 131]
+    assert(encode(v_ab, "😀") == want_grin)
+    // Mixed ASCII + 3-byte + 2-byte
+    let want_mixed: List[u64] = [1, 259, 260, 229, 133, 175, 198, 172]
+    assert(encode(v_ab, "a€é") == want_mixed)
 }

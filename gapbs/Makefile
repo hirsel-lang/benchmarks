@@ -9,7 +9,10 @@ export OMP_DYNAMIC := FALSE
 SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 
-.PHONY: measure check build
+.PHONY: measure check test build
+test:
+	$(HIRSEL) test . --all --locked
+
 measure check: build
 	@taskset -c $(CPU) target/h generate $(SCALE)
 	@taskset -c $(CPU) target/c generate 1 -g $(SCALE) >target/build.log
@@ -34,6 +37,7 @@ measure check: build
 	  done; \
 	done
 	@tail -n +1 target/results.tsv
+	$(if $(filter check,$@),$(HIRSEL) test . --all --locked)
 
 build: target/c
 	$(HIRSEL) build --offline --release . -o target/h

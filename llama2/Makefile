@@ -14,7 +14,10 @@ SHELL := /bin/bash
 .SHELLFLAGS := -eu -o pipefail -c
 FLAGS := -O3 -march=native -ffp-contract=off -pthread
 
-.PHONY: measure check build stock
+.PHONY: measure check test build stock
+test:
+	$(HIRSEL) test . --all --locked
+
 measure check stock: build
 	@taskset -c $(CPU) target/h generate $(KV_HEADS)
 	@sha256sum $(TOKENIZER) $(foreach k,$(MODES),$(if $(filter fp,$k),$(FP),$(Q8)))
@@ -39,6 +42,7 @@ measure check stock: build
 	  done; \
 	done
 	@awk -F '\t' 'NR==1 {print $$0 "\thirsel_tok_s\tc_tok_s\thirsel_ms_tok\tc_ms_tok"; next} {printf "%s\t%.2f\t%.2f\t%.5f\t%.5f\n",$$0,1e9*$$4/$$5,1e9*$$4/$$6,$$5/1e6/$$4,$$6/1e6/$$4}' target/results.tsv
+	$(if $(filter check,$@),$(HIRSEL) test . --all --locked)
 
 stock: target/fp-stock target/q-stock
 build: target/fp target/q

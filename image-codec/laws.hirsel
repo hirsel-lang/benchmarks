@@ -1,3 +1,128 @@
+fn png_paeth_ref(left: u8, up: u8, diag: u8) -> u8 {
+    let a: i32 = int.widen(left)
+    let b: i32 = int.widen(up)
+    let c: i32 = int.widen(diag)
+    let da = int.abs(b - c)
+    let db = int.abs(a - c)
+    let dc = int.abs(a + b - 2 * c)
+    if da <= db && da <= dc {
+        left
+    } else if db <= dc {
+        up
+    } else {
+        diag
+    }
+}
+
+fn push_chunk(mut out: Bytes, kind: Bytes, body: Bytes) {
+    let n: u32 = int.narrow(list.len(body))
+    list.put_word_be(mut out, n)
+    let crc_start = list.len(out)
+    list.append(mut out, kind)
+    list.append(mut out, body)
+    let crc = std.crc32.update(0, out, crc_start, list.len(out))
+    list.put_word_be(mut out, crc)
+}
+
+fn zlib_compress(raw: Bytes) -> Bytes {
+    let level = option.unwrap(std.flate.checked_level(6))
+    let mut enc = std.flate.encoder(Zlib, level)
+    let mut out: Bytes = list.with_capacity(list.len(raw) + 64)
+    let step = std.flate.encode_step(mut enc, mut out, raw, 0, list.len(raw))
+    assert(step.consumed == list.len(raw))
+    match std.flate.finish_step(mut enc, mut out).stop {
+        Done() => (),
+        _ => assert(false),
+    }
+    take out
+}
+
+fn filter_rows(raw: Bytes, row_bytes: u64, height: u64, bpp: u64, filters: List[u8]) -> Bytes {
+    let mut out: Bytes = list.with_capacity((row_bytes + 1) * height)
+    for y in 0u64 .. height {
+        let f = filters[y % list.len(filters)]
+        list.push(mut out, f)
+        let row = y * row_bytes
+        for x in 0u64 .. row_bytes {
+            let cur = raw[row + x]
+            let a = if x >= bpp {
+                raw[row + x - bpp]
+            } else {
+                0u8
+            }
+            let b = if y > 0 {
+                raw[row - row_bytes + x]
+            } else {
+                0u8
+            }
+            let c = if y > 0 && x >= bpp {
+                raw[row - row_bytes + x - bpp]
+            } else {
+                0u8
+            }
+            let pred = match f {
+                0 => 0u8,
+                1 => a,
+                2 => b,
+                3 => {
+                    let s: u16 = int.widen(a) + int.widen(b)
+                    int.narrow(s / 2)
+                },
+                _ => png_paeth_ref(a, b, c),
+            }
+            list.push(mut out, int.wrapping_sub(cur, pred))
+        }
+    }
+    take out
+}
+
+fn build_png(
+    w: u32,
+    h: u32,
+    depth: u8,
+    color_type: u8,
+    interlace: u8,
+    plte: Bytes,
+    trns: Bytes,
+    scanlines: Bytes,
+) -> Bytes {
+    let mut out: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    let mut ihdr: Bytes = []
+    list.put_word_be(mut ihdr, w)
+    list.put_word_be(mut ihdr, h)
+    list.push(mut ihdr, depth)
+    list.push(mut ihdr, color_type)
+    list.push(mut ihdr, 0)
+    list.push(mut ihdr, 0)
+    list.push(mut ihdr, interlace)
+    push_chunk(mut out, b"IHDR", ihdr)
+    if !list.is_empty(plte) {
+        push_chunk(mut out, b"PLTE", plte)
+    }
+    if !list.is_empty(trns) {
+        push_chunk(mut out, b"tRNS", trns)
+    }
+    push_chunk(mut out, b"IDAT", zlib_compress(scanlines))
+    push_chunk(mut out, b"IEND", [])
+    take out
+}
+
+fn qoi_header(w: u32, h: u32, channels: u8, colorspace: u8) -> Bytes {
+    let mut out: Bytes = []
+    list.append(mut out, b"qoif")
+    list.put_word_be(mut out, w)
+    list.put_word_be(mut out, h)
+    list.push(mut out, channels)
+    list.push(mut out, colorspace)
+    take out
+}
+
+fn qoi_finish(out: Bytes) -> Bytes {
+    let mut res = clone(out)
+    list.append(mut res, [0, 0, 0, 0, 0, 0, 0, 1])
+    take res
+}
+
 @test
 fn centers_round_each_channel_independently() {
     let input: Bytes = [0, 0, 255, 255, 255, 0, 255, 255, 0, 1, 255, 255, 255, 1, 254, 0]
@@ -31,4 +156,397 @@ fn vector_and_tail_match_pixel_centers() {
             assert(dst[i] == int.narrow(sum / 4))
         }
     }
+}
+
+@test
+fn qoi_all_six_chunk_ops_and_canonical_encoding() {
+    // 10 pixels covering every QOI chunk op (exact spec semantics):
+    // 0: (10, 20, 30, 255)   -> QOI_OP_RGB (0xfe, 10, 20, 30), hash = (30+100+210+2805)%64 = 9
+    // 1: (11, 19, 31, 255)   -> QOI_OP_DIFF (dr=+1, dg=-1, db=+1) -> 0x40 | (3<<4) | (1<<2) | 3 = 0x77
+    // 2: (10, 20, 30, 255)   -> QOI_OP_INDEX (slot 9) -> 0x09
+    // 3: (26, 32, 36, 255)   -> QOI_OP_LUMA (dg=+12, dr-dg=+4, db-dg=-6) -> 0x80|(12+32)=0xac, ((4+8)<<4)|(-6+8)=0xc2
+    // 4: (26, 32, 36, 255)   -> QOI_OP_RUN (count=2 -> 0xc1)
+    // 5: (26, 32, 36, 255)      (part of run)
+    // 6: (250, 1, 128, 64)   -> QOI_OP_RGBA (0xff, 250, 1, 128, 64)
+    // 7: (251, 255, 127, 64) -> QOI_OP_DIFF wrap-around (dr=+1, dg=-2, db=-1) -> 0x40|(3<<4)|(0<<2)|1 = 0x71
+    // 8: (240, 240, 120, 64) -> QOI_OP_LUMA negative wrap (dg=-15, dr-dg=+4, db-dg=+8? wait:
+    //    let's use (236, 240, 114, 64): dr=-15, dg=-15, db=-13 -> dr-dg=0, db-dg=+2 -> 0x80|(-15+32)=0x91, (8<<4)|10=0x8a
+    // 9: (0, 0, 0, 0)        -> QOI_OP_INDEX (initial zeroed table slot 0!) -> 0x00
+    let mut expected_qoi = qoi_header(10, 1, 4, 0)
+    list.append(
+        mut expected_qoi,
+        [
+            0xfe, 10, 20, 30,
+            0x77,
+            0x09,
+            0xac, 0xc2,
+            0xc1,
+            0xff, 250, 1, 128, 64,
+            0x71,
+            0x91, 0x8a,
+            0x00,
+        ],
+    )
+    expected_qoi = qoi_finish(expected_qoi)
+
+    let expected_rgba: Bytes = [
+        10, 20, 30, 255,
+        11, 19, 31, 255,
+        10, 20, 30, 255,
+        26, 32, 36, 255,
+        26, 32, 36, 255,
+        26, 32, 36, 255,
+        250, 1, 128, 64,
+        251, 255, 127, 64,
+        236, 240, 114, 64,
+        0, 0, 0, 0,
+    ]
+    let decoded = result.unwrap(image_core.image.decode_qoi(expected_qoi, limits()))
+    assert(decoded.width == 10 && decoded.height == 1)
+    assert(decoded.rgba == expected_rgba)
+
+    let reencoded = result.unwrap(image_core.image.encode_qoi(decoded, false, limits()))
+    assert(reencoded == expected_qoi)
+}
+
+@test
+fn qoi_run_max_length_62_and_initial_pixel() {
+    // 65 pixels of initial (0, 0, 0, 255) -> run of 62 (0xfd) + run of 3 (0xc2)
+    let mut rgba: Bytes = list.with_capacity(65 * 4)
+    for _ in 0u64 .. 65 {
+        list.append(mut rgba, [0, 0, 0, 255])
+    }
+    let raster = image_core.image.Raster(width: 65, height: 1, rgba: clone(rgba))
+    let enc = result.unwrap(image_core.image.encode_qoi(raster, false, limits()))
+    let mut want = qoi_header(65, 1, 4, 0)
+    list.append(mut want, [0xfd, 0xc2])
+    want = qoi_finish(want)
+    assert(enc == want)
+    let dec = result.unwrap(image_core.image.decode_qoi(enc, limits()))
+    assert(dec.width == 65 && dec.height == 1 && dec.rgba == rgba)
+}
+
+@test
+fn qoi_channels_and_colorspaces() {
+    // 3-channel RGB, linear colorspace (1)
+    let mut qoi_rgb_lin = qoi_header(2, 1, 3, 1)
+    list.append(mut qoi_rgb_lin, [0xfe, 100, 150, 200, 0xc0])
+    qoi_rgb_lin = qoi_finish(qoi_rgb_lin)
+
+    let info_lin = result.unwrap(image_core.image.probe(qoi_rgb_lin, limits()))
+    assert(info_lin.width == 2 && info_lin.height == 1 && !info_lin.has_alpha)
+    match info_lin.color_space {
+        Coded(_) => (),
+        _ => assert(false),
+    }
+    let dec_rgb = result.unwrap(image_core.image.decode_qoi(qoi_rgb_lin, limits()))
+    let want_rgb: Bytes = [100, 150, 200, 255, 100, 150, 200, 255]
+    assert(dec_rgb.rgba == want_rgb)
+
+    // 4-channel RGBA, linear encode vs sRGB encode
+    let raster = image_core.image.Raster(width: 1, height: 2, rgba: [10, 20, 30, 40, 50, 60, 70, 80])
+    let enc_srgb = result.unwrap(image_core.image.encode_qoi(clone(raster), false, limits()))
+    let enc_lin = result.unwrap(image_core.image.encode_qoi(clone(raster), true, limits()))
+    assert(enc_srgb[12] == 4 && enc_srgb[13] == 0)
+    assert(enc_lin[12] == 4 && enc_lin[13] == 1)
+
+    let info_srgb = result.unwrap(image_core.image.probe(enc_srgb, limits()))
+    assert(info_srgb.has_alpha)
+    match info_srgb.color_space {
+        Srgb => (),
+        _ => assert(false),
+    }
+    let info_enc_lin = result.unwrap(image_core.image.probe(enc_lin, limits()))
+    assert(info_enc_lin.has_alpha)
+    match info_enc_lin.color_space {
+        Coded(_) => (),
+        _ => assert(false),
+    }
+    assert(result.unwrap(image_core.image.decode_qoi(enc_srgb, limits())).rgba == raster.rgba)
+    assert(result.unwrap(image_core.image.decode_qoi(enc_lin, limits())).rgba == raster.rgba)
+}
+
+@test
+fn qoi_small_and_odd_dimensions() {
+    for (w, h) in [(1u32, 1u32), (3u32, 5u32), (7u32, 1u32), (1u32, 9u32), (13u32, 7u32)] {
+        let count: u64 = int.widen(w) * int.widen(h)
+        let mut rgba: Bytes = list.with_capacity(count * 4)
+        for i in 0u64 .. count {
+            list.push(mut rgba, int.narrow((i * 37 + 11) % 256))
+            list.push(mut rgba, int.narrow((i * 73 + 5) % 256))
+            list.push(mut rgba, int.narrow((i * 19 + 91) % 256))
+            list.push(
+                mut rgba,
+                if i % 3 == 0 {
+                    255
+                } else {
+                    int.narrow((i * 53) % 256)
+                },
+            )
+        }
+        let raster = image_core.image.Raster(width: w, height: h, rgba: clone(rgba))
+        let qoi = result.unwrap(image_core.image.encode_qoi(raster, false, limits()))
+        let dec = result.unwrap(image_core.image.decode_qoi(qoi, limits()))
+        assert(dec.width == w && dec.height == h && dec.rgba == rgba)
+    }
+}
+
+@test
+fn qoi_rejects_malformed_and_truncated() {
+    let valid = result.unwrap(
+        image_core.image.encode_qoi(
+            image_core.image.Raster(width: 2, height: 1, rgba: [1, 2, 3, 255, 4, 5, 6, 128]),
+            false,
+            limits(),
+        ),
+    )
+
+    // Bad magic
+    let mut bad_magic = clone(valid)
+    bad_magic[3] = 120
+    assert(result.is_err(image_core.image.decode_qoi(bad_magic, limits())))
+
+    // Bad end marker (all zeros, or wrong last byte)
+    let mut bad_end_zero = clone(valid)
+    bad_end_zero[list.len(bad_end_zero) - 1] = 0
+    assert(result.is_err(image_core.image.decode_qoi(bad_end_zero, limits())))
+
+    let mut bad_end_two = clone(valid)
+    bad_end_two[list.len(bad_end_two) - 1] = 2
+    assert(result.is_err(image_core.image.decode_qoi(bad_end_two, limits())))
+
+    // Truncated header & truncated payload
+    let short_hdr: Bytes = [113, 111, 105, 102, 0, 0, 0, 1]
+    assert(result.is_err(image_core.image.decode_qoi(short_hdr, limits())))
+    let trunc_body = clone(list.slice(valid, 0, list.len(valid) - 5))
+    assert(result.is_err(image_core.image.decode_qoi(trunc_body, limits())))
+
+    // Truncated mid-QOI_OP_RGB chunk
+    let mut trunc_rgb = qoi_header(1, 1, 4, 0)
+    list.append(mut trunc_rgb, [0xfe, 10, 20])
+    trunc_rgb = qoi_finish(trunc_rgb)
+    assert(result.is_err(image_core.image.decode_qoi(trunc_rgb, limits())))
+
+    // Truncated mid-QOI_OP_RGBA chunk
+    let mut trunc_rgba = qoi_header(1, 1, 4, 0)
+    list.append(mut trunc_rgba, [0xff, 10, 20, 30])
+    trunc_rgba = qoi_finish(trunc_rgba)
+    assert(result.is_err(image_core.image.decode_qoi(trunc_rgba, limits())))
+
+    // Zero dimensions, invalid channels, invalid colorspace
+    for bad in [
+        qoi_finish(qoi_header(0, 1, 4, 0)),
+        qoi_finish(qoi_header(1, 0, 4, 0)),
+        qoi_finish(qoi_header(1, 1, 2, 0)),
+        qoi_finish(qoi_header(1, 1, 5, 0)),
+        qoi_finish(qoi_header(1, 1, 4, 2)),
+    ] {
+        assert(result.is_err(image_core.image.decode_qoi(bad, limits())))
+    }
+
+    // Empty pixel payload for 1x1 image
+    let empty_payload = qoi_finish(qoi_header(1, 1, 4, 0))
+    assert(result.is_err(image_core.image.decode_qoi(empty_payload, limits())))
+}
+
+@test
+fn png_all_five_scanline_filters_narrow_and_wide() {
+    // Test both narrow (3x5, scalar path) and wide (17x5, >=68 bytes/row -> SIMD prefix + scalar tail)
+    for (w, h) in [(3u32, 5u32), (17u32, 5u32)] {
+        let wu: u64 = int.widen(w)
+        let hu: u64 = int.widen(h)
+        let mut rgba: Bytes = list.with_capacity(wu * hu * 4)
+        for y in 0u64 .. hu {
+            for x in 0u64 .. wu {
+                list.push(mut rgba, int.narrow((x * 29 + y * 53 + 7) % 256))
+                list.push(mut rgba, int.narrow((x * 97 + y * 11 + 200) % 256))
+                list.push(mut rgba, int.narrow((x * 13 + y * 71 + 128) % 256))
+                list.push(mut rgba, int.narrow((x * 41 + y * 19 + 1) % 256))
+            }
+        }
+        // Each of the 5 PNG scanline filters individually, plus mixed rows
+        let schedules: List[List[u8]] = [[0], [1], [2], [3], [4], [0, 1, 2, 3, 4]]
+        for sched in schedules {
+            let scan = filter_rows(rgba, wu * 4, hu, 4, sched)
+            let png = build_png(w, h, 8, 6, 0, [], [], scan)
+            let dec = result.unwrap(image_core.image.decode_png(png, limits()))
+            assert(dec.width == w && dec.height == h && dec.rgba == rgba)
+        }
+        // Also verify encode_png round-trip at levels 0 and 6
+        let raster = image_core.image.Raster(width: w, height: h, rgba: clone(rgba))
+        for lvl in [0u8, 6u8] {
+            let enc = result.unwrap(image_core.image.encode_png(clone(raster), lvl, limits()))
+            let dec = result.unwrap(image_core.image.decode_png(enc, limits()))
+            assert(dec.width == w && dec.height == h && dec.rgba == rgba)
+        }
+    }
+}
+
+@test
+fn png_color_types_grayscale_rgb_palette_and_gray_alpha() {
+    // 1. Grayscale 8-bit (color_type=0, depth=8), 3x2, Paeth filter
+    let gray8_raw: Bytes = [0, 64, 128, 192, 255, 37]
+    let gray8_png = build_png(3, 2, 8, 0, 0, [], [], filter_rows(gray8_raw, 3, 2, 1, [4]))
+    let gray8 = result.unwrap(image_core.image.decode_png(gray8_png, limits()))
+    let want_gray8: Bytes = [
+        0, 0, 0, 255, 64, 64, 64, 255, 128, 128, 128, 255,
+        192, 192, 192, 255, 255, 255, 255, 255, 37, 37, 37, 255,
+    ]
+    assert(gray8.width == 3 && gray8.height == 2 && gray8.rgba == want_gray8)
+
+    // 2. Grayscale 1-bit (color_type=0, depth=1), 5x2 (row = 1 byte with trailing pad bits)
+    // row 0: 10110_000 = 0xb0 -> 255, 0, 255, 255, 0
+    // row 1: 01001_000 = 0x48 -> 0, 255, 0, 0, 255
+    let gray1_png = build_png(5, 2, 1, 0, 0, [], [], [0, 0xb0, 0, 0x48])
+    let gray1 = result.unwrap(image_core.image.decode_png(gray1_png, limits()))
+    let want_gray1: Bytes = [
+        255, 255, 255, 255, 0, 0, 0, 255, 255, 255, 255, 255, 255, 255, 255, 255, 0, 0, 0, 255,
+        0, 0, 0, 255, 255, 255, 255, 255, 0, 0, 0, 255, 0, 0, 0, 255, 255, 255, 255, 255,
+    ]
+    assert(gray1.width == 5 && gray1.height == 2 && gray1.rgba == want_gray1)
+
+    // 3. RGB 8-bit (color_type=2, depth=8), 3x2, Average filter
+    let rgb_raw: Bytes = [
+        10, 20, 30, 40, 50, 60, 70, 80, 90,
+        100, 110, 120, 130, 140, 150, 160, 170, 180,
+    ]
+    let rgb_png = build_png(3, 2, 8, 2, 0, [], [], filter_rows(rgb_raw, 9, 2, 3, [3]))
+    let rgb = result.unwrap(image_core.image.decode_png(rgb_png, limits()))
+    let want_rgb: Bytes = [
+        10, 20, 30, 255, 40, 50, 60, 255, 70, 80, 90, 255,
+        100, 110, 120, 255, 130, 140, 150, 255, 160, 170, 180, 255,
+    ]
+    assert(rgb.width == 3 && rgb.height == 2 && rgb.rgba == want_rgb)
+
+    // 4. Palette 8-bit (color_type=3, depth=8) with PLTE + partial tRNS
+    let plte: Bytes = [
+        255, 0, 0,
+        0, 255, 0,
+        0, 0, 255,
+        12, 34, 56,
+    ]
+    let trns: Bytes = [0, 128]
+    let pal_raw: Bytes = [0, 1, 2, 3]
+    let pal_png = build_png(2, 2, 8, 3, 0, plte, trns, filter_rows(pal_raw, 2, 2, 1, [0]))
+    let pal = result.unwrap(image_core.image.decode_png(pal_png, limits()))
+    let want_pal: Bytes = [
+        255, 0, 0, 0,
+        0, 255, 0, 128,
+        0, 0, 255, 255,
+        12, 34, 56, 255,
+    ]
+    assert(pal.width == 2 && pal.height == 2 && pal.rgba == want_pal)
+
+    // 5. Grayscale + Alpha 8-bit (color_type=4, depth=8), 2x2, Sub filter
+    let ga_raw: Bytes = [10, 255, 200, 64, 50, 0, 255, 128]
+    let ga_png = build_png(2, 2, 8, 4, 0, [], [], filter_rows(ga_raw, 4, 2, 2, [1]))
+    let ga = result.unwrap(image_core.image.decode_png(ga_png, limits()))
+    let want_ga: Bytes = [
+        10, 10, 10, 255, 200, 200, 200, 64,
+        50, 50, 50, 0, 255, 255, 255, 128,
+    ]
+    assert(ga.width == 2 && ga.height == 2 && ga.rgba == want_ga)
+}
+
+@test
+fn png_adam7_interlaced_decoding() {
+    // Adam7 pass parameters: (x0, y0, dx, dy)
+    let passes: List[(u64, u64, u64, u64)] = [
+        (0, 0, 8, 8),
+        (4, 0, 8, 8),
+        (0, 4, 4, 8),
+        (2, 0, 4, 4),
+        (0, 2, 2, 4),
+        (1, 0, 2, 2),
+        (0, 1, 1, 2),
+    ]
+    for (w, h) in [(1u32, 1u32), (3u32, 5u32), (11u32, 9u32)] {
+        let wu: u64 = int.widen(w)
+        let hu: u64 = int.widen(h)
+        let mut rgba: Bytes = list.with_capacity(wu * hu * 4)
+        for y in 0u64 .. hu {
+            for x in 0u64 .. wu {
+                list.push(mut rgba, int.narrow((x * 23 + y * 31) % 256))
+                list.push(mut rgba, int.narrow((x * 17 + y * 59 + 10) % 256))
+                list.push(mut rgba, int.narrow((x * 43 + y * 7 + 90) % 256))
+                list.push(mut rgba, int.narrow((x * 11 + y * 13 + 128) % 256))
+            }
+        }
+        let mut scan: Bytes = []
+        for pass_idx in 0u64 .. 7 {
+            let (x0, y0, dx, dy) = passes[pass_idx]
+            if x0 >= wu || y0 >= hu {
+                continue
+            }
+            let pw = (wu - x0 + dx - 1) / dx
+            let ph = (hu - y0 + dy - 1) / dy
+            let mut pass_raw: Bytes = list.with_capacity(pw * ph * 4)
+            for py in 0u64 .. ph {
+                let y = y0 + py * dy
+                for px in 0u64 .. pw {
+                    let x = x0 + px * dx
+                    let at = (y * wu + x) * 4
+                    list.append(mut pass_raw, list.slice(rgba, at, at + 4))
+                }
+            }
+            let f: u8 = int.narrow(pass_idx % 5)
+            list.append(mut scan, filter_rows(pass_raw, pw * 4, ph, 4, [f]))
+        }
+        let png = build_png(w, h, 8, 6, 1, [], [], scan)
+        let dec = result.unwrap(image_core.image.decode_png(png, limits()))
+        assert(dec.width == w && dec.height == h && dec.rgba == rgba)
+    }
+}
+
+@test
+fn png_rejects_corrupt_crc_truncated_idat_and_bad_zlib() {
+    let rgba: Bytes = [10, 20, 30, 40, 50, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150, 160]
+    let scan = filter_rows(rgba, 8, 2, 4, [0])
+    let valid = build_png(2, 2, 8, 6, 0, [], [], scan)
+    assert(result.unwrap(image_core.image.decode_png(valid, limits())).rgba == rgba)
+
+    // 1. Corrupt PNG signature
+    let mut bad_sig = clone(valid)
+    bad_sig[0] = 0
+    assert(result.is_err(image_core.image.decode_png(bad_sig, limits())))
+
+    // 2. Invalid IHDR CRC
+    let mut bad_ihdr_crc = clone(valid)
+    bad_ihdr_crc[32] = bad_ihdr_crc[32] ^ 0xff
+    assert(result.is_err(image_core.image.decode_png(bad_ihdr_crc, limits())))
+
+    // 3. Invalid IEND CRC (last byte)
+    let mut bad_iend_crc = clone(valid)
+    bad_iend_crc[list.len(bad_iend_crc) - 1] = bad_iend_crc[list.len(bad_iend_crc) - 1] ^ 1
+    assert(result.is_err(image_core.image.decode_png(bad_iend_crc, limits())))
+
+    // 4. Truncated IDAT payload (valid chunk CRC, truncated zlib stream)
+    let z = zlib_compress(scan)
+    let trunc_z = clone(list.slice(z, 0, list.len(z) - 4))
+    let mut trunc_png: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    let mut ihdr: Bytes = []
+    list.put_word_be(mut ihdr, 2u32)
+    list.put_word_be(mut ihdr, 2u32)
+    list.append(mut ihdr, [8, 6, 0, 0, 0])
+    push_chunk(mut trunc_png, b"IHDR", ihdr)
+    push_chunk(mut trunc_png, b"IDAT", trunc_z)
+    push_chunk(mut trunc_png, b"IEND", [])
+    assert(result.is_err(image_core.image.decode_png(trunc_png, limits())))
+
+    // 5. Corrupt zlib stream (valid chunk CRC, invalid zlib header & garbage payload)
+    let mut bad_zlib_png: Bytes = [137, 80, 78, 71, 13, 10, 26, 10]
+    push_chunk(mut bad_zlib_png, b"IHDR", ihdr)
+    push_chunk(mut bad_zlib_png, b"IDAT", [0x78, 0x9c, 0xff, 0xff, 0xff, 0x00, 0x01, 0x02])
+    push_chunk(mut bad_zlib_png, b"IEND", [])
+    assert(result.is_err(image_core.image.decode_png(bad_zlib_png, limits())))
+
+    // 6. Invalid PNG filter byte (5) inside valid zlib + valid CRC
+    let mut bad_filter_scan = clone(scan)
+    bad_filter_scan[0] = 5
+    let bad_filter_png = build_png(2, 2, 8, 6, 0, [], [], bad_filter_scan)
+    assert(result.is_err(image_core.image.decode_png(bad_filter_png, limits())))
+
+    // 7. Palette image missing PLTE chunk
+    let missing_plte = build_png(2, 2, 8, 3, 0, [], [], [0, 0, 0, 0, 0, 0])
+    assert(result.is_err(image_core.image.decode_png(missing_plte, limits())))
 }

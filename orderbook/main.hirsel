@@ -47,7 +47,13 @@ fn add(mut b: Book, id: u64, p: u64, qty: u64) {
 }
 
 fn remove(mut b: Book, id: u64) {
+    if id == 0 || id >= list.len(b.orders) {
+        return
+    }
     let o = b.orders[id]
+    if o.qty == 0 {
+        return
+    }
     let p = o.price
     b.levels[p].depth -= o.qty
     if o.prev == 0 {
@@ -61,9 +67,9 @@ fn remove(mut b: Book, id: u64) {
         b.orders[o.next].prev = o.prev
     }
     if b.levels[p].head == 0 {
-        b.masks[p >> 6] ^= bit(p)
+        b.masks[p >> 6] &= ~bit(p)
     }
-    b.orders[id].qty = 0
+    b.orders[id] = Order(price: 0, qty: 0, prev: 0, next: 0)
 }
 
 fn sweep(mut b: Book, side: u64, limit: u64, qty: u64) {

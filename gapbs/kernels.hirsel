@@ -3,6 +3,9 @@ const INF: u32 = 1073741823
 fn bfs(g: Csr) -> List[u32] {
     let n = list.len(g.offsets) - 1
     let mut parent = std.list.filled(n, INF)
+    if n == 0 || g.source >= n {
+        return take parent
+    }
     let mut q: List[u64] = list.with_capacity(n)
     list.push(mut q, g.source)
     parent[g.source] = int.narrow(g.source)
@@ -73,7 +76,11 @@ fn components(g: Csr) -> List[u32] {
 }
 
 fn sssp(g: Csr) -> List[u32] {
-    let mut dist = std.list.filled(list.len(g.offsets) - 1, INF)
+    let n = list.len(g.offsets) - 1
+    let mut dist = std.list.filled(n, INF)
+    if n == 0 || g.source >= n {
+        return take dist
+    }
     let mut bins: List[List[u64]] = list.with_capacity(256)
     for _ in 0u64 .. 256 {
         list.push(mut bins, list.new())
@@ -106,6 +113,9 @@ fn sssp(g: Csr) -> List[u32] {
 
 fn pagerank(g: Csr) -> List[f32] {
     let n = list.len(g.offsets) - 1
+    if n == 0 {
+        return list.new()
+    }
     let count: f32 = float.from_int(n)
     let base = (1.0f32 - 0.85f32) / count
     let mut scores = std.list.filled(n, 1.0f32 / count)
@@ -116,7 +126,11 @@ fn pagerank(g: Csr) -> List[f32] {
     }
     for _ in 0u64 .. 20 {
         for i in 0 .. n {
-            send[i] = scores[i] / degrees[i]
+            send[i] = if float.gt(degrees[i], 0.0f32) {
+                scores[i] / degrees[i]
+            } else {
+                0.0f32
+            }
         }
         for u in 0 .. n {
             let mut sum = 0.0f32
@@ -130,21 +144,34 @@ fn pagerank(g: Csr) -> List[f32] {
 }
 
 fn triangles(g: Csr) -> u64 {
+    let n = list.len(g.offsets) - 1
     let mut count = 0u64
-    for u in 0 .. list.len(g.offsets) - 1 {
+    for u in 0 .. n {
         let row = g.offsets[u]
-        for j in row .. g.offsets[u + 1] {
-            let v: u64 = int.widen(g.dst[j])
+        let row_end = g.offsets[u + 1]
+        for j in row .. row_end {
+            let v_u32 = g.dst[j]
+            let v: u64 = int.widen(v_u32)
             if v >= u {
                 break
             }
+            if j > row && v_u32 == g.dst[j - 1] {
+                continue
+            }
             let mut k = g.offsets[v]
+            let v_end = g.offsets[v + 1]
             for i in row .. j {
                 let w = g.dst[i]
-                while g.dst[k] < w {
+                if i > row && w == g.dst[i - 1] {
+                    continue
+                }
+                if w >= v_u32 {
+                    break
+                }
+                while k < v_end && g.dst[k] < w {
                     k += 1
                 }
-                if g.dst[k] == w {
+                if k < v_end && g.dst[k] == w {
                     count += 1
                 }
             }

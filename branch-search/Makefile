@@ -8,7 +8,7 @@ FLAGS = -O3 -march=native
 MINI = 37dc6c67e2af26379d88ce349eb9c4c6160e8543
 CASES = $(shell cut -d" " -f1 verdicts.txt)
 .DEFAULT_GOAL := measure
-.PHONY: measure check
+.PHONY: measure check test
 
 target/mini: mini.cc Makefile
 	[ -d target/minisat/.git ] || git clone -q --no-checkout https://github.com/niklasso/minisat.git target/minisat
@@ -45,5 +45,7 @@ measure: target/hirsel target/chess target/mini target/corpus
 	done
 	cmp verdicts.txt target/verdicts
 
-check: measure
+test:
 	$(HIRSEL) test . --all --locked
+
+check: measure test

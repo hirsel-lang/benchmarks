@@ -2,7 +2,7 @@ HIRSEL ?= hirsel
 CPU ?= 25
 .ONESHELL:
 .SHELLFLAGS := -eu -c
-.PHONY: build check bench
+.PHONY: build check test bench
 build: target/hirsel target/cpp
 
 target/hirsel: main.hirsel hirsel.hdata hirsel.lock
@@ -13,7 +13,10 @@ target/cpp: peer.cpp
 	mkdir -p target
 	$(CXX) -O3 -march=native -Wall -Wextra $< -lcrypto -o $@
 
-check: build
+test:
+	$(HIRSEL) test . --all --locked
+
+check: build test
 	@for peer in cpp hirsel; do
 	  taskset -c $(CPU) target/$$peer check > target/$$peer.check
 	  cmp target/$$peer.check expected.txt
