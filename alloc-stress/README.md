@@ -17,7 +17,9 @@ Count one slot update, transferred block or scratch block as one operation. Work
 
 ## Measurements
 
-Intel Core i9-13900, Linux 7.0.0-22-generic, glibc 2.43, CPUs 16–31 (16 physical efficiency cores). Hirsel 82051f35c5 release, GCC 15.2.0 `-O3 -march=native -pthread`, Rust 1.99.0 `cargo build --locked --release` with the system allocator. Each row uses the median of three interleaved process runs per peer, rotating the starting implementation. MiB is the maximum peak across those runs. [Raw runs](results.txt) include checksums, elapsed nanoseconds, peak KiB and M operations/s. Reproduction writes `target/results.txt`.
+Intel Core i9-13900, Linux 7.0.0-22-generic, glibc 2.43, CPUs 16–31 (16 physical efficiency cores). Hirsel e53f109959f56bf63b107b903ac2c7a58beebdcf release, GCC 15.2.0 `-O3 -march=native -pthread`, Rust 1.99.0 `cargo build --locked --release` with the system allocator. Each row uses the median of three interleaved process runs per peer, rotating the starting implementation. MiB is the maximum peak across those runs. [Raw runs](results.txt) include checksums, elapsed nanoseconds, peak KiB and M operations/s. Reproduction writes `target/results.txt`.
+
+Measured Hirsel executable SHA-256 was `ec03674a84da7272cffae9fb68bc7187640abfc9dca94d01f179b776bd670d94`.
 
 | Workload | Peer | 1T Mops/s | 4T | 8T | 16T | 16T / 1T | Wall ms 1 / 4 / 8 / 16 | Peak MiB 1 / 4 / 8 / 16 |
 |---|---|---:|---:|---:|---:|---:|---|---|

@@ -12,7 +12,9 @@ Both implementations start empty. A 64-bit wrapping LCG seeded at 4141 supplies 
 
 ## CPU 25 results
 
-Intel Core i9-13900, Linux 7.0.0-22-generic, glibc 2.43. Hirsel 82051f35c5 release and g++ 15.2.0 `-O3 -march=native`. Shared machine, single efficiency core. Three runs each, interleaved C++ / Hirsel / Hirsel / C++ / C++ / Hirsel. Medians by column and maximum process RSS per mode. [Raw runs](results.txt) include variation across samples.
+Intel Core i9-13900, Linux 7.0.0-22-generic, glibc 2.43. Hirsel e53f109959f56bf63b107b903ac2c7a58beebdcf release and g++ 15.2.0 `-O3 -march=native`. Shared machine, single efficiency core. Three runs each, interleaved C++ / Hirsel / Hirsel / C++ / C++ / Hirsel. Medians by column and maximum process RSS per mode. [Raw runs](results.txt) include variation across samples.
+
+Measured Hirsel executable SHA-256 was `727ea24f2728d573b6d9ebf5af5470d9e6aa40e63ffc40f706f4cbbffa7c887a`.
 
 | Engine | Stream ms | M events/s | Peak MiB | Sampled M events/s | Sampled peak MiB | p50 ns | p99 ns | p99.9 ns | p99.99 ns |
 |---|---:|---:|---:|---:|---:|---:|---:|---:|---:|
