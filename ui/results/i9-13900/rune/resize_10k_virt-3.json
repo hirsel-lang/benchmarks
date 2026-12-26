@@ -1,0 +1,27 @@
+{
+  "schema": "rune.bench.v1",
+  "gitRev": "1d6ebfb31118",
+  "binaryRev": "1d6ebfb31118",
+  "platform": "linux-x86_64",
+  "profile": "perf",
+  "binaryProfile": "perf",
+  "results": [
+    {
+      "name": "resize_10k_virt",
+      "category": "resize",
+      "unit": "ms",
+      "runs": 11,
+      "opsPerRun": 1,
+      "medianNs": 380832.0,
+      "p95Ns": 459972.0,
+      "minNs": 374669.0,
+      "meanNs": 390996.2727272727,
+      "median": 0.380832,
+      "p95": 0.459972,
+      "allocs": 1.0,
+      "allocBytes": 16.0,
+      "heapLiveBytes": 4581670,
+      "notes": "10,000 rows 960px<->1280px, 123 layout nodes"
+    }
+  ]
+}

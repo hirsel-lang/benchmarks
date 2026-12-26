@@ -1,0 +1,48 @@
+{
+  "ui": {
+    "source": "https://github.com/hirsel-lang/ui",
+    "revision": "5c5a8f32c36f0bd12c2f29c4ffc9e94ba28ed320",
+    "gpu_approval": "sha256:9bcb8e1904b77945e40cd253548734e9f9f3ed68416aa9141f64397ee4be17cb"
+  },
+  "rune": {
+    "source": "https://github.com/anomalyco/rune",
+    "revision": "1d6ebfb311180ac2d591df58555df4571419e1d6",
+    "license": "MIT",
+    "binary": "perf-bench",
+    "binary_sha256": "0b268d9cb3020aa9cd6f9b437b3dfb0239aebdcd4097ad734582b561d67f91e5",
+    "fonts": {
+      "Inter-Regular.ttf": "40d692fce188e4471e2b3cba937be967878f631ad3ebbbdcd587687c7ebe0c82",
+      "Inter-Medium.ttf": "97ad806f526e41546d46365bb3a393145f75b7b1568913db74549ad8b8dba872"
+    },
+    "cases": {
+      "dynamic_list_churn_virt": [1120, 760, 3, 1],
+      "editor_typing": [820, 900, 5, 2],
+      "rebuild_50k_virt": [1120, 760, 2, 1],
+      "resize_10k_virt": [960, 760, 2, 1],
+      "rebuild_50k_eager": [1120, 760, 2, 1],
+      "resize_10k_eager": [960, 760, 2, 1]
+    }
+  },
+  "gpui": {
+    "source": "https://github.com/zed-industries/gpui",
+    "revision": "2bb35aa7117c7b0ff138026fa4c451ed7e654ab6",
+    "license": "Apache-2.0",
+    "binary": "dashboard_table",
+    "binary_sha256": "0c67a8d85376bb79bc4d1cfe543e562f45ec4d0aa758f3a3d4642e5c5b399599",
+    "fonts": {
+      "IBMPlexSans-Regular.ttf": "975dcda37d80f038dcd143c22e33ca2d97a0cc5a929aace1c749153b0fe1afa5",
+      "IBMPlexSans-SemiBold.ttf": "a20caf8286023a6a7a85e40b1d2a4ae9fc3e3b1f9eda8f4c542dd4986af67bb1"
+    },
+    "cases": [
+      "refresh-30",
+      "refresh-300",
+      "refresh-3000",
+      "hover-30",
+      "hover-300",
+      "hover-3000",
+      "scroll-30",
+      "scroll-300",
+      "scroll-3000"
+    ]
+  }
+}

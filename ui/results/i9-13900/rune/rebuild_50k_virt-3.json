@@ -1,0 +1,27 @@
+{
+  "schema": "rune.bench.v1",
+  "gitRev": "1d6ebfb31118",
+  "binaryRev": "1d6ebfb31118",
+  "platform": "linux-x86_64",
+  "profile": "perf",
+  "binaryProfile": "perf",
+  "results": [
+    {
+      "name": "rebuild_50k_virt",
+      "category": "list",
+      "unit": "ms",
+      "runs": 11,
+      "opsPerRun": 1,
+      "medianNs": 1379771.0,
+      "p95Ns": 1715904.0,
+      "minNs": 970669.0,
+      "meanNs": 1315573.9090909092,
+      "median": 1.379771,
+      "p95": 1.715904,
+      "allocs": 27.454545454545453,
+      "allocBytes": 9166.545454545454,
+      "heapLiveBytes": 14366167,
+      "notes": "50,000 rows, 123 layout nodes"
+    }
+  ]
+}

@@ -1,0 +1,27 @@
+{
+  "schema": "rune.bench.v1",
+  "gitRev": "1d6ebfb31118",
+  "binaryRev": "1d6ebfb31118",
+  "platform": "linux-x86_64",
+  "profile": "perf",
+  "binaryProfile": "perf",
+  "results": [
+    {
+      "name": "editor_typing",
+      "category": "editor",
+      "unit": "us",
+      "runs": 11,
+      "opsPerRun": 2,
+      "medianNs": 120886.0,
+      "p95Ns": 134885.0,
+      "minNs": 118028.0,
+      "meanNs": 122003.18181818182,
+      "median": 120.886,
+      "p95": 134.885,
+      "allocs": 17.59090909090909,
+      "allocBytes": 6954.090909090909,
+      "heapLiveBytes": 3695900,
+      "notes": "48 paragraphs (12914 B), insert+backspace per frame"
+    }
+  ]
+}

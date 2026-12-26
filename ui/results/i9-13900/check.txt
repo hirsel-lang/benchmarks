@@ -1,0 +1,103 @@
+controls.plain.pointing: p50 13.8 p95 - p99 - worst 15.9 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 1 painted, 0 glyphs, 2357 of 3040 records changed; 10 drawn
+controls.plain.changing: p50 426.7 p95 - p99 - worst 435.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 420 laid out, 420 composed, 97 painted, 0 glyphs, 2132 of 3647 records changed; 12 drawn
+controls.plain.one_edit: p50 137.0 p95 - p99 - worst 142.5 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4 laid out, 4 composed, 2 painted, 0 glyphs, 2830 of 3645 records changed; 12 drawn
+controls.plain.everything: p50 1670.6 p95 - p99 - worst 1993.6 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 1056 painted, 0 glyphs, 3614 of 3648 records changed; 12 drawn
+controls.plain.focus: p50 21.6 p95 - p99 - worst 22.9 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 2 painted, 0 glyphs, 1 of 3649 records changed; 12 drawn
+controls.mixed.pointing: p50 24.3 p95 - p99 - worst 26.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 0 glyphs, 1528 of 3530 records changed; 9 drawn
+controls.mixed.changing: p50 2182.6 p95 - p99 - worst 2472.3 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 408 laid out, 517 composed, 1077 painted, 100 glyphs, 2513 of 4708 records changed; 12 drawn
+controls.mixed.one_edit: p50 145.8 p95 - p99 - worst 186.2 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 2 laid out, 2 composed, 1 painted, 0 glyphs, 1503 of 3918 records changed; 10 drawn
+controls.mixed.everything: p50 2631.0 p95 - p99 - worst 3230.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 2928 painted, 0 glyphs, 4545 of 4707 records changed; 12 drawn
+controls.mixed.focus: p50 31.0 p95 - p99 - worst 33.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 2 painted, 0 glyphs, 1 of 4708 records changed; 12 drawn
+leaf.100.kept: p50 43.0 p95 - p99 - worst 61.6 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 5 laid out, 5 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+leaf.100.built: p50 36.0 p95 - p99 - worst 39.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4 laid out, 4 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+leaf.1000.kept: p50 30.0 p95 - p99 - worst 35.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 5 laid out, 5 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+leaf.1000.built: p50 297.0 p95 - p99 - worst 303.2 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4 laid out, 4 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+leaf.10000.kept: p50 164.2 p95 - p99 - worst 170.7 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 5 laid out, 5 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+leaf.10000.built: p50 4337.0 p95 - p99 - worst 4716.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4 laid out, 4 composed, 1 painted, 13 glyphs, 1 of 543 records changed; 12 drawn
+idle: p50 0.0 p95 - p99 - worst 0.0 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 0 glyphs, 0 of 0 records changed; 0 drawn
+motion.spring: p50 861.5 p95 - p99 - worst 940.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 3 laid out, 4 composed, 1 painted, 0 glyphs, 5 of 309 records changed; 12 drawn
+semantics.scroll: p50 62.2 p95 - p99 - worst 62.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 38 composed, 0 painted, 0 glyphs, 1 of 309 records changed; 12 drawn
+semantics.one_edit: p50 822.2 p95 - p99 - worst 865.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4 laid out, 4 composed, 1 painted, 7 glyphs, 23 of 309 records changed; 12 drawn
+window.first_frame: p50 733.8 p95 - p99 - worst 1035.5 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 454 laid out, 454 composed, 454 painted, 1046 glyphs, 1190 of 1190 records changed; 12 drawn
+window.remount: p50 581.6 p95 - p99 - worst 8625.3 us; over 8.3 ms 3, over 16.7 ms 0 of 12
+    a frame: 1 views, 2252 laid out, 2252 composed, 2252 painted, 5103 glyphs, 1062 of 1062 records changed; 12 drawn
+inbox.near: p50 1.5 p95 35.3 p99 282.4 worst 1090.2 us; over 8.3 ms 0, over 16.7 ms 0 of 570
+    a frame: 0 views, 1 laid out, 16 composed, 1 painted, 29 glyphs, 96 of 1218 records changed; 193 drawn
+inbox.far: p50 5.6 p95 104.4 p99 1451.6 worst 7682.2 us; over 8.3 ms 0, over 16.7 ms 0 of 360
+    a frame: 0 views, 4 laid out, 24 composed, 3 painted, 78 glyphs, 151 of 1577 records changed; 145 drawn
+chat.stream: p50 432.6 p95 - p99 - worst 448.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 8 views, 12 laid out, 13 composed, 1 painted, 102 glyphs, 90 of 1270 records changed; 12 drawn
+chat.select: p50 66.3 p95 - p99 - worst 90.6 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 1 painted, 0 glyphs, 239 of 1248 records changed; 12 drawn
+editor.compose: p50 347.7 p95 - p99 - worst 466.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 4 laid out, 4 composed, 1 painted, 272 glyphs, 3660 of 9114 records changed; 24 drawn
+rows.edits: p50 41.5 p95 - p99 - worst 88.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 18 laid out, 29 composed, 15 painted, 29 glyphs, 871 of 1186 records changed; 12 drawn
+wrap.ascii: p50 5646.1 p95 - p99 - worst 5945.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 106496 glyphs, 0 of 0 records changed; 0 drawn
+wrap.accented: p50 15102.5 p95 - p99 - worst 15160.9 us; over 8.3 ms 12, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 106496 glyphs, 0 of 0 records changed; 0 drawn
+wrap.combining: p50 50390.3 p95 - p99 - worst 51190.8 us; over 8.3 ms 12, over 16.7 ms 12 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 114688 glyphs, 0 of 0 records changed; 0 drawn
+wrap.cjk: p50 662521.9 p95 - p99 - worst 708631.0 us; over 8.3 ms 12, over 16.7 ms 12 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 106496 glyphs, 0 of 0 records changed; 0 drawn
+wrap.mixed: p50 1276683.6 p95 - p99 - worst 1431265.6 us; over 8.3 ms 12, over 16.7 ms 12 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 0 painted, 311296 glyphs, 0 of 0 records changed; 0 drawn
+gpui.dashboard.refresh-30: p50 97.6 p95 - p99 - worst 102.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 0 painted, 0 glyphs, 0 of 1190 records changed; 12 drawn
+gpui.dashboard.repaint-30: p50 329.4 p95 - p99 - worst 437.8 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 454 laid out, 454 composed, 454 painted, 0 glyphs, 0 of 1190 records changed; 12 drawn
+gpui.dashboard.hover-30: p50 4.2 p95 - p99 - worst 4.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 2 painted, 0 glyphs, 2 of 1190 records changed; 12 drawn
+gpui.dashboard.scroll-30: p50 19.2 p95 - p99 - worst 19.9 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 250 composed, 0 painted, 0 glyphs, 0 of 1090 records changed; 11 drawn
+gpui.dashboard.refresh-300: p50 1658.6 p95 - p99 - worst 1805.9 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 0 painted, 0 glyphs, 0 of 2125 records changed; 12 drawn
+gpui.dashboard.repaint-300: p50 4181.0 p95 - p99 - worst 4540.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 1 views, 4504 laid out, 4504 composed, 4504 painted, 0 glyphs, 0 of 2125 records changed; 12 drawn
+gpui.dashboard.hover-300: p50 9.3 p95 - p99 - worst 9.4 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 2 painted, 0 glyphs, 2 of 2125 records changed; 12 drawn
+gpui.dashboard.scroll-300: p50 57.1 p95 - p99 - worst 62.5 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 250 composed, 0 painted, 0 glyphs, 0 of 1947 records changed; 11 drawn
+gpui.dashboard.refresh-3000: p50 20357.5 p95 - p99 - worst 21228.6 us; over 8.3 ms 12, over 16.7 ms 12 of 12
+    a frame: 1 views, 0 laid out, 0 composed, 0 painted, 0 glyphs, 0 of 2125 records changed; 12 drawn
+gpui.dashboard.repaint-3000: p50 48011.3 p95 - p99 - worst 52705.4 us; over 8.3 ms 12, over 16.7 ms 12 of 12
+    a frame: 1 views, 45004 laid out, 45004 composed, 45004 painted, 0 glyphs, 0 of 2125 records changed; 12 drawn
+gpui.dashboard.hover-3000: p50 668.9 p95 - p99 - worst 868.5 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 0 composed, 2 painted, 0 glyphs, 2 of 2125 records changed; 12 drawn
+gpui.dashboard.scroll-3000: p50 1924.3 p95 - p99 - worst 2106.1 us; over 8.3 ms 0, over 16.7 ms 0 of 12
+    a frame: 0 views, 0 laid out, 250 composed, 0 painted, 0 glyphs, 0 of 1947 records changed; 11 drawn
+rune.dynamic_list_churn_virt: p50 80.9 p95 - p99 - worst 98.2 us; over 8.3 ms 0, over 16.7 ms 0 of 11
+    a frame: 1 views, 12 laid out, 19 composed, 10 painted, 67 glyphs, 910 of 1194 records changed; 11 drawn
+rune.editor_typing: p50 349.1 p95 - p99 - worst 467.3 us; over 8.3 ms 0, over 16.7 ms 0 of 11
+    a frame: 1 views, 4 laid out, 4 composed, 1 painted, 272 glyphs, 3660 of 9114 records changed; 22 drawn
+rune.rebuild_50k_virt: p50 134.1 p95 - p99 - worst 269.4 us; over 8.3 ms 0, over 16.7 ms 0 of 11
+    a frame: 1 views, 86 laid out, 86 composed, 45 painted, 404 glyphs, 219 of 2006 records changed; 11 drawn
+rune.resize_10k_virt: p50 156.0 p95 - p99 - worst 211.9 us; over 8.3 ms 0, over 16.7 ms 0 of 11
+    a frame: 0 views, 124 laid out, 124 composed, 124 painted, 0 glyphs, 312 of 1912 records changed; 22 drawn
+rune.rebuild_50k_eager: p50 259126.0 p95 - p99 - worst 436166.4 us; over 8.3 ms 11, over 16.7 ms 11 of 11
+    a frame: 1 views, 104548 laid out, 104548 composed, 54547 painted, 513021 glyphs, 368 of 3367 records changed; 11 drawn
+rune.resize_10k_eager: p50 42009.6 p95 - p99 - worst 42675.6 us; over 8.3 ms 11, over 16.7 ms 11 of 11
+    a frame: 0 views, 30003 laid out, 30003 composed, 30003 painted, 0 glyphs, 529 of 3209 records changed; 22 drawn
+51 workloads, 0 wrong

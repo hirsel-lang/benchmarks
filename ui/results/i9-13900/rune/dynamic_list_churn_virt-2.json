@@ -1,0 +1,27 @@
+{
+  "schema": "rune.bench.v1",
+  "gitRev": "1d6ebfb31118",
+  "binaryRev": "1d6ebfb31118",
+  "platform": "linux-x86_64",
+  "profile": "perf",
+  "binaryProfile": "perf",
+  "results": [
+    {
+      "name": "dynamic_list_churn_virt",
+      "category": "list",
+      "unit": "ms",
+      "runs": 11,
+      "opsPerRun": 1,
+      "medianNs": 519352.00000000006,
+      "p95Ns": 1157134.0,
+      "minNs": 494138.0,
+      "meanNs": 581815.9090909091,
+      "median": 0.519352,
+      "p95": 1.157134,
+      "allocs": 101.54545454545455,
+      "allocBytes": 39794.90909090909,
+      "heapLiveBytes": 4349134,
+      "notes": "10000 rows (insert+delete+reorder+mutate), 123 layout nodes"
+    }
+  ]
+}

@@ -12,6 +12,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [language-index](language-index/) | 96 small programs beside C, from the Agentic Language Index |
 | [radix-retriever](radix-retriever/) | One-million-pixel LSD radix restore of `dog.gray`, ported from Kujo |
 | [twelve-dollar-server](twelve-dollar-server/) | A JSON API over SQLite on one virtual CPU, from the $12 server challenge |
+| [UI](ui/) | Draw lists alongside Rune, offscreen Vulkan submissions alongside GPUI, and chat interactions |
 
 Run `make -C cli-suite measure` to compare Hirsel, the available b-series
 tools and the fastest verified original per case. The [suite guide](cli-suite/)

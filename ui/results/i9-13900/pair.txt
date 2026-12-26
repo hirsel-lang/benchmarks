@@ -1,0 +1,54 @@
+rune.dynamic_list_churn_virt and rune dynamic_list_churn_virt
+    ours median 120665 ns, 3 rounds from 116347 to 129540
+    rune median 599410 ns, 3 rounds from 519352 to 657246
+    ours takes 0.20 of the time
+rune.editor_typing and rune editor_typing
+    ours median 650050 ns, 3 rounds from 566915 to 658962
+    rune median 148789 ns, 3 rounds from 120886 to 159441
+    ours takes 4.36 of the time
+rune.rebuild_50k_virt and rune rebuild_50k_virt
+    ours median 527892 ns, 3 rounds from 405231 to 530507
+    rune median 950275 ns, 3 rounds from 691249 to 1379771
+    ours takes 0.55 of the time
+rune.resize_10k_virt and rune resize_10k_virt
+    ours median 180277 ns, 3 rounds from 156200 to 208389
+    rune median 331858 ns, 3 rounds from 287865 to 380832
+    ours takes 0.54 of the time
+rune.rebuild_50k_eager and rune rebuild_50k_eager
+    ours median 672837317 ns, 3 rounds from 585307115 to 682931397
+    rune median 91135537 ns, 3 rounds from 68216048 to 100808759
+    ours takes 7.38 of the time
+rune.resize_10k_eager and rune resize_10k_eager
+    ours median 34305997 ns, 3 rounds from 32239582 to 36697266
+    rune median 2628234 ns, 3 rounds from 2572602 to 4449930
+    ours takes 13.05 of the time
+gpui.submitted.repaint-30 and gpui refresh-30
+    NO RATIO: GPU waits included only by GPUI at 30 rows
+gpui.submitted.repaint-300 and gpui refresh-300
+    ours median 6671133 ns, 3 rounds from 6486070 to 7366092
+    gpui median 3679049 ns, 3 rounds from 3638207 to 3795385
+    ours takes 1.81 of the time
+gpui.submitted.repaint-3000 and gpui refresh-3000
+    ours median 108679145 ns, 3 rounds from 96568975 to 112868383
+    gpui median 53815488 ns, 3 rounds from 51471554 to 55767675
+    ours takes 2.01 of the time
+gpui.submitted.hover-30 and gpui hover-30
+    NO RATIO: GPU waits included only by GPUI at 30 rows
+gpui.submitted.hover-300 and gpui hover-300
+    ours median 223131 ns, 3 rounds from 218023 to 234288
+    gpui median 4147194 ns, 3 rounds from 3351921 to 4424529
+    ours takes 0.05 of the time
+gpui.submitted.hover-3000 and gpui hover-3000
+    ours median 2163926 ns, 3 rounds from 2163626 to 2227098
+    gpui median 54921121 ns, 3 rounds from 51768360 to 60473249
+    ours takes 0.03 of the time
+gpui.submitted.scroll-30 and gpui scroll-30
+    NO RATIO: GPU waits included only by GPUI at 30 rows
+gpui.submitted.scroll-300 and gpui scroll-300
+    ours median 385451 ns, 3 rounds from 357392 to 427217
+    gpui median 4327142 ns, 3 rounds from 3162299 to 4486082
+    ours takes 0.08 of the time
+gpui.submitted.scroll-3000 and gpui scroll-3000
+    ours median 3762036 ns, 3 rounds from 3410601 to 3908540
+    gpui median 52661111 ns, 3 rounds from 44444434 to 53850453
+    ours takes 0.07 of the time

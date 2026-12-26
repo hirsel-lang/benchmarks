@@ -1,0 +1,177 @@
+chat.mount_cold turns=1 mount_us=3260 fonts_us=2472 init_us=27 first_frame_us=761 settle_frames=1 settle_us=58 instances=319 live_nodes=123
+chat.mount_cold turns=1000 mount_us=3745 fonts_us=598 init_us=1397 first_frame_us=1748 settle_frames=1 settle_us=98 instances=1300 live_nodes=244
+chat.mount_cold turns=10000 mount_us=16380 fonts_us=523 init_us=14150 first_frame_us=1706 settle_frames=1 settle_us=108 instances=1301 live_nodes=244
+chat.mount_before_frames turns=1000 mount_us=3634 fonts_us=587 init_us=1384 first_frame_us=1661 settle_frames=1 settle_us=93 instances=1300 live_nodes=244
+chat.idle.a11y n=40 p50_us=36 p95_us=36 max_us=38
+chat.wheel_alternating.a11y n=40 p50_us=79 p95_us=179 max_us=189
+chat.wheel_down.a11y n=200 p50_us=159 p95_us=425 max_us=502
+chat.wheel_page.a11y n=40 p50_us=534 p95_us=684 max_us=780
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=89 p95_us=135 max_us=135
+chat.sidebar_animation_frame.a11y n=112 p50_us=242 p95_us=260 max_us=363
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=57 p95_us=63 max_us=71
+chat.send.a11y n=10 p50_us=829 p95_us=1194 max_us=1194
+chat.send_check.a11y turns_before=1002 turns_after=1032
+chat.mount_warm turns=1000 mount_us=3520 fonts_us=635 init_us=1352 first_frame_us=1532 settle_frames=1 settle_us=95 instances=1300 live_nodes=244
+chat.idle.plain n=40 p50_us=36 p95_us=37 max_us=38
+chat.wheel_alternating.plain n=40 p50_us=54 p95_us=173 max_us=182
+chat.wheel_down.plain n=200 p50_us=149 p95_us=411 max_us=518
+chat.wheel_page.plain n=40 p50_us=518 p95_us=653 max_us=778
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=78 p95_us=119 max_us=119
+chat.sidebar_animation_frame.plain n=112 p50_us=243 p95_us=258 max_us=347
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=56 p95_us=59 max_us=69
+chat.send.plain n=10 p50_us=818 p95_us=1177 max_us=1177
+chat.send_check.plain turns_before=1002 turns_after=1032
+chat.mount_before_frames turns=10000 mount_us=16201 fonts_us=643 init_us=13837 first_frame_us=1719 settle_frames=1 settle_us=101 instances=1301 live_nodes=244
+chat.idle.a11y n=40 p50_us=36 p95_us=36 max_us=37
+chat.wheel_alternating.a11y n=40 p50_us=69 p95_us=188 max_us=194
+chat.wheel_down.a11y n=200 p50_us=167 p95_us=440 max_us=523
+chat.wheel_page.a11y n=40 p50_us=554 p95_us=709 max_us=788
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=90 p95_us=139 max_us=139
+chat.sidebar_animation_frame.a11y n=112 p50_us=244 p95_us=255 max_us=368
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=57 p95_us=60 max_us=71
+chat.send.a11y n=10 p50_us=843 p95_us=1672 max_us=1672
+chat.send_check.a11y turns_before=10002 turns_after=10032
+chat.mount_warm turns=10000 mount_us=16948 fonts_us=679 init_us=14687 first_frame_us=1580 settle_frames=1 settle_us=98 instances=1301 live_nodes=244
+chat.idle.plain n=40 p50_us=36 p95_us=37 max_us=39
+chat.wheel_alternating.plain n=40 p50_us=53 p95_us=171 max_us=182
+chat.wheel_down.plain n=200 p50_us=158 p95_us=422 max_us=501
+chat.wheel_page.plain n=40 p50_us=541 p95_us=686 max_us=781
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=79 p95_us=120 max_us=120
+chat.sidebar_animation_frame.plain n=112 p50_us=243 p95_us=259 max_us=355
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=57 p95_us=59 max_us=71
+chat.send.plain n=10 p50_us=831 p95_us=1588 max_us=1588
+chat.send_check.plain turns_before=10002 turns_after=10032
+infinite.mount_cold count=1000 mount_us=1311 instances=612 live_nodes=172
+infinite.idle.a11y n=40 p50_us=8 p95_us=9 max_us=12
+infinite.wheel_up.a11y n=200 p50_us=157 p95_us=430 max_us=990
+infinite.wheel_check.a11y scene_changed_steps=200/200 instances=593 live_nodes=173
+infinite.mount_warm count=1000 mount_us=1030 instances=612 live_nodes=172
+infinite.idle.plain n=40 p50_us=8 p95_us=8 max_us=8
+infinite.wheel_up.plain n=200 p50_us=143 p95_us=408 max_us=977
+infinite.wheel_check.plain scene_changed_steps=200/200 instances=593 live_nodes=173
+chat.mount_cold turns=1 mount_us=1391 fonts_us=644 init_us=24 first_frame_us=721 settle_frames=1 settle_us=58 instances=319 live_nodes=123
+chat.mount_cold turns=1000 mount_us=3593 fonts_us=574 init_us=1354 first_frame_us=1664 settle_frames=1 settle_us=99 instances=1300 live_nodes=244
+chat.mount_cold turns=10000 mount_us=15986 fonts_us=520 init_us=13739 first_frame_us=1725 settle_frames=1 settle_us=101 instances=1301 live_nodes=244
+chat.mount_before_frames turns=1000 mount_us=3620 fonts_us=596 init_us=1376 first_frame_us=1647 settle_frames=1 settle_us=92 instances=1300 live_nodes=244
+chat.idle.a11y n=40 p50_us=36 p95_us=36 max_us=38
+chat.wheel_alternating.a11y n=40 p50_us=62 p95_us=184 max_us=198
+chat.wheel_down.a11y n=200 p50_us=164 p95_us=440 max_us=507
+chat.wheel_page.a11y n=40 p50_us=552 p95_us=709 max_us=802
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=89 p95_us=139 max_us=139
+chat.sidebar_animation_frame.a11y n=112 p50_us=244 p95_us=255 max_us=365
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=57 p95_us=60 max_us=71
+chat.send.a11y n=10 p50_us=837 p95_us=1211 max_us=1211
+chat.send_check.a11y turns_before=1002 turns_after=1032
+chat.mount_warm turns=1000 mount_us=3591 fonts_us=661 init_us=1375 first_frame_us=1554 settle_frames=1 settle_us=95 instances=1300 live_nodes=244
+chat.idle.plain n=40 p50_us=36 p95_us=37 max_us=38
+chat.wheel_alternating.plain n=40 p50_us=53 p95_us=171 max_us=182
+chat.wheel_down.plain n=200 p50_us=152 p95_us=416 max_us=511
+chat.wheel_page.plain n=40 p50_us=541 p95_us=679 max_us=783
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=79 p95_us=120 max_us=120
+chat.sidebar_animation_frame.plain n=112 p50_us=243 p95_us=254 max_us=349
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=57 p95_us=59 max_us=70
+chat.send.plain n=10 p50_us=823 p95_us=1199 max_us=1199
+chat.send_check.plain turns_before=1002 turns_after=1032
+chat.mount_before_frames turns=10000 mount_us=16143 fonts_us=637 init_us=13788 first_frame_us=1716 settle_frames=1 settle_us=102 instances=1301 live_nodes=244
+chat.idle.a11y n=40 p50_us=36 p95_us=36 max_us=39
+chat.wheel_alternating.a11y n=40 p50_us=62 p95_us=189 max_us=194
+chat.wheel_down.a11y n=200 p50_us=169 p95_us=438 max_us=525
+chat.wheel_page.a11y n=40 p50_us=556 p95_us=714 max_us=801
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=91 p95_us=137 max_us=137
+chat.sidebar_animation_frame.a11y n=112 p50_us=244 p95_us=257 max_us=367
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=57 p95_us=59 max_us=71
+chat.send.a11y n=10 p50_us=844 p95_us=1664 max_us=1664
+chat.send_check.a11y turns_before=10002 turns_after=10032
+chat.mount_warm turns=10000 mount_us=16535 fonts_us=654 init_us=14278 first_frame_us=1602 settle_frames=1 settle_us=99 instances=1301 live_nodes=244
+chat.idle.plain n=40 p50_us=36 p95_us=37 max_us=38
+chat.wheel_alternating.plain n=40 p50_us=53 p95_us=167 max_us=179
+chat.wheel_down.plain n=200 p50_us=154 p95_us=407 max_us=496
+chat.wheel_page.plain n=40 p50_us=524 p95_us=660 max_us=778
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=82 p95_us=121 max_us=121
+chat.sidebar_animation_frame.plain n=112 p50_us=244 p95_us=254 max_us=348
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=56 p95_us=59 max_us=69
+chat.send.plain n=10 p50_us=827 p95_us=1590 max_us=1590
+chat.send_check.plain turns_before=10002 turns_after=10032
+infinite.mount_cold count=1000 mount_us=1306 instances=612 live_nodes=172
+infinite.idle.a11y n=40 p50_us=9 p95_us=9 max_us=9
+infinite.wheel_up.a11y n=200 p50_us=165 p95_us=458 max_us=1025
+infinite.wheel_check.a11y scene_changed_steps=200/200 instances=593 live_nodes=173
+infinite.mount_warm count=1000 mount_us=1108 instances=612 live_nodes=172
+infinite.idle.plain n=40 p50_us=9 p95_us=9 max_us=11
+infinite.wheel_up.plain n=200 p50_us=155 p95_us=469 max_us=1047
+infinite.wheel_check.plain scene_changed_steps=200/200 instances=593 live_nodes=173
+chat.mount_cold turns=1 mount_us=1485 fonts_us=661 init_us=27 first_frame_us=796 settle_frames=1 settle_us=69 instances=319 live_nodes=123
+chat.mount_cold turns=1000 mount_us=3847 fonts_us=622 init_us=1436 first_frame_us=1788 settle_frames=1 settle_us=106 instances=1300 live_nodes=244
+chat.mount_cold turns=10000 mount_us=18080 fonts_us=584 init_us=15570 first_frame_us=1924 settle_frames=1 settle_us=112 instances=1301 live_nodes=244
+chat.mount_before_frames turns=1000 mount_us=4047 fonts_us=689 init_us=1506 first_frame_us=1851 settle_frames=1 settle_us=110 instances=1300 live_nodes=244
+chat.idle.a11y n=40 p50_us=39 p95_us=39 max_us=40
+chat.wheel_alternating.a11y n=40 p50_us=91 p95_us=197 max_us=207
+chat.wheel_down.a11y n=200 p50_us=180 p95_us=483 max_us=569
+chat.wheel_page.a11y n=40 p50_us=599 p95_us=781 max_us=866
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=97 p95_us=149 max_us=149
+chat.sidebar_animation_frame.a11y n=112 p50_us=264 p95_us=277 max_us=396
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=62 p95_us=65 max_us=77
+chat.send.a11y n=10 p50_us=893 p95_us=1323 max_us=1323
+chat.send_check.a11y turns_before=1002 turns_after=1032
+chat.mount_warm turns=1000 mount_us=3916 fonts_us=738 init_us=1481 first_frame_us=1697 settle_frames=1 settle_us=107 instances=1300 live_nodes=244
+chat.idle.plain n=40 p50_us=38 p95_us=39 max_us=40
+chat.wheel_alternating.plain n=40 p50_us=56 p95_us=181 max_us=195
+chat.wheel_down.plain n=200 p50_us=159 p95_us=430 max_us=546
+chat.wheel_page.plain n=40 p50_us=566 p95_us=697 max_us=806
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1319 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=89 p95_us=127 max_us=127
+chat.sidebar_animation_frame.plain n=112 p50_us=258 p95_us=269 max_us=369
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=60 p95_us=62 max_us=75
+chat.send.plain n=10 p50_us=870 p95_us=1283 max_us=1283
+chat.send_check.plain turns_before=1002 turns_after=1032
+chat.mount_before_frames turns=10000 mount_us=17439 fonts_us=677 init_us=14914 first_frame_us=1846 settle_frames=1 settle_us=109 instances=1301 live_nodes=244
+chat.idle.a11y n=40 p50_us=38 p95_us=38 max_us=41
+chat.wheel_alternating.a11y n=40 p50_us=66 p95_us=207 max_us=233
+chat.wheel_down.a11y n=200 p50_us=179 p95_us=464 max_us=571
+chat.wheel_page.a11y n=40 p50_us=606 p95_us=776 max_us=901
+chat.wheel_check.a11y frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=59
+chat.sidebar_click.a11y n=8 p50_us=96 p95_us=152 max_us=152
+chat.sidebar_animation_frame.a11y n=112 p50_us=259 p95_us=272 max_us=394
+chat.sidebar_check.a11y missed_clicks=0
+chat.type_char.a11y n=40 p50_us=60 p95_us=64 max_us=81
+chat.send.a11y n=10 p50_us=891 p95_us=1770 max_us=1770
+chat.send_check.a11y turns_before=10002 turns_after=10032
+chat.mount_warm turns=10000 mount_us=17795 fonts_us=656 init_us=15377 first_frame_us=1761 settle_frames=1 settle_us=114 instances=1301 live_nodes=244
+chat.idle.plain n=40 p50_us=38 p95_us=39 max_us=42
+chat.wheel_alternating.plain n=40 p50_us=59 p95_us=189 max_us=209
+chat.wheel_down.plain n=200 p50_us=161 p95_us=423 max_us=566
+chat.wheel_page.plain n=40 p50_us=575 p95_us=709 max_us=795
+chat.wheel_check.plain frames_per_alternating=100 frames_per_down=121 (x100) scene_changed_steps=200/200 scene_changed_overall=1 instances=1320 live_nodes=349 a11y_nodes=0
+chat.sidebar_click.plain n=8 p50_us=83 p95_us=130 max_us=130
+chat.sidebar_animation_frame.plain n=112 p50_us=258 p95_us=273 max_us=366
+chat.sidebar_check.plain missed_clicks=0
+chat.type_char.plain n=40 p50_us=60 p95_us=62 max_us=74
+chat.send.plain n=10 p50_us=879 p95_us=1718 max_us=1718
+chat.send_check.plain turns_before=10002 turns_after=10032
+infinite.mount_cold count=1000 mount_us=1375 instances=612 live_nodes=172
+infinite.idle.a11y n=40 p50_us=9 p95_us=9 max_us=9
+infinite.wheel_up.a11y n=200 p50_us=165 p95_us=477 max_us=1065
+infinite.wheel_check.a11y scene_changed_steps=200/200 instances=593 live_nodes=173
+infinite.mount_warm count=1000 mount_us=1122 instances=612 live_nodes=172
+infinite.idle.plain n=40 p50_us=9 p95_us=9 max_us=11
+infinite.wheel_up.plain n=200 p50_us=152 p95_us=503 max_us=1062
+infinite.wheel_check.plain scene_changed_steps=200/200 instances=593 live_nodes=173

@@ -1,0 +1,69 @@
+Gnuplot not found, using plotters backend
+Benchmarking DashboardTable/frame/hover-300
+Benchmarking DashboardTable/frame/hover-300: Warming up for 500.00 ms
+Benchmarking DashboardTable/frame/hover-300: Collecting 10 samples in estimated 2.1649 s (495 iterations)
+Benchmarking DashboardTable/frame/hover-300: Analyzing
+DashboardTable/frame/hover-300
+                        time:   [4.2883 ms 4.5579 ms 4.7689 ms]
+Found 1 outliers among 10 measurements (10.00%)
+  1 (10.00%) high mild
+GPUI bench report (all observed iterations): DashboardTable/frame/hover-300
+  note: includes Criterion warmup/calibration
+  instructions per iteration: median 40.122 M instructions (min 40.055, max 40.156, samples 17)
+  foreground instructions per iteration: median 40.122 M instructions (min 40.054, max 40.155, samples 17)
+  cycles per iteration: median 18.717 M cycles (min 18.102, max 20.483, samples 17)
+  foreground cycles per iteration: median 18.717 M cycles (min 18.102, max 20.483, samples 17)
+  branch misses per iteration: median 9.234 K branch misses (min 8.239, max 17.162, samples 17)
+  cache misses per iteration: median 187.447 K cache misses (min 167.419, max 231.309, samples 17)
+  foreground context switches per iteration: median 0.000 context switches (min 0.000, max 0.210, samples 17)
+  page faults per iteration: median 0.000 page faults (min 0.000, max 21.000, samples 17)
+  allocations per iteration: median 6.485 K allocations (min 6.484, max 6.493, samples 17)
+  foreground allocations per iteration: median 6.485 K allocations (min 6.484, max 6.493, samples 17)
+  allocated bytes per iteration: median 778.241 K bytes (min 775.412, max 889.320, samples 17)
+  IPC: median 2.143 (min 1.958, max 2.217, samples 17)
+  foreground share of instructions: median 1.000 (min 1.000, max 1.000, samples 17)
+  window dirty-to-draw:
+    samples: 622
+    mean: 4.100ms
+    p50: 4.028ms
+    p90: 4.497ms
+    p95: 4.645ms
+    p99: 5.022ms
+    max: 5.644ms
+    frame budget overruns total: 0
+    frame budget overruns max: 0
+  window draw:
+    samples: 622
+    mean: 4.080ms
+    p50: 4.010ms
+    p90: 4.473ms
+    p95: 4.616ms
+    p99: 4.927ms
+    max: 5.620ms
+    frame budget overruns total: 0
+    frame budget overruns max: 0
+  GPU frame time:
+    samples: 622
+    mean: 1.274ms
+    p50: 1.294ms
+    p90: 1.310ms
+    p95: 1.315ms
+    p99: 1.336ms
+    max: 1.510ms
+    frame budget overruns total: 0
+    frame budget overruns max: 0
+  GPU vertex shader invocations per frame: mean 5332.0, min 5332, max 5332
+  GPU fragment shader invocations per frame: mean 4494604.0, min 4494604, max 4494604
+  invalidations per frame: mean 1.97, max 2
+  foreground executor work (task polls, actions, input dispatch):
+    note: excludes window draw/present, reported separately above
+    total: 2448.051ms
+    samples: 2488
+    mean: 0.984ms
+    p50: 1.176ms
+    p90: 1.601ms
+    p95: 1.705ms
+    p99: 1.838ms
+    max: 2.658ms
+    frame budget overruns total: 0
+    frame budget overruns max: 0
