@@ -1,0 +1,109 @@
+const WIDTH: u64 = 1920
+
+const HEIGHT: u64 = 1080
+
+fn limits() -> image_core.image.Limits {
+    image_core.image.Limits(
+        max_bytes: 16777216,
+        max_header_bytes: 1048576,
+        max_pixels: 2073600,
+        max_frames: 1,
+        max_steps: 1099511627776,
+        max_scratch_bytes: 67108864,
+    )
+}
+
+fn half(rgba: Bytes, width: u64, height: u64) -> Bytes {
+    let order: Inline[u8, 16] = [0, 4, 1, 5, 2, 6, 3, 7, 8, 12, 9, 13, 10, 14, 11, 15]
+    let pairs = simd.from(order)
+    let ones: Simd[i8, 16] = simd.splat(1i8)
+    let mut dst: Bytes = list.with_capacity(width * height)
+    let stride = width * 4
+    for y in 0u64 .. height / 2 {
+        let mut i = y * stride * 2
+        let end = i + stride
+        while i + 32 <= end {
+            let u = i + stride
+            let top0: Simd[u8, 16] = list.lanes(rgba, i)
+            let bot0: Simd[u8, 16] = list.lanes(rgba, u)
+            let top1: Simd[u8, 16] = list.lanes(rgba, i + 16)
+            let bot1: Simd[u8, 16] = list.lanes(rgba, u + 16)
+            let a0 = simd.madd_saturating_u8_i8(simd.swizzle(top0, pairs), ones)
+            let a1 = simd.madd_saturating_u8_i8(simd.swizzle(bot0, pairs), ones)
+            let b0 = simd.madd_saturating_u8_i8(simd.swizzle(top1, pairs), ones)
+            let b1 = simd.madd_saturating_u8_i8(simd.swizzle(bot1, pairs), ones)
+            let a = simd.wrapping_add(simd.wrapping_add(a0, a1), simd.splat(2i16)) >> 2
+            let b = simd.wrapping_add(simd.wrapping_add(b0, b1), simd.splat(2i16)) >> 2
+            let packed: Simd[u8, 16] = simd.pack_saturating(a, b)
+            list.put_lanes(mut dst, packed, 16)
+            i += 32
+        }
+        while i < end {
+            for j in i .. i + 4 {
+                let a: u32 = int.widen(rgba[j])
+                let b: u32 = int.widen(rgba[j + 4])
+                let c: u32 = int.widen(rgba[j + stride])
+                let d: u32 = int.widen(rgba[j + stride + 4])
+                list.push(mut dst, int.narrow((a + b + c + d + 2) / 4))
+            }
+            i += 8
+        }
+    }
+    take dst
+}
+
+fn read(root: Dir, path: String) -> Result[Bytes, String] waits {
+    let mut data: Bytes = []
+    std.file.read(root, mut data, path) ?=> |_| "cannot read \(path)"
+    Ok(take data)
+}
+
+fn save(root: Dir, path: String, data: Bytes) -> Result[(), String] waits {
+    std.file.write(root, path, data) ?=> |_| "cannot write \(path)"
+    Ok(())
+}
+
+pub fn main(tasks: Tasks, root: Dir, c: Clock, out: Stdout) -> Result[(), String] waits {
+    let mut qe = 0u64
+    let mut qd = 0u64
+    let mut pe = 0u64
+    let mut pd = 0u64
+    let mut resize = 0u64
+    for i in 0u64 .. 4u64 {
+        let rgba = read(root, "\(i).rgba")?
+        let raster = image_core.image.Raster(width: 1920, height: 1080, rgba: take rgba)
+        let q = read(root, "\(i).qoi")?
+        let p = read(root, "\(i).png")?
+        let mut t = host.mono_ns(c)
+        let enc = image_core.image.encode_qoi(raster, false, limits()) ?=> |_| "QOI encode"
+        qe += host.mono_ns(c) - t
+        t = host.mono_ns(c)
+        let dec = image_core.image.decode_qoi(q, limits()) ?=> |_| "QOI decode"
+        qd += host.mono_ns(c) - t
+        t = host.mono_ns(c)
+        let png = image_core.image.encode_png(raster, 6, limits()) ?=> |_| "PNG encode"
+        pe += host.mono_ns(c) - t
+        t = host.mono_ns(c)
+        let pic = image_core.image.decode_png(p, limits()) ?=> |_| "PNG decode"
+        pd += host.mono_ns(c) - t
+        t = host.mono_ns(c)
+        let small = half(pic.rgba, WIDTH, HEIGHT)
+        resize += host.mono_ns(c) - t
+        if dec.width != 1920
+            || pic.width != 1920
+            || dec.height != 1080
+            || pic.height != 1080
+            || dec.rgba != raster.rgba
+            || pic.rgba != raster.rgba
+            || enc != q {
+            return Error("frame \(i) parity failure")
+        }
+        save(root, "\(i).hirsel.png", png)?
+        save(root, "\(i).hirsel.half", small)?
+    }
+    stdout.write(
+        out, "qoi-encode \(qe)\nqoi-decode \(qd)\npng-encode \(pe)\npng-decode \(pd)\nresize \(resize)\n",
+    )
+        ?=> |_| "output"
+    Ok(())
+}

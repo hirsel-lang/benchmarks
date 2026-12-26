@@ -1,0 +1,26 @@
+pkg_v1.Package(
+    name: "local/image_codec",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        (
+            "image_core",
+            Published(
+                package: "hirsel.ai/image_core",
+                major: 1,
+                root: "sha256:1cc78b6c2b175f42ceaccf6d1d64da5dbac90f46b2d8dfc62565125a6bcf9a6e",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/codecs",
+                    rev: "75632c213cea623c366c6b22b9dfd651f9572ffd",
+                    dir: Some("image_core"),
+                ),
+                authority: [],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
+    tests: Some(Tests(sources: [("laws.hirsel", "main")], grants: [], runs: [])),
+    build: Some(Build(root_limit: Some(536870912))),
+)
