@@ -167,6 +167,7 @@ pub fn row_spec(
         pipeline: r.pipeline,
         streams: r.streams,
         rate: rate,
+        late_policy: Fifo,
         warm_ms: warm_ms,
         quiet_ms: 0,
         measure_ms: measure_ms,

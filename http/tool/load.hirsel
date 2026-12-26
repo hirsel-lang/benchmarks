@@ -32,6 +32,18 @@ const BUCKETS: u64 = 2432
 /// or resuming the session of the one before.
 pub type Shape: key + cross = Kept | Fresh | Resuming
 
+pub type LatePolicy: key + cross = Fifo | Skip50
+
+pub fn policy_name(rate: u64, policy: LatePolicy) -> String {
+    if rate == 0 {
+        return "closed-loop"
+    }
+    match policy {
+        Fifo => "fifo",
+        Skip50 => "skip-50",
+    }
+}
+
 pub type Spec: cross {
     port: u16,
     test: Test,
@@ -44,6 +56,7 @@ pub type Spec: cross {
     streams: u64,
     /// Requests a second, or 0 for a closed loop.
     rate: u64,
+    late_policy: LatePolicy,
     warm_ms: u64,
     /// How long nothing is due between the warm-up and the measured part. Not for a closed loop.
     quiet_ms: u64,
@@ -61,7 +74,9 @@ pub type Classes: codec + cross {
     refused: u64,
     closed: u64,
     gave_up: u64,
-    unsent: u64
+    unsent: u64,
+    /// Never issued because the selected late-arrival policy skipped the batch.
+    skipped: u64
 }
 
 /// `unasked` counts bytes that arrived without a request; `lagged` requests left late by the
@@ -97,6 +112,7 @@ pub type Report: codec {
     unlike: u64,
     first_unlike: Option[String],
     rate: u64,
+    late_policy: String,
     warm_ms: u64,
     measure_ms: u64,
     on_time_ms: u64,
@@ -119,11 +135,11 @@ pub type Report: codec {
 }
 
 fn no_classes() -> Classes {
-    Classes(correct: 0, late: 0, wrong: 0, refused: 0, closed: 0, gave_up: 0, unsent: 0)
+    Classes(correct: 0, late: 0, wrong: 0, refused: 0, closed: 0, gave_up: 0, unsent: 0, skipped: 0)
 }
 
 pub fn total(c: Classes) -> u64 {
-    c.correct + c.late + c.wrong + c.refused + c.closed + c.gave_up + c.unsent
+    c.correct + c.late + c.wrong + c.refused + c.closed + c.gave_up + c.unsent + c.skipped
 }
 
 fn add(mut into: Classes, c: Classes) {
@@ -134,6 +150,7 @@ fn add(mut into: Classes, c: Classes) {
     into.closed += c.closed
     into.gave_up += c.gave_up
     into.unsent += c.unsent
+    into.skipped += c.skipped
 }
 
 fn no_tally() -> Tally {
@@ -272,19 +289,31 @@ fn ends(s: Spec, start: u64) -> u64 noalloc {
     start + (s.warm_ms + s.quiet_ms + s.measure_ms) * MS
 }
 
-/// When this lane's next batch is due. None when it has sent all.
-fn next_due(l: Lane, batch: u64, now: u64) -> Option[u64] noalloc {
-    if l.spec.rate == 0 {
-        if now < ends(l.spec, l.start) {
-            Some(order.max(now, l.start))
+/// When this lane's next batch is due. None when it has accounted for all.
+fn next_due(s: Spec, start: u64, count: u64, batch: u64, now: u64) -> Option[u64] noalloc {
+    if s.rate == 0 {
+        if now < ends(s, start) {
+            Some(order.max(now, start))
         } else {
             None
         }
-    } else if batch < l.batches {
-        Some(due(l.spec, l.start, batch))
+    } else if batch < count {
+        Some(due(s, start, batch))
     } else {
         None
     }
+}
+
+fn skip_overdue(s: Spec, start: u64, due: u64, now: u64, mut t: Tally) -> bool {
+    if s.late_policy == Fifo || s.rate == 0 || now < due + 50 * MS {
+        return false
+    }
+    if due < start + s.warm_ms * MS {
+        t.warm.skipped += s.pipeline
+    } else {
+        t.measured.skipped += s.pipeline
+    }
+    true
 }
 
 fn unlike(mut t: Tally, why: String) {
@@ -452,8 +481,16 @@ fn run_any(take l: Lane) -> Tally waits {
 }
 
 /// Counts one request that ended. `verdict` is None when no reply came.
-fn settle(l: Lane, mut t: Tally, verdict: Option[Verdict], due: u64, sent: u64, now: u64) {
-    let measured = due >= l.start + l.spec.warm_ms * MS
+fn settle(
+    s: Spec,
+    start: u64,
+    mut t: Tally,
+    verdict: Option[Verdict],
+    due: u64,
+    sent: u64,
+    now: u64,
+) {
+    let measured = due >= start + s.warm_ms * MS
     let mut c = no_classes()
     match verdict {
         None => {
@@ -470,7 +507,7 @@ fn settle(l: Lane, mut t: Tally, verdict: Option[Verdict], due: u64, sent: u64, 
             c.wrong = 1
         },
         Some(Right) => {
-            if now - due <= l.spec.on_time_ms * MS {
+            if now - due <= s.on_time_ms * MS {
                 c.correct = 1
             } else {
                 c.late = 1
@@ -550,23 +587,35 @@ fn run_lane(take l: Lane) -> Tally waits {
     }
     let mut free = 0u64
     let mut at_batch = l.index
-    while let Some(due) = next_due(l, at_batch, host.mono_ns(l.clock)) {
+    while let Some(due) = next_due(s, l.start, l.batches, at_batch, host.mono_ns(l.clock)) {
         at_batch += s.connections
         let give_up = due + GIVE_UP
         if host.mono_ns(l.clock) < due {
             host.sleep_until(l.clock, due)
         }
         let sent = host.mono_ns(l.clock)
+        if skip_overdue(s, l.start, due, sent, mut t) {
+            continue
+        }
         let mut left = s.pipeline
         if sent < give_up {
-            if due >= l.start + s.warm_ms * MS && sent > order.max(due, free) + LAG {
-                t.lagged += s.pipeline
-            }
             if !open {
                 if s.shape == Kept {
                     t.lost_connections += 1
                 }
                 open = dial(l, mut k, mut t, s.shape == Resuming, give_up)
+                if open
+                    && s.late_policy == Skip50
+                    && skip_overdue(s, l.start, due, host.mono_ns(l.clock), mut t) {
+                    if s.shape != Kept {
+                        hang_up_any(l, mut k)
+                        open = false
+                    }
+                    continue
+                }
+            }
+            if due >= l.start + s.warm_ms * MS && sent > order.max(due, free) + LAG {
+                t.lagged += s.pipeline
             }
             if open {
                 list.clear(mut buf)
@@ -640,7 +689,7 @@ fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) 
         Some(d) => d.verdict,
         None => None,
     }
-    settle(l, mut t, verdict, due, sent, host.mono_ns(l.clock))
+    settle(l.spec, l.start, mut t, verdict, due, sent, host.mono_ns(l.clock))
     alive && option.is_some(verdict)
 }
 
@@ -693,17 +742,28 @@ fn run_streams(take l: Lane) -> Tally waits {
         let mut now = host.mono_ns(l.clock)
         let mut blocked = false
         while list.len(flights) < s.streams && !blocked {
-            let Some(due) = next_due(l, at, now) else {
+            let Some(due) = next_due(s, l.start, l.batches, at, now) else {
                 break
             }
             if due > now {
                 break
+            }
+            if s.late_policy == Skip50 {
+                now = host.mono_ns(l.clock)
+                if skip_overdue(s, l.start, due, now, mut t) {
+                    at += s.connections
+                    continue
+                }
             }
             if !open && now < due + GIVE_UP {
                 t.lost_connections += 1
                 open = dial(l, mut k, mut t, false, due + GIVE_UP)
                 now = host.mono_ns(l.clock)
                 free = now
+                if open && skip_overdue(s, l.start, due, now, mut t) {
+                    at += s.connections
+                    continue
+                }
             }
             if !open || now >= due + GIVE_UP {
                 let mut c = no_classes()
@@ -735,7 +795,7 @@ fn run_streams(take l: Lane) -> Tally waits {
                 },
             }
         }
-        let upcoming = next_due(l, at, now)
+        let upcoming = next_due(s, l.start, l.batches, at, now)
         if list.is_empty(flights) && option.is_none(upcoming) {
             break
         }
@@ -758,7 +818,7 @@ fn run_streams(take l: Lane) -> Tally waits {
             for i in 0 .. list.len(flights) {
                 if flights[i].id == d.id {
                     let f = list.remove(mut flights, i)
-                    settle(l, mut t, d.verdict, f.due, f.sent, now)
+                    settle(l.spec, l.start, mut t, d.verdict, f.due, f.sent, now)
                     break
                 }
             }
@@ -790,7 +850,7 @@ fn run_streams(take l: Lane) -> Tally waits {
 fn lose(l: Lane, mut k: Lines, mut t: Tally, mut flights: List[Flight]) waits {
     let now = host.mono_ns(l.clock)
     for f in flights {
-        settle(l, mut t, None, f.due, f.sent, now)
+        settle(l.spec, l.start, mut t, None, f.due, f.sent, now)
     }
     list.clear(mut flights)
     hang_up_any(l, mut k)
@@ -864,7 +924,7 @@ fn exchange(
         let now = host.mono_ns(l.clock)
         if !alive {
             for _ in 0 .. left {
-                settle(l, mut t, None, due, sent, now)
+                settle(l.spec, l.start, mut t, None, due, sent, now)
             }
             return false
         }
@@ -873,9 +933,9 @@ fn exchange(
             match next(mut check, buf, at, kind, wall) {
                 Partial => break,
                 Broken => {
-                    settle(l, mut t, Some(Wrong), due, sent, now)
+                    settle(l.spec, l.start, mut t, Some(Wrong), due, sent, now)
                     for _ in 1 .. left {
-                        settle(l, mut t, None, due, sent, now)
+                        settle(l.spec, l.start, mut t, None, due, sent, now)
                     }
                     return false
                 },
@@ -883,7 +943,7 @@ fn exchange(
                     at = end
                     left -= 1
                     kind = (kind + 1) % kinds
-                    settle(l, mut t, Some(verdict), due, sent, now)
+                    settle(l.spec, l.start, mut t, Some(verdict), due, sent, now)
                 },
             }
         }
@@ -1019,6 +1079,19 @@ fn lane_bytes(s: Spec) -> u64 {
     LANE_BYTES + (s.streams - 1) * 131072
 }
 
+fn scheduled_counts(s: Spec, start: u64, batches: u64, t: Tally) -> (u64, u64) {
+    let mut warm_batches = 0u64
+    while warm_batches < batches && due(s, start, warm_batches) < start + s.warm_ms * MS {
+        warm_batches += 1
+    }
+    // A closed loop has no schedule: it counts what it sent.
+    if s.rate == 0 {
+        (total(t.warm), total(t.measured))
+    } else {
+        (warm_batches * s.pipeline, (batches - warm_batches) * s.pipeline)
+    }
+}
+
 pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {
     if s.connections == 0
         || s.pipeline == 0
@@ -1026,6 +1099,12 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         || s.measure_ms == 0
         || s.streams == 0 {
         return Error("a load needs connections, a pipeline, streams, units and a time")
+    }
+    if s.late_policy == Skip50 && s.rate == 0 {
+        return Error("skip-50 requires an open loop")
+    }
+    if s.late_policy == Skip50 && (s.protocol == Http2 || s.protocol == Http3) && s.pipeline != 1 {
+        return Error("skip-50 requires pipeline 1 for HTTP/2 and HTTP/3")
     }
     let batches = batches(s)
     if batches == 0 && s.rate > 0 {
@@ -1051,7 +1130,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
             batches: batches,
             start: start,
         )
-        match task.spawn_unit(h.tasks, bytes unit_bytes, take share, run_share) {
+        match task.try_spawn_unit(h.tasks, bytes unit_bytes, take share, run_share) {
             Ok(take t) => list.push(mut shares, take t),
             Error(_) => return Error("cannot start a load unit"),
         }
@@ -1076,16 +1155,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
             Error(Cancelled(take why)) => fail_causes(take why),
         }
     }
-    let mut warm_batches = 0u64
-    while warm_batches < batches && due(s, start, warm_batches) < start + s.warm_ms * MS {
-        warm_batches += 1
-    }
-    // A closed loop has no schedule: it counts what it sent.
-    let (warm_scheduled, scheduled) = if s.rate == 0 {
-        (total(t.warm), total(t.measured))
-    } else {
-        (warm_batches * s.pipeline, (batches - warm_batches) * s.pipeline)
-    }
+    let (warm_scheduled, scheduled) = scheduled_counts(s, start, batches, t)
     Ok(Report(
         protocol: protocol_name(s.protocol),
         shape: shape_name(s.shape),
@@ -1097,6 +1167,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         unlike: t.unlike,
         first_unlike: clone(t.first_unlike),
         rate: s.rate,
+        late_policy: policy_name(s.rate, s.late_policy),
         warm_ms: s.warm_ms,
         measure_ms: s.measure_ms,
         on_time_ms: s.on_time_ms,

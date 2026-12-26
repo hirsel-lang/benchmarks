@@ -156,8 +156,26 @@ numbers do not compare with these.
 ## The generator
 
 [tool/load.hirsel](tool/load.hirsel) is one program for all servers. Each batch is due at a fixed
-time. A connection that still waits for replies sends its next batch late, and latency counts from
-the due time, so a slow server cannot hide by slowing the generator down.
+time. The default `fifo` policy keeps batches in order on each connection. A connection waiting for
+replies may send its next batch late. Latency and the 2 s timeout both start at the original due time.
+All scored runs use this policy.
+
+To see how a backlog in the generator affects overload, repeat a standalone open-loop load with
+`--late-policy skip-50` after the optional server PID. For example, with a plaintext server on port 28480,
+
+```
+target/http-bench load 28480 plaintext plain kept 256 1 1 200000 6000 5000 6 --late-policy fifo
+target/http-bench load 28480 plaintext plain kept 256 1 1 200000 6000 5000 6 --late-policy skip-50
+```
+
+At dispatch, `skip-50` skips a whole batch if it is already at least 50 ms overdue. It checks again
+after opening a connection. Issued requests still have the same 100 ms objective and 2 s timeout.
+The next batch keeps its original due time. HTTP/2 and HTTP/3 use a pipeline of one. The report names
+the policy in `late_policy`. Rate zero still selects a closed loop and cannot use `skip-50`.
+
+Compare the diagnostic with FIFO at the same offered rate. It can deliver more replies on time by
+sending fewer requests. Skips stay in the scheduled totals for their original warm-up or measurement
+window, earn no goodput and rank behind every valid reply. A percentile that falls there is null.
 
 Every scheduled request ends in exactly one class:
 
@@ -167,7 +185,8 @@ Every scheduled request ends in exactly one class:
 - refused: status 429 or 503
 - closed: sent, but the server ended the connection without a reply
 - given up: sent, but 2 s passed without a reply
-- never sent, because no connection was available within 2 s
+- unsent because the connection or write failed, or the timeout passed before dispatch
+- skipped by the generator before dispatch (`warm.skipped` or `measured.skipped`)
 
 Every reply is checked: version, status, `Server`, `Date`, `Content-Type`, `Content-Length` and each
 byte of the body. The first reply on a connection is parsed in full. A later one with the same bytes
@@ -228,8 +247,15 @@ keep idle ones for a day.
 A socket whose first reply is not right is closed and takes no part in the burst: its requests there
 count as unsent, and its first request is in `primed`. A request is given up after 30 s. The receipt
 `target/burst.json` has the first line of the first refused and of the first wrong reply, the server's
-CPU time and memory with all sockets open, at its peak, after the burst and after the sockets closed, and
-whether Hirsel's server used epoll or io_uring.
+CPU time, resident memory and whether Hirsel's server used epoll or io_uring.
+
+The `resident` readings distinguish opening the sockets from holding them idle. `before_kib` and
+`all_open_kib` sample current RSS before opening and half a second after priming. At that second sample,
+`opening_peak_kib` records the process high-water mark including startup. `idle_kib` samples current RSS
+two seconds after the load with surviving sockets still open. `closed_kib` samples it two seconds after
+closing them. These snapshots can include pages retained from opening. The final `peak_kib` covers the
+whole process lifetime up to that reading, including opening, so it cannot isolate the peak of the
+timed requests. None of these readings measures kernel socket memory.
 
 What this does not show:
 

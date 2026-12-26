@@ -293,7 +293,7 @@ pub fn run_h2_faults(take f: Faults, root: Dir, err: Stderr) -> Result[(), Strin
         h2_server.Control(cores: None, ready: take ready, stop: take stopped),
         [(f.clock, f.fault)],
         make_fault_site,
-        answer_h2,
+        h2.conn.raw(answer_h2),
     )
     match served {
         Ok(_) => Ok(()),

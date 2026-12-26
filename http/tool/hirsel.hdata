@@ -28,11 +28,11 @@ pkg_v1.Package(
             "h2",
             Published(
                 package: "hirsel.ai/h2",
-                major: 5,
-                root: "sha256:29458bbb9b7f04c06f6a12ea91e64bad0fef9b4bec38578fee8f986250630e22",
+                major: 6,
+                root: "sha256:fcf22f78c50ce6fe7bef16899e0b7cfa8b2137f0650684590e6e4bbde6ea297e",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h2",
-                    rev: "1f36c397983ac0a6c4107fce6e16e651cbdafe85",
+                    rev: "1c7191c106c494aa73efe7915adc1215b9300a80",
                     reference: Some("refs/heads/main"),
                 ),
                 authority: [Net, Clock, Tasks, Secret],
@@ -42,11 +42,11 @@ pkg_v1.Package(
             "h2_server",
             Published(
                 package: "hirsel.ai/h2_server",
-                major: 1,
-                root: "sha256:b214d66565b0aed5b7055f80b26b59476fa735c649e10322363de0844f805aa9",
+                major: 2,
+                root: "sha256:2a5d42fd6ffcbbf05606a42f982acce89ef9a49c59b687ab3c1fd5b42251af13",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h2",
-                    rev: "1f36c397983ac0a6c4107fce6e16e651cbdafe85",
+                    rev: "1c7191c106c494aa73efe7915adc1215b9300a80",
                     reference: Some("refs/heads/main"),
                     dir: Some("server"),
                 ),

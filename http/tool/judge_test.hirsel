@@ -1,5 +1,14 @@
 fn sample_report(rate: u64, gen_cpu_ms: u64, gen_wait_ms: u64) -> Report {
-    let ok = Classes(correct: 1000, late: 0, wrong: 0, refused: 0, closed: 0, gave_up: 0, unsent: 0)
+    let ok = Classes(
+        correct: 1000,
+        late: 0,
+        wrong: 0,
+        refused: 0,
+        closed: 0,
+        gave_up: 0,
+        unsent: 0,
+        skipped: 0,
+    )
     Report(
         protocol: protocol_name(Plain),
         shape: "kept",
@@ -11,6 +20,7 @@ fn sample_report(rate: u64, gen_cpu_ms: u64, gen_wait_ms: u64) -> Report {
         unlike: 0,
         first_unlike: None,
         rate: rate,
+        late_policy: policy_name(rate, Fifo),
         warm_ms: 500,
         measure_ms: 1000,
         on_time_ms: ON_TIME_MS,
@@ -65,4 +75,72 @@ fn judge_enforces_load1_under_0_25() {
     assert(verdict_with_load(clone(ok), "0.24 0.10 0.05") == "pass")
     assert(std.string.starts_with(verdict_with_load(clone(ok), "0.25 0.10 0.05"), "rejected:"))
     assert(std.string.starts_with(verdict_with_load(ok, "11.67 8.00 4.00"), "rejected:"))
+}
+
+@test
+fn late_policy_preserves_deadlines_and_accounts_for_every_offer() {
+    let start = 10 * SECOND
+    let mut s = row_spec(row(Plain, Plaintext, Kept), 8080, [0; 32], 200, 40, 100, 1)
+    assert(s.late_policy == Fifo)
+    s.connections = 3
+    s.pipeline = 2
+    s.quiet_ms = 20
+    let deadlines: List[u64] = [0, 10, 20, 30, 60, 70, 80, 90, 100, 110, 120, 130, 140, 150]
+    let count = batches(s)
+    assert(count == list.len(deadlines))
+    for policy in [Fifo, Skip50] {
+        s.late_policy = policy
+        for backlog in [0u64, 160u64] {
+            let mut all = no_tally()
+            for lane in 0 .. s.connections {
+                let mut part = no_tally()
+                let mut at = lane
+                let mut free = start + backlog * MS
+                while let Some(d) = next_due(s, start, count, at, free) {
+                    assert(d == start + deadlines[at] * MS)
+                    let sent = order.max(free, d)
+                    let skipped = skip_overdue(s, start, d, sent, mut part)
+                    assert(skipped == (policy == Skip50 && backlog == 160 && at < 10))
+                    if !skipped {
+                        free = sent + MS
+                        for _ in 0 .. s.pipeline {
+                            settle(s, start, mut part, Some(Right), d, sent, free)
+                        }
+                    }
+                    at += s.connections
+                }
+                merge(mut all, part)
+            }
+            let (warm, measured) = scheduled_counts(s, start, count, all)
+            assert(warm == 8 && measured == 20)
+            let mut r = sample_report(s.rate, 0, 0)
+            r.late_policy = policy_name(s.rate, policy)
+            r.warm_scheduled = warm
+            r.scheduled = measured
+            r.warm = all.warm
+            r.measured = all.measured
+            r.p99_ns = percentile(all.latency, measured, 990)
+            assert(accounted(r))
+            if backlog == 0 {
+                assert(r.warm.correct == 8 && r.measured.correct == 20)
+                assert(verdict(r) == "pass")
+            } else if policy == Fifo {
+                assert(r.warm.late == 8 && r.measured.late == 2 && r.measured.correct == 18)
+                assert(option.is_some(r.p99_ns))
+            } else {
+                assert(r.warm.skipped == 8 && r.measured.skipped == 12 && r.measured.correct == 8)
+                assert(option.is_none(r.p99_ns))
+                assert(option.is_some(faulty(r)) && std.string.starts_with(verdict(r), "fail:"))
+            }
+        }
+    }
+    let mut t = no_tally()
+    let d = start + 60 * MS
+    assert(!skip_overdue(s, start, d, d + 50 * MS - 1, mut t))
+    settle(s, start, mut t, None, d, d + 49 * MS, d + 2 * SECOND)
+    assert(t.measured.gave_up == 1 && total(t.measured) == 1)
+    s.rate = 0
+    s.late_policy = Fifo
+    assert(next_due(s, start, 0, 0, d) == Some(d))
+    assert(option.is_none(next_due(s, start, 0, 0, start + 160 * MS)))
 }

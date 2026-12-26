@@ -47,8 +47,13 @@ pub type FirstLines: codec + cross {
 /// The server's resident memory. The kernel's memory for sockets is not in it.
 pub type Resident: codec {
     before_kib: u64,
+    /// Current RSS after opening and priming, before the timed requests.
     all_open_kib: u64,
+    /// Process high-water mark through opening and priming, including startup.
+    opening_peak_kib: u64,
+    /// Process high-water mark through the final sample, including opening.
     peak_kib: u64,
+    /// Current RSS after the post-load idle interval with surviving sockets still open.
     idle_kib: u64,
     closed_kib: u64
 }
@@ -545,7 +550,7 @@ pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstRepo
             start: start,
         )
         let room = (b.sockets / units + 1) * (2 * SOCKET_BYTES + 8 * b.requests) + 67108864
-        match task.spawn_unit(h.tasks, bytes room, take share, conn.client(to), hold_share) {
+        match task.try_spawn_unit(h.tasks, bytes room, take share, conn.client(to), hold_share) {
             Ok(take t) => list.push(mut running, take t),
             Error(_) => return Error("cannot start a unit of the generator"),
         }
@@ -562,6 +567,7 @@ pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstRepo
     }
     host.sleep_until(h.clock, host.mono_ns(h.clock) + SETTLE)
     let all_open_kib = resident(h, server, "VmRSS")?
+    let opening_peak_kib = resident(h, server, "VmHWM")?
     let open_ns = server_ns(h, server)?
     // Every task has to exist before the first request is due.
     let go = host.mono_ns(h.clock) + 200 * MS + b.sockets * 20000
@@ -658,6 +664,7 @@ pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstRepo
             ) => Some(Resident(
                 before_kib: before_kib,
                 all_open_kib: all_open_kib,
+                opening_peak_kib: opening_peak_kib,
                 peak_kib: peak_kib,
                 idle_kib: idle_kib,
                 closed_kib: closed_kib,
