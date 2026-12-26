@@ -1,7 +1,7 @@
 SUITE := grep
 ENGINES := hgrep bgrep rg
 HGREP ?= target/hgrep
-HGREP_REV := f5d78ba7b12752dd962a9bd39b2a7c9e7bd0d0d4
+HGREP_REV := 2e824f11b5efa4c7e5a8f3a300b4302d0ef8e0c7
 SOURCE := $(HGREP)
 REV := $(HGREP_REV)
 NATIVE_BIN := target/hgrep
