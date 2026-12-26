@@ -1,0 +1,16 @@
+fn path(i: u64) -> String {
+    "src/group-\(i % 64)/unit-\(i).txt"
+}
+
+pub fn main(out: Stdout) -> Result[(), String] waits {
+    let mut stream = string.new()
+    for i in 0u64 .. 3072 {
+        let body = "package batch\n\nrecord \(i)\nshared line\nindex \(i * 13)\n"
+        let subject = "Add record \(i) in group \(i % 64)"
+        string.push(
+            mut stream, "commit refs/heads/main\ncommitter Fixture <bench@example.org> \(1700000000 + i) +0000\ndata \(string.byte_len(subject))\n\(subject)\nM 100644 inline \(path(i))\ndata \(string.byte_len(body))\n\(body)\n\n",
+        )
+    }
+    stdout.write_line(out, "\(stream)done") ?=> |_| "cannot write fast-import stream"
+    Ok(())
+}

@@ -1,0 +1,177 @@
+fn fixture(root: Dir) -> Result[(), String] waits {
+    let mut corpus: Bytes = list.with_capacity(8388608)
+    let mut state = 17u64
+    for group in 0u64 .. 100 {
+        let dir = "source/d\(group)"
+        std.dir.create_dir(root, dir) ?=> |_| "mkdir \(dir)"
+        for j in 0u64 .. 100 {
+            let i = group * 100 + j
+            let start = list.len(corpus)
+            let text = "The brown hare crossed the meadow near station \(i % 41) at dusk.\n"
+            let json = "{\"id\":\(i),\"user\":\"person-\(i % 711)\",\"active\":true,\"tags\":[\"night\",\"run\"]}\n"
+            let code = "fn update_\(i)(n: u64) -> u64 { (n + \(i)) % 1009 }\n"
+            let log = "2024-01-02T03:04:05Z INFO GET /api/group/\(group) status=200 bytes=\(i)\n"
+            list.append(mut corpus, string.as_bytes("\(text)\(json)\(code)\(log)\(log)\(log)"))
+            for _ in 0u64 .. 128 {
+                state = (state * 1664525 + 1013904223) & 0xffffffff
+                list.push(mut corpus, int.narrow(state >> 24))
+            }
+            std.file.write(root, "\(dir)/f\(j)", list.slice(corpus, start, list.len(corpus)))
+                ?=> |_| "file \(i)"
+        }
+    }
+    std.file.write(root, "mix", corpus) ?=> |_| "write mix"
+    Ok(())
+}
+
+fn limits() -> archive.limits.Limits {
+    let mut caps = archive.limits.defaults()
+    caps.entries = 10100
+    caps
+}
+
+fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
+    let d = std.dir.narrow(root, path) ?=> |_| "open source"
+    let mut members: List[archive.tar.Member] = list.with_capacity(10100)
+    let mut bodies: List[Bytes] = list.with_capacity(10100)
+    let mut walk = std.dir.walk(d, None)
+    while let Some(entry) = std.dir.next(mut walk) ?=> |_| "walk" {
+        let time = archive.tar.Time(seconds: 0, nanos: 0)
+        let mut m = archive.tar.file(clone(string.as_bytes(entry.name)), 0, time)
+        let mut data: Bytes = []
+        match entry.kind {
+            Directory => {
+                list.push(mut m.name, b'/')
+                m.kind = Folder
+                m.mode = 493
+            },
+            File => {
+                let mut file = std.file.open(d, entry.name, Read) ?=> |_| "open"
+                let info = std.file.stat(mut file) ?=> |_| "stat"
+                m.size = info.size
+                list.reserve(mut data, m.size)
+                while list.len(data) < m.size {
+                    let got = std.file.read_into(mut file, mut data) ?=> |_| "read"
+                    if got == 0 {
+                        return Error("short file")
+                    }
+                }
+            },
+            _ => return Error("unexpected entry"),
+        }
+        list.push(mut members, take m)
+        list.push(mut bodies, take data)
+    }
+    let mut tar: Bytes = list.with_capacity(16777216)
+    let _ = archive.tar.write(
+        members,
+        limits(),
+        scoped fn(i: u64, at: u64, n: u64) -> Result[Bytes, archive.limits.Error] waits {
+            if at != 0 || n != list.len(bodies[i]) {
+                return Error(EntryLimit)
+            }
+            Ok(replace(mut bodies[i], []))
+        },
+        scoped fn(chunk: Bytes) -> Result[(), archive.limits.Error] {
+            list.append(mut tar, chunk)
+            Ok(())
+        },
+    )
+        ?=> |_| "tar writer"
+    while list.len(tar) % 10240 != 0 {
+        list.push(mut tar, 0)
+    }
+    Ok(take tar)
+}
+
+fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
+    let mut name = string.new()
+    let mut size = 0u64
+    archive.tar.read(
+        list.len(data),
+        limits(),
+        0,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
+            Ok(clone(list.slice(data, at, at + n)))
+        },
+        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] waits {
+            match event {
+                TarEntry(m) => {
+                    let path = string.from_utf8(clone(m.name)) ?=> |_| Invalid
+                    match m.kind {
+                        Folder => {
+                            let end = string.byte_len(path)
+                            let dir = if std.string.ends_with(path, "/") {
+                                end - 1
+                            } else {
+                                end
+                            }
+                            std.dir.create_dir(root, string.slice(path, 0, dir)) ?=> |_| Invalid
+                        },
+                        Regular => {
+                            name = take path
+                            size = m.size
+                        },
+                        _ => return Error(Unsupported),
+                    }
+                },
+                TarData(chunk) => {
+                    if list.len(chunk) != size {
+                        return Error(EntryLimit)
+                    }
+                    std.file.write(root, name, chunk) ?=> |_| Invalid
+                },
+            }
+            Ok(())
+        },
+    )
+        ?=> |_| "tar reader"
+    Ok(())
+}
+
+pub fn main(argv: Args, root: Dir) -> Result[(), String] waits {
+    let Some(op) = args.get(argv, 0) else {
+        return Error("missing operation")
+    }
+    if op == "fixture" {
+        return fixture(root)
+    }
+    let Some(path) = args.get(argv, 1) else {
+        return Error("missing input")
+    }
+    let Some(dest) = args.get(argv, 2) else {
+        return Error("missing output")
+    }
+    let mut data: Bytes = []
+    let mut output: Bytes = []
+    if op != "create" {
+        std.file.read(root, mut data, path) ?=> |_| "read \(path)"
+    }
+    match op {
+        "create" => {
+            output = create(root, path)?
+        },
+        "extract" => {
+            let d = std.dir.narrow(root, dest) ?=> |_| "open output"
+            return extract(d, data)
+        },
+        "zstd" => std.zstd.encode(mut output, data, option.unwrap(std.zstd.checked_level(3))),
+        "unzstd" => {
+            list.reserve(mut output, 8388608)
+            std.zstd.decode(mut output, data, 8388608, 8388608) ?=> |_| "decode zstd"
+        },
+        "gzip" => std.flate.encode(
+            mut output,
+            Gzip,
+            data,
+            option.unwrap(std.flate.checked_level(6)),
+        ),
+        "gunzip" => {
+            list.reserve(mut output, 8388608)
+            std.flate.decode(mut output, Gzip, data, 8388608) ?=> |_| "decode gzip"
+        },
+        _ => return Error("unknown operation"),
+    }
+    std.file.write(root, dest, output) ?=> |_| "write \(dest)"
+    Ok(())
+}
