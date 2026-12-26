@@ -1,0 +1,84 @@
+alloc-test 8T userspace cycle samples
+188516818285198 199320451
+# Samples: 1K of event 'cpu_atom/cycles/u'
+    14.67%  hirsel   hirsel                [.] 0x00000000001b1f77
+    11.73%  hirsel   hirsel                [.] alloc_wide
+    10.80%  hirsel   hirsel                [.] return_slot
+     7.42%  hirsel   hirsel                [.] hirsel_core_free_small
+     6.05%  hirsel   hirsel                [.] hirsel_core_alloc_small
+     5.65%  hirsel   hirsel                [.] 0x00000000001b40df
+     4.64%  hirsel   hirsel                [.] hirsel_core_free_miss
+     2.88%  hirsel   hirsel                [.] 0x00000000001b1f73
+     2.83%  hirsel   hirsel                [.] unlock
+larson 8T userspace cycle samples
+278423917621848 305088838
+# Samples: 2K of event 'cpu_atom/cycles/u'
+    10.81%  hirsel   hirsel                [.] 0x00000000001b1f77
+     9.24%  hirsel   hirsel                [.] alloc_wide
+     9.13%  hirsel   hirsel                [.] 0x00000000001b40df
+     8.73%  hirsel   hirsel                [.] return_slot
+     6.48%  hirsel   hirsel                [.] hirsel_core_alloc_small
+     5.29%  hirsel   hirsel                [.] hirsel_core_free_small
+     5.18%  hirsel   hirsel                [.] hirsel_core_free_miss
+     4.53%  hirsel   hirsel                [.] take_slot
+     3.12%  hirsel   hirsel                [.] 0x00000000001b1f73
+xmalloc 8T userspace cycle samples
+35459245892111 323616208
+# Samples: 2K of event 'cpu_atom/cycles/u'
+    16.61%  hirsel   hirsel            [.] hirsel_core_alloc_small
+    14.72%  hirsel   hirsel            [.] unlock
+    11.97%  hirsel   hirsel            [.] lock
+    11.04%  hirsel   hirsel            [.] return_slot
+     9.61%  hirsel   hirsel            [.] settle
+     6.16%  hirsel   hirsel            [.] hirsel_core_free_miss
+     2.93%  hirsel   hirsel            [.] hirsel_core_free
+     2.36%  hirsel   hirsel            [.] 0x00000000001b35b9
+     2.31%  hirsel   hirsel            [.] 0x00000000001b35cb
+cache-scratch 8T userspace cycle samples
+141743017305 152798177
+# Samples: 1K of event 'cpu_atom/cycles/u'
+    36.92%  hirsel   hirsel                [.] 0x00000000001b265a
+    23.58%  hirsel   hirsel                [.] 0x00000000001b2650
+     8.69%  hirsel   hirsel                [.] 0x00000000001b2657
+     7.35%  hirsel   hirsel                [.] 0x00000000001b265d
+     7.17%  hirsel   hirsel                [.] 0x00000000001b2640
+     4.25%  hirsel   hirsel                [.] 0x00000000001b2654
+     4.18%  hirsel   hirsel                [.] 0x00000000001b2661
+     4.11%  hirsel   hirsel                [.] 0x00000000001b2643
+     1.40%  hirsel   hirsel                [.] 0x00000000001b2649
+larson hirsel 8T
+278423917621848 317751005
+2488.90,msec,task-clock,2488900121,100.00,,
+819,,context-switches,2488900121,100.00,,
+6,,cpu-migrations,2488900121,100.00,,
+9962,,minor-faults,2488900121,100.00,,
+xmalloc hirsel 8T
+35459245892111 300241313
+2141.45,msec,task-clock,2141454518,100.00,,
+63226,,context-switches,2141454518,100.00,,
+14,,cpu-migrations,2141454518,100.00,,
+342,,minor-faults,2141454518,100.00,,
+larson c 8T
+278423917621848 92266352
+735.07,msec,task-clock,735067116,100.00,,
+12,,context-switches,735067116,100.00,,
+1,,cpu-migrations,735067116,100.00,,
+6335,,minor-faults,735067116,100.00,,
+xmalloc c 8T
+35459245892111 452134818
+2526.84,msec,task-clock,2526843838,100.00,,
+176751,,context-switches,2526843838,100.00,,
+7,,cpu-migrations,2526843838,100.00,,
+229,,minor-faults,2526843838,100.00,,
+larson rust 8T
+278423917621848 90895976
+722.20,msec,task-clock,722202269,100.00,,
+105,,context-switches,722202269,100.00,,
+3,,cpu-migrations,722202269,100.00,,
+6427,,minor-faults,722202269,100.00,,
+xmalloc rust 8T
+35459245892111 537513196
+3060.13,msec,task-clock,3060130894,100.00,,
+201496,,context-switches,3060130894,100.00,,
+1,,cpu-migrations,3060130894,100.00,,
+232,,minor-faults,3060130894,100.00,,

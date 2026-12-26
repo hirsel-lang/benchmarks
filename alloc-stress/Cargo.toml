@@ -1,0 +1,9 @@
+[package]
+name = "alloc-peer"
+version = "1.0.0"
+edition = "2021"
+publish = false
+
+[[bin]]
+name = "alloc-peer"
+path = "peer.rs"
