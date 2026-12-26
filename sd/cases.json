@@ -1,0 +1,11 @@
+[
+  {
+    "name": "log_replace",
+    "args": [
+      "ERROR",
+      "FATAL"
+    ],
+    "stdin_file": "corpus/log50m.txt",
+    "sha256": "3df6e06645b4f2d735dba14f4f5fdff506dd082c1f9ed3277f0708b355f750f7"
+  }
+]

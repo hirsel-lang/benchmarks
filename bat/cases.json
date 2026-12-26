@@ -1,0 +1,12 @@
+[
+  {
+    "name": "plain",
+    "args": [
+      "--plain",
+      "--color=never",
+      "--paging=never"
+    ],
+    "sha256": "4f606d955313272a428d42ebb6b6dd41dc83d9f1792a3e752b0dd36c1958b145",
+    "stdin_file": "corpus/src_tree/module0.rs"
+  }
+]

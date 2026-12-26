@@ -1,0 +1,12 @@
+[
+  {
+    "name": "paths",
+    "args": [
+      "--filter",
+      "pkg123"
+    ],
+    "stdin_file": "corpus/paths500k.txt",
+    "sha256": "a60bf55781df0cce2e086e235f856a061ab5676ddb86167b112f06b8b745165c",
+    "verify": "sorted"
+  }
+]

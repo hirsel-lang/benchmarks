@@ -1,0 +1,37 @@
+[
+  {
+    "name": "lex_1t",
+    "args": [
+      "--parallel=1",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "53ddec829cf69b0bf5cb1cb90c14d0984817a89111e4e93c0100cf71545551d7"
+  },
+  {
+    "name": "numeric_1t",
+    "args": [
+      "--parallel=1",
+      "-n",
+      "corpus/nums500k.txt"
+    ],
+    "sha256": "5489263b93941066a73917d8d32754dc3c399c1cbc20ec5d47605de7722026a7"
+  },
+  {
+    "name": "unique_1t",
+    "args": [
+      "--parallel=1",
+      "-u",
+      "corpus/nums500k.txt"
+    ],
+    "sha256": "c324c23db6402718aafd81de7bf76beb4c0a909cb08dbe27272c48a02fa12c0d"
+  },
+  {
+    "name": "reverse_1t",
+    "args": [
+      "--parallel=1",
+      "-r",
+      "corpus/nums500k.txt"
+    ],
+    "sha256": "a6b89e9501a31dd7f491d9843337eddb48e08bf6f6c01160119fe9793a8001c3"
+  }
+]

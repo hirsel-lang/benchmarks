@@ -295,30 +295,33 @@
   },
   {
     "name": "events-levels",
+    "shared": true,
     "args": [
       "-r",
       ".level",
-      "inputs/events.ndjson"
+      "corpus/events.ndjson"
     ],
     "stdin": "",
     "sha256": "ac26a0e072f369fb7d5db587cb3d8f2759e0bc2ffdbf24c713fb878d1dad89d9"
   },
   {
     "name": "events-select",
+    "shared": true,
     "args": [
       "-c",
       "select(.status >= 400) | {id, level, ms}",
-      "inputs/events.ndjson"
+      "corpus/events.ndjson"
     ],
     "stdin": "",
     "sha256": "065c239b693b666f7c34ad35c947889813f28334f881bfcdbb03430428483992"
   },
   {
     "name": "events-array",
+    "shared": true,
     "args": [
       "-r",
       ".[] | select(.status >= 500) | .id",
-      "inputs/array15m.json"
+      "corpus/array15m.json"
     ],
     "stdin": "",
     "sha256": "745647943717b4cb9ef3e64cd2505667fc128c9a070896a1d51ca63c21d8b625"

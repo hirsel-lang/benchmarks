@@ -1,11 +1,64 @@
+type Invocation: codec {
+    engine: String,
+    args: List[String]
+}
+
+type Process: codec {
+    pid: u64,
+    ppid: u64
+}
+
 type Case: codec {
     name: String,
     args: List[String],
     stdin: String = "",
     stdin_file: Option[String],
-    by_file: bool = false,
+    shared: bool = false,
+    verify: String = "exact",
+    overrides: Option[List[Invocation]],
+    exclude: Option[List[String]],
     status: u8 = 0,
+    v3_sha256: Option[String],
     sha256: String
+}
+
+fn excluded(row: Case, name: String) -> bool {
+    if let Some(names) = row.exclude {
+        return list.contains(names, name)
+    }
+    false
+}
+
+fn init_digest(output: Bytes, engine: String) -> Result[String, String] {
+    let text = string.from_utf8(clone(output)) ?=> |_| "invalid-process-output"
+    let mut init = string.new()
+    if engine == "bpm" {
+        let format: std.json.Format[
+            List[Process],
+        ] = std.json.interop(IgnoreUnknown) ?=> |_| "process-format"
+        let processes = std.json.from_string(format, text, 134217728) ?=> |_| "invalid-process-list"
+        for p in processes {
+            if p.pid == 1 {
+                string.push(mut init, "\(p.pid) \(p.ppid)\n")
+            }
+        }
+    } else {
+        let mut start = 0u64
+        while let Some((line, end)) = std.string.next_line(text, start) {
+            let fields = std.string.split_words(line, char.is_whitespace)
+            let Some(pid) = std.string.piece(fields, 0) else {
+                return Error("missing-pid")
+            }
+            let Some(parent) = std.string.piece(fields, 1) else {
+                return Error("missing-parent")
+            }
+            if pid == "1" {
+                string.push(mut init, "\(pid) \(parent)\n")
+            }
+            start = end
+        }
+    }
+    Ok(std.sha256.hex(string.as_bytes(init)))
 }
 
 fn file_digest(output: Bytes) -> Result[String, String] {
@@ -32,10 +85,19 @@ fn run(
     name: String,
     row: Case,
     stdin_data: Bytes,
-    grep: bool,
+    suite: String,
+    v3: bool,
 ) -> Result[u64, String] waits {
     let mut args: List[Bytes] = []
-    for arg in row.args {
+    let mut selected = clone(row.args)
+    if let Some(options) = row.overrides {
+        for variant in options {
+            if variant.engine == name {
+                selected = clone(variant.args)
+            }
+        }
+    }
+    for arg in selected {
         list.push(mut args, clone(string.as_bytes(arg)))
     }
     let launch = Launch(
@@ -47,7 +109,7 @@ fn run(
         io: Streams(stdin: Piped, stdout: Piped, stderr: Piped),
     )
     let input = clone(stdin_data)
-    let cap = if grep
+    let cap = if suite != "jq"
         || std.string.starts_with(row.name, "zq-")
         || std.string.starts_with(row.name, "events-") {
         134217728u64
@@ -83,15 +145,21 @@ fn run(
     let (Sent, Eof, Eof) = (reply.input, reply.stdout.end, reply.stderr.end) else {
         return Error("incomplete-io")
     }
-    if grep && (row.status == 2) != (list.len(reply.stderr.data) > 0) {
+    if suite == "grep" && (row.status == 2) != (list.len(reply.stderr.data) > 0) {
         return Error("wrong-stderr")
     }
-    let digest = if row.by_file {
-        file_digest(reply.stdout.data)?
-    } else {
-        std.sha256.hex(reply.stdout.data)
+    let digest = match row.verify {
+        "sorted" => file_digest(reply.stdout.data)?,
+        "exact" => std.sha256.hex(reply.stdout.data),
+        "init" => init_digest(reply.stdout.data, name)?,
+        _ => return Error("unknown-verification"),
     }
-    if digest != row.sha256 {
+    let expected = if let Some(hash) = row.v3_sha256 && v3 {
+        clone(hash)
+    } else {
+        clone(row.sha256)
+    }
+    if digest != expected {
         return Error("wrong-\(digest)")
     }
     Ok(elapsed)
@@ -112,44 +180,34 @@ pub fn main(
     ] = std.json.interop(RejectUnknown) ?=> |_| "no case format"
     let rows = std.json.from_string(format, text, 65536) ?=> |_| "invalid cases.json"
     let Some(suite) = args.get(argv, 0) else {
-        return Error("expected jq or grep")
+        return Error("expected suite")
     }
     let grep = suite == "grep"
-    let engines: List[String] = if grep {
-        if list.len(rows) != 26 {
-            return Error("expected 26 searches")
+    if list.len(rows) == 0
+        || (grep && list.len(rows) != 30)
+        || (suite == "jq" && list.len(rows) != 38) {
+        return Error("incomplete case manifest")
+    }
+    let Some(directory) = args.get(argv, 1) else {
+        return Error("missing run directory")
+    }
+    let Some(requested) = args.get(argv, 2) else {
+        return Error("missing selector")
+    }
+    let mut engines: List[String] = []
+    let v3 = args.get(argv, 3) == Some("v3")
+    for i in 4u64 .. args.len(argv) {
+        let Some(name) = args.get(argv, i) else {
+            return Error("missing engine")
         }
-        ["hgrep", "bgrep", "rg"]
-    } else if suite == "jq" {
-        if list.len(rows) != 38 {
-            return Error("expected 38 filters")
+        if list.contains(engines, name) {
+            return Error("duplicate engine")
         }
-        ["hjq", "jq", "kjq", "bjq"]
-    } else {
-        return Error("expected jq or grep")
+        list.push(mut engines, clone(name))
     }
     let count = list.len(engines)
-    let Some(directory) = args.get(argv, 1) else {
-        return Error("expected an output directory and optional filter name")
-    }
-    if directory == "" {
-        return Error("expected an output directory and optional filter name")
-    }
-    if let Some(_) = args.get(argv, 3) {
-        return Error("expected an output directory and optional filter name")
-    }
-    let filter = args.get(argv, 2)
-    if let Some(key) = filter {
-        let mut found = false
-        for row in rows {
-            if row.name == key {
-                found = true
-                break
-            }
-        }
-        if !found {
-            return Error("unknown filter")
-        }
+    if count == 0 {
+        return Error("no engines")
     }
     let mut table = "filter"
     for engine in engines {
@@ -160,7 +218,11 @@ pub fn main(
     let mut failed = false
     stdout.write(out, "filter\tengine\tround\tstatus\twall_ns\n") ?=> |_| "output"
     for row in rows {
-        if let Some(key) = filter && key != row.name {
+        if requested == "@suite" {
+            if (grep || suite == "jq") && !row.shared {
+                continue
+            }
+        } else if requested != "" && requested != row.name {
             continue
         }
         let mut input = clone(string.as_bytes(row.stdin))
@@ -181,11 +243,11 @@ pub fn main(
         for round in 0u64 .. rounds {
             for j in 0u64 .. count {
                 let i = (offset + j + round) % count
-                if failures[i] != "" {
+                if failures[i] != "" || excluded(row, engines[i]) {
                     continue
                 }
                 let name = view engines[i]
-                let cell = match run(tasks, exec, clock, name, row, input, grep) {
+                let cell = match run(tasks, exec, clock, name, row, input, suite, v3) {
                     Ok(ns) => if round == 0 {
                         "verified\t-"
                     } else {
@@ -204,7 +266,9 @@ pub fn main(
         string.push(mut table, row.name)
         offset += 1
         for i in 0u64 .. count {
-            let cell = if failures[i] == "" && list.len(samples[i]) == 3 {
+            let cell = if excluded(row, engines[i]) {
+                "-"
+            } else if failures[i] == "" && list.len(samples[i]) == 3 {
                 list.sort_ordered(mut samples[i])
                 "\(samples[i][1])"
             } else if failures[i] != "" {
@@ -220,6 +284,9 @@ pub fn main(
         string.push(mut table, "\n")
         std.file.write(root, "\(directory)/summary.tsv", string.as_bytes(table))
             ?=> |_| "cannot write summary"
+    }
+    if offset == 0 {
+        return Error("unknown filter")
     }
     if failed {
         return Error("incomplete comparison, see status column")

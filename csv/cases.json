@@ -1,0 +1,11 @@
+[
+  {
+    "name": "select",
+    "args": [
+      "select",
+      "id,region",
+      "corpus/rows500k.csv"
+    ],
+    "sha256": "94a32d5dcaacfda925ee4d0c0f495e1ca5171335c96b843a7e1064ae112bfb3e"
+  }
+]

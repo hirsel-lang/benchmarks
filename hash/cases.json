@@ -1,0 +1,73 @@
+[
+  {
+    "name": "sha256_log50m",
+    "args": [
+      "--sha256",
+      "corpus/log50m.txt"
+    ],
+    "overrides": [
+      {
+        "engine": "sha256sum",
+        "args": [
+          "corpus/log50m.txt"
+        ]
+      }
+    ],
+    "exclude": [
+      "b3sum"
+    ],
+    "sha256": "5b4b629431b579841f8de996763d00bac7317dc3f51699f5276070380cadf643"
+  },
+  {
+    "name": "sha256_batch",
+    "args": [
+      "--sha256",
+      "corpus/log50m.txt",
+      "corpus/events.ndjson",
+      "corpus/array15m.json",
+      "corpus/rows500k.tsv",
+      "corpus/rows500k.csv",
+      "corpus/old50k.txt",
+      "corpus/new50k.txt"
+    ],
+    "overrides": [
+      {
+        "engine": "sha256sum",
+        "args": [
+          "corpus/log50m.txt",
+          "corpus/events.ndjson",
+          "corpus/array15m.json",
+          "corpus/rows500k.tsv",
+          "corpus/rows500k.csv",
+          "corpus/old50k.txt",
+          "corpus/new50k.txt"
+        ]
+      }
+    ],
+    "exclude": [
+      "b3sum"
+    ],
+    "sha256": "2f5864ad44d25f29134d727a83b3104241d44b388cb8e10b9ee8d29ef2473658"
+  },
+  {
+    "name": "blake3_log50m",
+    "args": [
+      "--blake3",
+      "corpus/log50m.txt"
+    ],
+    "overrides": [
+      {
+        "engine": "b3sum",
+        "args": [
+          "--num-threads",
+          "1",
+          "corpus/log50m.txt"
+        ]
+      }
+    ],
+    "exclude": [
+      "sha256sum"
+    ],
+    "sha256": "c946f28ba7ea4b5f339b7cda3cb0306caafbd266d1c3cc938cd29631e49dd147"
+  }
+]

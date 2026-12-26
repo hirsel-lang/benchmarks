@@ -1,0 +1,60 @@
+[
+  {
+    "name": "tree_sb_1t",
+    "args": [
+      "-sb",
+      "corpus/tree"
+    ],
+    "overrides": [
+      {
+        "engine": "bdu",
+        "args": [
+          "-j",
+          "1",
+          "-sb",
+          "corpus/tree"
+        ]
+      }
+    ],
+    "sha256": "efbedecc5aaf6889a853309ea3a65cf474ec6869ddd3bfb772095dab3c7e5cf6"
+  },
+  {
+    "name": "tree_sk_1t",
+    "args": [
+      "-sk",
+      "corpus/tree"
+    ],
+    "overrides": [
+      {
+        "engine": "bdu",
+        "args": [
+          "-j",
+          "1",
+          "-sk",
+          "corpus/tree"
+        ]
+      }
+    ],
+    "sha256": "48107a690fdbae37dc4fdd1b35141c4d15ffc84540f4ceccf2cc83bc73b0951c"
+  },
+  {
+    "name": "tree_b_1t",
+    "args": [
+      "-b",
+      "corpus/tree"
+    ],
+    "overrides": [
+      {
+        "engine": "bdu",
+        "args": [
+          "-j",
+          "1",
+          "-b",
+          "corpus/tree"
+        ]
+      }
+    ],
+    "verify": "sorted",
+    "sha256": "806ddf196ff2f0669bfbedf9b57b5e14cdcd98a5af0445c1ea30ea5f7a75368f"
+  }
+]

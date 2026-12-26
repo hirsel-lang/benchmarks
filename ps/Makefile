@@ -1,0 +1,7 @@
+SUITE := ps
+RIVALS := ps
+PEER := bpm
+PEER_VERSION := 0.1.3
+PEER_SHA := 454b1e1f9c23f0010a2c45c746ab4bc1435a67b75b00b970d136d6163e161814
+APPROVE := sha256:87dce641a2a67cb04baa1781848b3c34150c7fbb14ae2e99fb16f31f78d8299e
+include ../cli/compare.mk

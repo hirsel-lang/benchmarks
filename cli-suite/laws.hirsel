@@ -1,0 +1,8 @@
+@test
+fn report_selects_the_fastest_verified_original_per_case() {
+    let tsv =
+        "filter\thjq_ns\tbjq_ns\tjq_ns\tjaq_ns\tftljq_ns\na\t99\t40\t100\t90\t1\nb\twrong-hash\t20\t20\texit-2\t1\n"
+    let mut table = string.new()
+    assert(append_rows(mut table, "jq", tsv) == Ok(()))
+    assert(table == "| jq | a | 99 | 40 | jaq 90 |\n| jq | b | failed | 20 | jq 20 |\n")
+}

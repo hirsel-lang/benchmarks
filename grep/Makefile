@@ -1,5 +1,6 @@
 SUITE := grep
-ENGINES := hgrep bgrep rg
+FIXTURES := log50m.txt tree
+ENGINES = hgrep bgrep rg $(FTL)
 HGREP ?= target/hgrep
 HGREP_REV := 2e824f11b5efa4c7e5a8f3a300b4302d0ef8e0c7
 SOURCE := $(HGREP)

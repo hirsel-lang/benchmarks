@@ -1,0 +1,22 @@
+[
+  {
+    "name": "lookup",
+    "args": [
+      "--get",
+      "service9999.port",
+      "corpus/config.toml"
+    ],
+    "overrides": [
+      {
+        "engine": "yq",
+        "args": [
+          "-p=toml",
+          "-o=yaml",
+          ".service9999.port",
+          "corpus/config.toml"
+        ]
+      }
+    ],
+    "sha256": "6f8e98dbca2ef3a3969fe4e88333a9c124adc5b24d5f3c6c6cdeb99792ab24d9"
+  }
+]

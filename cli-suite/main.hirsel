@@ -1,0 +1,76 @@
+fn append_rows(mut table: String, tool: String, tsv: String) -> Result[(), String] {
+    let Some((header, next)) = std.string.next_line(tsv, 0) else {
+        return Error("missing header")
+    }
+    let columns = std.string.split(header, "\t")
+    let mut at = next
+    while let Some((line, end)) = std.string.next_line(tsv, at) {
+        at = end
+        let cells = std.string.split(line, "\t")
+        if std.string.piece_count(cells) != std.string.piece_count(columns) {
+            return Error("incomplete row")
+        }
+        let Some(label) = std.string.piece(cells, 0) else {
+            return Error("missing case")
+        }
+        let mut native = "—"
+        let mut peer = "—"
+        let mut rival = "—"
+        let mut best = 0u64
+        for i in 1u64 .. std.string.piece_count(columns) {
+            let Some(title) = std.string.piece(columns, i) else {
+                return Error("missing engine")
+            }
+            let Some(value) = std.string.piece(cells, i) else {
+                return Error("missing result")
+            }
+            let engine = string.slice(title, 0, string.byte_len(title) - 3)
+            let cell = match std.int.parse::[u64](value) {
+                Ok(n) => "\(n)",
+                Error(_) => if value == "-" {
+                    "—"
+                } else {
+                    "failed"
+                },
+            }
+            if engine == "h\(tool)" {
+                native = clone(cell)
+            } else if engine == "b\(tool)" || (tool == "ps" && engine == "bpm") {
+                peer = clone(cell)
+            } else if !std.string.starts_with(engine, "ftl") {
+                if let Ok(n) = std.int.parse::[u64](value) {
+                    if best == 0 || n < best {
+                        best = n
+                        rival = "\(engine) \(n)"
+                    }
+                } else if value != "-" && best == 0 {
+                    rival = "failed"
+                }
+            }
+        }
+        string.push(mut table, "| \(tool) | \(label) | \(native) | \(peer) | \(rival) |\n")
+    }
+    Ok(())
+}
+
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+    let Some(run) = args.get(argv, 0) else {
+        return Error("missing results")
+    }
+    let Some(cpu) = args.get(argv, 1) else {
+        return Error("missing CPU")
+    }
+    let mut table = "# CLI suite on CPU \(cpu)\n\nMedian wall time in nanoseconds. A dash means unavailable.\n\n| Tool | Case | Hirsel | b-series | Fastest original |\n|---|---|---:|---:|---:|\n"
+    for i in 2u64 .. args.len(argv) {
+        let Some(tool) = args.get(argv, i) else {
+            return Error("missing tool")
+        }
+        let mut tsv = string.new()
+        match std.file.read_string(root, mut tsv, "\(run)/\(tool).tsv") {
+            Ok(_) => append_rows(mut table, tool, tsv)?,
+            Error(_) => string.push(mut table, "| \(tool) | no results | — | — | — |\n"),
+        }
+    }
+    stdout.write(out, table) ?=> |_| "cannot write table"
+    Ok(())
+}

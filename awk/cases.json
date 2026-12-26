@@ -1,0 +1,21 @@
+[
+  {
+    "name": "tsv_sum",
+    "args": [
+      "-F",
+      "\\t",
+      "{s+=$3} END{printf \"%.0f\\n\", s}",
+      "corpus/rows500k.tsv"
+    ],
+    "sha256": "cac631019951062158021d18d23f8a8b3fe930e41a1ae128b9cebf259872a821"
+  },
+  {
+    "name": "csv_errors",
+    "args": [
+      "-F,",
+      "NR>1 && $5==500 {n++} END{print n}",
+      "corpus/rows500k.csv"
+    ],
+    "sha256": "ee5599f4fdd3be2392639dec8d70d6b7daa88025f4c3770c7ebe6c874b715e33"
+  }
+]

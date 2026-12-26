@@ -1,0 +1,12 @@
+[
+  {
+    "name": "sources",
+    "args": [
+      "--sort",
+      "lines",
+      "corpus/src_tree"
+    ],
+    "verify": "sorted",
+    "sha256": "7a7d6d16111a7c263178eca38a7ae030337c51f5617535cf2e4243a2387c6c88"
+  }
+]

@@ -1,0 +1,41 @@
+[
+  {
+    "name": "log_sub",
+    "args": [
+      "s/ERROR/FATAL/g",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "3df6e06645b4f2d735dba14f4f5fdff506dd082c1f9ed3277f0708b355f750f7"
+  },
+  {
+    "name": "log_delete",
+    "args": [
+      "/DEBUG/d",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "e185d22462c4988443325dff2ecb0aa256b4ff57a450fcac7adc599484c1df00"
+  },
+  {
+    "name": "log_filter",
+    "args": [
+      "-n",
+      "/ERROR/p",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "fa30dd9f5f9dcff1085a6718c9052a7528c48d438d36ce39ccc7bb4b07ff2c9f"
+  },
+  {
+    "name": "log_ere_multi",
+    "args": [
+      "-E",
+      "-e",
+      "s/svc-([0-9]+)/S\\1/",
+      "-e",
+      "1,250000s/INFO/OK/",
+      "-e",
+      "/DEBUG/d",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "7fe7506afcccbf7b2ca5e3595b79ddaea2cb1a85df750b601fc7bc601f2b5a28"
+  }
+]

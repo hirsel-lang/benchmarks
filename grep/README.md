@@ -9,6 +9,7 @@ Make, Git, curl, tar, Python 3, awk, taskset, findutils and coreutils.
 ```sh
 make measure
 make measure CPU=2 FILTER=literal-sparse
+make measure CPU=2 FILTER=@suite
 make measure HGREP=/path/to/hgrep/checkout BGREP=/path/to/bgrep
 ```
 
@@ -29,13 +30,18 @@ numbers. Three searches pipe the same log through stdin. Two search the
 `.gitignore`, `.ignore` and positive glob selection. Other cases cover a
 1 MiB line, unterminated input, UTF-8 and NUL bytes with and without `-a`.
 
+The [shared corpus](../cli-suite/) adds a 500,000-line log count and regex
+search plus two recursive counts over 10,000 files. One requests one worker
+and the other lets the engine choose its worker count. Both stay on the
+selected CPU. Use `FILTER=@suite` for just these four cases.
+
 ## Scoring
 
 The [driver](../cli/main.hirsel) verifies every invocation against fixed
 stdout hashes from ripgrep and the expected status. No match requires
 exit 1 and empty stdout. The two invalid regexes require exit 2, empty
 stdout and a diagnostic. They run once and receive no timing. Other cases
-require silent stderr. Only the three `by_file` searches can reorder output.
+require silent stderr. Only the five `sorted` searches can reorder output.
 Each emits one line per matching file, so sorting complete lines preserves
 the path, content, duplicates and final newline.
 

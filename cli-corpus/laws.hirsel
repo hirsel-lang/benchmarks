@@ -1,0 +1,15 @@
+@test
+fn stream_and_fixed_width_fields() {
+    let mut log = Stream(a: 7, b: 11)
+    assert(trace(next(mut log)) == "0372b7fa")
+    assert(trace(next(mut log)) == "232fcc92")
+    assert(trace(0) == "00000000")
+    assert(padded(7, 3) == "007")
+    assert(padded(100, 3) == "100")
+    let mut events = Stream(a: 23, b: 17)
+    assert(next(mut events) % 99999 == 52692)
+    let mut rows = Stream(a: 41, b: 29)
+    assert(next(mut rows) % 100000 == 78134)
+    let mut nums = Stream(a: 53, b: 31)
+    assert(next(mut nums) % 100001 == 23888)
+}

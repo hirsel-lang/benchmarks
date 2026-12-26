@@ -1,5 +1,8 @@
 SUITE := jq
-ENGINES := hjq jq kjq bjq
+FIXTURES := events.ndjson array15m.json
+JAQ ?= $(shell command -v jaq)
+BASE_ENGINES := hjq jq kjq bjq
+ENGINES = $(BASE_ENGINES) $(if $(JAQ),jaq) $(FTL)
 HJQ ?= target/hjq
 HJQ_REV := cb3c84d85bf50beec6d09f14c684714364567ad0
 SOURCE := $(HJQ)
@@ -16,6 +19,9 @@ include ../cli/compare.mk
 prepare conformance: refs
 refs: peers
 	install -m 555 "$(HJQ)/target/bin/jq" "$(HJQ)/target/bin/kjq" target/bin/
+ifneq ($(JAQ),)
+	install -m 555 "$(JAQ)" target/bin/jaq
+endif
 
 sync-fixtures:
 	@set -e; \
@@ -33,6 +39,7 @@ sync-fixtures:
 	  fi; \
 	  cd target && sha256sum -c ../fixtures.sha256
 
+conformance: ENGINES := $(BASE_ENGINES)
 conformance:
 	@set -eu; dir=$$(mktemp -d target/conformance.XXXXXXXX); echo "Results in $$dir"; \
 	  $(receipt); failed=0; for engine in $(ENGINES); do \

@@ -1,0 +1,16 @@
+[
+  {
+    "name": "unified50k",
+    "args": [
+      "-u",
+      "--label",
+      "old",
+      "--label",
+      "new",
+      "corpus/old50k.txt",
+      "corpus/new50k.txt"
+    ],
+    "status": 1,
+    "sha256": "dab4e1f4d2db7c3b7704295794fc59a18b81a7addb4a1dd6fddf3ef69e603e55"
+  }
+]

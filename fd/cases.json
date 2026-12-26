@@ -1,0 +1,27 @@
+[
+  {
+    "name": "tree_ext",
+    "args": [
+      "-t",
+      "f",
+      "-e",
+      "log",
+      ".",
+      "corpus/tree"
+    ],
+    "verify": "sorted",
+    "sha256": "455efca9747f11a678e9132be303e07564ac6017af872426e234cb88d484254d"
+  },
+  {
+    "name": "tree_match",
+    "args": [
+      "-t",
+      "f",
+      "file_07",
+      "corpus/tree"
+    ],
+    "verify": "sorted",
+    "v3_sha256": "eedbac8911e2c8838bccf3b7b9ab89c927d5036cf8d9715185a67d04d734f775",
+    "sha256": "b6a4ca25cd8c902471be5d4f7d0f8fee3f7b4094b749666f855a617549313fb9"
+  }
+]

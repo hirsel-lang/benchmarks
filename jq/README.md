@@ -12,6 +12,7 @@ and generates about 210 MiB of data. Set HIRSEL to an absolute compiler path to 
 ```sh
 make conformance
 make measure FILTER=zq-tiny
+make measure FILTER=@suite JAQ=/path/to/jaq
 make measure
 make -k conformance measure CPU=2 BJQ=/path/to/local/bjq
 ```
@@ -36,7 +37,12 @@ The [cases](cases.json) freeze the argument vectors and stdin from
 They cover startup, a Brainfuck interpreter, repeated definitions, 27
 [jaq](https://github.com/01mf02/jaq/tree/6ff4cef8c8ed6ad4bcf6684771e5776786896cfc/examples)
 filters ([MIT](LICENSE-jaq)), five [zq](https://github.com/Enriquefft/zq/tree/794f544380df7be5ffae9ac192dbfffd5392580c/benchmarks/data)
-cases and three event-log queries. The upstream generator builds the files.
+cases and three event-log queries. The [shared Hirsel generator](../cli-corpus/main.hirsel) builds
+the byte-identical 100,000-event NDJSON and 15 MB array fixtures for the
+three event queries. Use `FILTER=@suite` to run only these queries. Other
+inputs come from the upstream generator. If jaq is on `PATH` or supplied
+with `JAQ`, it joins the timing run. Set `JAQ=` to omit it. Conformance
+keeps the original four engines.
 [SHA-256 checks](fixtures.sha256) cover every input file. Expected output hashes
 come from jq 1.8.2 except for the empty stream specified above.
 

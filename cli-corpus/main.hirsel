@@ -1,0 +1,223 @@
+type Stream {
+    a: u64,
+    b: u64
+}
+
+fn next(mut s: Stream) -> u64 {
+    s.a = (s.a * 251 + 11) % 32749
+    s.b = (s.b * 241 + 7) % 32719
+    s.a * 32719 + s.b
+}
+
+fn padded(n: u64, width: u64) -> String {
+    let digits = "\(n)"
+    let zeros = string.slice("0000000", 0, width - string.byte_len(digits))
+    "\(zeros)\(digits)"
+}
+
+fn trace(n: u64) -> String {
+    let mut result = string.with_capacity(8)
+    let mut place = 268435456u64
+    while place > 0 {
+        let digit = n / place % 16
+        string.push(mut result, string.slice("0123456789abcdef", digit, digit + 1))
+        place /= 16
+    }
+    result
+}
+
+fn put(root: Dir, path: String, data: String) -> Result[(), String] waits {
+    std.file.write(root, path, string.as_bytes(data)) ?=> |_| "cannot write \(path)"
+    Ok(())
+}
+
+fn logs(root: Dir) -> Result[(), String] waits {
+    let words = [
+        "alpha",
+        "beta",
+        "gamma",
+        "delta",
+        "epsilon",
+        "zeta",
+        "eta",
+        "theta",
+        "iota",
+        "kappa",
+        "lambda",
+        "mu",
+    ]
+    let mut s = Stream(a: 7, b: 11)
+    let mut log = string.with_capacity(56000000)
+    for i in 0u64 .. 500000u64 {
+        let r = next(mut s)
+        let level = match r % 20 {
+            0 => "ERROR",
+            1 => "WARN",
+            2 => "DEBUG",
+            _ => "INFO",
+        }
+        let word = view words[r % 12]
+        let suffix = if i % 997 == 0 {
+            " NEEDLE_A"
+        } else {
+            ""
+        }
+        string.push(
+            mut log, "2026-12-10T12:\(padded(i / 60 % 60, 2)):\(padded(i % 60, 2))Z level=\(level) svc=svc-\(padded(r % 32, 2)) host=node-\(padded(r % 128, 3)) req=\(padded(i, 7)) ms=\(padded(r % 900 + 1, 3)) trace=\(trace(r)) msg=\(word)\(suffix)\n",
+        )
+    }
+    put(root, "log50m.txt", log)
+}
+
+fn events(root: Dir) -> Result[(), String] waits {
+    let levels = ["info", "warn", "error", "debug"]
+    let mut s = Stream(a: 23, b: 17)
+    let mut nd = string.with_capacity(20000000)
+    let mut array = string.with_capacity(20000000)
+    string.push(mut array, "[")
+    for i in 1u64 .. 100001u64 {
+        let r = next(mut s)
+        let status = if r % 10 == 0 {
+            500u64
+        } else if r % 5 == 0 {
+            404u64
+        } else {
+            200u64
+        }
+        let level = view levels[r % 4]
+        let ok = status == 200
+        let line = "{\"id\":\(i),\"level\":\"\(level)\",\"status\":\(status),\"ms\":\(r % 900 + 1),\"user\":\"u\(padded(r % 99999, 5))\",\"path\":\"/api/v1/items/\(r % 5000)\",\"shard\":\(r % 64),\"ok\":\(ok),\"message\":\"request \(i) completed\"}"
+        if i > 1 {
+            string.push(mut array, ",")
+        }
+        string.push(mut array, line)
+        string.push(mut nd, line)
+        string.push(mut nd, "\n")
+    }
+    string.push(mut array, "]\n")
+    put(root, "events.ndjson", nd)?
+    put(root, "array15m.json", array)
+}
+
+fn rows(root: Dir) -> Result[(), String] waits {
+    let regions = ["us-east", "us-west", "eu-west", "eu-central", "ap-south"]
+    let mut s = Stream(a: 41, b: 29)
+    let mut integers = Stream(a: 53, b: 31)
+    let mut tsv = string.with_capacity(16000000)
+    let mut csv = string.with_capacity(16000000)
+    let mut nums = string.with_capacity(4000000)
+    string.push(mut csv, "id,region,bytes,ms,status\n")
+    for i in 1u64 .. 500001u64 {
+        let r = next(mut s)
+        let area = view regions[r % 5]
+        let status = if r % 10 == 0 {
+            "500"
+        } else {
+            "200"
+        }
+        string.push(mut tsv, "\(i)\t\(area)\t\(r % 100000)\t\(r % 2000)\t\(status)\n")
+        string.push(mut csv, "\(i),\(area),\(r % 100000),\(r % 2000),\(status)\n")
+        let n = next(mut integers) % 100001
+        if n < 50000 {
+            string.push(mut nums, "-\(50000 - n)\n")
+        } else {
+            string.push(mut nums, "\(n - 50000)\n")
+        }
+    }
+    put(root, "rows500k.tsv", tsv)?
+    put(root, "rows500k.csv", csv)?
+    put(root, "nums500k.txt", nums)
+}
+
+fn edits(root: Dir) -> Result[(), String] waits {
+    let mut old = string.with_capacity(1600000)
+    let mut new = string.with_capacity(1700000)
+    for i in 1u64 .. 50001u64 {
+        let id = padded(i, 6)
+        let line = "base line \(id) value=\(i * 37 % 1000)"
+        string.push(mut old, "\(line)\n")
+        if i % 97 == 0 {
+            string.push(mut new, "\(line) CHANGED\n")
+        } else if i % 4999 != 0 {
+            string.push(mut new, "\(line)\n")
+        }
+        if i % 1000 == 0 {
+            string.push(mut new, "inserted line \(id)\n")
+        }
+    }
+    put(root, "old50k.txt", old)?
+    put(root, "new50k.txt", new)
+}
+
+fn tree(root: Dir, source_ext: String) -> Result[(), String] waits {
+    for d in 0u64 .. 100u64 {
+        let dir = std.dir.create_dir_all(root, "tree/d\(padded(d, 2))") ?=> |_| "cannot create tree"
+        for f in 0u64 .. 100u64 {
+            let i = d * 100 + f
+            let ext = if f % 10 < 4 {
+                "log"
+            } else if f % 10 < 7 {
+                "txt"
+            } else if f % 10 < 9 {
+                clone(source_ext)
+            } else {
+                "json"
+            }
+            let body = if i % 37 == 0 {
+                "alpha beta gamma\nNEEDLE_A file \(i)\n"
+            } else {
+                "alpha beta gamma delta \(i)\n"
+            }
+            put(dir, "file_\(padded(f, 3)).\(ext)", body)?
+        }
+    }
+    Ok(())
+}
+
+fn extra(root: Dir) -> Result[(), String] waits {
+    let mut config = string.new()
+    let mut doc = string.new()
+    let mut paths = string.with_capacity(24000000)
+    for i in 0u64 .. 10000u64 {
+        string.push(
+            mut config, "[service\(i)]\nname = \"worker-\(i)\"\nport = \(8000 + i)\nenabled = true\ntags = [\"api\", \"v1\"]\n\n",
+        )
+        string.push(
+            mut doc, "## Service \(i)\n\nSee **worker \(i)** and [its API](/api/\(i)).\n\n- Read input\n- Write output\n\n    return \(i)\n\n",
+        )
+    }
+    for i in 0u64 .. 500000u64 {
+        string.push(mut paths, "src/pkg\(i % 256)/module\(i % 61)/file_\(padded(i, 6)).rs\n")
+    }
+    put(root, "config.toml", config)?
+    put(root, "doc.md", doc)?
+    put(root, "paths500k.txt", paths)?
+    let src = std.dir.create_dir_all(root, "src_tree") ?=> |_| "cannot create sources"
+    for lang in ["rs", "js", "py"] {
+        let mut code = string.new()
+        for i in 0u64 .. 2048u64 {
+            let line = match lang {
+                "rs" => "pub fn add_\(i)(n: usize) -> usize { n + \(i) }\n",
+                "js" => "export function add_\(i)(n) { return n + \(i); }\n",
+                _ => "def add_\(i)(n):\n    return n + \(i)\n",
+            }
+            string.push(mut code, line)
+        }
+        for f in 0u64 .. 64u64 {
+            put(src, "module\(f).\(lang)", code)?
+        }
+    }
+    Ok(())
+}
+
+pub fn main(root: Dir, argv: Args) -> Result[(), String] waits {
+    let Some(ext) = args.get(argv, 0) else {
+        return Error("missing tree source extension")
+    }
+    logs(root)?
+    events(root)?
+    rows(root)?
+    edits(root)?
+    tree(root, ext)?
+    extra(root)
+}

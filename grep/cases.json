@@ -13,9 +13,9 @@
   {"name":"stdin-missing","args":["-F","status=999"],"status":1,"stdin_file":"inputs/access.log","sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
   {"name":"sqlite-literal","args":["-F","sqlite3Malloc","inputs/sqlite3.c"],"status":0,"sha256":"5a78b07e35d9bf9d9ad0ab8022d1d93dd51c51a088bacc69a2816c8bcb6635e4"},
   {"name":"sqlite-regex","args":["-n","if\\(.*SQLITE_(OK|ERROR)\\b","inputs/sqlite3.c"],"status":0,"sha256":"cae993231b1f216f29d74782601b9d6467e96aed871e4d20de81e7332c766353"},
-  {"name":"recursive","args":["-n","fn dispatch_","inputs/src"],"status":0,"by_file":true,"sha256":"9cae79fb9a60b11a2c38cc0b76924ed9f3d54c35160bbf35c68e4f5342675112"},
-  {"name":"recursive-glob","args":["-g","*.rs","fn dispatch_","inputs/src"],"status":0,"by_file":true,"sha256":"d4f35a29c7a279f79ed3fa09f54869c6e4e093363a8a12240cc0a55bc1083117"},
-  {"name":"recursive-count","args":["-c","pub fn add_","inputs/src"],"status":0,"by_file":true,"sha256":"296aefeb76bc68a35754c6a496047aa24150e482162a391b598e100cdd0afce7"},
+  {"name":"recursive","args":["-n","fn dispatch_","inputs/src"],"status":0,"sha256":"9cae79fb9a60b11a2c38cc0b76924ed9f3d54c35160bbf35c68e4f5342675112","verify":"sorted"},
+  {"name":"recursive-glob","args":["-g","*.rs","fn dispatch_","inputs/src"],"status":0,"sha256":"d4f35a29c7a279f79ed3fa09f54869c6e4e093363a8a12240cc0a55bc1083117","verify":"sorted"},
+  {"name":"recursive-count","args":["-c","pub fn add_","inputs/src"],"status":0,"sha256":"296aefeb76bc68a35754c6a496047aa24150e482162a391b598e100cdd0afce7","verify":"sorted"},
   {"name":"recursive-ignored","args":["dispatch_ignored","inputs/src"],"status":1,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
   {"name":"long-line","args":["-n","tail-marker","inputs/long.txt"],"status":0,"sha256":"56419ef50d413d78f9e1bdd82e9be10e5bac9914b6f8c345540291e4011f62c0"},
   {"name":"no-final-newline","args":["-n","last","inputs/long.txt"],"status":0,"sha256":"99233af1e1721dc21850383ffbf3821a141a05647458acec32a3e60775b6aafb"},
@@ -24,5 +24,9 @@
   {"name":"binary","args":["visible","inputs/binary.dat"],"status":0,"sha256":"09c91927fa67d84fbd4fb56d7a0b25fa9dc66c470890403bbd1059cccc56f9b5"},
   {"name":"binary-text","args":["-a","header","inputs/binary.dat"],"status":0,"sha256":"24646c42c3165bab8ae057c0d504886b127b13b00328e6d8270c53b1105ed59d"},
   {"name":"invalid-pattern","args":["[","inputs/unicode.txt"],"status":2,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
-  {"name":"invalid-range","args":["[z-a]","inputs/unicode.txt"],"status":2,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"}
+  {"name":"invalid-range","args":["[z-a]","inputs/unicode.txt"],"status":2,"sha256":"e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"},
+  {"name":"log_count_1t","shared":true,"args":["--no-config","-j1","-c","ERROR","corpus/log50m.txt"],"overrides":[{"engine":"hgrep","args":["-j1","-c","ERROR","corpus/log50m.txt"]}],"sha256":"75e9d29c5f54e490469438751a9abbeb32706f88b77956283e9d4620f6dcbd85"},
+  {"name":"log_regex_1t","shared":true,"args":["--no-config","-j1","svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}","corpus/log50m.txt"],"overrides":[{"engine":"hgrep","args":["-j1","svc-(0[0-9]|1[0-5]).*ms=[89][0-9]{2}","corpus/log50m.txt"]}],"sha256":"ddf22ccd0ed11ebbf06c36470c816a7ebd2d9a10dd953b90d7ec583e90e2e0d5"},
+  {"name":"tree_count_1t","shared":true,"args":["--no-config","-j1","-c","NEEDLE_A","corpus/tree"],"overrides":[{"engine":"hgrep","args":["-j1","-c","NEEDLE_A","corpus/tree"]}],"verify":"sorted","v3_sha256":"1d24c1f5dd70a47fa147b49148cc9ed2c37d1c2d7cdf3d4f510be3daf59259c0","sha256":"fb1a212a8a2596f1e9ecb703b0d56037d49aa8ea67b9c28524bb9d7afe967460"},
+  {"name":"tree_count_mt","shared":true,"args":["--no-config","-c","NEEDLE_A","corpus/tree"],"overrides":[{"engine":"hgrep","args":["-c","NEEDLE_A","corpus/tree"]}],"verify":"sorted","v3_sha256":"1d24c1f5dd70a47fa147b49148cc9ed2c37d1c2d7cdf3d4f510be3daf59259c0","sha256":"fb1a212a8a2596f1e9ecb703b0d56037d49aa8ea67b9c28524bb9d7afe967460"}
 ]

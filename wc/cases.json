@@ -1,0 +1,26 @@
+[
+  {
+    "name": "log_lines",
+    "args": [
+      "-l",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "f9dc35c3a7740c6dec9ff602247fe5b94988f713586992102afe79062c66a3b6"
+  },
+  {
+    "name": "log_chars",
+    "args": [
+      "-m",
+      "corpus/log50m.txt"
+    ],
+    "sha256": "38185b43419d846593d75044aff9d04fac6200d9d47296d40fbb910a227092f9"
+  },
+  {
+    "name": "tsv_words",
+    "args": [
+      "-w",
+      "corpus/rows500k.tsv"
+    ],
+    "sha256": "ed942cbc16ac5a94dc44c0f4b2af9f72ea6d007d1b78dc72e6c1f1646f4633a4"
+  }
+]
