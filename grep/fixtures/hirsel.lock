@@ -1,7 +1,7 @@
 // hirsel.lock: written by hirsel; do not edit.
 pkg_v1.Lock(
     packages: [
-        ("local/jq_compare@1", LockRow(
+        ("local/grep_fixtures@1", LockRow(
             kind: Member(
                 version: "1.0.0",
                 dir: ".",

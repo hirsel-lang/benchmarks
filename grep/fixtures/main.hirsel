@@ -1,0 +1,73 @@
+fn write(root: Dir, path: String, data: String) -> Result[(), String] waits {
+    std.file.write(root, path, string.as_bytes(data)) ?=> |_| "cannot write \(path)"
+    Ok(())
+}
+
+fn logs(root: Dir) -> Result[(), String] waits {
+    let mut log = string.with_capacity(33554432)
+    for i in 0u64 .. 262144u64 {
+        let status = if i % 4093 == 0 {
+            "503"
+        } else if i % 37 == 0 {
+            "404"
+        } else {
+            "200"
+        }
+        let verb = if i % 4 == 0 {
+            "POST"
+        } else {
+            "GET"
+        }
+        let user = if i % 313 == 0 {
+            "admin"
+        } else {
+            "admin_api"
+        }
+        let level = if i % 503 == 0 {
+            "WARN"
+        } else if i % 509 == 0 {
+            "warn"
+        } else {
+            "INFO"
+        }
+        string.push(
+            mut log, "2026-01-17T10:42:00Z \(level) request=\(i) \(verb) /v1/jobs/\(i % 1024) user=\(user) status=\(status) ms=\(i % 157)\n",
+        )
+    }
+    write(root, "access.log", log)
+}
+
+fn sources(root: Dir) -> Result[(), String] waits {
+    let src = std.dir.create_dir_all(root, "src") ?=> |_| "cannot create source tree"
+    let _ = std.dir.create_dir_all(src, ".git") ?=> |_| "cannot create repository marker"
+    let _ = std.dir.create_dir_all(src, "build") ?=> |_| "cannot create build directory"
+    write(src, ".gitignore", "build/\n")?
+    write(src, ".ignore", "*.tmp\n")?
+    for path in ["build/ignored.rs", "scratch.tmp", ".hidden.rs"] {
+        write(src, path, "fn dispatch_ignored() {}\n")?
+    }
+    let mut functions = string.new()
+    for i in 0u64 .. 512u64 {
+        string.push(mut functions, "pub fn add_\(i)(value: usize) -> usize { value + \(i) }\n")
+    }
+    for i in 0u64 .. 32u64 {
+        let dir = std.dir.create_dir_all(src, "pkg\(i)") ?=> |_| "cannot create package"
+        for j in 0u64 .. 16u64 {
+            write(dir, "lib\(j).rs", "\(functions)pub fn dispatch_\(j)() {}\n")?
+        }
+        write(dir, "README.md", "Example: fn dispatch_0() {}\n")?
+    }
+    Ok(())
+}
+
+pub fn main(root: Dir) -> Result[(), String] waits {
+    let dir = std.dir.create_dir_all(root, "inputs") ?=> |_| "cannot create inputs"
+    logs(dir)?
+    sources(dir)?
+    let mut long = "first\n"
+    std.string.push_repeat(mut long, "0123456789abcdef", 65536)
+    string.push(mut long, "tail-marker\nlast")
+    write(dir, "long.txt", long)?
+    write(dir, "unicode.txt", "naïve café\nCAFÉ 東京\n灯台\ncafé sans fin")?
+    write(dir, "binary.dat", "header\0data\nvisible\n")
+}

@@ -2,7 +2,7 @@
 
 Compare [hjq](https://github.com/hirsel-lang/hjq/tree/cb3c84d85bf50beec6d09f14c684714364567ad0),
 jq 1.8.2, kjq 0.1.1 and [bjq 0.1.2](https://anoma.ly/release/bjq/cli/stable.json) on the same core.
-The [Hirsel driver](tool/main.hirsel) checks every invocation and prints the median wall
+The [Hirsel driver](../cli/main.hirsel) checks every invocation and prints the median wall
 time in nanoseconds beside any failures. A failed filter has no score.
 
 Use x86-64 Linux, Hirsel, GNU Make, Git, curl, tar, sha256sum, gawk, taskset and Python 3.11+.

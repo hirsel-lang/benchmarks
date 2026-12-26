@@ -1,11 +1,39 @@
 type Case: codec {
     name: String,
     args: List[String],
-    stdin: String,
+    stdin: String = "",
+    stdin_file: Option[String],
+    by_file: bool = false,
+    status: u8 = 0,
     sha256: String
 }
 
-fn run(t: Tasks, e: Exec, c: Clock, name: String, row: Case) -> Result[u64, String] waits {
+fn file_digest(output: Bytes) -> Result[String, String] {
+    let text = string.from_utf8(clone(output)) ?=> |_| "invalid-path-output"
+    let mut lines: List[String] = []
+    let mut start = 0u64
+    while let Some(end) = std.string.find(text, start, "\n") {
+        list.push(mut lines, clone(string.slice(text, start, end + 1)))
+        start = end + 1
+    }
+    if start != string.byte_len(text) {
+        return Error("incomplete-line")
+    }
+    list.sort_ordered(mut lines)
+    let mut sorted = string.new()
+    std.string.join(mut sorted, lines, "")
+    Ok(std.sha256.hex(string.as_bytes(sorted)))
+}
+
+fn run(
+    t: Tasks,
+    e: Exec,
+    c: Clock,
+    name: String,
+    row: Case,
+    stdin_data: Bytes,
+    grep: bool,
+) -> Result[u64, String] waits {
     let mut args: List[Bytes] = []
     for arg in row.args {
         list.push(mut args, clone(string.as_bytes(arg)))
@@ -18,8 +46,9 @@ fn run(t: Tasks, e: Exec, c: Clock, name: String, row: Case) -> Result[u64, Stri
         path: "",
         io: Streams(stdin: Piped, stdout: Piped, stderr: Piped),
     )
-    let input = clone(string.as_bytes(row.stdin))
-    let cap = if std.string.starts_with(row.name, "zq-")
+    let input = clone(stdin_data)
+    let cap = if grep
+        || std.string.starts_with(row.name, "zq-")
         || std.string.starts_with(row.name, "events-") {
         134217728u64
     } else {
@@ -45,15 +74,23 @@ fn run(t: Tasks, e: Exec, c: Clock, name: String, row: Case) -> Result[u64, Stri
         None => (),
     }
     match reply.termination {
-        Some(Exited(0)) => (),
-        Some(Exited(code)) => return Error("exit-\(code)"),
+        Some(Exited(code)) => if code != row.status {
+            return Error("exit-\(code)")
+        },
         Some(Signalled(code)) => return Error("signal-\(code)"),
         None => return Error("no-exit"),
     }
     let (Sent, Eof, Eof) = (reply.input, reply.stdout.end, reply.stderr.end) else {
         return Error("incomplete-io")
     }
-    let digest = std.sha256.hex(reply.stdout.data)
+    if grep && (row.status == 2) != (list.len(reply.stderr.data) > 0) {
+        return Error("wrong-stderr")
+    }
+    let digest = if row.by_file {
+        file_digest(reply.stdout.data)?
+    } else {
+        std.sha256.hex(reply.stdout.data)
+    }
     if digest != row.sha256 {
         return Error("wrong-\(digest)")
     }
@@ -74,21 +111,34 @@ pub fn main(
         List[Case],
     ] = std.json.interop(RejectUnknown) ?=> |_| "no case format"
     let rows = std.json.from_string(format, text, 65536) ?=> |_| "invalid cases.json"
-    if list.len(rows) != 38 {
-        return Error("expected 38 filters")
+    let Some(suite) = args.get(argv, 0) else {
+        return Error("expected jq or grep")
     }
-    let engines: List[String] = ["hjq", "jq", "kjq", "bjq"]
+    let grep = suite == "grep"
+    let engines: List[String] = if grep {
+        if list.len(rows) != 26 {
+            return Error("expected 26 searches")
+        }
+        ["hgrep", "bgrep", "rg"]
+    } else if suite == "jq" {
+        if list.len(rows) != 38 {
+            return Error("expected 38 filters")
+        }
+        ["hjq", "jq", "kjq", "bjq"]
+    } else {
+        return Error("expected jq or grep")
+    }
     let count = list.len(engines)
-    let Some(directory) = args.get(argv, 0) else {
+    let Some(directory) = args.get(argv, 1) else {
         return Error("expected an output directory and optional filter name")
     }
     if directory == "" {
         return Error("expected an output directory and optional filter name")
     }
-    if let Some(_) = args.get(argv, 2) {
+    if let Some(_) = args.get(argv, 3) {
         return Error("expected an output directory and optional filter name")
     }
-    let filter = args.get(argv, 1)
+    let filter = args.get(argv, 2)
     if let Some(key) = filter {
         let mut found = false
         for row in rows {
@@ -113,20 +163,29 @@ pub fn main(
         if let Some(key) = filter && key != row.name {
             continue
         }
+        let mut input = clone(string.as_bytes(row.stdin))
+        if let Some(path) = row.stdin_file {
+            std.file.read(root, mut input, "target/\(path)") ?=> |_| "cannot read \(path)"
+        }
         let mut failures: List[String] = []
         let mut samples: List[List[u64]] = []
         for _ in engines {
             list.push(mut failures, "")
             list.push(mut samples, [])
         }
-        for round in 0u64 .. 4u64 {
+        let rounds = if row.status == 2 {
+            1u64
+        } else {
+            4u64
+        }
+        for round in 0u64 .. rounds {
             for j in 0u64 .. count {
                 let i = (offset + j + round) % count
                 if failures[i] != "" {
                     continue
                 }
                 let name = view engines[i]
-                let cell = match run(tasks, exec, clock, name, row) {
+                let cell = match run(tasks, exec, clock, name, row, input, grep) {
                     Ok(ns) => if round == 0 {
                         "verified\t-"
                     } else {
@@ -150,6 +209,8 @@ pub fn main(
                 "\(samples[i][1])"
             } else if failures[i] != "" {
                 clone(failures[i])
+            } else if rounds == 1 {
+                "verified"
             } else {
                 failed = true
                 "incomplete-samples"

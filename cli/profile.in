@@ -1,0 +1,7 @@
+    ("@ENGINE@", Profile(
+        image: "@ROOT@/target/bin/@ENGINE@",
+        argv0: "@ENGINE@",
+        args: [[Rest]],
+        env: [("PATH", Fixed("/usr/bin:/bin")), ("HOME", Fixed("/nonexistent")), ("LC_ALL", Fixed("C.UTF-8")), ("TZ", Fixed("UTC"))],
+        dirs: [("root", "@ROOT@/target")],
+    )),
