@@ -1,0 +1,27 @@
+pkg_v1.Package(
+    name: "local/fts_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        (
+            "search",
+            Published(
+                package: "hirsel.ai/search",
+                major: 1,
+                root: "sha256:5c8158ebfbc769f921cd3cef506c3ea42abbfedfbfb6cee978d239fdcbb5c876",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/search",
+                    rev: "94aa6c65890f4cc962ad638394b5a04bb8b276bd",
+                    dir: Some("search"),
+                ),
+                authority: [Dir, Clock, Random, Tasks],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+    ],
+    program: Some(Program(grants: Some([Random, Args, Clock, Dir("."), Stdout]))),
+    build: Some(Build(root_limit: Some(17179869184))),
+)

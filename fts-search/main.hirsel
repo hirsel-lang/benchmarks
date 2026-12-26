@@ -1,0 +1,175 @@
+type Page: codec + send {
+    body: String
+}
+
+type Index = search.Text[u64, Page]
+
+type Hits = List[search.Hit[u64]]
+
+fn terms(_id: u64, p: Page) -> Result[search.Terms, Capacity] {
+    Ok(search.analyze(search.positional(search.tokenizer([])), p.body))
+}
+
+fn corpus() -> String {
+    let places = ["river", "valley", "island", "forest", "coast", "desert", "mountain"]
+    let mut s = string.new()
+    for i in 1u64 .. 8193 {
+        let place = places[(i * 71 % 137) % 7]
+        string.push(
+            mut s, "The \(place) of district \(i) was first surveyed in \(1700+i%280). Its natural history is described in the regional atlas and in records of the university. A research station near the northern boundary collects data on seasonal changes in temperature and rainfall. ",
+        )
+        for j in 0u64 .. (1 + i * 31 % 13) {
+            string.push(mut s, "\(places[(i+j*3)%7]) ")
+        }
+        if i % 11 == 0 {
+            string.push(mut s, "ancient stone bridge ")
+        }
+        if i % 17 == 0 {
+            string.push(mut s, "stone arch and wooden bridge ")
+        }
+        if i % 19 == 0 {
+            string.push(mut s, "old stone bridge near the stone bridge made of stone ")
+        }
+        if i % 13 == 0 {
+            string.push(mut s, "glacier survey ")
+        }
+        if i % 31 == 0 {
+            string.push(mut s, "glacier ice glacier ")
+        }
+        if i % 23 == 0 {
+            string.push(mut s, "alpine lake ")
+        }
+        if i % 7 == 0 {
+            string.push(mut s, "alpine area and lake ")
+        }
+        if i % 29 == 0 {
+            string.push(mut s, "alpine lake and alpine lake below the lake ")
+        }
+        string.push(mut s, "\n")
+    }
+    take s
+}
+
+fn build(mut db: store.Db, pages: store.Table[u64, Page], data: List[Page]) waits {
+    let mut start = 0u64
+    while start < list.len(data) {
+        let end = order.min(start + 128, list.len(data))
+        let done = result
+            .unwrap(store.run_scoped(
+            mut db,
+            None,
+            scoped fn(mut tx) -> Result[(), store.Error] {
+                for i in start .. end {
+                    store.put(mut tx, pages, i + 1, data[i])?
+                }
+                Ok(())
+            },
+        ))
+        let Committed(store.Done(ticket: take ticket, ..)) = take done else {
+            fail("insert")
+        }
+        result.unwrap(store.durable(mut db, ticket))
+        start = end
+    }
+    let limits = store.Limits(rows: 256, byte_limit: 4194304, postings: 65536)
+    while !store.idle(result.unwrap(store.tend(mut db, limits))) {}
+}
+
+fn ask(db: store.Db, index: Index, prompt: String, kind: u64) -> Hits waits {
+    let looked = result
+        .unwrap(store.look_scoped(
+        result.unwrap(store.reader(db)),
+        store.snapshot(db),
+        None,
+        scoped fn(tx: store.Tx) -> Hits {
+            let clause: search.Clause = if kind == 1 {
+                Phrase(clone(prompt))
+            } else {
+                Should(clone(prompt))
+            }
+            result
+                .unwrap(search.query_boolean(
+                tx,
+                index,
+                [take clause],
+                10,
+                search.defaults(),
+                Every,
+                scoped fn(id: u64) -> u64 {
+                    id
+                },
+                scoped fn(id: u64) -> bool {
+                    kind != 2 || id % 4 == 1
+                },
+            ))
+        },
+    ))
+    let Seen(store.Seen(value: take hits, ..)) = take looked else {
+        fail("query")
+    }
+    take hits
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    clock: Clock,
+    random: Random,
+    out: Stdout,
+) -> Result[(), String] waits {
+    let path = "target/articles.txt"
+    if args.get(argv, 0) == Some("generate") {
+        std.file.write(root, path, string.as_bytes(corpus())) ?=> |_| "cannot write fixture"
+        return Ok(())
+    }
+    let mut input = string.new()
+    std.file.read_string(root, mut input, path) ?=> |_| "cannot read fixture"
+    let mut data: List[Page] = []
+    let mut at = 0u64
+    while let Some((line, end)) = std.string.next_line(input, at) {
+        list.push(mut data, Page(body: clone(line)))
+        at = end
+    }
+    let a = host.mono_ns(clock)
+    let mut db = result
+        .unwrap(store.memory(
+        clock,
+        random,
+        store.writer_opening(Memory, 2147483648, store.default_settings()),
+    ))
+    let mut d = result.unwrap(store.declare(db, Migrate))
+    let mut decl: store.TableDecl[u64, Page] = result.unwrap(store.declare_table(mut d, "pages"))
+    let index = result
+        .unwrap(search.declare(
+        mut d,
+        mut decl,
+        "body",
+        search.positional(search.tokenizer([])),
+        code.describe(terms),
+    ))
+    let pages = result.unwrap(store.finish(mut d, take decl))
+    let _ = result.unwrap(store.seal(mut db, take d))
+    build(mut db, pages, data)
+    let elapsed = host.mono_ns(clock) - a
+    let mut log = "build \(list.len(data)) \(elapsed)\n"
+    let prompts = ["glacier", "stone bridge", "alpine", "lake", "alpine lake", "bridge"]
+    for i in 0u64 .. 306 {
+        let start = host.mono_ns(clock)
+        let hits = ask(db, index, prompts[i % 6], i % 3)
+        let ns = host.mono_ns(clock) - start
+        if list.len(hits) != 10 {
+            fail("short top ten")
+        }
+        if i >= 6 {
+            string.push(mut log, "query \(i%6) \(ns)")
+            for hit in hits {
+                let score: u64 = result.unwrap(float.to_int(float.round(hit.score * 100000000.0)))
+                string.push(mut log, " \(hit.key):\(score)")
+            }
+            string.push(mut log, "\n")
+        }
+    }
+    result.unwrap(store.close(take db))
+    stdout.write(out, log) ?=> |_| "stdout"
+    Ok(())
+}

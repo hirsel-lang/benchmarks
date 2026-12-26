@@ -1,0 +1,40 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/bitpack@1", LockRow(
+            kind: Published(
+                version: "1.1.2",
+                root: "sha256:e6b28211153315640fa2714d25e006781507a5a3558fdad70bd1ad792d6a1ef4",
+                source: Via("hirsel.ai/parquet@2"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/parquet@2", LockRow(
+            kind: Published(
+                version: "2.0.3",
+                root: "sha256:4c6ea2ac43b6f46043e13e752dc40d86041e4fcfcd1925f1fda1ec889a1b64ec",
+                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "376a46d4bdc087b37aa645bccdf8fa499798de8a"),
+            ),
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/snappy@1", "std@1"],
+        )),
+        ("hirsel.ai/snappy@1", LockRow(
+            kind: Published(
+                version: "1.0.0",
+                root: "sha256:123c8e07dbeed1671bc68676ae5c70cadf0efb9645107f2d6d5a14898fb4c8b8",
+                source: Via("hirsel.ai/parquet@2"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/hits_bench@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: ".",
+            ),
+            edges: ["hirsel.ai/parquet@2", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

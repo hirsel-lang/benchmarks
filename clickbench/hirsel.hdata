@@ -1,0 +1,25 @@
+pkg_v1.Package(
+    name: "local/hits_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        (
+            "parquet",
+            Published(
+                package: "hirsel.ai/parquet",
+                major: 2,
+                root: "sha256:4c6ea2ac43b6f46043e13e752dc40d86041e4fcfcd1925f1fda1ec889a1b64ec",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/parquet",
+                    rev: "376a46d4bdc087b37aa645bccdf8fa499798de8a",
+                ),
+                authority: [Dir, Clock, Random, Tasks],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
+    program: Some(Program(grants: Some([Args, Clock, Dir("."), Stdout]))),
+    build: Some(Build(root_limit: Some(17179869184))),
+)
