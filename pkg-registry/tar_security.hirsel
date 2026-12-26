@@ -1,0 +1,341 @@
+/// Hardened tar+zstd package archiver, SHA-256 verifier, and path-traversal-safe unpacker.
+
+pub fn limits() -> archive.limits.Limits {
+    let mut caps = archive.limits.defaults()
+    caps.entries = 16384
+    caps
+}
+
+/// Validates a tar member path against traversal, absolute paths, NULs, backslashes, and escapes.
+pub fn validate_member_path(raw: Bytes) -> Result[String, String] {
+    if list.is_empty(raw) {
+        return Error("empty archive member path")
+    }
+    if list.len(raw) > 512 {
+        return Error("archive member path exceeds 512 bytes")
+    }
+    let mut i = 0u64
+    while i < list.len(raw) {
+        let b = raw[i]
+        if b == 0 {
+            return Error("NUL byte in archive member path")
+        }
+        if b == b'\\' {
+            return Error("backslash disallowed in archive member path")
+        }
+        if b < 32 {
+            return Error("control byte disallowed in archive member path")
+        }
+        i += 1
+    }
+    let s = string.from_utf8(clone(raw)) ?=> |_| "non-UTF8 archive member path"
+    if std.string.starts_with(s, "/") {
+        return Error("absolute path refused: \(s)")
+    }
+    // Reject Windows-style drive prefix such as C:foo
+    if list.len(raw) >= 2 && raw[1] == b':' {
+        return Error("drive-prefixed path refused: \(s)")
+    }
+    let trimmed = if std.string.ends_with(s, "/") {
+        clone(string.slice(s, 0, string.byte_len(s) - 1))
+    } else {
+        clone(s)
+    }
+    if string.byte_len(trimmed) == 0 {
+        return Error("empty normalized archive member path")
+    }
+    let parts = std.string.split(trimmed, "/")
+    let count = std.string.piece_count(parts)
+    let mut idx = 0u64
+    while idx < count {
+        let Some(seg) = std.string.piece(parts, idx) else {
+            return Error("malformed archive member path")
+        }
+        if seg == "" || seg == "." || seg == ".." {
+            return Error("path traversal segment refused: \(s)")
+        }
+        idx += 1
+    }
+    Ok(take trimmed)
+}
+
+/// Ensures every parent directory of `rel_path` exists under `dest`.
+fn ensure_parents(dest: Dir, rel_path: String) -> Result[(), String] waits {
+    let parts = std.string.split(rel_path, "/")
+    let count = std.string.piece_count(parts)
+    if count <= 1 {
+        return Ok(())
+    }
+    let mut cur = string.new()
+    let mut i = 0u64
+    while i + 1 < count {
+        let Some(seg) = std.string.piece(parts, i) else {
+            return Error("invalid path segment")
+        }
+        if i > 0 {
+            string.push(mut cur, "/")
+        }
+        string.push(mut cur, seg)
+        let _ = std.dir.create_dir(dest, cur)
+        i += 1
+    }
+    Ok(())
+}
+
+/// Deterministically packs `dir_path` under `root` into a sorted USTAR tar compressed with Zstd (level 3).
+/// Returns `(zstd_bytes, sha256_hex)`.
+pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String), String] waits {
+    let d = std.dir.narrow(root, dir_path) ?=> |_| "cannot open \(dir_path)"
+    let mut names: List[String] = list.new()
+    let mut is_dir_map: Map[String, bool] = map.new()
+    let mut walk = std.dir.walk(d, None)
+    while let Some(entry) = std.dir.next(mut walk) ?=> |_| "walk \(dir_path)" {
+        let clean = validate_member_path(clone(string.as_bytes(entry.name)))?
+        match entry.kind {
+            Directory => {
+                list.push(mut names, clone(clean))
+                map.insert(mut is_dir_map, take clean, true)
+            },
+            File => {
+                list.push(mut names, clone(clean))
+                map.insert(mut is_dir_map, take clean, false)
+            },
+            _ => return Error("unsupported entry kind in \(entry.name)"),
+        }
+    }
+    std.list.sort_strings(mut names)
+
+    let mut members: List[archive.tar.Member] = list.with_capacity(list.len(names))
+    let mut bodies: List[Bytes] = list.with_capacity(list.len(names))
+    let mut idx = 0u64
+    while idx < list.len(names) {
+        let name = clone(names[idx])
+        let is_folder = match map.get(is_dir_map, name) {
+            Some(v) => v,
+            None => false,
+        }
+        let time = archive.tar.Time(seconds: 0, nanos: 0)
+        let mut m = archive.tar.file(clone(string.as_bytes(name)), 0, time)
+        let mut data: Bytes = list.new()
+        if is_folder {
+            list.push(mut m.name, b'/')
+            m.kind = Folder
+            m.mode = 493
+        } else {
+            let mut file = std.file.open(d, name, Read) ?=> |_| "open \(name)"
+            let info = std.file.stat(mut file) ?=> |_| "stat \(name)"
+            m.size = info.size
+            m.mode = 420
+            list.reserve(mut data, m.size)
+            while list.len(data) < m.size {
+                let got = std.file.read_into(mut file, mut data) ?=> |_| "read \(name)"
+                if got == 0 {
+                    return Error("short read on \(name)")
+                }
+            }
+        }
+        list.push(mut members, take m)
+        list.push(mut bodies, take data)
+        idx += 1
+    }
+
+    let mut tar: Bytes = list.with_capacity(65536)
+    let _ = archive.tar.write(
+        members,
+        limits(),
+        scoped fn(i: u64, at: u64, n: u64) -> Result[Bytes, archive.limits.Error] waits {
+            if at != 0 || n != list.len(bodies[i]) {
+                return Error(EntryLimit)
+            }
+            Ok(replace(mut bodies[i], []))
+        },
+        scoped fn(chunk: Bytes) -> Result[(), archive.limits.Error] {
+            list.append(mut tar, chunk)
+            Ok(())
+        },
+    )
+        ?=> |_| "tar write failed"
+    while list.len(tar) % 10240 != 0 {
+        list.push(mut tar, 0)
+    }
+
+    let mut zstd_out: Bytes = list.with_capacity(list.len(tar) / 2 + 1024)
+    std.zstd.encode(mut zstd_out, tar, option.unwrap(std.zstd.checked_level(3)))
+    let digest = std.sha256.hex(zstd_out)
+    Ok((take zstd_out, take digest))
+}
+
+/// Verifies optional SHA-256 digest of a raw tar or tar+zstd payload and safely unpacks tar bytes into `dest`.
+pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String] waits {
+    let mut cur_name = string.new()
+    let mut cur_size = 0u64
+    let mut files_count = 0u64
+    let mut total_bytes = 0u64
+    let mut err_msg = string.new()
+    let mut failed = false
+    let res = archive.tar.read(
+        list.len(tar_data),
+        limits(),
+        0,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
+            if at + n > list.len(tar_data) {
+                return Error(Invalid)
+            }
+            Ok(clone(list.slice(tar_data, at, at + n)))
+        },
+        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] waits {
+            match event {
+                TarEntry(m) => {
+                    let clean = match validate_member_path(clone(m.name)) {
+                        Ok(p) => p,
+                        Error(msg) => {
+                            err_msg = msg
+                            failed = true
+                            return Error(Invalid)
+                        },
+                    }
+                    match m.kind {
+                        Folder => {
+                            let _ = ensure_parents(dest, clone(clean))
+                            let _ = std.dir.create_dir(dest, clean)
+                        },
+                        Regular => {
+                            if let Error(msg) = ensure_parents(dest, clone(clean)) {
+                                err_msg = msg
+                                failed = true
+                                return Error(Invalid)
+                            }
+                            cur_name = take clean
+                            cur_size = m.size
+                        },
+                        _ => {
+                            err_msg = "refused non-regular tar entry (symlink/hardlink/special): \(clean)"
+                            failed = true
+                            return Error(Unsupported)
+                        },
+                    }
+                },
+                TarData(chunk) => {
+                    if list.len(chunk) != cur_size {
+                        err_msg = "tar entry size mismatch on \(cur_name)"
+                        failed = true
+                        return Error(EntryLimit)
+                    }
+                    if let Error(_) = std.file.write(dest, cur_name, chunk) {
+                        err_msg = "cannot write \(cur_name)"
+                        failed = true
+                        return Error(Invalid)
+                    }
+                    files_count += 1
+                    total_bytes += list.len(chunk)
+                },
+            }
+            Ok(())
+        },
+    )
+    if failed {
+        return Error(take err_msg)
+    }
+    if let Error(_) = res {
+        return Error("malformed or unsafe tar archive")
+    }
+    Ok((files_count, total_bytes))
+}
+
+/// Verifies SHA-256 (when provided), decompresses Zstd, and unpacks safely into `dest`.
+pub fn verify_and_unpack_tar_zstd(
+    dest: Dir,
+    zstd_bytes: Bytes,
+    expected_sha256: Option[String],
+) -> Result[(u64, u64), String] waits {
+    if let Some(want) = expected_sha256 {
+        let got = std.sha256.hex(zstd_bytes)
+        if got != want {
+            return Error("sha256 mismatch: expected \(want), got \(got)")
+        }
+    }
+    let mut tar_data: Bytes = list.with_capacity(65536)
+    std.zstd.decode(mut tar_data, zstd_bytes, 67108864, 8388608)
+        ?=> |_| "zstd decompression failed (corrupt or tampered archive)"
+    unpack_tar_safe(dest, tar_data)
+}
+
+fn write_octal(mut hdr: Bytes, off: u64, width: u64, val: u64) {
+    // Writes zero-padded octal + NUL terminator into `hdr[off .. off + width]`.
+    let mut pos = width - 1
+    hdr[off + pos] = 0
+    let mut v = val
+    while pos > 0 {
+        pos -= 1
+        let digit: u8 = b'0' + int.narrow(v & 7u64)
+        hdr[off + pos] = digit
+        v = v >> 3
+    }
+}
+
+/// Crafts a raw USTAR tar archive containing one arbitrary entry (bypassing writer sanitization)
+/// for security / path-traversal / symlink-escape negative tests.
+pub fn craft_raw_tar(name: Bytes, typeflag: u8, linkname: Bytes, payload: Bytes) -> Bytes {
+    let mut hdr: Bytes = list.with_capacity(512)
+    let mut i = 0u64
+    while i < 512 {
+        list.push(mut hdr, 0)
+        i += 1
+    }
+    let nlen = if list.len(name) < 100 { list.len(name) } else { 100 }
+    i = 0
+    while i < nlen {
+        hdr[i] = name[i]
+        i += 1
+    }
+    write_octal(mut hdr, 100, 8, 420)
+    write_octal(mut hdr, 108, 8, 0)
+    write_octal(mut hdr, 116, 8, 0)
+    write_octal(mut hdr, 124, 12, list.len(payload))
+    write_octal(mut hdr, 136, 12, 0)
+    // Checksum placeholder: 8 spaces
+    i = 148
+    while i < 156 {
+        hdr[i] = b' '
+        i += 1
+    }
+    hdr[156] = typeflag
+    let llen = if list.len(linkname) < 100 { list.len(linkname) } else { 100 }
+    i = 0
+    while i < llen {
+        hdr[157 + i] = linkname[i]
+        i += 1
+    }
+    // ustar\0 + 00
+    hdr[257] = b'u'
+    hdr[258] = b's'
+    hdr[259] = b't'
+    hdr[260] = b'a'
+    hdr[261] = b'r'
+    hdr[262] = 0
+    hdr[263] = b'0'
+    hdr[264] = b'0'
+
+    let mut sum = 0u64
+    i = 0
+    while i < 512 {
+        sum += int.widen(hdr[i])
+        i += 1
+    }
+    write_octal(mut hdr, 148, 7, sum)
+    hdr[155] = b' '
+
+    let mut out: Bytes = list.with_capacity(2048 + list.len(payload))
+    list.append(mut out, hdr)
+    list.append(mut out, payload)
+    while list.len(out) % 512 != 0 {
+        list.push(mut out, 0)
+    }
+    // Two 512-byte zero blocks as EOF trailer
+    i = 0
+    while i < 1024 {
+        list.push(mut out, 0)
+        i += 1
+    }
+    out
+}

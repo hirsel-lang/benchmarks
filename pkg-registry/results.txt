@@ -1,0 +1,206 @@
+# pkg-registry benchmark run
+date=2026-12-26T13:21:19Z
+host=turbo2-sam cpu=AMD Ryzen 9 5950X 16-Core Processor server_cpus=0-3 client_cpus=4-7 rounds=3
+hirsel=hirsel 0.0.0-dev (ffcb0f045d)
+compiler 00e8d1c6639f77d31461c865f1def1bfc9b427fec5f96ffbd2a42d602b16320c
+docs https://hirsel.ai
+cargo=cargo 1.99.1 (5f94df478 2026-08-27)
+registry_rev=c6637b15ceeb611cc570aba36c0d4065d7f80915
+
+## 1. Deterministic Fixture Corpus Generation & Client Benchmarks (50 / 200 / 500 pkgs, Hirsel vs Cargo)
+corpus_50: fixture n=50 packed=20 wall_us=15149 sha256=8992de48cd86d2f24eaf7bbb180173db43c9e30accb21163061b31a0a24ebbcb
+client_cold_lock_hirsel_n50_r1	14573 us	peak_rss_kb=40300
+client_cold_lock_cargo_n50_r1	75188 us	peak_rss_kb=18596
+client_warm_verify_hirsel_n50_r1	19803 us	peak_rss_kb=40300
+client_warm_verify_cargo_n50_r1	136452 us	peak_rss_kb=32904
+client_hirsel_pack_n50_r1	22850 us	peak_rss_kb=65324
+client_tar_zstd_pack_n50_r1	5374 us	peak_rss_kb=4208
+client_tar_zstd_unpack_n50_r1	3877 us	peak_rss_kb=3476
+client_cold_lock_hirsel_n50_r2	16368 us	peak_rss_kb=40300
+client_cold_lock_cargo_n50_r2	60786 us	peak_rss_kb=18700
+client_warm_verify_hirsel_n50_r2	16400 us	peak_rss_kb=40300
+client_warm_verify_cargo_n50_r2	127097 us	peak_rss_kb=32528
+client_hirsel_pack_n50_r2	20794 us	peak_rss_kb=65328
+client_tar_zstd_pack_n50_r2	4610 us	peak_rss_kb=4212
+client_tar_zstd_unpack_n50_r2	4072 us	peak_rss_kb=4068
+client_cold_lock_hirsel_n50_r3	21213 us	peak_rss_kb=40300
+client_cold_lock_cargo_n50_r3	72670 us	peak_rss_kb=18492
+client_warm_verify_hirsel_n50_r3	19252 us	peak_rss_kb=40300
+client_warm_verify_cargo_n50_r3	118165 us	peak_rss_kb=32612
+client_hirsel_pack_n50_r3	45818 us	peak_rss_kb=65328
+client_tar_zstd_pack_n50_r3	4977 us	peak_rss_kb=4180
+client_tar_zstd_unpack_n50_r3	4063 us	peak_rss_kb=3872
+corpus_200: fixture n=200 packed=20 wall_us=66311 sha256=11a2240774bf07ed45efecde51eae4ede5c71ae9c261d5723800996eba45a9f9
+client_cold_lock_hirsel_n200_r1	50297 us	peak_rss_kb=42092
+client_cold_lock_cargo_n200_r1	147092 us	peak_rss_kb=22928
+client_warm_verify_hirsel_n200_r1	32979 us	peak_rss_kb=42092
+client_warm_verify_cargo_n200_r1	163942 us	peak_rss_kb=32608
+client_hirsel_pack_n200_r1	21980 us	peak_rss_kb=63024
+client_tar_zstd_pack_n200_r1	6235 us	peak_rss_kb=3796
+client_tar_zstd_unpack_n200_r1	5012 us	peak_rss_kb=3856
+client_cold_lock_hirsel_n200_r2	27581 us	peak_rss_kb=42084
+client_cold_lock_cargo_n200_r2	113542 us	peak_rss_kb=22684
+client_warm_verify_hirsel_n200_r2	25313 us	peak_rss_kb=42092
+client_warm_verify_cargo_n200_r2	165947 us	peak_rss_kb=32700
+client_hirsel_pack_n200_r2	22872 us	peak_rss_kb=65328
+client_tar_zstd_pack_n200_r2	5711 us	peak_rss_kb=4176
+client_tar_zstd_unpack_n200_r2	4652 us	peak_rss_kb=3564
+client_cold_lock_hirsel_n200_r3	24121 us	peak_rss_kb=41644
+client_cold_lock_cargo_n200_r3	105434 us	peak_rss_kb=23228
+client_warm_verify_hirsel_n200_r3	30191 us	peak_rss_kb=41644
+client_warm_verify_cargo_n200_r3	170705 us	peak_rss_kb=32924
+client_hirsel_pack_n200_r3	25363 us	peak_rss_kb=65328
+client_tar_zstd_pack_n200_r3	5918 us	peak_rss_kb=4208
+client_tar_zstd_unpack_n200_r3	5764 us	peak_rss_kb=3544
+corpus_500: fixture n=500 packed=20 wall_us=174268 sha256=fa74029c90fa2ca47cb099d45a2ff6c0e54a8eb64e18d2556587bd6de8e0d5ef
+client_cold_lock_hirsel_n500_r1	62173 us	peak_rss_kb=45676
+client_cold_lock_cargo_n500_r1	421157 us	peak_rss_kb=32972
+client_warm_verify_hirsel_n500_r1	68154 us	peak_rss_kb=45420
+client_warm_verify_cargo_n500_r1	314941 us	peak_rss_kb=39876
+client_hirsel_pack_n500_r1	15803 us	peak_rss_kb=63024
+client_tar_zstd_pack_n500_r1	4405 us	peak_rss_kb=3772
+client_tar_zstd_unpack_n500_r1	3550 us	peak_rss_kb=3800
+client_cold_lock_hirsel_n500_r2	40872 us	peak_rss_kb=45676
+client_cold_lock_cargo_n500_r2	181404 us	peak_rss_kb=32760
+client_warm_verify_hirsel_n500_r2	34122 us	peak_rss_kb=45100
+client_warm_verify_cargo_n500_r2	318911 us	peak_rss_kb=39576
+client_hirsel_pack_n500_r2	20733 us	peak_rss_kb=65328
+client_tar_zstd_pack_n500_r2	4557 us	peak_rss_kb=4056
+client_tar_zstd_unpack_n500_r2	3347 us	peak_rss_kb=4144
+client_cold_lock_hirsel_n500_r3	47073 us	peak_rss_kb=45676
+client_cold_lock_cargo_n500_r3	295768 us	peak_rss_kb=32668
+client_warm_verify_hirsel_n500_r3	33877 us	peak_rss_kb=45420
+client_warm_verify_cargo_n500_r3	269828 us	peak_rss_kb=39996
+client_hirsel_pack_n500_r3	19717 us	peak_rss_kb=64880
+client_tar_zstd_pack_n500_r3	3989 us	peak_rss_kb=4032
+client_tar_zstd_unpack_n500_r3	3437 us	peak_rss_kb=3860
+
+## 2. Live Loopback Registry (real registry-front + writer): Publish, Cold Fetch, Warm Re-install
+live_publish_pkg_00	623537 us	root=37bc7c58e85e911ae69b2812e6cebfd7bccf8745dfd168147816ec085254b8f3
+live_publish_pkg_01	457698 us	root=09b22b506ab4fb928af2761050ea80e03bd81c53e78f0cfeb03fba4230c64110
+live_publish_pkg_02	466782 us	root=0fbd60ab249f455c306a8092c882689753715894b669b91c5bd63df64f2b76b1
+live_publish_pkg_03	477679 us	root=b8becc91d367806a2a4f250eb0343863c438bbb4f94713d07103bf7cf3534052
+live_publish_pkg_04	432524 us	root=7b4a641e66b47c4465967599afb0c2b75ae00ac2b660bd62795b8e4d9846226b
+live_publish_pkg_05	770333 us	root=07d2a829ec63c099c5afb12f09a351e96b3319df1527c6923ccb9d62325385a8
+live_cold_fetch_6pkgs_r1	438916 us	peak_rss_kb=63728
+live_warm_verify_6pkgs_r1	13440 us	peak_rss_kb=37676
+live_warm_check_6pkgs_r1	40810 us	peak_rss_kb=47980
+live_cold_fetch_6pkgs_r2	413520 us	peak_rss_kb=63408
+live_warm_verify_6pkgs_r2	13116 us	peak_rss_kb=37676
+live_warm_check_6pkgs_r2	23996 us	peak_rss_kb=47980
+live_cold_fetch_6pkgs_r3	412649 us	peak_rss_kb=63408
+live_warm_verify_6pkgs_r3	10505 us	peak_rss_kb=37672
+live_warm_check_6pkgs_r3	22304 us	peak_rss_kb=47916
+
+## 3. Live Registry Server Benchmarks (writer HTTP direct + front HTTPS TLS 1.3)
+### server_round=1
+writer_http_r1_checkpoint_w1: mode=checkpoint workers=1 total=400 wall_us=117973 qps=3390 p50_us=277 p95_us=359 p99_us=400 max_us=438 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=74000
+writer_http_r1_status_w1: mode=status workers=1 total=400 wall_us=117556 qps=3402 p50_us=284 p95_us=376 p99_us=425 max_us=450 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=76400
+writer_http_r1_tile_w1: mode=tile workers=1 total=400 wall_us=140476 qps=2847 p50_us=331 p95_us=437 p99_us=461 max_us=520 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=21784000
+writer_http_r1_archive_w1: mode=archive workers=1 total=400 wall_us=299109 qps=1337 p50_us=748 p95_us=896 p99_us=1739 max_us=2819 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=1979600
+writer_http_r1_etag304_w1: mode=etag304 workers=1 total=400 wall_us=161607 qps=2475 p50_us=399 p95_us=470 p99_us=528 max_us=1459 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_arc_etag304_w1: mode=etag304 workers=1 total=400 wall_us=307396 qps=1301 p50_us=779 p95_us=886 p99_us=1169 max_us=3381 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_notfound404_w1: mode=notfound404 workers=1 total=400 wall_us=277807 qps=1439 p50_us=647 p95_us=905 p99_us=952 max_us=1674 s200=0 s304=0 s404=400 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_deny_private_w1: mode=deny_private workers=1 total=400 wall_us=26434 qps=15132 p50_us=62 p95_us=83 p99_us=104 max_us=172 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_mixed_w1: mode=mixed workers=1 total=400 wall_us=191882 qps=2084 p50_us=408 p95_us=815 p99_us=883 max_us=3381 s200=240 s304=100 s404=60 s429=0 s5xx=0 err=0 bytes=4862800
+writer_http_r1_checkpoint_w8: mode=checkpoint workers=8 total=1600 wall_us=405967 qps=3941 p50_us=1978 p95_us=2422 p99_us=2555 max_us=3649 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=296000
+writer_http_r1_status_w8: mode=status workers=8 total=1600 wall_us=410578 qps=3896 p50_us=2027 p95_us=2349 p99_us=2684 max_us=3679 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=305600
+writer_http_r1_tile_w8: mode=tile workers=8 total=1600 wall_us=520992 qps=3071 p50_us=2685 p95_us=3068 p99_us=3177 max_us=4293 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=87136000
+writer_http_r1_archive_w8: mode=archive workers=8 total=1600 wall_us=879878 qps=1818 p50_us=4121 p95_us=5213 p99_us=5291 max_us=5480 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=7918400
+writer_http_r1_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=383228 qps=4175 p50_us=1863 p95_us=2267 p99_us=2336 max_us=2712 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_arc_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=879992 qps=1818 p50_us=4212 p95_us=5327 p99_us=5602 max_us=5735 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_notfound404_w8: mode=notfound404 workers=8 total=1600 wall_us=1053802 qps=1518 p50_us=5076 p95_us=6532 p99_us=7030 max_us=7881 s200=0 s304=0 s404=1600 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_deny_private_w8: mode=deny_private workers=8 total=1600 wall_us=65843 qps=24300 p50_us=305 p95_us=427 p99_us=1182 max_us=3338 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r1_mixed_w8: mode=mixed workers=8 total=1600 wall_us=647546 qps=2470 p50_us=3201 p95_us=4600 p99_us=4936 max_us=6114 s200=960 s304=400 s404=240 s429=0 s5xx=0 err=0 bytes=19451200
+writer_http_r1_checkpoint_w16: mode=checkpoint workers=16 total=1600 wall_us=430565 qps=3716 p50_us=2939 p95_us=5398 p99_us=20569 max_us=21622 s200=1536 s304=0 s404=0 s429=0 s5xx=64 err=0 bytes=284160
+writer_http_r1_status_w16: mode=status workers=16 total=1600 wall_us=403787 qps=3962 p50_us=2886 p95_us=4735 p99_us=20485 max_us=22066 s200=1536 s304=0 s404=0 s429=0 s5xx=64 err=0 bytes=293376
+writer_http_r1_tile_w16: mode=tile workers=16 total=1600 wall_us=463505 qps=3451 p50_us=3245 p95_us=5792 p99_us=20486 max_us=22674 s200=1528 s304=0 s404=0 s429=0 s5xx=72 err=0 bytes=83214880
+writer_http_r1_archive_w16: mode=archive workers=16 total=1600 wall_us=794527 qps=2013 p50_us=6053 p95_us=20337 p99_us=20509 max_us=22119 s200=1476 s304=0 s404=0 s429=0 s5xx=124 err=0 bytes=7304724
+writer_http_r1_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=359176 qps=4454 p50_us=2549 p95_us=3603 p99_us=20386 max_us=21724 s200=0 s304=1544 s404=0 s429=0 s5xx=56 err=0 bytes=0
+writer_http_r1_arc_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=799866 qps=2000 p50_us=6291 p95_us=20361 p99_us=20546 max_us=21921 s200=0 s304=1472 s404=0 s429=0 s5xx=128 err=0 bytes=0
+writer_http_r1_notfound404_w16: mode=notfound404 workers=16 total=1600 wall_us=935852 qps=1709 p50_us=7539 p95_us=20428 p99_us=20609 max_us=21943 s200=0 s304=0 s404=1444 s429=0 s5xx=156 err=0 bytes=0
+writer_http_r1_deny_private_w16: mode=deny_private workers=16 total=1600 wall_us=57317 qps=27914 p50_us=318 p95_us=717 p99_us=4470 max_us=22369 s200=0 s304=0 s404=0 s429=0 s5xx=8 err=0 bytes=0
+writer_http_r1_mixed_w16: mode=mixed workers=16 total=1600 wall_us=602750 qps=2654 p50_us=4278 p95_us=20319 p99_us=20494 max_us=21864 s200=904 s304=376 s404=228 s429=0 s5xx=92 err=0 bytes=18092471
+front_https_r1_checkpoint_w1: mode=checkpoint workers=1 total=30 wall_us=18207 qps=1647 p50_us=591 p95_us=693 p99_us=702 max_us=706 s200=30 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=5550
+front_https_r1_archive_w4: mode=archive workers=4 total=32 wall_us=28771 qps=1112 p50_us=2741 p95_us=6116 p99_us=9964 max_us=11009 s200=32 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=158368
+front_https_r1_etag304_w4: mode=etag304 workers=4 total=32 wall_us=17082 qps=1873 p50_us=1196 p95_us=4810 p99_us=5067 max_us=5458 s200=0 s304=32 s404=0 s429=0 s5xx=0 err=0 bytes=0
+front_https_r1_notfound404_w4: mode=notfound404 workers=4 total=32 wall_us=33407 qps=957 p50_us=3647 p95_us=5954 p99_us=6837 max_us=7750 s200=0 s304=0 s404=32 s429=0 s5xx=0 err=0 bytes=0
+front_https_r1_burst80_w8_ratelimit_probe: mode=checkpoint workers=8 total=80 wall_us=22041 qps=3629 p50_us=197 p95_us=8601 p99_us=9887 max_us=10474 s200=40 s304=0 s404=0 s429=40 s5xx=0 err=0 bytes=7400
+### server_round=2
+writer_http_r2_checkpoint_w1: mode=checkpoint workers=1 total=400 wall_us=134274 qps=2978 p50_us=338 p95_us=398 p99_us=441 max_us=481 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=74000
+writer_http_r2_status_w1: mode=status workers=1 total=400 wall_us=136573 qps=2928 p50_us=341 p95_us=400 p99_us=438 max_us=498 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=76400
+writer_http_r2_tile_w1: mode=tile workers=1 total=400 wall_us=154478 qps=2589 p50_us=371 p95_us=458 p99_us=509 max_us=1780 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=21784000
+writer_http_r2_archive_w1: mode=archive workers=1 total=400 wall_us=281592 qps=1420 p50_us=661 p95_us=881 p99_us=1261 max_us=2403 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=1979600
+writer_http_r2_etag304_w1: mode=etag304 workers=1 total=400 wall_us=127133 qps=3146 p50_us=315 p95_us=385 p99_us=411 max_us=434 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_arc_etag304_w1: mode=etag304 workers=1 total=400 wall_us=236686 qps=1690 p50_us=572 p95_us=687 p99_us=734 max_us=775 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_notfound404_w1: mode=notfound404 workers=1 total=400 wall_us=305686 qps=1308 p50_us=761 p95_us=906 p99_us=1159 max_us=2048 s200=0 s304=0 s404=400 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_deny_private_w1: mode=deny_private workers=1 total=400 wall_us=33917 qps=11793 p50_us=82 p95_us=108 p99_us=129 max_us=194 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_mixed_w1: mode=mixed workers=1 total=400 wall_us=194429 qps=2057 p50_us=412 p95_us=798 p99_us=929 max_us=1972 s200=240 s304=100 s404=60 s429=0 s5xx=0 err=0 bytes=4862800
+writer_http_r2_checkpoint_w8: mode=checkpoint workers=8 total=1600 wall_us=427918 qps=3739 p50_us=2087 p95_us=2595 p99_us=2910 max_us=5446 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=296000
+writer_http_r2_status_w8: mode=status workers=8 total=1600 wall_us=410853 qps=3894 p50_us=1934 p95_us=2511 p99_us=2628 max_us=3304 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=305600
+writer_http_r2_tile_w8: mode=tile workers=8 total=1600 wall_us=490996 qps=3258 p50_us=2370 p95_us=2949 p99_us=3089 max_us=4184 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=87136000
+writer_http_r2_archive_w8: mode=archive workers=8 total=1600 wall_us=908327 qps=1761 p50_us=4429 p95_us=5604 p99_us=5955 max_us=6917 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=7918400
+writer_http_r2_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=392189 qps=4079 p50_us=1909 p95_us=2299 p99_us=2652 max_us=3818 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_arc_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=870357 qps=1838 p50_us=4161 p95_us=5479 p99_us=6084 max_us=8199 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_notfound404_w8: mode=notfound404 workers=8 total=1600 wall_us=1002924 qps=1595 p50_us=4801 p95_us=6416 p99_us=6719 max_us=7740 s200=0 s304=0 s404=1600 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_deny_private_w8: mode=deny_private workers=8 total=1600 wall_us=47056 qps=34002 p50_us=211 p95_us=326 p99_us=548 max_us=1693 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r2_mixed_w8: mode=mixed workers=8 total=1600 wall_us=648539 qps=2467 p50_us=3345 p95_us=4240 p99_us=4464 max_us=5628 s200=960 s304=400 s404=240 s429=0 s5xx=0 err=0 bytes=19451200
+writer_http_r2_checkpoint_w16: mode=checkpoint workers=16 total=1600 wall_us=414340 qps=3861 p50_us=2987 p95_us=4359 p99_us=20509 max_us=22096 s200=1536 s304=0 s404=0 s429=0 s5xx=64 err=0 bytes=284160
+writer_http_r2_status_w16: mode=status workers=16 total=1600 wall_us=491984 qps=3252 p50_us=3633 p95_us=10609 p99_us=20729 max_us=23204 s200=1524 s304=0 s404=0 s429=0 s5xx=76 err=0 bytes=291084
+writer_http_r2_tile_w16: mode=tile workers=16 total=1600 wall_us=485358 qps=3296 p50_us=3522 p95_us=7174 p99_us=20583 max_us=22014 s200=1524 s304=0 s404=0 s429=0 s5xx=76 err=0 bytes=82997040
+writer_http_r2_archive_w16: mode=archive workers=16 total=1600 wall_us=864871 qps=1849 p50_us=6672 p95_us=20447 p99_us=20619 max_us=21856 s200=1461 s304=0 s404=0 s429=0 s5xx=139 err=0 bytes=7230489
+writer_http_r2_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=420035 qps=3809 p50_us=3060 p95_us=4259 p99_us=20630 max_us=21747 s200=0 s304=1536 s404=0 s429=0 s5xx=64 err=0 bytes=0
+writer_http_r2_arc_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=832315 qps=1922 p50_us=6554 p95_us=20424 p99_us=20608 max_us=22399 s200=0 s304=1468 s404=0 s429=0 s5xx=132 err=0 bytes=0
+writer_http_r2_notfound404_w16: mode=notfound404 workers=16 total=1600 wall_us=936618 qps=1708 p50_us=7666 p95_us=20480 p99_us=20690 max_us=22288 s200=0 s304=0 s404=1444 s429=0 s5xx=156 err=0 bytes=0
+writer_http_r2_deny_private_w16: mode=deny_private workers=16 total=1600 wall_us=75567 qps=21173 p50_us=315 p95_us=941 p99_us=4642 max_us=23760 s200=0 s304=0 s404=0 s429=0 s5xx=12 err=0 bytes=0
+writer_http_r2_mixed_w16: mode=mixed workers=16 total=1600 wall_us=644020 qps=2484 p50_us=4731 p95_us=20361 p99_us=20584 max_us=21978 s200=902 s304=376 s404=222 s429=0 s5xx=100 err=0 bytes=17988315
+front_https_r2_checkpoint_w1: mode=checkpoint workers=1 total=30 wall_us=19052 qps=1574 p50_us=612 p95_us=721 p99_us=729 max_us=754 s200=30 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=5550
+front_https_r2_archive_w4: mode=archive workers=4 total=32 wall_us=21719 qps=1473 p50_us=2188 p95_us=4649 p99_us=5280 max_us=5893 s200=32 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=158368
+front_https_r2_etag304_w4: mode=etag304 workers=4 total=32 wall_us=17169 qps=1863 p50_us=1372 p95_us=5406 p99_us=5647 max_us=7039 s200=0 s304=32 s404=0 s429=0 s5xx=0 err=0 bytes=0
+front_https_r2_notfound404_w4: mode=notfound404 workers=4 total=32 wall_us=32721 qps=977 p50_us=3684 p95_us=5222 p99_us=5875 max_us=6866 s200=0 s304=0 s404=32 s429=0 s5xx=0 err=0 bytes=0
+front_https_r2_burst80_w8_ratelimit_probe: mode=checkpoint workers=8 total=80 wall_us=23607 qps=3388 p50_us=230 p95_us=8755 p99_us=10240 max_us=10989 s200=40 s304=0 s404=0 s429=40 s5xx=0 err=0 bytes=7400
+### server_round=3
+writer_http_r3_checkpoint_w1: mode=checkpoint workers=1 total=400 wall_us=148960 qps=2685 p50_us=363 p95_us=432 p99_us=590 max_us=2887 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=74000
+writer_http_r3_status_w1: mode=status workers=1 total=400 wall_us=129005 qps=3100 p50_us=332 p95_us=378 p99_us=418 max_us=440 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=76400
+writer_http_r3_tile_w1: mode=tile workers=1 total=400 wall_us=142776 qps=2801 p50_us=347 p95_us=427 p99_us=542 max_us=1360 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=21784000
+writer_http_r3_archive_w1: mode=archive workers=1 total=400 wall_us=257663 qps=1552 p50_us=625 p95_us=794 p99_us=981 max_us=1520 s200=400 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=1979600
+writer_http_r3_etag304_w1: mode=etag304 workers=1 total=400 wall_us=134554 qps=2972 p50_us=321 p95_us=441 p99_us=591 max_us=1004 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_arc_etag304_w1: mode=etag304 workers=1 total=400 wall_us=289380 qps=1382 p50_us=727 p95_us=868 p99_us=1263 max_us=1428 s200=0 s304=400 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_notfound404_w1: mode=notfound404 workers=1 total=400 wall_us=294349 qps=1358 p50_us=722 p95_us=950 p99_us=1348 max_us=1829 s200=0 s304=0 s404=400 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_deny_private_w1: mode=deny_private workers=1 total=400 wall_us=32832 qps=12183 p50_us=77 p95_us=102 p99_us=206 max_us=310 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_mixed_w1: mode=mixed workers=1 total=400 wall_us=187334 qps=2135 p50_us=384 p95_us=796 p99_us=934 max_us=2456 s200=240 s304=100 s404=60 s429=0 s5xx=0 err=0 bytes=4862800
+writer_http_r3_checkpoint_w8: mode=checkpoint workers=8 total=1600 wall_us=422061 qps=3790 p50_us=2099 p95_us=2557 p99_us=2958 max_us=5112 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=296000
+writer_http_r3_status_w8: mode=status workers=8 total=1600 wall_us=430582 qps=3715 p50_us=2069 p95_us=2642 p99_us=3238 max_us=4550 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=305600
+writer_http_r3_tile_w8: mode=tile workers=8 total=1600 wall_us=507561 qps=3152 p50_us=2473 p95_us=3139 p99_us=3854 max_us=5387 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=87136000
+writer_http_r3_archive_w8: mode=archive workers=8 total=1600 wall_us=1008706 qps=1586 p50_us=4937 p95_us=6164 p99_us=6811 max_us=9309 s200=1600 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=7918400
+writer_http_r3_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=436470 qps=3665 p50_us=2100 p95_us=2690 p99_us=3122 max_us=4398 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_arc_etag304_w8: mode=etag304 workers=8 total=1600 wall_us=872482 qps=1833 p50_us=4151 p95_us=5714 p99_us=6407 max_us=8214 s200=0 s304=1600 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_notfound404_w8: mode=notfound404 workers=8 total=1600 wall_us=1083690 qps=1476 p50_us=5315 p95_us=6782 p99_us=7482 max_us=9284 s200=0 s304=0 s404=1600 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_deny_private_w8: mode=deny_private workers=8 total=1600 wall_us=72244 qps=22147 p50_us=350 p95_us=454 p99_us=624 max_us=2490 s200=0 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=0
+writer_http_r3_mixed_w8: mode=mixed workers=8 total=1600 wall_us=910764 qps=1756 p50_us=4296 p95_us=8003 p99_us=12329 max_us=17769 s200=960 s304=400 s404=240 s429=0 s5xx=0 err=0 bytes=19451200
+writer_http_r3_checkpoint_w16: mode=checkpoint workers=16 total=1600 wall_us=626459 qps=2554 p50_us=3839 p95_us=20957 p99_us=30045 max_us=49563 s200=1504 s304=0 s404=0 s429=0 s5xx=96 err=0 bytes=278240
+writer_http_r3_status_w16: mode=status workers=16 total=1600 wall_us=542945 qps=2946 p50_us=4075 p95_us=20404 p99_us=21544 max_us=33744 s200=1517 s304=0 s404=0 s429=0 s5xx=83 err=0 bytes=289747
+writer_http_r3_tile_w16: mode=tile workers=16 total=1600 wall_us=602825 qps=2654 p50_us=4541 p95_us=20499 p99_us=20969 max_us=23365 s200=1508 s304=0 s404=0 s429=0 s5xx=92 err=0 bytes=82125680
+writer_http_r3_archive_w16: mode=archive workers=16 total=1600 wall_us=1023021 qps=1563 p50_us=8494 p95_us=20688 p99_us=21374 max_us=24602 s200=1433 s304=0 s404=0 s429=0 s5xx=167 err=0 bytes=7091917
+writer_http_r3_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=474783 qps=3369 p50_us=3499 p95_us=11160 p99_us=21227 max_us=22822 s200=0 s304=1524 s404=0 s429=0 s5xx=76 err=0 bytes=0
+writer_http_r3_arc_etag304_w16: mode=etag304 workers=16 total=1600 wall_us=952761 qps=1679 p50_us=7392 p95_us=20599 p99_us=21373 max_us=23400 s200=0 s304=1448 s404=0 s429=0 s5xx=152 err=0 bytes=0
+writer_http_r3_notfound404_w16: mode=notfound404 workers=16 total=1600 wall_us=1101602 qps=1452 p50_us=8964 p95_us=20755 p99_us=21860 max_us=25257 s200=0 s304=0 s404=1418 s429=0 s5xx=182 err=0 bytes=0
+writer_http_r3_deny_private_w16: mode=deny_private workers=16 total=1600 wall_us=112378 qps=14237 p50_us=415 p95_us=1668 p99_us=16101 max_us=28068 s200=0 s304=0 s404=0 s429=0 s5xx=16 err=0 bytes=0
+writer_http_r3_mixed_w16: mode=mixed workers=16 total=1600 wall_us=770834 qps=2075 p50_us=5947 p95_us=20549 p99_us=21237 max_us=23529 s200=893 s304=370 s404=217 s429=0 s5xx=120 err=0 bytes=18061852
+front_https_r3_checkpoint_w1: mode=checkpoint workers=1 total=30 wall_us=16263 qps=1844 p50_us=514 p95_us=605 p99_us=641 max_us=1105 s200=30 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=5550
+front_https_r3_archive_w4: mode=archive workers=4 total=32 wall_us=24641 qps=1298 p50_us=2394 p95_us=6924 p99_us=7414 max_us=8083 s200=32 s304=0 s404=0 s429=0 s5xx=0 err=0 bytes=158368
+front_https_r3_etag304_w4: mode=etag304 workers=4 total=32 wall_us=33070 qps=967 p50_us=3435 p95_us=6630 p99_us=10647 max_us=11310 s200=0 s304=32 s404=0 s429=0 s5xx=0 err=0 bytes=0
+front_https_r3_notfound404_w4: mode=notfound404 workers=4 total=32 wall_us=25075 qps=1276 p50_us=2615 p95_us=4454 p99_us=5226 max_us=7324 s200=0 s304=0 s404=32 s429=0 s5xx=0 err=0 bytes=0
+front_https_r3_burst80_w8_ratelimit_probe: mode=checkpoint workers=8 total=80 wall_us=26006 qps=3076 p50_us=367 p95_us=10886 p99_us=12403 max_us=12639 s200=40 s304=0 s404=0 s429=40 s5xx=0 err=0 bytes=7400
+server_peak_rss_read_bench: front_vmhwm_kb=7416 writer_vmhwm_kb=90528
+
+## 4. Publish / Admission Under Sustained Concurrent Read Contention (8 readers + 6 publishes)
+publish_under_read_load_pkg_00	460431 us
+publish_under_read_load_pkg_01	450180 us
+publish_under_read_load_pkg_02	451747 us
+publish_under_read_load_pkg_03	444246 us
+publish_under_read_load_pkg_04	448659 us
+publish_under_read_load_pkg_05	448528 us
+concurrent_reader_summary: publish-stress-reader workers=8 wall_us=7001845 verified_reads=26342 qps=3762 p50_us=1923 p95_us=2605 p99_us=3156 tree_min=1 tree_max=7 s429=0 s5xx=0 err=0 monotonic_ok=true sig_ok=true
+publish_consistency: start_tree=1 end_tree=7 expected=7 dropped=0
+server_peak_rss_stress: front_vmhwm_kb=6140 writer_vmhwm_kb=30488

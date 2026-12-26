@@ -1,0 +1,370 @@
+/// Deterministic offline fixture corpus generator for Hirsel workspaces,
+/// equivalent Cargo workspaces, publishable registry packages, tar+zstd archives,
+/// and resolver edge-case workspaces.
+
+fn pad3(n: u64) -> String {
+    let mut s = string.new()
+    std.string.push_uint(mut s, n, 10, 3, '0')
+    s
+}
+
+/// Deterministic diamond DAG parent->dependency indices for package `i` in a corpus of `n` library packages.
+/// Guarantees acyclic layered diamond topology:
+///   - Tier 0 [0 .. t1): leaves (0 deps)
+///   - Tier 1 [t1 .. t2): each depends on 2 Tier-0 leaves (diamond fan-in)
+///   - Tier 2 [t2 .. t3): each depends on 2 Tier-1 + 1 Tier-0 (nested diamonds)
+///   - Tier 3 [t3 .. n):  each depends on 2 Tier-2 + 1 Tier-1 + 1 Tier-0
+pub fn deps_for(i: u64, n: u64) -> List[u64] {
+    let mut t1 = n / 5
+    if t1 < 2 { t1 = 2 }
+    let mut t2 = (n * 5) / 10
+    if t2 <= t1 + 1 { t2 = t1 + 2 }
+    let mut t3 = (n * 8) / 10
+    if t3 <= t2 + 1 { t3 = t2 + 2 }
+    if t3 >= n { t3 = n - 1 }
+
+    let mut deps: List[u64] = list.new()
+    if i < t1 {
+        return deps
+    }
+    if i < t2 {
+        let local = i - t1
+        let d0 = local % t1
+        let d1 = (local + 1 + (local / t1)) % t1
+        list.push(mut deps, d0)
+        if d1 != d0 {
+            list.push(mut deps, d1)
+        }
+        return deps
+    }
+    if i < t3 {
+        let local = i - t2
+        let span1 = t2 - t1
+        let a = t1 + (local % span1)
+        let b = t1 + ((local + 1 + (local / 3)) % span1)
+        let leaf = (local * 7 + 3) % t1
+        list.push(mut deps, leaf)
+        list.push(mut deps, a)
+        if b != a {
+            list.push(mut deps, b)
+        }
+        return deps
+    }
+    let local = i - t3
+    let span2 = t3 - t2
+    let span1 = t2 - t1
+    let a = t2 + (local % span2)
+    let b = t2 + ((local + 1 + (local / 2)) % span2)
+    let mid = t1 + ((local * 5 + 1) % span1)
+    let leaf = (local * 11 + 2) % t1
+    list.push(mut deps, leaf)
+    list.push(mut deps, mid)
+    list.push(mut deps, a)
+    if b != a {
+        list.push(mut deps, b)
+    }
+    deps
+}
+
+fn ensure_dir_chain(root: Dir, path: String) -> Result[(), String] waits {
+    let parts = std.string.split(path, "/")
+    let count = std.string.piece_count(parts)
+    let mut cur = string.new()
+    let mut i = 0u64
+    while i < count {
+        let Some(seg) = std.string.piece(parts, i) else {
+            return Error("invalid directory path \(path)")
+        }
+        if string.byte_len(seg) > 0 {
+            if string.byte_len(cur) > 0 {
+                string.push(mut cur, "/")
+            }
+            string.push(mut cur, seg)
+            let _ = std.dir.create_dir(root, cur)
+        }
+        i += 1
+    }
+    Ok(())
+}
+
+/// Generates a deterministic N-package diamond DAG corpus (Hirsel workspace + equivalent Cargo workspace
+/// + optional packed `.tar.zst` archives). Returns the deterministic SHA-256 corpus receipt.
+pub fn generate_corpus(
+    root: Dir,
+    out_dir: String,
+    n_total: u64,
+    pack_count: u64,
+) -> Result[String, String] waits {
+    if n_total < 10 {
+        return Error("corpus size must be >= 10")
+    }
+    let n_libs = n_total - 1
+    let h_root = "\(out_dir)/hirsel"
+    let c_root = "\(out_dir)/cargo"
+    let a_root = "\(out_dir)/archives"
+    ensure_dir_chain(root, "\(h_root)/pkgs")?
+    ensure_dir_chain(root, "\(c_root)/crates")?
+    ensure_dir_chain(root, a_root)?
+
+    let mut receipt_hasher = std.sha256.start()
+    let mut h_members = string.new()
+    let mut c_members = string.new()
+
+    let mut i = 0u64
+    while i < n_libs {
+        let id = pad3(i)
+        let pkg = "pkg_\(id)"
+        let minor = (i % 7) + 1
+        let patch = (i * 3) % 11
+        let ver = "1.\(minor).\(patch)"
+        let deps = deps_for(i, n_libs)
+
+        // --- Hirsel library package ---
+        let hp_dir = "\(h_root)/pkgs/\(pkg)"
+        ensure_dir_chain(root, hp_dir)?
+        let mut h_deps = string.new()
+        let mut h_body = string.from("pub fn tag() -> u64 {\n    let mut acc = \(i + 1)u64\n")
+        let mut j = 0u64
+        while j < list.len(deps) {
+            let d = deps[j]
+            let did = pad3(d)
+            let dpkg = "pkg_\(did)"
+            string.push(mut h_deps, "        (\"\(dpkg)\", Path(package: \"local/\(dpkg)\", major: 1, path: \"../\(dpkg)\", authority: [])),\n")
+            string.push(mut h_body, "    acc = (acc * 31 + \(dpkg).tag()) % 1000000007\n")
+            j += 1
+        }
+        string.push(mut h_body, "    acc\n}\n")
+        let h_manifest = "pkg_v1.Package(\n    name: \"local/\(pkg)\",\n    version: \"\(ver)\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"lib.hirsel\", \"\(pkg)\")],\n    dependencies: [\n\(h_deps)    ],\n)\n"
+        std.file.write(root, "\(hp_dir)/hirsel.hdata", string.as_bytes(h_manifest)) ?=> |_| "write \(hp_dir)/hirsel.hdata"
+        std.file.write(root, "\(hp_dir)/lib.hirsel", string.as_bytes(h_body)) ?=> |_| "write \(hp_dir)/lib.hirsel"
+        std.sha256.add(mut receipt_hasher, string.as_bytes(h_manifest), 0, string.byte_len(h_manifest))
+        std.sha256.add(mut receipt_hasher, string.as_bytes(h_body), 0, string.byte_len(h_body))
+
+        if i > 0 {
+            string.push(mut h_members, ", ")
+            string.push(mut c_members, ", ")
+        }
+        string.push(mut h_members, "\"pkgs/\(pkg)\"")
+        string.push(mut c_members, "\"crates/\(pkg)\"")
+
+        // --- Equivalent Cargo crate ---
+        let cp_dir = "\(c_root)/crates/\(pkg)"
+        ensure_dir_chain(root, "\(cp_dir)/src")?
+        let mut c_deps = string.new()
+        let mut c_body = string.from("pub fn tag() -> u64 {\n    let mut acc: u64 = \(i + 1);\n")
+        j = 0
+        while j < list.len(deps) {
+            let d = deps[j]
+            let did = pad3(d)
+            let dpkg = "pkg_\(did)"
+            let dminor = (d % 7) + 1
+            let dpatch = (d * 3) % 11
+            string.push(mut c_deps, "\(dpkg) = { version = \"^1.\(dminor).\(dpatch)\", path = \"../\(dpkg)\" }\n")
+            string.push(mut c_body, "    acc = (acc.wrapping_mul(31).wrapping_add(\(dpkg)::tag())) % 1_000_000_007;\n")
+            j += 1
+        }
+        string.push(mut c_body, "    acc\n}\n")
+        let c_manifest = "[package]\nname = \"\(pkg)\"\nversion = \"\(ver)\"\nedition = \"2021\"\n\n[dependencies]\n\(c_deps)"
+        std.file.write(root, "\(cp_dir)/Cargo.toml", string.as_bytes(c_manifest)) ?=> |_| "write \(cp_dir)/Cargo.toml"
+        std.file.write(root, "\(cp_dir)/src/lib.rs", string.as_bytes(c_body)) ?=> |_| "write \(cp_dir)/src/lib.rs"
+
+        i += 1
+    }
+
+    // --- Root application package referencing all top-tier facades (transitively reaches all N-1 libs) ---
+    let mut t3 = (n_libs * 8) / 10
+    if t3 >= n_libs { t3 = n_libs - 1 }
+    let app_h_dir = "\(h_root)/pkgs/app_root"
+    ensure_dir_chain(root, app_h_dir)?
+    let mut app_h_deps = string.new()
+    let mut app_h_body = string.from("pub fn main() -> u64 {\n    let mut sum = 0u64\n")
+    let mut app_c_deps = string.new()
+    let mut app_c_body = string.from("fn main() {\n    let mut sum: u64 = 0;\n")
+
+    let mut k = t3
+    while k < n_libs {
+        let kid = pad3(k)
+        let kpkg = "pkg_\(kid)"
+        let kminor = (k % 7) + 1
+        let kpatch = (k * 3) % 11
+        string.push(mut app_h_deps, "        (\"\(kpkg)\", Path(package: \"local/\(kpkg)\", major: 1, path: \"../\(kpkg)\", authority: [])),\n")
+        string.push(mut app_h_body, "    sum = (sum + \(kpkg).tag()) % 1000000007\n")
+        string.push(mut app_c_deps, "\(kpkg) = { version = \"^1.\(kminor).\(kpatch)\", path = \"../\(kpkg)\" }\n")
+        string.push(mut app_c_body, "    sum = (sum.wrapping_add(\(kpkg)::tag())) % 1_000_000_007;\n")
+        k += 1
+    }
+    string.push(mut app_h_body, "    sum\n}\n")
+    string.push(mut app_c_body, "    println!(\"{}\", sum);\n}\n")
+
+    let app_h_manifest = "pkg_v1.Package(\n    name: \"local/app_root\",\n    version: \"1.0.0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"main.hirsel\", \"main\")],\n    dependencies: [\n\(app_h_deps)    ],\n)\n"
+    std.file.write(root, "\(app_h_dir)/hirsel.hdata", string.as_bytes(app_h_manifest)) ?=> |_| "write app_root hirsel.hdata"
+    std.file.write(root, "\(app_h_dir)/main.hirsel", string.as_bytes(app_h_body)) ?=> |_| "write app_root main.hirsel"
+    std.sha256.add(mut receipt_hasher, string.as_bytes(app_h_manifest), 0, string.byte_len(app_h_manifest))
+
+    let h_ws = "pkg_v1.Workspace(\n    members: [\(h_members), \"pkgs/app_root\"],\n)\n"
+    std.file.write(root, "\(h_root)/hirsel.hdata", string.as_bytes(h_ws)) ?=> |_| "write hirsel workspace"
+
+    let app_c_dir = "\(c_root)/crates/app_root"
+    ensure_dir_chain(root, "\(app_c_dir)/src")?
+    let app_c_manifest = "[package]\nname = \"app_root\"\nversion = \"1.0.0\"\nedition = \"2021\"\n\n[dependencies]\n\(app_c_deps)"
+    std.file.write(root, "\(app_c_dir)/Cargo.toml", string.as_bytes(app_c_manifest)) ?=> |_| "write app_root Cargo.toml"
+    std.file.write(root, "\(app_c_dir)/src/main.rs", string.as_bytes(app_c_body)) ?=> |_| "write app_root main.rs"
+
+    let c_ws = "[workspace]\nresolver = \"2\"\nmembers = [\(c_members), \"crates/app_root\"]\n"
+    std.file.write(root, "\(c_root)/Cargo.toml", string.as_bytes(c_ws)) ?=> |_| "write cargo workspace"
+
+    // --- Pack deterministic tar+zstd archives + SHA-256 manifest ---
+    let mut manifest_lines = string.new()
+    let lim = if pack_count < n_libs { pack_count } else { n_libs }
+    let mut p = 0u64
+    while p < lim {
+        let pid = pad3(p)
+        let pkg = "pkg_\(pid)"
+        let (zst, hex) = tar_security.pack_dir_tar_zstd(root, "\(h_root)/pkgs/\(pkg)")?
+        std.file.write(root, "\(a_root)/\(pkg).tar.zst", zst) ?=> |_| "write archive \(pkg)"
+        string.push(mut manifest_lines, "\(hex)  \(pkg).tar.zst\n")
+        std.sha256.add(mut receipt_hasher, string.as_bytes(hex), 0, string.byte_len(hex))
+        p += 1
+    }
+    if lim > 0 {
+        std.file.write(root, "\(a_root)/manifest.sha256", string.as_bytes(manifest_lines)) ?=> |_| "write archive manifest"
+    }
+
+    let receipt = std.sha256.hex_of(std.sha256.finish(receipt_hasher))
+    std.file.write(root, "\(out_dir)/corpus.sha256", string.as_bytes("\(receipt)\n")) ?=> |_| "write corpus.sha256"
+    Ok(take receipt)
+}
+
+/// Generates standalone publishable Hirsel library packages under `<out_dir>/pkg_NNN`
+/// for live loopback `registry-front` publish & fetch benchmarks.
+pub fn generate_publishable_packages(
+    root: Dir,
+    out_dir: String,
+    scope: String,
+    count: u64,
+    payload_kb: u64,
+) -> Result[String, String] waits {
+    ensure_dir_chain(root, out_dir)?
+    let mut hasher = std.sha256.start()
+    // Build a deterministic extra source block so published archives have realistic size (~4-32 KiB)
+    let mut pad_block = string.new()
+    let mut line_i = 0u64
+    while line_i < payload_kb * 16 {
+        string.push(mut pad_block, "    let v_\(line_i) = (x * \(line_i + 3) + \((line_i * 17) % 97)) % 65521\n")
+        line_i += 1
+    }
+
+    let mut i = 0u64
+    while i < count {
+        let id = pad3(i)
+        let short_name = "bench_\(id)"
+        let dir = "\(out_dir)/\(short_name)"
+        ensure_dir_chain(root, dir)?
+        let minor = (i % 5)
+        let manifest = "pkg_v1.Package(\n    name: \"\(scope)/\(short_name)\",\n    version: \"1.\(minor).0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"lib.hirsel\", \"\(short_name)\")],\n    dependencies: [],\n)\n"
+        let mut src = "pub fn compute_\(id)(x: u64) -> u64 {\n"
+        string.push(mut src, pad_block)
+        string.push(mut src, "    (x + \(i + 1)) % 1000000007\n}\n")
+        std.file.write(root, "\(dir)/hirsel.hdata", string.as_bytes(manifest)) ?=> |_| "write \(dir)/hirsel.hdata"
+        std.file.write(root, "\(dir)/lib.hirsel", string.as_bytes(src)) ?=> |_| "write \(dir)/lib.hirsel"
+        std.sha256.add(mut hasher, string.as_bytes(manifest), 0, string.byte_len(manifest))
+        i += 1
+    }
+    Ok(std.sha256.hex_of(std.sha256.finish(hasher)))
+}
+
+fn write_pkg(root: Dir, dir: String, name: String, ver: String, deps_block: String, mod_name: String, body: String) -> Result[(), String] waits {
+    ensure_dir_chain(root, dir)?
+    let manifest = "pkg_v1.Package(\n    name: \"\(name)\",\n    version: \"\(ver)\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"lib.hirsel\", \"\(mod_name)\")],\n    dependencies: [\n\(deps_block)    ],\n)\n"
+    std.file.write(root, "\(dir)/hirsel.hdata", string.as_bytes(manifest)) ?=> |_| "write \(dir)/hirsel.hdata"
+    std.file.write(root, "\(dir)/lib.hirsel", string.as_bytes(body)) ?=> |_| "write \(dir)/lib.hirsel"
+    Ok(())
+}
+
+/// Generates edge-case Hirsel workspaces for real `hirsel` CLI resolver correctness tests:
+///   - `diamond_ok`: valid 4-node diamond (A -> B, C; B -> D; C -> D)
+///   - `order_a` & `order_b`: identical diamond DAG with reversed declaration order (lockfile determinism)
+///   - `cycle_2`: 2-node dependency cycle (A -> B -> A)
+///   - `cycle_3`: 3-node dependency cycle (A -> B -> C -> A)
+///   - `major_conflict`: incompatible major version constraint on shared diamond dependency D (1 vs 2)
+pub fn generate_edge_fixtures(root: Dir, out_dir: String) -> Result[(), String] waits {
+    // 1. diamond_ok
+    let d_ok = "\(out_dir)/diamond_ok"
+    write_pkg(root, "\(d_ok)/d", "local/edge_d", "1.2.0", "", "edge_d", "pub fn v() -> u64 { 7 }\n")?
+    write_pkg(root, "\(d_ok)/b", "local/edge_b", "1.0.0",
+        "        (\"edge_d\", Path(package: \"local/edge_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "edge_b", "pub fn v() -> u64 { edge_d.v() + 1 }\n")?
+    write_pkg(root, "\(d_ok)/c", "local/edge_c", "1.0.0",
+        "        (\"edge_d\", Path(package: \"local/edge_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "edge_c", "pub fn v() -> u64 { edge_d.v() + 2 }\n")?
+    write_pkg(root, "\(d_ok)/a", "local/edge_a", "1.0.0",
+        "        (\"edge_b\", Path(package: \"local/edge_b\", major: 1, path: \"../b\", authority: [])),\n        (\"edge_c\", Path(package: \"local/edge_c\", major: 1, path: \"../c\", authority: [])),\n",
+        "edge_a", "pub fn v() -> u64 { edge_b.v() + edge_c.v() }\n")?
+    std.file.write(root, "\(d_ok)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"a\", \"b\", \"c\", \"d\"])\n") ?=> |_| "write diamond_ok ws"
+
+    // 2. order_a vs order_b (identical graph, reversed member + dependency order)
+    let oa = "\(out_dir)/order_a"
+    let ob = "\(out_dir)/order_b"
+    write_pkg(root, "\(oa)/d", "local/det_d", "1.0.0", "", "det_d", "pub fn v() -> u64 { 1 }\n")?
+    write_pkg(root, "\(oa)/b", "local/det_b", "1.0.0",
+        "        (\"det_d\", Path(package: \"local/det_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "det_b", "pub fn v() -> u64 { det_d.v() + 1 }\n")?
+    write_pkg(root, "\(oa)/c", "local/det_c", "1.0.0",
+        "        (\"det_d\", Path(package: \"local/det_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "det_c", "pub fn v() -> u64 { det_d.v() + 2 }\n")?
+    write_pkg(root, "\(oa)/a", "local/det_a", "1.0.0",
+        "        (\"det_b\", Path(package: \"local/det_b\", major: 1, path: \"../b\", authority: [])),\n        (\"det_c\", Path(package: \"local/det_c\", major: 1, path: \"../c\", authority: [])),\n",
+        "det_a", "pub fn v() -> u64 { det_b.v() + det_c.v() }\n")?
+    std.file.write(root, "\(oa)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"a\", \"b\", \"c\", \"d\"])\n") ?=> |_| "write order_a ws"
+
+    write_pkg(root, "\(ob)/d", "local/det_d", "1.0.0", "", "det_d", "pub fn v() -> u64 { 1 }\n")?
+    write_pkg(root, "\(ob)/b", "local/det_b", "1.0.0",
+        "        (\"det_d\", Path(package: \"local/det_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "det_b", "pub fn v() -> u64 { det_d.v() + 1 }\n")?
+    write_pkg(root, "\(ob)/c", "local/det_c", "1.0.0",
+        "        (\"det_d\", Path(package: \"local/det_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "det_c", "pub fn v() -> u64 { det_d.v() + 2 }\n")?
+    write_pkg(root, "\(ob)/a", "local/det_a", "1.0.0",
+        "        (\"det_c\", Path(package: \"local/det_c\", major: 1, path: \"../c\", authority: [])),\n        (\"det_b\", Path(package: \"local/det_b\", major: 1, path: \"../b\", authority: [])),\n",
+        "det_a", "pub fn v() -> u64 { det_b.v() + det_c.v() }\n")?
+    std.file.write(root, "\(ob)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"d\", \"c\", \"b\", \"a\"])\n") ?=> |_| "write order_b ws"
+
+    // 3. cycle_2 (A -> B -> A)
+    let c2 = "\(out_dir)/cycle_2"
+    write_pkg(root, "\(c2)/a", "local/cyc2_a", "1.0.0",
+        "        (\"cyc2_b\", Path(package: \"local/cyc2_b\", major: 1, path: \"../b\", authority: [])),\n",
+        "cyc2_a", "pub fn v() -> u64 { cyc2_b.v() }\n")?
+    write_pkg(root, "\(c2)/b", "local/cyc2_b", "1.0.0",
+        "        (\"cyc2_a\", Path(package: \"local/cyc2_a\", major: 1, path: \"../a\", authority: [])),\n",
+        "cyc2_b", "pub fn v() -> u64 { cyc2_a.v() }\n")?
+    std.file.write(root, "\(c2)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"a\", \"b\"])\n") ?=> |_| "write cycle_2 ws"
+
+    // 4. cycle_3 (A -> B -> C -> A)
+    let c3 = "\(out_dir)/cycle_3"
+    write_pkg(root, "\(c3)/a", "local/cyc3_a", "1.0.0",
+        "        (\"cyc3_b\", Path(package: \"local/cyc3_b\", major: 1, path: \"../b\", authority: [])),\n",
+        "cyc3_a", "pub fn v() -> u64 { cyc3_b.v() }\n")?
+    write_pkg(root, "\(c3)/b", "local/cyc3_b", "1.0.0",
+        "        (\"cyc3_c\", Path(package: \"local/cyc3_c\", major: 1, path: \"../c\", authority: [])),\n",
+        "cyc3_b", "pub fn v() -> u64 { cyc3_c.v() }\n")?
+    write_pkg(root, "\(c3)/c", "local/cyc3_c", "1.0.0",
+        "        (\"cyc3_a\", Path(package: \"local/cyc3_a\", major: 1, path: \"../a\", authority: [])),\n",
+        "cyc3_c", "pub fn v() -> u64 { cyc3_a.v() }\n")?
+    std.file.write(root, "\(c3)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"a\", \"b\", \"c\"])\n") ?=> |_| "write cycle_3 ws"
+
+    // 5. major_conflict: B expects major 1 of D, C expects major 2 of D (D is 1.0.0)
+    let mc = "\(out_dir)/major_conflict"
+    write_pkg(root, "\(mc)/d", "local/conf_d", "1.0.0", "", "conf_d", "pub fn v() -> u64 { 1 }\n")?
+    write_pkg(root, "\(mc)/b", "local/conf_b", "1.0.0",
+        "        (\"conf_d\", Path(package: \"local/conf_d\", major: 1, path: \"../d\", authority: [])),\n",
+        "conf_b", "pub fn v() -> u64 { conf_d.v() }\n")?
+    write_pkg(root, "\(mc)/c", "local/conf_c", "1.0.0",
+        "        (\"conf_d\", Path(package: \"local/conf_d\", major: 2, path: \"../d\", authority: [])),\n",
+        "conf_c", "pub fn v() -> u64 { conf_d.v() }\n")?
+    write_pkg(root, "\(mc)/a", "local/conf_a", "1.0.0",
+        "        (\"conf_b\", Path(package: \"local/conf_b\", major: 1, path: \"../b\", authority: [])),\n        (\"conf_c\", Path(package: \"local/conf_c\", major: 1, path: \"../c\", authority: [])),\n",
+        "conf_a", "pub fn v() -> u64 { conf_b.v() + conf_c.v() }\n")?
+    std.file.write(root, "\(mc)/hirsel.hdata", b"pkg_v1.Workspace(members: [\"a\", \"b\", \"c\", \"d\"])\n") ?=> |_| "write major_conflict ws"
+
+    Ok(())
+}

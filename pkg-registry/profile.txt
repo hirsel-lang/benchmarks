@@ -1,0 +1,473 @@
+# pkg-registry profiling & diagnostics report
+date=2026-12-26T13:20:52Z
+hirsel=hirsel 0.0.0-dev (ffcb0f045d)
+compiler 00e8d1c6639f77d31461c865f1def1bfc9b427fec5f96ffbd2a42d602b16320c
+docs https://hirsel.ai
+registry_rev=c6637b15ceeb611cc570aba36c0d4065d7f80915
+
+## 1. Per-Phase Pure-Hirsel Archive/Hash/Unpack Timings
+phase-profile rounds=25 zst_bytes=896 files=2 avg_pack_us=124 avg_sha256_us=0 avg_verify_unpack_us=87
+
+## 2. Hirsel Built-in Profiler (hirsel prof exec: fixture-500 + phase-profile)
+### prof summary (fixture 500 pkgs)
+Reopen: hirsel prof summary '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof'
+build_id=8b9c131701ffa40b49847fde172b466f1cd9a287 image_digest=4d36a1a276fc0df8a83156d0de1f1904a0c54876cf7caf374d990eb538bfa559 target=x86_64-unknown-linux-gnu cmdline=["target/bench","fixture","target/prof_work/prof_500","500","20"] capture_mode=run source_status=unverified 
+freq_hz=997 window_start_ns=2870235679272254 window_end_ns=2870235805906956 duration_ns=126634702 
+degraded · 58/129 attributable samples · estimated unwind_failures cpu_sampling_shortfall
+Losses · samples 0 · runtime ? (disabled)
+cpu_throttled.cycles=0 cpu_loss_read.cycles=ok cpu_throttled_ns.cycles=0 
+cycles retained 38030330 · drained 38030330 · counted 42282568
+Totals wall_ns=126634702 cpu_ns=? cycles=42282568 instructions=? alloc_bytes=10622485.242 alloc_count=46369.455 io_ops=? io_ns=? io_written=? wait_ns=? path_wait_ns=? path_io_ns=?
+Residuals omitted_tail_ns=0 unobserved_ns=9027114 hidden_by_limit_ns=0 withheld_ns=52630333 cpu_hidden_by_limit_ns=0 cpu_withheld_ns=52630333 profiler_ns=8826560 unnamed_ns=56150695 unsampled_ns=0
+Missed optimizations unavailable · missing compiler remarks. Capture with `hirsel prof run`, or build with `hirsel build --report-frames`.
+cycles take_slot · self 1985734 · inclusive ≥1985734
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'take_slot'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'take_slot'
+cycles hirsel_core_alloc · self 1669943 · inclusive ≥8807132
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'hirsel_core_alloc'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'hirsel_core_alloc'
+cycles take_locked · self 1421020 · inclusive ≥1421020
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'take_locked'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'take_locked'
+cycles hirsel_core_alloc_small · self 1281869 · inclusive ≥1281869
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'hirsel_core_alloc_small'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'hirsel_core_alloc_small'
+cycles admit_charge · self 942721 · inclusive ≥942721
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'admit_charge'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/bench_fixture.hprof' 'admit_charge'
+Intervals describe within-run sampling. Between-run variance is unknown.
+The whole run, 126.6 ms.
+
+Tasks were not recorded. Rerun with `hirsel prof run --tasks`. Threads that overlap share their time.
+
+Estimated from 129 CPU samples, 58 attributable:
+  CPU time withheld: 52.6 ms (41.6%)
+  the profiler's own work: 8.8 ms (7.0%)
+  in code with no name (entering or leaving the kernel): 56.2 ms (44.3%)
+  no thread seen running (kernel, waiting or idle): 9.0 ms (7.1%)
+
+Each event's total, by its samples and by its counter:
+  cycles: 38030330 sampled, 38030330 drained, 0 ns throttled, 42282568 counted (89.9%). The total comes from the counter. The unsampled part can shift the functions' percentages.
+  wall time withheld: 52.6 ms (41.6%)
+
+Cause known for 48.5% of the time. Lost: 0 CPU samples, runtime observation disabled.
+No cause is ranked: less than half of the elapsed time has a known cause, mostly because tasks were not recorded (rerun with `hirsel prof run --tasks`).
+### prof top (fixture 500 pkgs)
+{"quality":{"build_id":"8b9c131701ffa40b49847fde172b466f1cd9a287","capture_mode":"run","clock":"CLOCK_MONOTONIC","cmdline":"[\"target/bench\",\"fixture\",\"target/prof_work/prof_500\",\"500\",\"20\"]","cpu_drain_end_ns":2870235805906956,"cpu_drain_start_ns":2870235679272254,"cpu_enabled":1,"cpu_loss_read.cycles":"ok","cpu_period_counted.cycles":42282568,"cpu_period_drained.cycles":38030330,"cpu_period_retained.cycles":38030330,"cpu_period_sampled.cycles":38030330,"cpu_scope_achieved":"user_only","cpu_scope_requested":"user_only","cpu_throttled.cycles":0,"cpu_throttled_ns.cycles":0,"cpu_window_end_ns":2870235805906956,"cpu_window_start_ns":2870235679272254,"duration_ns":126634702,"exit_status":0,"fallback_reason":"","fiber_root_samples":63,"freq_hz":997,"hirsel_entry_samples":2,"host.prof.mem_rate":524288,"host_root_samples":0,"hprof_version":1,"image_digest":"4d36a1a276fc0df8a83156d0de1f1904a0c54876cf7caf374d990eb538bfa559","joins_enabled":0,"kernel_samples":0,"live_bytes":0,"live_bytes_estimated":1,"mem_absent_metrics":"charged_bytes,slack_bytes,budget_near_misses,rss","mem_allocated_bytes":10622485,"mem_attributed_bytes":10622485,"mem_attributed_ppm":1000000,"mem_callsites_exact":false,"mem_freed_bytes":10622485,"mem_frees":19,"mem_live_count":0,"mem_mode":"sampled","mem_provider":"direct_allocator","mem_records":38,"mem_records_lost":0,"mem_stacks":19,"mem_stacks_truncated":0,"mem_state_lost":0,"mem_target_sampled":1,"mem_unmatched":0,"mem_unwind_failed":0,"memory_enabled":1,"metric_version":1,"peak_live_bytes":1150289,"peak_live_bytes_estimated":1,"perf_buffers":{"peak_rings":32,"data_bytes_per_ring":2097152,"peak_mapped_bytes":67239936,"peak_pending_bytes":100472,"limited_by":null},"precise_ip":{"cycles":0},"primary_event":"cycles","primary_unit":"cycles","producer_evicted":0,"producer_late":0,"producer_observed_ns":2870235807332791,"producer_pid":1092992,"producer_rejected":0,"producer_session":"79a16fb6af8bcec6bcecbf0abd3a32b7","profiler_cpu_ns":3060738,"samples_lost":0,"samples_total":129,"stacks_truncated":0,"start_ns":2870235679272254,"symbol_tier":"full_dwarf","target":"x86_64-unknown-linux-gnu","tasks_enabled":0,"unknown_mapping":0,"unresolved_samples":0,"unwind_failed":3,"sidecar_sha256":null,"exit_signal":null,"source_verified_lines":null,"source_unverified_lines":0,"source_stale":null,"runtime_loss_status":"disabled","tasks_loss_status":"disabled","memory_loss_status":"measured","cpu_loss_status":"measured","runtime_events_lost":null,"runtime_events_lost_is_minimum":null,"runtime_events_dropped":null,"runtime_events_dropped_is_minimum":null,"runtime_events_omitted":null,"runtime_events_omitted_is_minimum":null,"runtime_tasks_lost":null,"runtime_tasks_lost_is_minimum":null,"runtime_joins_lost":null,"runtime_joins_lost_is_minimum":null,"runtime_memory_lost":null,"runtime_memory_lost_is_minimum":null,"runtime_cpu_lost":null,"runtime_cpu_lost_is_minimum":null,"later_tasks_missing":false,"earlier_tasks_missing":false,"stage_observation":"not_observed","profiler_cpu_pct":2.4169820370406843,"lost_fraction":0.0,"unresolved_fraction":0.0,"unresolved_pct":0.0,"host_stack_share":0.0,"unresolved_by_mapping":{},"cpu_classes":[{"event":"cycles","total":{"samples":129,"period":38030330},"class":{"user":{"samples":68,"period":19139861},"kernel":{"samples":0,"period":0},"contradictory":{"samples":61,"period":18890469},"unknown":{"samples":0,"period":0}},"evidence":{"perf_mode":{"samples":129,"period":38030330},"address":{"samples":0,"period":0},"none":{"samples":0,"period":0}},"sampling":{"sampled_period":38030330,"retained_period":38030330,"drained_period":38030330,"counted_period":42282568,"estimated":false,"sampled_fraction":0.8994328348268724,"required_fraction":0.75,"throttled":0,"throttled_ns":0,"loss_read":"ok","note":"The total comes from the counter. The unsampled part can shift the functions' percentages."}}],"verdict":"degraded","warnings":["unwind_failures","cpu_sampling_shortfall"]},"result":{"event":"cycles","coverage":{"total":{"samples":129,"period":38030330},"attributable":{"samples":68,"period":19139861},"attributable_fraction":0.5032788566388985,"required_fraction":0.5,"incomplete_stacks":{"samples":64,"period":19690554,"fraction":0.5177592200751348,"callers_elsewhere":{"samples":0,"period":0},"unwind_failed":{"samples":64,"period":19690554}},"sampling":{"sampled_period":38030330,"retained_period":38030330,"drained_period":38030330,"counted_period":42282568,"estimated":false,"sampled_fraction":0.8994328348268724,"required_fraction":0.75,"throttled":0,"throttled_ns":0,"loss_read":"ok","note":"The total comes from the counter. The unsampled part can shift the functions' percentages."},"ranking":"shown"},"rows":[{"function":"take_slot","file":null,"line":null,"self_total":1985734,"inclusive_total":1985734,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":6},{"function":"hirsel_core_alloc","file":null,"line":null,"self_total":1669943,"inclusive_total":8807132,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":26},{"function":"take_locked","file":null,"line":null,"self_total":1421020,"inclusive_total":1421020,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":2},{"function":"hirsel_core_alloc_small","file":null,"line":null,"self_total":1281869,"inclusive_total":1281869,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":4},{"function":"admit_charge","file":null,"line":null,"self_total":942721,"inclusive_total":942721,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":3},{"function":"alloc_fp","file":null,"line":null,"self_total":921545,"inclusive_total":6818521,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":20},{"function":"local/pkg_registry_bench@1/tar_security/pack_dir_tar_zstd","file":"tar_security.hirsel","line":142,"self_total":878166,"inclusive_total":2343252,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":3},{"function":"sha256_blocks","file":null,"line":null,"self_total":797752,"inclusive_total":797752,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":2},"sample_count":2},{"function":"owner_credit","file":null,"line":null,"self_total":702914,"inclusive_total":702914,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":4},{"function":"lock","file":null,"line":null,"self_total":695049,"inclusive_total":695049,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":3},{"function":"hirsel_core_free_small","file":null,"line":null,"self_total":690695,"inclusive_total":690695,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":2},{"function":"{runtime#268435457}","file":null,"line":null,"self_total":658500,"inclusive_total":658500,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":3},{"function":"trace_keep","file":null,"line":null,"self_total":626040,"inclusive_total":626040,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":2},{"function":"std/list/find_bytes","file":"std@1/list.hirsel","line":855,"self_total":592925,"inclusive_total":922860,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":2},{"function":"local/pkg_registry_bench@1/main/main","file":"main.hirsel","line":78,"self_total":566729,"inclusive_total":18339776,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":65}],"truncated":true}}
+### prof peak-mem (fixture 500 pkgs)
+{"quality":{"build_id":"8b9c131701ffa40b49847fde172b466f1cd9a287","capture_mode":"run","clock":"CLOCK_MONOTONIC","cmdline":"[\"target/bench\",\"fixture\",\"target/prof_work/prof_500\",\"500\",\"20\"]","cpu_drain_end_ns":2870235805906956,"cpu_drain_start_ns":2870235679272254,"cpu_enabled":1,"cpu_loss_read.cycles":"ok","cpu_period_counted.cycles":42282568,"cpu_period_drained.cycles":38030330,"cpu_period_retained.cycles":38030330,"cpu_period_sampled.cycles":38030330,"cpu_scope_achieved":"user_only","cpu_scope_requested":"user_only","cpu_throttled.cycles":0,"cpu_throttled_ns.cycles":0,"cpu_window_end_ns":2870235805906956,"cpu_window_start_ns":2870235679272254,"duration_ns":126634702,"exit_status":0,"fallback_reason":"","fiber_root_samples":63,"freq_hz":997,"hirsel_entry_samples":2,"host.prof.mem_rate":524288,"host_root_samples":0,"hprof_version":1,"image_digest":"4d36a1a276fc0df8a83156d0de1f1904a0c54876cf7caf374d990eb538bfa559","joins_enabled":0,"kernel_samples":0,"live_bytes":0,"live_bytes_estimated":1,"mem_absent_metrics":"charged_bytes,slack_bytes,budget_near_misses,rss","mem_allocated_bytes":10622485,"mem_attributed_bytes":10622485,"mem_attributed_ppm":1000000,"mem_callsites_exact":false,"mem_freed_bytes":10622485,"mem_frees":19,"mem_live_count":0,"mem_mode":"sampled","mem_provider":"direct_allocator","mem_records":38,"mem_records_lost":0,"mem_stacks":19,"mem_stacks_truncated":0,"mem_state_lost":0,"mem_target_sampled":1,"mem_unmatched":0,"mem_unwind_failed":0,"memory_enabled":1,"metric_version":1,"peak_live_bytes":1150289,"peak_live_bytes_estimated":1,"perf_buffers":{"peak_rings":32,"data_bytes_per_ring":2097152,"peak_mapped_bytes":67239936,"peak_pending_bytes":100472,"limited_by":null},"precise_ip":{"cycles":0},"primary_event":"cycles","primary_unit":"cycles","producer_evicted":0,"producer_late":0,"producer_observed_ns":2870235807332791,"producer_pid":1092992,"producer_rejected":0,"producer_session":"79a16fb6af8bcec6bcecbf0abd3a32b7","profiler_cpu_ns":3060738,"samples_lost":0,"samples_total":129,"stacks_truncated":0,"start_ns":2870235679272254,"symbol_tier":"full_dwarf","target":"x86_64-unknown-linux-gnu","tasks_enabled":0,"unknown_mapping":0,"unresolved_samples":0,"unwind_failed":3,"sidecar_sha256":null,"exit_signal":null,"source_verified_lines":null,"source_unverified_lines":0,"source_stale":null,"runtime_loss_status":"disabled","tasks_loss_status":"disabled","memory_loss_status":"measured","cpu_loss_status":"measured","runtime_events_lost":null,"runtime_events_lost_is_minimum":null,"runtime_events_dropped":null,"runtime_events_dropped_is_minimum":null,"runtime_events_omitted":null,"runtime_events_omitted_is_minimum":null,"runtime_tasks_lost":null,"runtime_tasks_lost_is_minimum":null,"runtime_joins_lost":null,"runtime_joins_lost_is_minimum":null,"runtime_memory_lost":null,"runtime_memory_lost_is_minimum":null,"runtime_cpu_lost":null,"runtime_cpu_lost_is_minimum":null,"later_tasks_missing":false,"earlier_tasks_missing":false,"stage_observation":"not_observed","profiler_cpu_pct":2.4169820370406843,"lost_fraction":0.0,"unresolved_fraction":0.0,"unresolved_pct":0.0,"host_stack_share":0.0,"unresolved_by_mapping":{},"cpu_classes":[{"event":"cycles","total":{"samples":129,"period":38030330},"class":{"user":{"samples":68,"period":19139861},"kernel":{"samples":0,"period":0},"contradictory":{"samples":61,"period":18890469},"unknown":{"samples":0,"period":0}},"evidence":{"perf_mode":{"samples":129,"period":38030330},"address":{"samples":0,"period":0},"none":{"samples":0,"period":0}},"sampling":{"sampled_period":38030330,"retained_period":38030330,"drained_period":38030330,"counted_period":42282568,"estimated":false,"sampled_fraction":0.8994328348268724,"required_fraction":0.75,"throttled":0,"throttled_ns":0,"loss_read":"ok","note":"The total comes from the counter. The unsampled part can shift the functions' percentages."}}],"verdict":"degraded","warnings":["unwind_failures","cpu_sampling_shortfall"]},"result":{"mode":"sampled","metric_version":1,"inline_debit_caveat":"Inline debits have refill or scope attribution. A Capacity raise from an elided bound may appear as capacity_unattributed with no parent or limit. Exact source-scope coverage requires exact-logical observation.","callsites_exact":false,"absent_metrics":"charged_bytes,slack_bytes,budget_near_misses,rss","peaks":{"columns":["id","metric","ts_ns","allocated_bytes","resident_bytes"],"rows":[[1,"retained_bytes",2870235803964968,1150289,null],[2,"retained_bytes",2870235805906956,0,null]],"limit":15,"returned_rows":2,"truncated":false},"scope_peaks":{"columns":["id","scope_id","metric","ts_ns","total_bytes"],"rows":[],"limit":15,"returned_rows":0,"truncated":false},"peak_callsites":{"columns":["metric","snapshot_id","callsite_id","allocated_bytes","resident_bytes","live_count","def_path","file","line"],"rows":[["retained_bytes",1,351,592551,null,1,"std/zstd_encode/zero_bytes","std@1/zstd_encode.hirsel",1129],["retained_bytes",1,354,557738,null,1,"local/pkg_registry_bench@1/tar_security/pack_dir_tar_zstd","tar_security.hirsel",142]],"limit":15,"returned_rows":2,"truncated":false},"allocations":{"columns":["callsite_id","allocation_kind","observed_count","observed_bytes","estimated_count","estimated_bytes","freed_count","lifetime_ns","bytes_per_s","def_path","file","line"],"rows":[[351,"arena",7,917504,31.646,4147859.303,31.645655085069386,1394181,32754523.345425487,"std/zstd_encode/zero_bytes","std@1/zstd_encode.hirsel",1129],[354,"arena",3,196608,25.531,1673213.969,25.531219006593744,985403,13212918.280488394,"local/pkg_registry_bench@1/tar_security/pack_dir_tar_zstd","tar_security.hirsel",142],[353,"arena",2,131072,17.021,1115475.979,17.020812671062497,317872,8808612.18436002,"std/zstd_encode/zero_bytes","std@1/zstd_encode.hirsel",1129],[356,"arena",1,20496,26.083,534602.269,26.083248889386898,351733,4221609.5632301485,"std/zstd_encode/zero_bytes","std@1/zstd_encode.hirsel",1129],[358,"arena",1,10240,51.702,529424.167,51.70157876723039,826708,4180719.4918814595,"std/zstd_encode/zero_bytes","std@1/zstd_encode.hirsel",1129],[349,"arena",1,432,1214.129,524503.53,1214.12854088647,55614372,4141862.5520199044,"local/pkg_registry_bench@1/fixture/generate_corpus","fixture.hirsel",162],[348,"arena",1,400,1311.219,524487.525,1311.2188135779504,229397731,4141736.164862614,"local/pkg_registry_bench@1/fixture/generate_corpus","fixture.hirsel",133],[347,"arena",1,48,10923.156,524311.5,10923.156257626091,550800154,4140346.1430343157,"local/pkg_registry_bench@1/fixture/ensure_dir_chain","fixture.hirsel",82],[343,"arena",1,32,16384.484,524303.5,16384.484380081303,344074172,4140282.9691974954,"local/pkg_registry_bench@1/fixture/generate_corpus","fixture.hirsel",168],[345,"arena",1,32,16384.484,524303.5,16384.484380081303,88476216,4140282.9691974954,"local/pkg_registry_bench@1/fixture/ensure_dir_chain","fixture.hirsel",82]],"limit":15,"returned_rows":10,"truncated":false},"budgets":null,"rss":{"columns":["reading","ts_ns","rss_bytes","snapshot_id","allocated_bytes","resident_bytes","resident_share"],"rows":[],"limit":2,"returned_rows":0,"truncated":false}}}
+
+## 3. Hirsel Built-in Profiler on Real hirsel lock (500-pkg cold resolve + lock)
+### prof summary (hirsel lock 500)
+Reopen: hirsel prof summary '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/hirsel_lock_500.hprof'
+image_digest=9561e61c0685088a267f90bff62c6f58cdb6065d3e15f6e013b45e64998aa5c7 target=x86_64-unknown-linux-gnu cmdline=["/home/sam/.cache/hirsel/self-host/hirsel","lock","target/prof_work/corpus_500/hirsel"] capture_mode=run source_status=unverified 
+freq_hz=997 window_start_ns=2870236053690096 window_end_ns=2870236090812976 duration_ns=37122880 
+degraded · 6/66 attributable samples · estimated unwind_failures unresolved_symbols (hirsel: 39) low_cpu_coverage
+Losses · samples 0 · runtime ? (disabled)
+cpu_throttled.cycles=1 cpu_loss_read.cycles=ok cpu_throttled_ns.cycles=197462 
+cycles retained 69942019 · drained 69942019 · counted 74871834
+Totals wall_ns=37122880 cpu_ns=? cycles=74871834 instructions=? alloc_bytes=? alloc_count=? io_ops=? io_ns=? io_written=? wait_ns=? path_wait_ns=? path_io_ns=?
+Residuals omitted_tail_ns=0 unobserved_ns=16 hidden_by_limit_ns=0 withheld_ns=4298610 cpu_hidden_by_limit_ns=0 cpu_withheld_ns=4298610 profiler_ns=0 unnamed_ns=32824254 unsampled_ns=0
+Missed optimizations unavailable · missing compiler remarks. Capture with `hirsel prof run`, or build with `hirsel build --report-frames`.
+Intervals describe within-run sampling. Between-run variance is unknown.
+The whole run, 37.1 ms.
+
+Tasks were not recorded. Rerun with `hirsel prof run --tasks`. Threads that overlap share their time.
+
+Estimated from 66 CPU samples, 6 attributable:
+  CPU time withheld: 4.3 ms (11.6%)
+  in code with no name (/home/sam/.cache/hirsel/self-host-kits/ffcb0f045d66-00e8d1c6-20261226135042/hirsel): 20.5 ms (55.1%)
+  in code with no name (entering or leaving the kernel): 12.4 ms (33.3%)
+  no thread seen running (kernel, waiting or idle): 16 ns (0.0%)
+
+Each event's total, by its samples and by its counter:
+  cycles: 69942019 sampled, 69942019 drained, 197462 ns throttled, 74871834 counted (93.4%). The total comes from the counter. The unsampled part can shift the functions' percentages.
+  wall time withheld: 4.3 ms (11.6%)
+
+Cause known for 11.6% of the time. Lost: 0 CPU samples, runtime observation disabled.
+No cause is ranked: Less than half of the CPU samples, by period, can be placed in named code. Capture a program built with its debug file; quality.cpu_classes shows where the rest went.
+### prof top (hirsel lock 500)
+{"quality":{"build_id":"","capture_mode":"run","clock":"CLOCK_MONOTONIC","cmdline":"[\"/home/sam/.cache/hirsel/self-host/hirsel\",\"lock\",\"target/prof_work/corpus_500/hirsel\"]","cpu_drain_end_ns":2870236090812976,"cpu_drain_start_ns":2870236053690096,"cpu_enabled":1,"cpu_loss_read.cycles":"ok","cpu_period_counted.cycles":74871834,"cpu_period_drained.cycles":69942019,"cpu_period_retained.cycles":69942019,"cpu_period_sampled.cycles":69942019,"cpu_scope_achieved":"user_only","cpu_scope_requested":"user_only","cpu_throttled.cycles":1,"cpu_throttled_ns.cycles":197462,"cpu_window_end_ns":2870236090812976,"cpu_window_start_ns":2870236053690096,"duration_ns":37122880,"exit_status":0,"fallback_reason":"","fiber_root_samples":0,"freq_hz":997,"hirsel_entry_samples":0,"host_root_samples":0,"hprof_version":1,"image_digest":"9561e61c0685088a267f90bff62c6f58cdb6065d3e15f6e013b45e64998aa5c7","joins_enabled":0,"kernel_samples":0,"memory_enabled":0,"perf_buffers":{"peak_rings":32,"data_bytes_per_ring":2097152,"peak_mapped_bytes":67239936,"peak_pending_bytes":134272,"limited_by":null},"precise_ip":{"cycles":0},"primary_event":"cycles","primary_unit":"cycles","producer_evicted":0,"producer_late":0,"producer_observed_ns":2870236092566599,"producer_pid":1093183,"producer_rejected":0,"producer_session":"63f6416615dcc6d7ee0a20fd800ee0bb","profiler_cpu_ns":1873204,"samples_lost":0,"samples_total":66,"stacks_truncated":0,"start_ns":2870236053690096,"symbol_tier":"offsets_only","target":"x86_64-unknown-linux-gnu","tasks_enabled":0,"unknown_mapping":0,"unresolved_samples":39,"unwind_failed":45,"sidecar_sha256":null,"exit_signal":null,"source_verified_lines":null,"source_unverified_lines":0,"mem_records_lost":null,"mem_state_lost":null,"source_stale":null,"runtime_loss_status":"disabled","tasks_loss_status":"disabled","memory_loss_status":"disabled","cpu_loss_status":"measured","runtime_events_lost":null,"runtime_events_lost_is_minimum":null,"runtime_events_dropped":null,"runtime_events_dropped_is_minimum":null,"runtime_events_omitted":null,"runtime_events_omitted_is_minimum":null,"runtime_tasks_lost":null,"runtime_tasks_lost_is_minimum":null,"runtime_joins_lost":null,"runtime_joins_lost_is_minimum":null,"runtime_memory_lost":null,"runtime_memory_lost_is_minimum":null,"runtime_cpu_lost":null,"runtime_cpu_lost_is_minimum":null,"later_tasks_missing":false,"earlier_tasks_missing":false,"stage_observation":"not_observed","profiler_cpu_pct":5.045955486212277,"lost_fraction":0.0,"unresolved_fraction":0.5909090909090909,"unresolved_pct":59.09090909090909,"host_stack_share":0.0,"unresolved_by_mapping":{"/home/sam/.cache/hirsel/self-host-kits/ffcb0f045d66-00e8d1c6-20261226135042/hirsel":39},"cpu_classes":[{"event":"cycles","total":{"samples":66,"period":69942019},"class":{"user":{"samples":45,"period":61629811},"kernel":{"samples":0,"period":0},"contradictory":{"samples":21,"period":8312208},"unknown":{"samples":0,"period":0}},"evidence":{"perf_mode":{"samples":66,"period":69942019},"address":{"samples":0,"period":0},"none":{"samples":0,"period":0}},"sampling":{"sampled_period":69942019,"retained_period":69942019,"drained_period":69942019,"counted_period":74871834,"estimated":false,"sampled_fraction":0.9341566148893855,"required_fraction":0.75,"throttled":1,"throttled_ns":197462,"loss_read":"ok","note":"The total comes from the counter. The unsampled part can shift the functions' percentages."}}],"verdict":"degraded","warnings":["unwind_failures","unresolved_symbols","low_cpu_coverage"]},"result":{"event":"cycles","coverage":{"total":{"samples":66,"period":69942019},"attributable":{"samples":6,"period":49227},"attributable_fraction":0.0007038258360828846,"required_fraction":0.5,"incomplete_stacks":{"samples":66,"period":69942019,"fraction":1.0,"callers_elsewhere":{"samples":0,"period":0},"unwind_failed":{"samples":66,"period":69942019}},"sampling":{"sampled_period":69942019,"retained_period":69942019,"drained_period":69942019,"counted_period":74871834,"estimated":false,"sampled_fraction":0.9341566148893855,"required_fraction":0.75,"throttled":1,"throttled_ns":197462,"loss_read":"ok","note":"The total comes from the counter. The unsampled part can shift the functions' percentages."},"ranking":"withheld","reason":"Less than half of the CPU samples, by period, can be placed in named code. Capture a program built with its debug file; quality.cpu_classes shows where the rest went."},"rows":[],"truncated":false}}
+
+## 4. Syscall & RSS Breakdown (strace -c + /usr/bin/time -v) on 500-pkg Cold Lock & Warm Verify
+### strace -c: hirsel lock (500 pkgs cold)
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 39.06    0.011468           5      2030         4 openat2
+ 22.37    0.006566           4      1514           close
+ 22.23    0.006527           4      1527           fstat
+ 15.50    0.004550           4      1007           read
+  0.14    0.000042          42         1           fdatasync
+  0.14    0.000041          41         1           write
+  0.10    0.000030           1        17           mmap
+  0.10    0.000030           5         6           mprotect
+  0.07    0.000021          21         1           renameat2
+  0.06    0.000018           0        22           geteuid
+  0.04    0.000011           2         4           readlinkat
+  0.03    0.000010           3         3         1 newfstatat
+  0.03    0.000008           8         1           fsync
+  0.03    0.000008           8         1           getrandom
+  0.02    0.000006           1         4           openat
+  0.02    0.000005           5         1           rt_sigaction
+  0.02    0.000005           5         1           sched_getaffinity
+  0.01    0.000004           4         1           clock_gettime
+  0.01    0.000004           2         2           prlimit64
+  0.01    0.000003           3         1           getpid
+  0.00    0.000000           0         1           munmap
+  0.00    0.000000           0         1           brk
+  0.00    0.000000           0         2           pread64
+  0.00    0.000000           0         1         1 access
+  0.00    0.000000           0         1           madvise
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         2         1 fcntl
+  0.00    0.000000           0         1           arch_prctl
+  0.00    0.000000           0         1           set_tid_address
+  0.00    0.000000           0         5         5 mkdirat
+  0.00    0.000000           0         1           set_robust_list
+  0.00    0.000000           0         1           rseq
+------ ----------- ----------- --------- --------- ------------------
+100.00    0.029357           4      6163        12 total
+### /usr/bin/time -v: hirsel lock --locked --offline (500 pkgs warm verify)
+	User time (seconds): 0.02
+	System time (seconds): 0.01
+	Elapsed (wall clock) time (h:mm:ss or m:ss): 0:00.03
+	Maximum resident set size (kbytes): 44972
+	Major (requiring I/O) page faults: 0
+	Minor (reclaiming a frame) page faults: 2035
+	Voluntary context switches: 0
+	Involuntary context switches: 3
+### strace -c: hirsel lock --locked --offline (500 pkgs warm verify)
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 39.11    0.012778           6      2025         1 openat2
+ 21.96    0.007175           4      1512           close
+ 21.93    0.007165           4      1529           fstat
+ 14.75    0.004821           4      1009           read
+  0.79    0.000258         258         1           execve
+  0.39    0.000126           7        17           mmap
+  0.32    0.000105          26         4           readlinkat
+  0.32    0.000104           4        22           geteuid
+  0.11    0.000035           5         6           mprotect
+  0.09    0.000031          10         3           openat
+  0.03    0.000011          11         1           munmap
+  0.03    0.000009           4         2           pread64
+  0.03    0.000009           4         2         1 fcntl
+  0.02    0.000008           8         1         1 access
+  0.02    0.000006           6         1           brk
+  0.02    0.000006           6         1           newfstatat
+  0.02    0.000005           5         1           madvise
+  0.02    0.000005           5         1           arch_prctl
+  0.02    0.000005           5         1           set_robust_list
+  0.02    0.000005           2         2           prlimit64
+  0.02    0.000005           5         1           rseq
+  0.01    0.000004           4         1           set_tid_address
+  0.00    0.000000           0         1           rt_sigaction
+  0.00    0.000000           0         1           sched_getaffinity
+  0.00    0.000000           0         5         5 mkdirat
+  0.00    0.000000           0         1           getrandom
+------ ----------- ----------- --------- --------- ------------------
+100.00    0.032676           5      6151         8 total
+
+## 5. Live Registry Server & Client Transport Syscall / TLS / Phase Profile
+### strace -c: hirsel publish (1 pkg, live HTTPS admit + verify + tlog commit)
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 10.64    0.000443           9        49         7 openat2
+ 10.16    0.000423           3       131           poll
+  8.72    0.000363           5        71         1 newfstatat
+  8.45    0.000352           2       148           clock_gettime
+  6.53    0.000272           2        98           recvfrom
+  6.29    0.000262           6        41           close
+  6.27    0.000261          32         8         8 connect
+  5.64    0.000235           8        27           ppoll
+  4.76    0.000198         198         1           execve
+  4.11    0.000171           6        25           sendto
+  4.01    0.000167           9        18           mmap
+  2.64    0.000110          55         2           renameat2
+  2.43    0.000101           3        30        27 flock
+  1.80    0.000075           2        26           getrandom
+  1.75    0.000073          12         6           mprotect
+  1.68    0.000070          23         3           write
+  1.59    0.000066          66         1           fdatasync
+  1.42    0.000059           3        18         1 fcntl
+  1.34    0.000056          28         2           getdents64
+  1.27    0.000053           6         8           socket
+  1.22    0.000051           1        31           read
+  0.89    0.000037           1        24           fstat
+  0.89    0.000037           9         4           openat
+  0.67    0.000028          14         2           munmap
+  0.67    0.000028           3         8           getsockopt
+  0.65    0.000027           6         4           readlinkat
+  0.62    0.000026           2        10        10 mkdirat
+  0.34    0.000014           2         7           geteuid
+  0.31    0.000013          13         1           fsync
+  0.31    0.000013           6         2           prlimit64
+  0.26    0.000011           3         3           brk
+  0.24    0.000010           5         2           pread64
+  0.22    0.000009           3         3           rt_sigaction
+  0.22    0.000009           4         2           getpid
+  0.17    0.000007           7         1         1 access
+  0.14    0.000006           6         1           madvise
+  0.14    0.000006           6         1           set_tid_address
+  0.12    0.000005           5         1           arch_prctl
+  0.12    0.000005           5         1           sched_getaffinity
+  0.10    0.000004           2         2           setitimer
+  0.10    0.000004           4         1           set_robust_list
+  0.10    0.000004           4         1           rseq
+------ ----------- ----------- --------- --------- ------------------
+100.00    0.004164           5       825        55 total
+### strace -c: hirsel lock cold fetch (3 published pkgs over HTTPS)
+% time     seconds  usecs/call     calls    errors syscall
+------ ----------- ----------- --------- --------- ------------------
+ 14.71    0.000365           5        73        15 openat2
+ 10.08    0.000250          14        17           mmap
+  7.42    0.000184           7        24           read
+  6.69    0.000166           3        51           close
+  5.36    0.000133           3        42           fstat
+  5.36    0.000133          26         5           fdatasync
+  4.03    0.000100          16         6           mprotect
+  3.99    0.000099          16         6         6 connect
+  3.87    0.000096           5        17           openat
+  3.71    0.000092           2        35           geteuid
+  3.31    0.000082           0       112           clock_gettime
+  3.14    0.000078           0        98           poll
+  2.78    0.000069           9         7         3 mkdirat
+  2.74    0.000068           3        18        10 newfstatat
+  2.74    0.000068          17         4           readlinkat
+  2.26    0.000056           2        20           getrandom
+  2.22    0.000055          11         5           renameat2
+  2.14    0.000053           0        74           recvfrom
+  1.81    0.000045           9         5           write
+  1.81    0.000045           5         8           fsync
+  1.33    0.000033           2        14         1 fcntl
+  1.29    0.000032           1        18           sendto
+  0.93    0.000023           3         6           socket
+  0.73    0.000018          18         1           munmap
+  0.64    0.000016           5         3           brk
+  0.64    0.000016           8         2           pread64
+  0.60    0.000015          15         1           rseq
+  0.52    0.000013           2         5           getpid
+  0.52    0.000013           2         6           getsockopt
+  0.44    0.000011          11         1         1 access
+  0.44    0.000011           5         2           prlimit64
+  0.40    0.000010          10         1           set_robust_list
+  0.28    0.000007           7         1           madvise
+  0.28    0.000007           7         1           arch_prctl
+  0.28    0.000007           7         1           sched_getaffinity
+  0.24    0.000006           6         1           rt_sigaction
+  0.24    0.000006           6         1           set_tid_address
+  0.00    0.000000           0         1           execve
+  0.00    0.000000           0         1           flock
+------ ----------- ----------- --------- --------- ------------------
+100.00    0.002481           3       694        36 total
+### hirsel prof attach on live writer (pid=1093412) under 8-worker sustained load
+#### writer prof summary
+Reopen: hirsel prof summary '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof'
+build_id=a74ad8f4bea3ad78972d15dbec1c5b22fd7630ab image_digest=2e14d9af68195f5660c4b6ef57836daf7c0075807eca8537106f62964ee27621 target=x86_64-unknown-linux-gnu cmdline=["/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/registry-bin/writer"] capture_mode=attach source_status=unverified 
+freq_hz=997 window_start_ns=2870239918187436 window_end_ns=2870242918359358 duration_ns=3000171922 
+degraded · 2365/2791 attributable samples · estimated truncated_stacks unwind_failures
+Losses · samples 0 · runtime ? (disabled)
+cpu_throttled.cycles=1 cpu_loss_read.cycles=ok cpu_throttled_ns.cycles=57178 
+cycles retained 4313224646 · drained 4313224646 · counted 4314561370
+Totals wall_ns=3000171922 cpu_ns=? cycles=4314561370 instructions=? alloc_bytes=? alloc_count=? io_ops=? io_ns=? io_written=? wait_ns=? path_wait_ns=? path_io_ns=?
+Residuals omitted_tail_ns=0 unobserved_ns=204785895 hidden_by_limit_ns=2002196974 withheld_ns=0 cpu_hidden_by_limit_ns=2002196974 cpu_withheld_ns=0 profiler_ns=0 unnamed_ns=426660915 unsampled_ns=0
+Missed optimizations unavailable · missing compiler remarks. Capture with `hirsel prof run`, or build with `hirsel build --report-frames`.
+cycles move_bytes · self 207136109 · inclusive ≥207136109
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'move_bytes'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'move_bytes'
+cycles hirsel_core_alloc_small · self 135605304 · inclusive ≥135605304
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_alloc_small'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_alloc_small'
+cycles acquire_pages · self 88324890 · inclusive ≥104979377
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'acquire_pages'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'acquire_pages'
+cycles hirsel_core_sha256_blocks · self 84601766 · inclusive ≥84601766
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_sha256_blocks'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_sha256_blocks'
+cycles hirsel_core_free_small · self 64662338 · inclusive ≥64662338
+  hirsel prof annotate '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_free_small'
+  hirsel prof callers '/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/prof_work/writer_load.hprof' 'hirsel_core_free_small'
+Intervals describe within-run sampling. Between-run variance is unknown.
+The whole run, 3.00 s.
+How the program ended was not recorded.
+
+Tasks were not recorded. Rerun with `hirsel prof run --tasks`. Threads that overlap share their time.
+
+Estimated from 2791 CPU samples, 2365 attributable:
+  charged to visible rows: 366.5 ms (12.2%)
+  CPU time hidden by the limit: 2.00 s (66.7%)
+  in code with no name (entering or leaving the kernel): 426.7 ms (14.2%)
+  no thread seen running (kernel, waiting or idle): 204.8 ms (6.8%)
+
+Each event's total, by its samples and by its counter:
+  cycles: 4313224646 sampled, 4313224646 drained, 57178 ns throttled, 4314561370 counted (100.0%)
+  wall time hidden by the limit: 2.00 s (66.7%)
+
+Cause known for 79.0% of the time. Lost: 0 CPU samples, runtime observation disabled.
+
+Largest removable cause: {release}, over 64 lines
+  Removing it saves at most 193.3 ms (6.4%), plus any part it has of 444.7 ms (14.8%) in incomplete stacks.
+  Confidence that it is the largest: low, the next largest is within the error of both.
+  In incomplete stacks: 729.0 ms (24.3%) because the unwind failed.
+
+By line and wait
+  Times on the CPU are minimums: up to 444.7 ms (14.8%) in incomplete stacks may add to each
+
+1. hirsel.ai/s3@2/client.hirsel:3875 in hirsel.ai/s3@2/s3/receive_ticket
+   estimated: 140.1 ms +/- 22.6 ms on the CPU (4.7%), from 140 samples
+   its own instructions: 4.0 ms; in what it called:
+     134.1 ms task_channel_receive
+     2.0 ms move_bytes
+   most frequent stack:
+     rdtsc_ordered at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/arch/x86/include/asm/tsc.h:57
+     __arch_get_hw_counter at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/arch/x86/include/asm/vdso/gettimeofday.h:150
+     vdso_get_timestamp at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:101
+     do_hres at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:180
+     __cvdso_clock_gettime_common at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:313
+     __cvdso_clock_gettime_data.constprop.0 at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:322
+     __clock_gettime at sysdeps/unix/sysv/linux/clock_gettime.c:42
+     hirsel_core_host_clock_gettime
+     clock_sample
+     host_nanos
+     pass_nanos
+     dispatch_ready
+     18 more callers
+   hottest instruction: 0x6e4eb mov rdi, rbx (7 samples, in park_child)
+
+2. hirsel.ai/s3@2/signing_keys.hirsel:9 in hirsel.ai/s3@2/signing_keys/derive_key
+   estimated: 102.1 ms +/- 19.5 ms on the CPU (3.4%), from 102 samples
+   its own instructions: 2.0 ms; in what it called:
+     100.1 ms live_secret_derive_hmac_sha256
+   most frequent stack:
+     alloc_wide
+     hirsel_core_alloc
+     reserve_secret
+     secret_record
+     derive_sha256
+     hirsel_core_secret_derive_hmac_sha256
+     live_secret_derive_hmac_sha256
+     hirsel.ai/s3@2/signing_keys/derive_key at hirsel.ai/s3@2/signing_keys.hirsel:9
+     hirsel.ai/aws_sigv4@1/aws_sigv4/derive at hirsel.ai/aws_sigv4@1/signing.hirsel:158
+     hirsel.ai/aws_sigv4@1/aws_sigv4/scope_key at hirsel.ai/aws_sigv4@1/signing.hirsel:185
+     hirsel.ai/aws_sigv4@1/aws_sigv4/scope_signing_key at hirsel.ai/aws_sigv4@1/signing.hirsel:208
+     hirsel.ai/s3@2/sim/rooted at hirsel.ai/s3@2/sim.hirsel:270
+     8 more callers
+   hottest instruction: 0xe61ad rep stosq qword ptr es:[rdi], rax (5 samples, in hash_message)
+
+3. hirsel.ai/s3@2/sim.hirsel:2807 in hirsel.ai/s3@2/sim/serve_connection
+   estimated: 54.1 ms +/- 14.3 ms on the CPU (1.8%), from 54 samples
+   its own instructions: 0 ns; in what it called:
+     54.1 ms list_reserve
+   most frequent stack:
+     acquire_pages
+     large_block
+     block_fp
+     alloc_fp
+     alloc_wide
+     hirsel_core_alloc
+     list_reserve
+     hirsel.ai/s3@2/sim/serve_connection at hirsel.ai/s3@2/sim.hirsel:2807
+     hirsel.ai/s3@2/sim/serve_loopback at hirsel.ai/s3@2/sim.hirsel:2871
+     hirsel.ai/registry@1/main/local_bucket at local_writer.hirsel:14
+     {task_body} at local_writer.hirsel:11
+     hirsel.ai/registry@1/main/local_main at local_writer.hirsel:84
+     2 more callers
+   hottest instruction: 0x35997 rep stosb byte ptr es:[rdi], al (36 samples, in acquire_pages)
+
+4. std@1/http_client.hirsel:962 in std/http_client/connect_socket
+   estimated: 36.1 ms +/- 11.7 ms on the CPU (1.2%), from 36 samples
+   its own instructions: 1.0 ms; in what it called:
+     35.1 ms task_host_connect
+   most frequent stack:
+     address_match
+     address_access
+     address_allowed
+     permits
+     tcp_connect
+     hirsel_core_live_connect
+     hirsel_core_host_connect
+     task_host_connect
+     std/http_client/connect_socket at std@1/http_client.hirsel:962
+     std/http_client/open at std@1/http_client.hirsel:1007
+     hirsel.ai/s3@2/s3/connect_to at hirsel.ai/s3@2/client.hirsel:2291
+     hirsel.ai/s3@2/s3/connect_pool at hirsel.ai/s3@2/client.hirsel:2315
+     9 more callers
+   hottest instruction: 0x9202a jmp 0x91f17 (2 samples, in address_match)
+
+5. std@1/http-server.hirsel:130 in std/http/receive_head
+   estimated: 34.1 ms +/- 11.4 ms on the CPU (1.1%), from 34 samples
+   its own instructions: 1.0 ms; in what it called:
+     33.1 ms task_host_recv_bounded
+   most frequent stack:
+     rdtsc_ordered at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/arch/x86/include/asm/tsc.h:57
+     __arch_get_hw_counter at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/arch/x86/include/asm/vdso/gettimeofday.h:150
+     vdso_get_timestamp at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:101
+     do_hres at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:180
+     __cvdso_clock_gettime_common at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:313
+     __cvdso_clock_gettime_data.constprop.0 at /build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/lib/vdso/gettimeofday.c:322
+     __clock_gettime at sysdeps/unix/sysv/linux/clock_gettime.c:42
+     hirsel_core_host_clock_gettime
+     clock_sample
+     host_nanos
+     hirsel_core_io_wait
+     wait_work
+     12 more callers
+   hottest instruction: 0x39787 mov rbp, rsp (2 samples, in granted)
+
+5 of 749 causes shown. Raise --limit for the rest.
+
+The same CPU time by the operation called, over all lines
+  These are minimums: up to 444.7 ms (14.8%) in incomplete stacks may add to each
+  {release}: 193.3 ms +/- 26.3 ms (6.4%), from 64 lines
+    17.1 ms std@1/http_client.hirsel:2012 in std/http_client/close
+    15.0 ms hirsel.ai/s3@2/sim.hirsel:1654 in hirsel.ai/s3@2/sim/decide
+    14.0 ms hirsel.ai/s3@2/sim.hirsel:1546 in hirsel.ai/s3@2/sim/received
+  task_channel_receive: 182.2 ms +/- 25.6 ms (6.1%), from 7 lines
+    134.1 ms hirsel.ai/s3@2/client.hirsel:3875 in hirsel.ai/s3@2/s3/receive_ticket
+    19.0 ms hirsel.ai/s3@2/client.hirsel:1832 in hirsel.ai/s3@2/s3/pool_loop
+    9.0 ms std@1/http-server.hirsel:1357 in std/http/handle_in_child
+  list_reserve: 154.3 ms +/- 23.7 ms (5.1%), from 37 lines
+    54.1 ms hirsel.ai/s3@2/sim.hirsel:2807 in hirsel.ai/s3@2/sim/serve_connection
+    13.0 ms std@1/http_client.hirsel:1131 in std/http_client/buffered_connection
+    9.0 ms std@1/http_client.hirsel:1132 in std/http_client/buffered_connection
+  move_bytes: 134.3 ms +/- 22.2 ms (4.5%), from 49 lines
+    15.0 ms std@1/http_client.hirsel:1842 in std/http_client/read
+    8.0 ms std@1/http_client.hirsel:739 in std/http_client/closed_empty
+    6.0 ms std@1/http1.hirsel:766 in std/http1/head
+  live_secret_derive_hmac_sha256: 119.2 ms +/- 20.9 ms (4.0%), from 2 lines
+    100.1 ms hirsel.ai/s3@2/signing_keys.hirsel:9 in hirsel.ai/s3@2/signing_keys/derive_key
+    19.1 ms hirsel.ai/s3@2/sim.hirsel:240 in hirsel.ai/s3@2/sim/proof_key
+
+The same time by function, each with everything it calls, so these overlap
+  These are minimums: 729.0 ms (24.3%) is in incomplete stacks
+  std/http/handle_in_child: 174.3 ms +/- 25.1 ms (5.8%), 43.1 ms of it in its own lines
+    called for 174.3 ms by std@1/http-server.hirsel:1310 in {task_body}
+    18.1 ms main.hirsel:112 in hirsel.ai/registry@1/main/dispatch
+    15.0 ms main.hirsel:121 in hirsel.ai/registry@1/main/dispatch
+    13.0 ms std@1/http-server.hirsel:1357 in std/http/handle_in_child
+  std/http/handle: 174.2 ms +/- 25.1 ms (5.8%), 89.1 ms of it in its own lines
+    called for 174.2 ms by std@1/http-ingress.hirsel:1048 in std/http/run_connection
+    15.0 ms std@1/http-server.hirsel:2750 in std/http/handle
+    10.0 ms std@1/http-server.hirsel:2026 in std/http/handle
+    10.0 ms std@1/http-server.hirsel:2416 in std/http/handle
+  hirsel.ai/aws_sigv4@1/aws_sigv4/verification_input: 154.1 ms +/- 23.7 ms (5.1%), 71.0 ms of it in its own lines
+    called for 154.1 ms by hirsel.ai/aws_sigv4@1/signing.hirsel:705 in hirsel.ai/aws_sigv4@1/aws_sigv4/verify
+    22.0 ms hirsel.ai/aws_sigv4@1/signing.hirsel:731 in hirsel.ai/aws_sigv4@1/aws_sigv4/verification_input
+    11.9 ms hirsel.ai/aws_sigv4@1/signing.hirsel:719 in hirsel.ai/aws_sigv4@1/aws_sigv4/verification_input
+    6.0 ms hirsel.ai/aws_sigv4@1/signing.hirsel:723 in hirsel.ai/aws_sigv4@1/aws_sigv4/verification_input
+  hirsel.ai/s3@2/s3/connect_pool: 121.3 ms +/- 21.1 ms (4.0%), 33.1 ms of it in its own lines
+    called for 121.3 ms by hirsel.ai/s3@2/client.hirsel:2400 in hirsel.ai/s3@2/s3/exchange_once
+    36.1 ms std@1/http_client.hirsel:962 in std/http_client/connect_socket
+    15.0 ms hirsel.ai/s3@2/client.hirsel:2317 in hirsel.ai/s3@2/s3/connect_pool
+    14.0 ms std@1/http_client.hirsel:1131 in std/http_client/buffered_connection
+  hirsel.ai/s3@2/sim_wire/parse_headers: 75.0 ms +/- 16.8 ms (2.5%), 61.0 ms of it in its own lines
+    called for 58.0 ms by hirsel.ai/s3@2/sim.hirsel:1546 in hirsel.ai/s3@2/sim/received
+    called for 17.0 ms by hirsel.ai/s3@2/sim.hirsel:1584 in hirsel.ai/s3@2/sim/received
+    25.9 ms hirsel.ai/s3@2/sim_wire.hirsel:84 in hirsel.ai/s3@2/sim_wire/parse_headers
+    16.0 ms hirsel.ai/s3@2/sim_wire.hirsel:78 in hirsel.ai/s3@2/sim_wire/parse_headers
+    12.0 ms hirsel.ai/s3@2/sim_wire.hirsel:19 in hirsel.ai/s3@2/sim_wire/piece
+
+Allocations were not recorded. `--mem` records them.
+#### writer prof top
+{"quality":{"build_id":"a74ad8f4bea3ad78972d15dbec1c5b22fd7630ab","capture_mode":"attach","clock":"CLOCK_MONOTONIC","cmdline":"[\"/workspace/code/hirsel-public-benchmarks-wt-gap7-pkg/pkg-registry/target/registry-bin/writer\"]","compiler_remarks":"missing","cpu_drain_end_ns":2870242918359358,"cpu_drain_start_ns":2870239918187436,"cpu_enabled":1,"cpu_loss_read.cycles":"ok","cpu_period_counted.cycles":4314561370,"cpu_period_drained.cycles":4313224646,"cpu_period_retained.cycles":4313224646,"cpu_period_sampled.cycles":4313224646,"cpu_scope_achieved":"user_only","cpu_scope_requested":"user_only","cpu_throttled.cycles":1,"cpu_throttled_ns.cycles":57178,"cpu_window_end_ns":2870242918359358,"cpu_window_start_ns":2870239918187436,"duration_ns":3000171922,"fallback_reason":"","fiber_root_samples":2016,"freq_hz":997,"hirsel_entry_samples":47,"host_root_samples":0,"hprof_version":1,"image_digest":"2e14d9af68195f5660c4b6ef57836daf7c0075807eca8537106f62964ee27621","joins_enabled":0,"kernel_samples":0,"memory_enabled":0,"perf_buffers":{"peak_rings":3,"data_bytes_per_ring":524288,"peak_mapped_bytes":1585152,"peak_pending_bytes":84600,"limited_by":null},"precise_ip":{"cycles":0},"primary_event":"cycles","primary_unit":"cycles","profiler_cpu_ns":45070779,"samples_lost":0,"samples_total":2791,"stacks_truncated":210,"start_ns":2870239918187436,"symbol_tier":"full_dwarf","target":"x86_64-unknown-linux-gnu","tasks_enabled":0,"unknown_mapping":78,"unresolved_samples":0,"unwind_failed":92,"sidecar_sha256":null,"exit_status":null,"exit_signal":null,"source_verified_lines":null,"source_unverified_lines":0,"mem_records_lost":null,"mem_state_lost":null,"source_stale":null,"runtime_loss_status":"disabled","tasks_loss_status":"disabled","memory_loss_status":"disabled","cpu_loss_status":"measured","runtime_events_lost":null,"runtime_events_lost_is_minimum":null,"runtime_events_dropped":null,"runtime_events_dropped_is_minimum":null,"runtime_events_omitted":null,"runtime_events_omitted_is_minimum":null,"runtime_tasks_lost":null,"runtime_tasks_lost_is_minimum":null,"runtime_joins_lost":null,"runtime_joins_lost_is_minimum":null,"runtime_memory_lost":null,"runtime_memory_lost_is_minimum":null,"runtime_cpu_lost":null,"runtime_cpu_lost_is_minimum":null,"later_tasks_missing":false,"earlier_tasks_missing":false,"stage_observation":"not_observed","profiler_cpu_pct":1.5022732087284698,"lost_fraction":0.0,"unresolved_fraction":0.0,"unresolved_pct":0.0,"host_stack_share":0.0,"unresolved_by_mapping":{},"cpu_classes":[{"event":"cycles","total":{"samples":2791,"period":4313224646},"class":{"user":{"samples":2365,"period":3656577588},"kernel":{"samples":0,"period":0},"contradictory":{"samples":426,"period":656647058},"unknown":{"samples":0,"period":0}},"evidence":{"perf_mode":{"samples":2791,"period":4313224646},"address":{"samples":0,"period":0},"none":{"samples":0,"period":0}},"sampling":{"sampled_period":4313224646,"retained_period":4313224646,"drained_period":4313224646,"counted_period":4314561370,"estimated":false,"sampled_fraction":0.9996901831066086,"required_fraction":0.75,"throttled":1,"throttled_ns":57178,"loss_read":"ok","note":null}}],"verdict":"degraded","warnings":["truncated_stacks","unwind_failures"]},"result":{"event":"cycles","coverage":{"total":{"samples":2791,"period":4313224646},"attributable":{"samples":2365,"period":3656577588},"attributable_fraction":0.8477595970780326,"required_fraction":0.5,"incomplete_stacks":{"samples":728,"period":1127601017,"fraction":0.2614287707100336,"callers_elsewhere":{"samples":0,"period":0},"unwind_failed":{"samples":728,"period":1127601017}},"sampling":{"sampled_period":4313224646,"retained_period":4313224646,"drained_period":4313224646,"counted_period":4314561370,"estimated":false,"sampled_fraction":0.9996901831066086,"required_fraction":0.75,"throttled":1,"throttled_ns":57178,"loss_read":"ok","note":null},"ranking":"shown"},"rows":[{"function":"move_bytes","file":null,"line":null,"self_total":207136109,"inclusive_total":207136109,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":14},"sample_count":134},{"function":"hirsel_core_alloc_small","file":null,"line":null,"self_total":135605304,"inclusive_total":135605304,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":10},"sample_count":83},{"function":"acquire_pages","file":null,"line":null,"self_total":88324890,"inclusive_total":104979377,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":68},{"function":"hirsel_core_sha256_blocks","file":null,"line":null,"self_total":84601766,"inclusive_total":84601766,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":55},{"function":"hirsel_core_free_small","file":null,"line":null,"self_total":64662338,"inclusive_total":64662338,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":1},"sample_count":42},{"function":"std/http/handle","file":"std@1/http-server.hirsel","line":1951,"self_total":56671490,"inclusive_total":270732991,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":174},{"function":"list_reserve","file":null,"line":null,"self_total":48090235,"inclusive_total":247385656,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":13},"sample_count":160},{"function":"hirsel.ai/s3@2/sim_wire/parse_headers","file":"hirsel.ai/s3@2/sim_wire.hirsel","line":70,"self_total":47518955,"inclusive_total":119411816,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":75},{"function":"rdtsc_ordered","file":"/build/linux-hwe-7.0-jp0GyO/linux-hwe-7.0-7.0.0/arch/x86/include/asm/tsc.h","line":57,"self_total":43511144,"inclusive_total":43511144,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":10},"sample_count":28},{"function":"std/http/run_connection","file":"std@1/http-ingress.hirsel","line":667,"self_total":42127459,"inclusive_total":442746179,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":285},{"function":"ring_transfer","file":null,"line":null,"self_total":41494197,"inclusive_total":41494197,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":1},"sample_count":27},{"function":"hash_message","file":null,"line":null,"self_total":38663616,"inclusive_total":132446042,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":86},{"function":"hirsel.ai/aws_sigv4@1/aws_sigv4/verification_input","file":"hirsel.ai/aws_sigv4@1/signing.hirsel","line":713,"self_total":35621225,"inclusive_total":240585055,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":0},"sample_count":154},{"function":"{release:String}","file":null,"line":null,"self_total":32391423,"inclusive_total":92275355,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":4},"sample_count":60},{"function":"take_slot","file":null,"line":null,"self_total":32234176,"inclusive_total":42923894,"inclusive_total_is_minimum":true,"incomplete":{"apart":0,"failed":2},"sample_count":28}],"truncated":true}}
+server_profile_rss: front_vmhwm_kb=6020 writer_vmhwm_kb=19500

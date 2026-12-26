@@ -1,0 +1,686 @@
+/// Pure-Hirsel SemVer 2.0, backtracking diamond DAG resolver, policy enforcement,
+/// C2SP Ed25519 checkpoint verifier, and RFC 9110 ETag matcher.
+
+pub type SemVer {
+    major: u64,
+    minor: u64,
+    patch: u64,
+    pre: List[String],
+}
+
+pub type ReleaseState: key = Active | Retired | TakenDown
+
+pub type Constraint {
+    package: String,
+    min_ver: SemVer,
+    max_exclusive: Option[SemVer],
+    exact_root: Option[String],
+}
+
+pub type CatalogRelease {
+    package: String,
+    version: SemVer,
+    root: String,
+    state: ReleaseState,
+    published_at: u64,
+    deps: List[Constraint],
+}
+
+pub type LockEntry {
+    package: String,
+    version: String,
+    root: String,
+}
+
+pub type ResolvePolicy {
+    now_s: u64,
+    cooldown_s: u64,
+    prior_locks: Map[String, String],
+}
+
+pub type VKey {
+    name: String,
+    id: Bytes,
+    pubkey: Bytes,
+}
+
+pub type Checkpoint {
+    origin: String,
+    tree_size: u64,
+    root_b64: String,
+}
+
+fn is_all_digits(s: String) -> bool {
+    let b = string.as_bytes(s)
+    if list.is_empty(b) {
+        return false
+    }
+    let mut i = 0u64
+    while i < list.len(b) {
+        if !std.int.is_ascii_digit(b[i]) {
+            return false
+        }
+        i += 1
+    }
+    true
+}
+
+fn parse_nonneg(s: String) -> Result[u64, String] {
+    if !is_all_digits(s) {
+        return Error("non-numeric version component: \(s)")
+    }
+    let b = string.as_bytes(s)
+    if list.len(b) > 1 && b[0] == b'0' {
+        return Error("leading zero disallowed in semver: \(s)")
+    }
+    let n = std.int.parse_uint(s, 10) ?=> |_| "integer overflow in semver: \(s)"
+    Ok(n)
+}
+
+/// Parses SemVer 2.0 (`MAJOR.MINOR.PATCH[-PRE1.PRE2...][+BUILD]`).
+pub fn parse_semver(raw: String) -> Result[SemVer, String] {
+    let main_part = match string.find(raw, 0, "+") {
+        Some(plus_at) => clone(string.slice(raw, 0, plus_at)),
+        None => clone(raw),
+    }
+    let mut core_part = clone(main_part)
+    let mut pre: List[String] = list.new()
+    if let Some(dash_at) = string.find(main_part, 0, "-") {
+        core_part = clone(string.slice(main_part, 0, dash_at))
+        let pre_str = clone(string.slice(main_part, dash_at + 1, string.byte_len(main_part)))
+        if string.byte_len(pre_str) == 0 {
+            return Error("empty pre-release in semver: \(raw)")
+        }
+        let ids = std.string.split(pre_str, ".")
+        let n = std.string.piece_count(ids)
+        let mut i = 0u64
+        while i < n {
+            let Some(id) = std.string.piece(ids, i) else {
+                return Error("bad pre-release in semver: \(raw)")
+            }
+            if string.byte_len(id) == 0 {
+                return Error("empty pre-release identifier in semver: \(raw)")
+            }
+            if is_all_digits(clone(id)) {
+                let b = string.as_bytes(id)
+                if list.len(b) > 1 && b[0] == b'0' {
+                    return Error("leading zero in numeric pre-release: \(raw)")
+                }
+            }
+            list.push(mut pre, clone(id))
+            i += 1
+        }
+    }
+    let parts = std.string.split(core_part, ".")
+    if std.string.piece_count(parts) != 3 {
+        return Error("semver requires MAJOR.MINOR.PATCH: \(raw)")
+    }
+    let Some(p0) = std.string.piece(parts, 0) else { return Error("bad major") }
+    let Some(p1) = std.string.piece(parts, 1) else { return Error("bad minor") }
+    let Some(p2) = std.string.piece(parts, 2) else { return Error("bad patch") }
+    let major = parse_nonneg(clone(p0))?
+    let minor = parse_nonneg(clone(p1))?
+    let patch = parse_nonneg(clone(p2))?
+    Ok(SemVer(major, minor, patch, pre: take pre))
+}
+
+pub fn format_semver(v: SemVer) -> String {
+    let mut s = "\(v.major).\(v.minor).\(v.patch)"
+    if !list.is_empty(v.pre) {
+        string.push(mut s, "-")
+        let mut i = 0u64
+        while i < list.len(v.pre) {
+            if i > 0 {
+                string.push(mut s, ".")
+            }
+            string.push(mut s, v.pre[i])
+            i += 1
+        }
+    }
+    s
+}
+
+/// SemVer 2.0 precedence: returns -1 (a < b), 0 (a == b), or 1 (a > b).
+pub fn compare_semver(a: SemVer, b: SemVer) -> i64 {
+    if a.major != b.major {
+        return if a.major < b.major { -1 } else { 1 }
+    }
+    if a.minor != b.minor {
+        return if a.minor < b.minor { -1 } else { 1 }
+    }
+    if a.patch != b.patch {
+        return if a.patch < b.patch { -1 } else { 1 }
+    }
+    let a_empty = list.is_empty(a.pre)
+    let b_empty = list.is_empty(b.pre)
+    if a_empty && b_empty {
+        return 0
+    }
+    // Normal release has higher precedence than any pre-release of the same core version.
+    if a_empty {
+        return 1
+    }
+    if b_empty {
+        return -1
+    }
+    let min_len = if list.len(a.pre) < list.len(b.pre) {
+        list.len(a.pre)
+    } else {
+        list.len(b.pre)
+    }
+    let mut i = 0u64
+    while i < min_len {
+        let ai = view a.pre[i]
+        let bi = view b.pre[i]
+        let a_num = is_all_digits(clone(ai))
+        let b_num = is_all_digits(clone(bi))
+        if a_num && b_num {
+            let av = result.unwrap(std.int.parse_uint(clone(ai), 10))
+            let bv = result.unwrap(std.int.parse_uint(clone(bi), 10))
+            if av != bv {
+                return if av < bv { -1 } else { 1 }
+            }
+        } else if a_num && !b_num {
+            // Numeric identifiers always have lower precedence than non-numeric identifiers.
+            return -1
+        } else if !a_num && b_num {
+            return 1
+        } else {
+            if ai < bi {
+                return -1
+            }
+            if ai > bi {
+                return 1
+            }
+        }
+        i += 1
+    }
+    if list.len(a.pre) < list.len(b.pre) {
+        return -1
+    }
+    if list.len(a.pre) > list.len(b.pre) {
+        return 1
+    }
+    0
+}
+
+/// Checks whether `v` satisfies constraint `c`, enforcing SemVer pre-release isolation.
+pub fn satisfies(v: SemVer, root: String, c: Constraint) -> bool {
+    if let Some(pin) = view c.exact_root {
+        if root != pin {
+            return false
+        }
+    }
+    // Pre-release isolation: a pre-release version only satisfies a constraint if the
+    // lower bound opts into pre-release on the exact same (major, minor, patch) tuple.
+    if !list.is_empty(v.pre) {
+        if list.is_empty(c.min_ver.pre)
+            || v.major != c.min_ver.major
+            || v.minor != c.min_ver.minor
+            || v.patch != c.min_ver.patch {
+            return false
+        }
+    }
+    if compare_semver(v, c.min_ver) < 0 {
+        return false
+    }
+    if let Some(hi) = view c.max_exclusive {
+        if compare_semver(v, hi) >= 0 {
+            return false
+        }
+    }
+    true
+}
+
+/// Builds a caret-range constraint (`^major.minor.patch[-pre]`).
+pub fn caret(pkg_name: String, ver_str: String) -> Result[Constraint, String] {
+    let min_ver = parse_semver(ver_str)?
+    let hi = if min_ver.major > 0 {
+        SemVer(major: min_ver.major + 1, minor: 0, patch: 0, pre: [])
+    } else if min_ver.minor > 0 {
+        SemVer(major: 0, minor: min_ver.minor + 1, patch: 0, pre: [])
+    } else {
+        SemVer(major: 0, minor: 0, patch: min_ver.patch + 1, pre: [])
+    }
+    Ok(Constraint(package: clone(pkg_name), min_ver, max_exclusive: Some(hi), exact_root: None))
+}
+
+/// Checks whether a candidate release is permitted under registry status & cooldown policy.
+pub fn policy_allows(rel: CatalogRelease, policy: ResolvePolicy) -> Result[(), String] {
+    match rel.state {
+        TakenDown => return Error("release \(rel.package)@\(format_semver(rel.version)) is taken down (deny snapshot)"),
+        Retired => {
+            match map.get(policy.prior_locks, rel.package) {
+                Some(pinned_root) => {
+                    if pinned_root != rel.root {
+                        return Error("release \(rel.package)@\(format_semver(rel.version)) is retired/yanked (prior lock differs)")
+                    }
+                },
+                None => return Error("release \(rel.package)@\(format_semver(rel.version)) is retired/yanked"),
+            }
+        },
+        Active => {},
+    }
+    if policy.cooldown_s > 0 {
+        let locked_same = match map.get(policy.prior_locks, rel.package) {
+            Some(r) => r == rel.root,
+            None => false,
+        }
+        if !locked_same && rel.published_at + policy.cooldown_s > policy.now_s {
+            return Error("release \(rel.package)@\(format_semver(rel.version)) is within cooldown window")
+        }
+    }
+    Ok(())
+}
+
+/// Checks if the chosen dependency assignment contains any directed cycle via DFS coloring.
+/// Colors: 0 = unvisited, 1 = visiting (on stack), 2 = finished.
+fn check_cycles_dfs(
+    node: String,
+    chosen: Map[String, CatalogRelease],
+    mut color: Map[String, u8],
+    mut stack: List[String],
+) -> Result[(), String] {
+    map.insert(mut color, clone(node), 1u8)
+    list.push(mut stack, clone(node))
+    if let Some(rel) = map.get(chosen, node) {
+        // Sort dep names for deterministic cycle diagnostics
+        let mut dep_names: List[String] = list.new()
+        let mut i = 0u64
+        while i < list.len(rel.deps) {
+            list.push(mut dep_names, clone(rel.deps[i].package))
+            i += 1
+        }
+        std.list.sort_strings(mut dep_names)
+        i = 0
+        while i < list.len(dep_names) {
+            let nxt = clone(dep_names[i])
+            let c = match map.get(color, nxt) {
+                Some(v) => v,
+                None => 0u8,
+            }
+            if c == 1u8 {
+                let mut path = string.new()
+                let mut k = 0u64
+                while k < list.len(stack) {
+                    if k > 0 {
+                        string.push(mut path, " -> ")
+                    }
+                    string.push(mut path, stack[k])
+                    k += 1
+                }
+                string.push(mut path, " -> ")
+                string.push(mut path, nxt)
+                return Error("cyclic dependency detected: \(path)")
+            }
+            if c == 0u8 {
+                check_cycles_dfs(nxt, chosen, mut color, mut stack)?
+            }
+            i += 1
+        }
+    }
+    let _ = list.pop(mut stack)
+    map.insert(mut color, clone(node), 2u8)
+    Ok(())
+}
+
+fn find_catalog_candidates(
+    catalog: List[CatalogRelease],
+    pkg_name: String,
+    policy: ResolvePolicy,
+) -> (List[CatalogRelease], Option[String]) {
+    let mut eligible: List[CatalogRelease] = list.new()
+    let mut first_refusal: Option[String] = None
+    let mut i = 0u64
+    while i < list.len(catalog) {
+        let rel = view catalog[i]
+        if rel.package == pkg_name {
+            match policy_allows(clone(rel), policy) {
+                Ok(()) => list.push(mut eligible, clone(rel)),
+                Error(why) => {
+                    if option.is_none(first_refusal) {
+                        first_refusal = Some(why)
+                    }
+                },
+            }
+        }
+        i += 1
+    }
+    // Sort newest SemVer first (descending) for deterministic highest-version-first search
+    std.list.sort(
+        mut eligible,
+        scoped fn(a: CatalogRelease, b: CatalogRelease) -> Order {
+            let cmp = compare_semver(a.version, b.version)
+            if cmp > 0 {
+                Less
+            } else if cmp < 0 {
+                Greater
+            } else if a.root < b.root {
+                Less
+            } else if a.root > b.root {
+                Greater
+            } else {
+                Equal
+            }
+        },
+    )
+    (take eligible, take first_refusal)
+}
+
+/// Checks if all active constraints from root + chosen nodes are satisfied by `chosen`,
+/// and returns the next unresolved package name (lexicographically smallest) if any.
+fn next_unresolved_or_conflict(
+    root_deps: List[Constraint],
+    chosen: Map[String, CatalogRelease],
+) -> Result[Option[(String, List[(String, Constraint)])], String] {
+    let mut by_pkg: Map[String, List[(String, Constraint)]] = map.new()
+    let mut all_pkgs: List[String] = list.new()
+
+    let mut i = 0u64
+    while i < list.len(root_deps) {
+        let c = clone(root_deps[i])
+        let name = clone(c.package)
+        let mut cur = match map.get(by_pkg, name) {
+            Some(xs) => clone(xs),
+            None => {
+                list.push(mut all_pkgs, clone(name))
+                list.new()
+            },
+        }
+        list.push(mut cur, ("<root>", take c))
+        map.insert(mut by_pkg, take name, take cur)
+        i += 1
+    }
+
+    let mut chosen_keys: List[String] = list.new()
+    for (k, _) in chosen {
+        list.push(mut chosen_keys, clone(k))
+    }
+    std.list.sort_strings(mut chosen_keys)
+
+    i = 0
+    while i < list.len(chosen_keys) {
+        let parent = clone(chosen_keys[i])
+        if let Some(rel) = map.get(chosen, parent) {
+            let mut j = 0u64
+            while j < list.len(rel.deps) {
+                let c = clone(rel.deps[j])
+                let name = clone(c.package)
+                let mut cur = match map.get(by_pkg, name) {
+                    Some(xs) => clone(xs),
+                    None => {
+                        list.push(mut all_pkgs, clone(name))
+                        list.new()
+                    },
+                }
+                list.push(mut cur, (clone(parent), take c))
+                map.insert(mut by_pkg, take name, take cur)
+                j += 1
+            }
+        }
+        i += 1
+    }
+
+    std.list.sort_strings(mut all_pkgs)
+
+    // First verify every already-chosen package satisfies all incoming constraints.
+    i = 0
+    while i < list.len(all_pkgs) {
+        let name = clone(all_pkgs[i])
+        if let Some(rel) = map.get(chosen, name) {
+            if let Some(reqs) = map.get(by_pkg, name) {
+                let mut j = 0u64
+                while j < list.len(reqs) {
+                    let (parent, c) = view reqs[j]
+                    if !satisfies(rel.version, rel.root, c) {
+                        return Error("conflict on \(name)@\(format_semver(rel.version)) required by \(parent) (>= \(format_semver(c.min_ver)))")
+                    }
+                    j += 1
+                }
+            }
+        }
+        i += 1
+    }
+
+    // Pick lexicographically first unresolved package.
+    i = 0
+    while i < list.len(all_pkgs) {
+        let name = clone(all_pkgs[i])
+        if !map.contains(chosen, name) {
+            let reqs = option.unwrap(map.get(by_pkg, name))
+            return Ok(Some((take name, clone(reqs))))
+        }
+        i += 1
+    }
+    Ok(None)
+}
+
+fn solve_backtrack(
+    root_deps: List[Constraint],
+    catalog: List[CatalogRelease],
+    policy: ResolvePolicy,
+    chosen: Map[String, CatalogRelease],
+    depth: u64,
+) -> Result[Map[String, CatalogRelease], String] {
+    if depth > 256 {
+        return Error("resolver depth limit exceeded")
+    }
+    let next = next_unresolved_or_conflict(root_deps, chosen)?
+    let Some((pkg_name, reqs)) = next else {
+        // Verify cycle-free on complete graph
+        let mut color: Map[String, u8] = map.new()
+        let mut stack: List[String] = list.new()
+        let mut roots: List[String] = list.new()
+        let mut i = 0u64
+        while i < list.len(root_deps) {
+            list.push(mut roots, clone(root_deps[i].package))
+            i += 1
+        }
+        std.list.sort_strings(mut roots)
+        i = 0
+        while i < list.len(roots) {
+            let r = clone(roots[i])
+            if !map.contains(color, r) {
+                check_cycles_dfs(r, chosen, mut color, mut stack)?
+            }
+            i += 1
+        }
+        return Ok(clone(chosen))
+    }
+
+    let (candidates, first_refusal) = find_catalog_candidates(catalog, clone(pkg_name), policy)
+    if list.is_empty(candidates) {
+        if let Some(why) = first_refusal {
+            return Error(clone(why))
+        }
+        return Error("no releases found for \(pkg_name)")
+    }
+
+    let mut last_err = "version conflict for \(pkg_name): no release satisfies all constraints"
+    let mut idx = 0u64
+    while idx < list.len(candidates) {
+        let cand = clone(candidates[idx])
+        let mut ok_all = true
+        let mut j = 0u64
+        while j < list.len(reqs) {
+            let (parent, c) = view reqs[j]
+            if !satisfies(cand.version, cand.root, c) {
+                ok_all = false
+                last_err = "version conflict for \(pkg_name): \(parent) requires >= \(format_semver(c.min_ver))"
+                break
+            }
+            j += 1
+        }
+        if ok_all {
+            let mut next_chosen = clone(chosen)
+            map.insert(mut next_chosen, clone(pkg_name), take cand)
+            match solve_backtrack(root_deps, catalog, policy, next_chosen, depth + 1) {
+                Ok(sol) => return Ok(sol),
+                Error(e) => {
+                    last_err = e
+                },
+            }
+        }
+        idx += 1
+    }
+    Error(take last_err)
+}
+
+/// Resolves `root_deps` against `catalog` under `policy` and returns a canonically sorted lock list.
+pub fn resolve_graph(
+    root_deps: List[Constraint],
+    catalog: List[CatalogRelease],
+    policy: ResolvePolicy,
+) -> Result[List[LockEntry], String] {
+    let empty: Map[String, CatalogRelease] = map.new()
+    let solved = solve_backtrack(root_deps, catalog, policy, empty, 0)?
+    let mut keys: List[String] = list.new()
+    for (k, _) in solved {
+        list.push(mut keys, clone(k))
+    }
+    std.list.sort_strings(mut keys)
+    let mut out: List[LockEntry] = list.with_capacity(list.len(keys))
+    let mut i = 0u64
+    while i < list.len(keys) {
+        let k = clone(keys[i])
+        let rel = option.unwrap(map.get(solved, k))
+        list.push(mut out, LockEntry(
+            package: clone(rel.package),
+            version: format_semver(rel.version),
+            root: clone(rel.root),
+        ))
+        i += 1
+    }
+    Ok(take out)
+}
+
+/// Serializes a canonical deterministic lockfile text.
+pub fn render_canonical_lock(entries: List[LockEntry]) -> String {
+    let mut out = string.from("lock_v1\n")
+    let mut i = 0u64
+    while i < list.len(entries) {
+        let e = view entries[i]
+        string.push(mut out, "\(e.package)\t\(e.version)\t\(e.root)\n")
+        i += 1
+    }
+    out
+}
+
+/// Parses a C2SP Ed25519 verifier key: `<name>+<8-hex-id>+<base64(0x01 || 32-byte-pubkey)>`.
+pub fn parse_vkey(text: String) -> Result[VKey, String] {
+    let trimmed = clone(std.string.trim_ascii(text))
+    let Some(p1) = string.find(trimmed, 0, "+") else {
+        return Error("malformed vkey (missing first +)")
+    }
+    let Some(p2) = string.find(trimmed, p1 + 1, "+") else {
+        return Error("malformed vkey (missing second +)")
+    }
+    let name_v = clone(string.slice(trimmed, 0, p1))
+    let hex_v = clone(string.slice(trimmed, p1 + 1, p2))
+    let b64_v = clone(string.slice(trimmed, p2 + 1, string.byte_len(trimmed)))
+    if string.byte_len(hex_v) != 8 {
+        return Error("vkey id must be 8 hex chars")
+    }
+    let id_val = std.int.parse_uint(hex_v, 16) ?=> |_| "vkey id invalid hex"
+    let mut id_bytes: Bytes = list.with_capacity(4)
+    list.push(mut id_bytes, int.narrow((id_val >> 24) & 255))
+    list.push(mut id_bytes, int.narrow((id_val >> 16) & 255))
+    list.push(mut id_bytes, int.narrow((id_val >> 8) & 255))
+    list.push(mut id_bytes, int.narrow(id_val & 255))
+    let raw = std.base64.decode_to_bytes(b64_v) ?=> |_| "vkey invalid base64"
+    if list.len(raw) != 33 || raw[0] != 1u8 {
+        return Error("vkey must be 0x01 || 32-byte Ed25519 key")
+    }
+    let pubkey = clone(list.slice(raw, 1, 33))
+    if ed25519.weak_point(pubkey) {
+        return Error("vkey is a weak Ed25519 point")
+    }
+    Ok(VKey(name: take name_v, id: take id_bytes, pubkey: take pubkey))
+}
+
+/// Parses and cryptographically verifies a C2SP signed checkpoint note using `ed25519.verify`.
+pub fn parse_and_verify_checkpoint(note_bytes: Bytes, vkey: VKey) -> Result[Checkpoint, String] {
+    let text = string.from_utf8(clone(note_bytes)) ?=> |_| "checkpoint is not valid UTF-8"
+    let lines = std.string.split(text, "\n")
+    let n = std.string.piece_count(lines)
+    if n < 6 {
+        return Error("checkpoint too short (\(n) lines)")
+    }
+    let Some(origin) = std.string.piece(lines, 0) else { return Error("missing origin") }
+    let Some(size_s) = std.string.piece(lines, 1) else { return Error("missing tree size") }
+    let Some(root_b64) = std.string.piece(lines, 2) else { return Error("missing root hash") }
+    let Some(blank) = std.string.piece(lines, 3) else { return Error("missing blank separator") }
+    if string.byte_len(blank) != 0 {
+        return Error("checkpoint missing blank line before signatures")
+    }
+    let tree_size = std.int.parse_uint(clone(size_s), 10) ?=> |_| "invalid checkpoint tree size"
+    let body = "\(origin)\n\(size_s)\n\(root_b64)\n"
+    let body_bytes = string.as_bytes(body)
+
+    let mut verified = false
+    let mut i = 4u64
+    while i < n {
+        let Some(sig_line) = std.string.piece(lines, i) else { break }
+        if string.byte_len(sig_line) == 0 {
+            i += 1
+            continue
+        }
+        let Some(rest) = std.string.strip_prefix(clone(sig_line), "— ") else {
+            return Error("malformed signature line in checkpoint")
+        }
+        let Some(sp_at) = string.find(rest, 0, " ") else {
+            return Error("signature line missing space")
+        }
+        let sig_name = clone(string.slice(rest, 0, sp_at))
+        let sig_b64 = clone(string.slice(rest, sp_at + 1, string.byte_len(rest)))
+        let sig_raw = std.base64.decode_to_bytes(sig_b64) ?=> |_| "invalid base64 in checkpoint signature"
+        if list.len(sig_raw) < 68 {
+            return Error("checkpoint signature too short")
+        }
+        let key_id = list.slice(sig_raw, 0, 4)
+        if sig_name == vkey.name && key_id == vkey.id {
+            if list.len(sig_raw) != 68 {
+                return Error("unexpected Ed25519 signature length")
+            }
+            let sig = list.slice(sig_raw, 4, 68)
+            if !ed25519.verify(vkey.pubkey, body_bytes, sig) {
+                return Error("invalid Ed25519 checkpoint signature")
+            }
+            verified = true
+        }
+        i += 1
+    }
+    if !verified {
+        return Error("checkpoint missing valid signature for \(vkey.name)")
+    }
+    Ok(Checkpoint(origin: clone(origin), tree_size, root_b64: clone(root_b64)))
+}
+
+/// RFC 9110 weak ETag comparison for `If-None-Match` header validation.
+fn strip_weak_prefix(tag: String) -> String {
+    let t = clone(std.string.trim_ascii(tag))
+    match std.string.strip_prefix(t, "W/") {
+        Some(inner) => clone(inner),
+        None => t,
+    }
+}
+
+pub fn etag_matches_if_none_match(if_none_match: String, current_etag: String) -> bool {
+    let trimmed = clone(std.string.trim_ascii(if_none_match))
+    if trimmed == "*" {
+        return true
+    }
+    let want = strip_weak_prefix(current_etag)
+    let parts = std.string.split(trimmed, ",")
+    let count = std.string.piece_count(parts)
+    let mut i = 0u64
+    while i < count {
+        if let Some(p) = std.string.piece(parts, i) {
+            if strip_weak_prefix(clone(p)) == want {
+                return true
+            }
+        }
+        i += 1
+    }
+    false
+}

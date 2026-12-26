@@ -1,0 +1,441 @@
+/// Deep correctness, security, resolver edge-case, and determinism test suite (`hirsel test . --all`).
+
+fn sv(s: String) -> resolver_model.SemVer {
+    result.unwrap(resolver_model.parse_semver(s))
+}
+
+fn c_range(pkg: String, lo: String, hi: Option[String]) -> resolver_model.Constraint {
+    resolver_model.Constraint(
+        package: clone(pkg),
+        min_ver: sv(lo),
+        max_exclusive: match hi {
+            Some(h) => Some(sv(h)),
+            None => None,
+        },
+        exact_root: None,
+    )
+}
+
+fn rel(
+    pkg: String,
+    ver: String,
+    root: String,
+    state: resolver_model.ReleaseState,
+    published_at: u64,
+    deps: List[resolver_model.Constraint],
+) -> resolver_model.CatalogRelease {
+    resolver_model.CatalogRelease(package: clone(pkg), version: sv(ver), root: clone(root), state, published_at, deps: clone(deps))
+}
+
+fn default_policy() -> resolver_model.ResolvePolicy {
+    resolver_model.ResolvePolicy(now_s: 100000, cooldown_s: 0, prior_locks: map.new())
+}
+
+@test
+fn semver_prerelease_and_boundary_precedence() -> Result[(), String] {
+    // SemVer 2.0 Section 11 exact precedence ladder
+    let ladder: List[String] = [
+        "1.0.0-alpha",
+        "1.0.0-alpha.1",
+        "1.0.0-alpha.beta",
+        "1.0.0-beta",
+        "1.0.0-beta.2",
+        "1.0.0-beta.11",
+        "1.0.0-rc.1",
+        "1.0.0",
+        "1.0.1-alpha.1",
+        "1.0.1",
+        "1.1.0",
+        "2.0.0-alpha.1",
+        "2.0.0",
+    ]
+    let mut i = 0u64
+    while i + 1 < list.len(ladder) {
+        let a = resolver_model.parse_semver(clone(ladder[i]))?
+        let b = resolver_model.parse_semver(clone(ladder[i + 1]))?
+        if resolver_model.compare_semver(a, b) != -1 {
+            return Error("expected \(ladder[i]) < \(ladder[i + 1])")
+        }
+        if resolver_model.compare_semver(b, a) != 1 {
+            return Error("expected \(ladder[i + 1]) > \(ladder[i])")
+        }
+        if resolver_model.compare_semver(a, a) != 0 {
+            return Error("expected reflexivity on \(ladder[i])")
+        }
+        i += 1
+    }
+
+    // Leading zeros and malformed semver must fail
+    if let Ok(_) = resolver_model.parse_semver("01.0.0") {
+        return Error("leading zero in major must be rejected")
+    }
+    if let Ok(_) = resolver_model.parse_semver("1.0.0-01") {
+        return Error("leading zero in numeric prerelease must be rejected")
+    }
+    if let Ok(_) = resolver_model.parse_semver("1.2") {
+        return Error("2-part version must be rejected")
+    }
+
+    // Pre-release isolation: ^1.0.0 must NOT match 1.0.0-rc.1 or 1.2.0-alpha.1
+    let c1 = resolver_model.caret("p", "1.0.0")?
+    if resolver_model.satisfies(sv("1.0.0-rc.1"), "r", c1) {
+        return Error("^1.0.0 must not match 1.0.0-rc.1")
+    }
+    if resolver_model.satisfies(sv("1.2.0-alpha.1"), "r", c1) {
+        return Error("^1.0.0 must not match 1.2.0-alpha.1")
+    }
+    if !resolver_model.satisfies(sv("1.9.9"), "r", c1) {
+        return Error("^1.0.0 must match 1.9.9")
+    }
+    if resolver_model.satisfies(sv("2.0.0"), "r", c1) {
+        return Error("^1.0.0 must not match 2.0.0")
+    }
+
+    // Opt-in pre-release: ^1.0.0-alpha.1 matches 1.0.0-rc.1 and 1.0.0, not 1.0.1-alpha.1
+    let c_pre = resolver_model.caret("p", "1.0.0-alpha.1")?
+    if !resolver_model.satisfies(sv("1.0.0-rc.1"), "r", c_pre) {
+        return Error("^1.0.0-alpha.1 must match 1.0.0-rc.1")
+    }
+    if !resolver_model.satisfies(sv("1.0.0"), "r", c_pre) {
+        return Error("^1.0.0-alpha.1 must match 1.0.0")
+    }
+    if resolver_model.satisfies(sv("1.0.1-alpha.1"), "r", c_pre) {
+        return Error("^1.0.0-alpha.1 must not match unrelated prerelease 1.0.1-alpha.1")
+    }
+
+    // 0.x caret boundaries
+    let c02 = resolver_model.caret("p", "0.2.3")?
+    if !resolver_model.satisfies(sv("0.2.9"), "r", c02) || resolver_model.satisfies(sv("0.3.0"), "r", c02) {
+        return Error("^0.2.3 boundary failed")
+    }
+    let c00 = resolver_model.caret("p", "0.0.3")?
+    if !resolver_model.satisfies(sv("0.0.3"), "r", c00) || resolver_model.satisfies(sv("0.0.4"), "r", c00) {
+        return Error("^0.0.3 boundary failed")
+    }
+    Ok(())
+}
+
+@test
+fn diamond_backtracking_and_conflict_diagnostics() -> Result[(), String] {
+    // Backtracking scenario:
+    //   root -> B ^1.0.0, C ^1.0.0
+    //   B@1.1.0 -> D >=1.2.0 <2.0.0
+    //   B@1.0.0 -> D >=1.0.0 <2.0.0
+    //   C@1.0.0 -> D >=1.0.0 <1.2.0
+    //   D has 1.0.0, 1.1.0, 1.2.0
+    // Resolver tries B@1.1.0 first, hits conflict on D with C@1.0.0, MUST backtrack to B@1.0.0 + D@1.1.0!
+    let catalog: List[resolver_model.CatalogRelease] = [
+        rel("pkg/b", "1.1.0", "rb11", Active, 100, [c_range("pkg/d", "1.2.0", Some("2.0.0"))]),
+        rel("pkg/b", "1.0.0", "rb10", Active, 100, [c_range("pkg/d", "1.0.0", Some("2.0.0"))]),
+        rel("pkg/c", "1.0.0", "rc10", Active, 100, [c_range("pkg/d", "1.0.0", Some("1.2.0"))]),
+        rel("pkg/d", "1.0.0", "rd10", Active, 100, []),
+        rel("pkg/d", "1.1.0", "rd11", Active, 100, []),
+        rel("pkg/d", "1.2.0", "rd12", Active, 100, []),
+    ]
+    let root_deps: List[resolver_model.Constraint] = [
+        resolver_model.caret("pkg/b", "1.0.0")?,
+        resolver_model.caret("pkg/c", "1.0.0")?,
+    ]
+    let solved = resolver_model.resolve_graph(root_deps, catalog, default_policy())?
+    if list.len(solved) != 3 {
+        return Error("expected 3 resolved packages, got \(list.len(solved))")
+    }
+    if solved[0].package != "pkg/b" || solved[0].version != "1.0.0" {
+        return Error("expected backtrack to pkg/b@1.0.0, got \(solved[0].package)@\(solved[0].version)")
+    }
+    if solved[1].package != "pkg/c" || solved[1].version != "1.0.0" {
+        return Error("expected pkg/c@1.0.0")
+    }
+    if solved[2].package != "pkg/d" || solved[2].version != "1.1.0" {
+        return Error("expected pkg/d@1.1.0, got \(solved[2].version)")
+    }
+
+    // Unsolvable diamond conflict: B requires D ^1.0.0, C requires D ^2.0.0
+    let conflict_cat: List[resolver_model.CatalogRelease] = [
+        rel("pkg/b", "1.0.0", "rb1", Active, 100, [resolver_model.caret("pkg/d", "1.0.0")?]),
+        rel("pkg/c", "1.0.0", "rc1", Active, 100, [resolver_model.caret("pkg/d", "2.0.0")?]),
+        rel("pkg/d", "1.5.0", "rd1", Active, 100, []),
+        rel("pkg/d", "2.1.0", "rd2", Active, 100, []),
+    ]
+    match resolver_model.resolve_graph(
+        [resolver_model.caret("pkg/b", "1.0.0")?, resolver_model.caret("pkg/c", "1.0.0")?],
+        conflict_cat,
+        default_policy(),
+    ) {
+        Ok(_) => return Error("incompatible diamond must fail"),
+        Error(msg) => {
+            if !std.string.contains(msg, "pkg/d") {
+                return Error("conflict diagnostic should name pkg/d, got: \(msg)")
+            }
+        },
+    }
+    Ok(())
+}
+
+@test
+fn cyclic_dependency_rejection() -> Result[(), String] {
+    // 1. Self cycle: A -> A
+    let cat_self: List[resolver_model.CatalogRelease] = [rel("pkg/a", "1.0.0", "ra", Active, 100, [resolver_model.caret("pkg/a", "1.0.0")?])]
+    match resolver_model.resolve_graph([resolver_model.caret("pkg/a", "1.0.0")?], cat_self, default_policy()) {
+        Ok(_) => return Error("self cycle must be rejected"),
+        Error(msg) => {
+            if !std.string.contains(msg, "cyclic") {
+                return Error("expected cyclic diagnostic, got: \(msg)")
+            }
+        },
+    }
+
+    // 2. 2-node cycle: A -> B -> A
+    let cat2: List[resolver_model.CatalogRelease] = [
+        rel("pkg/a", "1.0.0", "ra", Active, 100, [resolver_model.caret("pkg/b", "1.0.0")?]),
+        rel("pkg/b", "1.0.0", "rb", Active, 100, [resolver_model.caret("pkg/a", "1.0.0")?]),
+    ]
+    match resolver_model.resolve_graph([resolver_model.caret("pkg/a", "1.0.0")?], cat2, default_policy()) {
+        Ok(_) => return Error("2-node cycle must be rejected"),
+        Error(msg) => {
+            if !std.string.contains(msg, "cyclic") {
+                return Error("expected cyclic diagnostic, got: \(msg)")
+            }
+        },
+    }
+
+    // 3. 3-node cycle hidden behind entry root: root -> x -> y -> z -> x
+    let cat3: List[resolver_model.CatalogRelease] = [
+        rel("pkg/entry", "1.0.0", "re", Active, 100, [resolver_model.caret("pkg/x", "1.0.0")?]),
+        rel("pkg/x", "1.0.0", "rx", Active, 100, [resolver_model.caret("pkg/y", "1.0.0")?]),
+        rel("pkg/y", "1.0.0", "ry", Active, 100, [resolver_model.caret("pkg/z", "1.0.0")?]),
+        rel("pkg/z", "1.0.0", "rz", Active, 100, [resolver_model.caret("pkg/x", "1.0.0")?]),
+    ]
+    match resolver_model.resolve_graph([resolver_model.caret("pkg/entry", "1.0.0")?], cat3, default_policy()) {
+        Ok(_) => return Error("3-node hidden cycle must be rejected"),
+        Error(msg) => {
+            if !std.string.contains(msg, "cyclic") {
+                return Error("expected cyclic diagnostic, got: \(msg)")
+            }
+        },
+    }
+    Ok(())
+}
+
+@test
+fn lockfile_determinism_under_reordering() -> Result[(), String] {
+    let cat_a: List[resolver_model.CatalogRelease] = [
+        rel("pkg/a", "1.0.0", "ra", Active, 100, [resolver_model.caret("pkg/d", "1.0.0")?]),
+        rel("pkg/b", "1.2.0", "rb", Active, 100, [resolver_model.caret("pkg/d", "1.1.0")?]),
+        rel("pkg/c", "1.0.0", "rc", Active, 100, [resolver_model.caret("pkg/b", "1.0.0")?]),
+        rel("pkg/d", "1.0.0", "rd0", Active, 100, []),
+        rel("pkg/d", "1.3.0", "rd3", Active, 100, []),
+    ]
+    let cat_b: List[resolver_model.CatalogRelease] = [
+        rel("pkg/d", "1.3.0", "rd3", Active, 100, []),
+        rel("pkg/c", "1.0.0", "rc", Active, 100, [resolver_model.caret("pkg/b", "1.0.0")?]),
+        rel("pkg/d", "1.0.0", "rd0", Active, 100, []),
+        rel("pkg/a", "1.0.0", "ra", Active, 100, [resolver_model.caret("pkg/d", "1.0.0")?]),
+        rel("pkg/b", "1.2.0", "rb", Active, 100, [resolver_model.caret("pkg/d", "1.1.0")?]),
+    ]
+    let deps_a: List[resolver_model.Constraint] = [resolver_model.caret("pkg/a", "1.0.0")?, resolver_model.caret("pkg/c", "1.0.0")?]
+    let deps_b: List[resolver_model.Constraint] = [resolver_model.caret("pkg/c", "1.0.0")?, resolver_model.caret("pkg/a", "1.0.0")?]
+
+    let lock_a = resolver_model.render_canonical_lock(
+        resolver_model.resolve_graph(deps_a, cat_a, default_policy())?,
+    )
+    let lock_b = resolver_model.render_canonical_lock(
+        resolver_model.resolve_graph(deps_b, cat_b, default_policy())?,
+    )
+    if lock_a != lock_b {
+        return Error("lockfile differed under input reordering")
+    }
+    if std.sha256.hex(string.as_bytes(lock_a)) != std.sha256.hex(string.as_bytes(lock_b)) {
+        return Error("lockfile sha256 differed")
+    }
+    Ok(())
+}
+
+@test
+fn retired_yanked_taken_down_and_cooldown_policy() -> Result[(), String] {
+    let cat: List[resolver_model.CatalogRelease] = [
+        rel("pkg/x", "1.0.0", "rx10", Active, 100, []),
+        rel("pkg/x", "1.1.0", "rx11", Retired, 200, []),
+        rel("pkg/y", "1.0.0", "ry10", TakenDown, 100, []),
+        rel("pkg/z", "1.0.0", "rz10", Active, 99990, []),
+    ]
+
+    // 1. Fresh resolve skips Retired 1.1.0 and picks Active 1.0.0
+    let fresh = resolver_model.resolve_graph([resolver_model.caret("pkg/x", "1.0.0")?], clone(cat), default_policy())?
+    if fresh[0].version != "1.0.0" {
+        return Error("fresh resolve must skip retired 1.1.0, got \(fresh[0].version)")
+    }
+
+    // 2. Prior lock pinning rx11 permits Retired 1.1.0
+    let mut prior: Map[String, String] = map.new()
+    map.insert(mut prior, "pkg/x", "rx11")
+    let locked_policy = resolver_model.ResolvePolicy(now_s: 100000, cooldown_s: 0, prior_locks: clone(prior))
+    let kept = resolver_model.resolve_graph([resolver_model.caret("pkg/x", "1.1.0")?], clone(cat), locked_policy)?
+    if kept[0].version != "1.1.0" || kept[0].root != "rx11" {
+        return Error("prior lock must preserve retired rx11")
+    }
+
+    // 3. TakenDown (deny snapshot) MUST be refused EVEN when pinned in prior lock!
+    map.insert(mut prior, "pkg/y", "ry10")
+    let td_policy = resolver_model.ResolvePolicy(now_s: 100000, cooldown_s: 0, prior_locks: clone(prior))
+    if let Ok(_) = resolver_model.resolve_graph([resolver_model.caret("pkg/y", "1.0.0")?], clone(cat), td_policy) {
+        return Error("taken-down release MUST be refused even with matching prior lock")
+    }
+
+    // 4. Cooldown boundary: published_at=99990, now=100000, cooldown=60 -> refused; cooldown=10 -> allowed
+    let cool_deny = resolver_model.ResolvePolicy(now_s: 100000, cooldown_s: 60, prior_locks: map.new())
+    if let Ok(_) = resolver_model.resolve_graph([resolver_model.caret("pkg/z", "1.0.0")?], clone(cat), cool_deny) {
+        return Error("release inside cooldown window must be refused")
+    }
+    let cool_ok = resolver_model.ResolvePolicy(now_s: 100000, cooldown_s: 10, prior_locks: map.new())
+    let _ = resolver_model.resolve_graph([resolver_model.caret("pkg/z", "1.0.0")?], cat, cool_ok)?
+    Ok(())
+}
+
+@test
+fn tampered_archive_and_path_traversal_refusal(root: Dir) -> Result[(), String] waits {
+    let base = "target/law_tar_sec"
+    let _ = std.dir.create_dir(root, "target")
+    let _ = std.dir.create_dir(root, base)
+    let _ = std.dir.create_dir(root, "\(base)/src")
+    let _ = std.dir.create_dir(root, "\(base)/good_out")
+    let _ = std.dir.create_dir(root, "\(base)/bad_out")
+    std.file.write(root, "\(base)/src/lib.hirsel", b"pub fn ok() -> u64 { 42 }\n") ?=> |_| "write src"
+
+    // 1. Deterministic pack + clean verify/unpack succeeds
+    let (zst, hex) = tar_security.pack_dir_tar_zstd(root, "\(base)/src")?
+    let (zst2, hex2) = tar_security.pack_dir_tar_zstd(root, "\(base)/src")?
+    if hex != hex2 || zst != zst2 {
+        return Error("archive pack is not deterministic")
+    }
+    let good_dir = std.dir.narrow(root, "\(base)/good_out") ?=> |_| "narrow good_out"
+    let (fc, _) = tar_security.verify_and_unpack_tar_zstd(good_dir, clone(zst), Some(clone(hex)))?
+    if fc != 1 {
+        return Error("expected 1 unpacked file, got \(fc)")
+    }
+
+    // 2. Flip 1 bit in archive -> SHA-256 verification MUST reject
+    let mut tampered = clone(zst)
+    let mid = list.len(tampered) / 2
+    tampered[mid] = tampered[mid] ^ 1u8
+    let bad_dir = std.dir.narrow(root, "\(base)/bad_out") ?=> |_| "narrow bad_out"
+    match tar_security.verify_and_unpack_tar_zstd(bad_dir, clone(tampered), Some(clone(hex))) {
+        Ok(_) => return Error("1-bit tampered archive passed SHA-256 verification!"),
+        Error(msg) => {
+            if !std.string.contains(msg, "sha256 mismatch") {
+                return Error("expected sha256 mismatch diagnostic, got: \(msg)")
+            }
+        },
+    }
+
+    // 3. Path-traversal and symlink/hardlink crafted USTAR tars MUST all be refused
+    let evil_cases: List[(Bytes, u8, Bytes)] = [
+        (b"../escape.txt", b'0', b""),
+        (b"/etc/passwd", b'0', b""),
+        (b"sub/../../escape.txt", b'0', b""),
+        (b"win\\evil.txt", b'0', b""),
+        (b"link_out", b'2', b"/etc/shadow"),
+        (b"hard_out", b'1', b"/etc/passwd"),
+    ]
+    let mut i = 0u64
+    while i < list.len(evil_cases) {
+        let (ename, etype, elink) = view evil_cases[i]
+        let raw_tar = tar_security.craft_raw_tar(clone(ename), etype, clone(elink), b"pwned")
+        if let Ok(_) = tar_security.unpack_tar_safe(bad_dir, raw_tar) {
+            return Error("hostile tar case \(i) was NOT rejected!")
+        }
+        i += 1
+    }
+
+    // 4. Direct path validator NUL byte & drive prefix rejection
+    if let Ok(_) = tar_security.validate_member_path(b"good\x00evil") {
+        return Error("NUL byte path must be rejected")
+    }
+    if let Ok(_) = tar_security.validate_member_path(b"C:evil.txt") {
+        return Error("drive prefix path must be rejected")
+    }
+    Ok(())
+}
+
+@test
+fn ed25519_checkpoint_signature_verification() -> Result[(), String] {
+    // RFC 8032 Test Vector 1 (empty message) & tampered-signature rejection via core `ed25519.verify`
+    let pubkey: Bytes = [
+        0xd7, 0x5a, 0x98, 0x01, 0x82, 0xb1, 0x0a, 0xb7, 0xd5, 0x4b, 0xfe, 0xd3, 0xc9, 0x64, 0x07, 0x3a,
+        0x0e, 0xe1, 0x72, 0xf3, 0xda, 0xa6, 0x23, 0x25, 0xaf, 0x02, 0x1a, 0x68, 0xf7, 0x07, 0x51, 0x1a,
+    ]
+    let sig: Bytes = [
+        0xe5, 0x56, 0x43, 0x00, 0xc3, 0x60, 0xac, 0x72, 0x90, 0x86, 0xe2, 0xcc, 0x80, 0x6e, 0x82, 0x8a,
+        0x84, 0x87, 0x7f, 0x1e, 0xb8, 0xe5, 0xd9, 0x74, 0xd8, 0x73, 0xe0, 0x65, 0x22, 0x49, 0x01, 0x55,
+        0x5f, 0xb8, 0x82, 0x15, 0x90, 0xa3, 0x3b, 0xac, 0xc6, 0x1e, 0x39, 0x70, 0x1c, 0xf9, 0xb4, 0x6b,
+        0xd2, 0x5b, 0xf5, 0xf0, 0x59, 0x5b, 0xbe, 0x24, 0x65, 0x51, 0x41, 0x43, 0x8e, 0x7a, 0x10, 0x0b,
+    ]
+    if !ed25519.verify(pubkey, [], sig) {
+        return Error("valid RFC 8032 vector 1 failed ed25519.verify")
+    }
+    let mut bad_sig = clone(sig)
+    bad_sig[0] = bad_sig[0] ^ 1u8
+    if ed25519.verify(pubkey, [], bad_sig) {
+        return Error("1-bit tampered Ed25519 signature was accepted!")
+    }
+    if ed25519.verify(pubkey, b"tampered", sig) {
+        return Error("tampered message was accepted!")
+    }
+
+    // Verify malformed/tampered C2SP checkpoint note rejection
+    let mut raw_vkey: Bytes = [1u8]
+    list.append(mut raw_vkey, pubkey)
+    let vkey_s = "test.log+01020304+\(std.base64.encode_string(raw_vkey))"
+    let vkey = resolver_model.parse_vkey(vkey_s)?
+    let mut bogus_sig: Bytes = [1u8, 2u8, 3u8, 4u8]
+    list.append(mut bogus_sig, sig)
+    let bad_note = "test.log\n1\nAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA=\n\n— test.log \(std.base64.encode_string(bogus_sig))\n"
+    if let Ok(_) = resolver_model.parse_and_verify_checkpoint(string.as_bytes(bad_note), vkey) {
+        return Error("forged C2SP checkpoint note must be rejected")
+    }
+    Ok(())
+}
+
+@test
+fn etag_if_none_match_semantics() -> Result[(), String] {
+    if !resolver_model.etag_matches_if_none_match("\"abc123\"", "\"abc123\"") {
+        return Error("exact ETag must match")
+    }
+    if !resolver_model.etag_matches_if_none_match("W/\"abc123\"", "\"abc123\"") {
+        return Error("weak ETag must match strong ETag under If-None-Match")
+    }
+    if !resolver_model.etag_matches_if_none_match("\"other\", W/\"abc123\", \"third\"", "\"abc123\"") {
+        return Error("comma-separated ETag list must match")
+    }
+    if !resolver_model.etag_matches_if_none_match("*", "\"abc123\"") {
+        return Error("wildcard * must match")
+    }
+    if resolver_model.etag_matches_if_none_match("\"different\"", "\"abc123\"") {
+        return Error("non-matching ETag must not match")
+    }
+    Ok(())
+}
+
+@test
+fn deterministic_fixture_corpus_and_acyclic_dag(root: Dir) -> Result[(), String] waits {
+    let _ = std.dir.create_dir(root, "target")
+    let r1 = fixture.generate_corpus(root, "target/law_corp_1", 20, 4)?
+    let r2 = fixture.generate_corpus(root, "target/law_corp_2", 20, 4)?
+    if r1 != r2 {
+        return Error("fixture corpus generation is not deterministic: \(r1) != \(r2)")
+    }
+    // Verify strictly acyclic layered edges for N=500
+    let mut i = 0u64
+    while i < 499 {
+        let deps = fixture.deps_for(i, 499)
+        let mut j = 0u64
+        while j < list.len(deps) {
+            if deps[j] >= i {
+                return Error("cycle/back-edge in fixture DAG: \(i) -> \(deps[j])")
+            }
+            j += 1
+        }
+        i += 1
+    }
+    Ok(())
+}

@@ -1,0 +1,175 @@
+/// Pure-Hirsel CLI driver for the Package Manager & Registry Benchmark, Stress-Test,
+/// Correctness, and Profiling Suite (`pkg-registry/`).
+
+fn arg_req(argv: Args, idx: u64, label: String) -> Result[String, String] {
+    match args.get(argv, idx) {
+        Some(v) => Ok(clone(v)),
+        None => Error("missing argument \(idx) (\(label))"),
+    }
+}
+
+fn arg_u64(argv: Args, idx: u64, default_val: u64) -> Result[u64, String] {
+    match args.get(argv, idx) {
+        Some(v) => {
+            let n = std.int.parse_uint(clone(v), 10) ?=> |_| "invalid u64 argument: \(v)"
+            Ok(n)
+        },
+        None => Ok(default_val),
+    }
+}
+
+fn run_phase_profile(
+    clock: Clock,
+    root: Dir,
+    out: Stdout,
+    src_dir: String,
+    scratch_dir: String,
+    rounds: u64,
+) -> Result[(), String] waits {
+    let _ = std.dir.create_dir(root, scratch_dir)
+    let mut pack_ns = 0u64
+    let mut hash_ns = 0u64
+    let mut unpack_ns = 0u64
+    let mut zst_bytes = 0u64
+    let mut files_n = 0u64
+
+    let mut r = 0u64
+    while r < rounds {
+        let t0 = host.mono_ns(clock)
+        let (zst, hex) = tar_security.pack_dir_tar_zstd(root, clone(src_dir))?
+        let t1 = host.mono_ns(clock)
+        pack_ns += t1 - t0
+        zst_bytes = list.len(zst)
+
+        let t2 = host.mono_ns(clock)
+        let got = std.sha256.hex(zst)
+        let t3 = host.mono_ns(clock)
+        if got != hex {
+            return Error("self-hash mismatch")
+        }
+        hash_ns += t3 - t2
+
+        let sub = "\(scratch_dir)/unpack_\(r)"
+        let _ = std.dir.create_dir(root, sub)
+        let dest = std.dir.narrow(root, sub) ?=> |_| "narrow \(sub)"
+        let t4 = host.mono_ns(clock)
+        let (fc, _) = tar_security.verify_and_unpack_tar_zstd(dest, zst, Some(hex))?
+        let t5 = host.mono_ns(clock)
+        unpack_ns += t5 - t4
+        files_n = fc
+        r += 1
+    }
+
+    let _ = stdout.write_line(
+        out,
+        "phase-profile rounds=\(rounds) zst_bytes=\(zst_bytes) files=\(files_n) avg_pack_us=\((pack_ns / rounds) / 1000) avg_sha256_us=\((hash_ns / rounds) / 1000) avg_verify_unpack_us=\((unpack_ns / rounds) / 1000)",
+    )
+    Ok(())
+}
+
+pub fn main(
+    argv: Args,
+    root: Dir,
+    out: Stdout,
+    clock: Clock,
+    net: Net,
+    tasks: Tasks,
+) -> Result[(), String] waits {
+    let op = arg_req(argv, 0, "subcommand")?
+    match op {
+        "fixture" => {
+            let out_dir = arg_req(argv, 1, "out_dir")?
+            let n_pkgs = arg_u64(argv, 2, 50)?
+            let pack_n = arg_u64(argv, 3, 10)?
+            let t0 = host.mono_ns(clock)
+            let receipt = fixture.generate_corpus(root, out_dir, n_pkgs, pack_n)?
+            let dt_us = (host.mono_ns(clock) - t0) / 1000
+            let _ = stdout.write_line(out, "fixture n=\(n_pkgs) packed=\(pack_n) wall_us=\(dt_us) sha256=\(receipt)")
+            Ok(())
+        },
+        "pub-fixture" => {
+            let out_dir = arg_req(argv, 1, "out_dir")?
+            let scope = arg_req(argv, 2, "scope")?
+            let count = arg_u64(argv, 3, 12)?
+            let payload_kb = arg_u64(argv, 4, 4)?
+            let receipt = fixture.generate_publishable_packages(root, out_dir, scope, count, payload_kb)?
+            let _ = stdout.write_line(out, "pub-fixture count=\(count) payload_kb=\(payload_kb) sha256=\(receipt)")
+            Ok(())
+        },
+        "edge-fixtures" => {
+            let out_dir = arg_req(argv, 1, "out_dir")?
+            fixture.generate_edge_fixtures(root, out_dir)?
+            let _ = stdout.write_line(out, "edge-fixtures OK dir=\(out_dir)")
+            Ok(())
+        },
+        "pack" => {
+            let src = arg_req(argv, 1, "src_dir")?
+            let dest = arg_req(argv, 2, "out_zst")?
+            let t0 = host.mono_ns(clock)
+            let (zst, hex) = tar_security.pack_dir_tar_zstd(root, src)?
+            let dt_us = (host.mono_ns(clock) - t0) / 1000
+            std.file.write(root, dest, zst) ?=> |_| "write \(dest)"
+            let _ = stdout.write_line(out, "pack bytes=\(list.len(zst)) wall_us=\(dt_us) sha256=\(hex)")
+            Ok(())
+        },
+        "unpack" => {
+            let src = arg_req(argv, 1, "in_zst")?
+            let dest_path = arg_req(argv, 2, "dest_dir")?
+            let want_sha: Option[String] = match args.get(argv, 3) {
+                Some(v) => Some(clone(v)),
+                None => None,
+            }
+            let mut zst: Bytes = list.new()
+            std.file.read(root, mut zst, src) ?=> |_| "read \(src)"
+            let _ = std.dir.create_dir(root, dest_path)
+            let dest = std.dir.narrow(root, dest_path) ?=> |_| "open \(dest_path)"
+            let t0 = host.mono_ns(clock)
+            let (files, total_b) = tar_security.verify_and_unpack_tar_zstd(dest, zst, want_sha)?
+            let dt_us = (host.mono_ns(clock) - t0) / 1000
+            let _ = stdout.write_line(out, "unpack files=\(files) bytes=\(total_b) wall_us=\(dt_us)")
+            Ok(())
+        },
+        "server-read" => {
+            let base_url = arg_req(argv, 1, "base_url")?
+            let ca_path = arg_req(argv, 2, "ca_path")?
+            let workers = arg_u64(argv, 3, 1)?
+            let reqs = arg_u64(argv, 4, 100)?
+            let mode = arg_req(argv, 5, "mode")?
+            let p_primary = arg_req(argv, 6, "path_primary")?
+            let p_a = match args.get(argv, 7) { Some(v) => clone(v), None => "" }
+            let p_b = match args.get(argv, 8) { Some(v) => clone(v), None => "" }
+            let p_c = match args.get(argv, 9) { Some(v) => clone(v), None => "" }
+            server_bench.run_read_bench(
+                net, clock, tasks, root, out, base_url, ca_path, workers, reqs, mode, p_primary, p_a, p_b, p_c,
+            )
+        },
+        "server-check" => {
+            let base_url = arg_req(argv, 1, "base_url")?
+            let ca_path = arg_req(argv, 2, "ca_path")?
+            let vkey_path = arg_req(argv, 3, "vkey_path")?
+            let pkg_name = arg_req(argv, 4, "pkg_name")?
+            let pkg_root_hex = arg_req(argv, 5, "pkg_root_hex")?
+            let want_sha = arg_req(argv, 6, "archive_sha256")?
+            server_bench.run_server_check(
+                net, clock, tasks, root, out, base_url, ca_path, vkey_path, pkg_name, pkg_root_hex, want_sha,
+            )
+        },
+        "publish-stress-reader" => {
+            let base_url = arg_req(argv, 1, "base_url")?
+            let ca_path = arg_req(argv, 2, "ca_path")?
+            let vkey_path = arg_req(argv, 3, "vkey_path")?
+            let workers = arg_u64(argv, 4, 8)?
+            let duration_ms = arg_u64(argv, 5, 5000)?
+            server_bench.run_publish_stress_reader(
+                net, clock, tasks, root, out, base_url, ca_path, vkey_path, workers, duration_ms,
+            )
+        },
+        "phase-profile" => {
+            let src = arg_req(argv, 1, "src_dir")?
+            let scratch = arg_req(argv, 2, "scratch_dir")?
+            let rounds = arg_u64(argv, 3, 25)?
+            run_phase_profile(clock, root, out, src, scratch, rounds)
+        },
+        _ => Error("unknown subcommand: \(op)"),
+    }
+}

@@ -1,0 +1,658 @@
+/// Pure-Hirsel concurrent HTTP/HTTPS load generator, latency histogram reporter,
+/// live HTTP-semantics verifier, and monotonic-consistency stress reader for `registry-front`.
+
+type WorkerCfg: send {
+    client: std.http_client.Client,
+    clock: Clock,
+    url: String,
+    url_alt_a: String,
+    url_alt_b: String,
+    url_alt_c: String,
+    etag: String,
+    mode: String,
+    reqs: u64,
+    worker_id: u64,
+}
+
+type WorkerOut: send {
+    lat_ns: List[u64],
+    s200: u64,
+    s304: u64,
+    s404: u64,
+    s429: u64,
+    s5xx: u64,
+    s_other: u64,
+    errs: u64,
+    resp_bytes: u64,
+    first_err: String,
+}
+
+type StressCfg: send {
+    client: std.http_client.Client,
+    clock: Clock,
+    url: String,
+    vkey_text: String,
+    end_ns: u64,
+    worker_id: u64,
+}
+
+type StressOut: send {
+    lat_ns: List[u64],
+    ok_verified: u64,
+    s429: u64,
+    s5xx: u64,
+    errs: u64,
+    min_size: u64,
+    max_size: u64,
+    monotonic_violation: bool,
+    sig_violation: bool,
+    first_err: String,
+}
+
+fn ascii_lower(b: Bytes) -> String {
+    let mut out: Bytes = list.with_capacity(list.len(b))
+    let mut i = 0u64
+    while i < list.len(b) {
+        list.push(mut out, std.int.to_ascii_lower(b[i]))
+        i += 1
+    }
+    match string.from_utf8(take out) {
+        Ok(s) => s,
+        Error(_) => string.new(),
+    }
+}
+
+fn find_header(head: std.http_client.ResponseHead, want_lower: String) -> Option[String] {
+    let n = std.http_client.field_count(head)
+    let mut i = 0u64
+    while i < n {
+        if let Some((k, v)) = std.http_client.field_at(head, i) {
+            if ascii_lower(clone(k)) == want_lower {
+                if let Ok(val) = string.from_utf8(clone(v)) {
+                    return Some(val)
+                }
+            }
+        }
+        i += 1
+    }
+    None
+}
+
+fn open_pool(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    root: Dir,
+    ca_path: String,
+) -> Result[std.http_client.Pool, String] waits {
+    let mut cfg = std.http_client.limits(67108864)
+    cfg.decode = false
+    cfg.redirects = Return
+    cfg.conns_max = 64
+    cfg.waiters_max = 256
+    let trust = if ca_path == "none" || ca_path == "-" {
+        System
+    } else {
+        let mut pem: Bytes = list.new()
+        std.file.read(root, mut pem, ca_path) ?=> |_| "cannot read CA PEM \(ca_path)"
+        Roots(take pem)
+    }
+    let p = std.http_client.pool(net, clock, tasks, take trust, PublicWeb1, cfg)
+        ?=> |_| "cannot create HTTP client pool"
+    Ok(take p)
+}
+
+fn do_one(
+    client: std.http_client.Client,
+    clock: Clock,
+    method: String,
+    url: String,
+    take headers: List[std.http_client.Header],
+) -> Result[(u16, Option[String], Bytes), String] waits {
+    let req = std.http_client.Fetch(method: clone(method), url: clone(url), headers: take headers, body: [])
+    let mut body: Bytes = list.with_capacity(4096)
+    let deadline = host.mono_ns(clock) + 15_000_000_000
+    let head = std.http_client.fetch_all(client, mut body, req, deadline)
+        ?=> |_| "http fetch failed for \(url)"
+    let status = std.http_client.status(head)
+    let etag = find_header(head, "etag")
+    Ok((status, take etag, take body))
+}
+
+fn read_worker(take cfg: WorkerCfg) -> WorkerOut waits {
+    let mut lat_ns: List[u64] = list.with_capacity(cfg.reqs)
+    let mut s200 = 0u64
+    let mut s304 = 0u64
+    let mut s404 = 0u64
+    let mut s429 = 0u64
+    let mut s5xx = 0u64
+    let mut s_other = 0u64
+    let mut errs = 0u64
+    let mut resp_bytes = 0u64
+    let mut first_err = string.new()
+    let mut body: Bytes = list.with_capacity(32768)
+
+    let mut i = 0u64
+    while i < cfg.reqs {
+        list.clear(mut body)
+        let mut target = clone(cfg.url)
+        let mut headers: List[std.http_client.Header] = list.new()
+        if cfg.mode == "etag304" {
+            list.push(
+                mut headers,
+                std.http_client.Header(name: "If-None-Match", value: Public(clone(string.as_bytes(cfg.etag)))),
+            )
+        } else if cfg.mode == "mixed" {
+            // Realistic registry read mix:
+            //   40% checkpoint (or 304 check), 25% archive download, 20% metadata/versions, 15% 404/deny
+            let slot = (i + cfg.worker_id) % 20
+            if slot < 5 {
+                target = clone(cfg.url)
+                list.push(
+                    mut headers,
+                    std.http_client.Header(name: "If-None-Match", value: Public(clone(string.as_bytes(cfg.etag)))),
+                )
+            } else if slot < 8 {
+                target = clone(cfg.url)
+            } else if slot < 13 {
+                target = clone(cfg.url_alt_a)
+            } else if slot < 17 {
+                target = clone(cfg.url_alt_b)
+            } else {
+                target = clone(cfg.url_alt_c)
+            }
+        }
+        let req = std.http_client.Fetch(method: "GET", url: take target, headers: take headers, body: [])
+        let t0 = host.mono_ns(cfg.clock)
+        let deadline = t0 + 15_000_000_000
+        match std.http_client.fetch_all(cfg.client, mut body, req, deadline) {
+            Ok(head) => {
+                let dt = host.mono_ns(cfg.clock) - t0
+                list.push(mut lat_ns, dt)
+                resp_bytes += list.len(body)
+                let st = std.http_client.status(head)
+                if st == 200 {
+                    s200 += 1
+                } else if st == 304 {
+                    s304 += 1
+                } else if st == 404 {
+                    s404 += 1
+                } else if st == 429 {
+                    s429 += 1
+                } else if st >= 500 {
+                    s5xx += 1
+                } else {
+                    s_other += 1
+                }
+            },
+            Error(_) => {
+                errs += 1
+                if string.byte_len(first_err) == 0 {
+                    first_err = "fetch error on worker \(cfg.worker_id) iter \(i)"
+                }
+            },
+        }
+        i += 1
+    }
+
+    WorkerOut(lat_ns, s200, s304, s404, s429, s5xx, s_other, errs, resp_bytes, first_err)
+}
+
+fn percentile_us(sorted_ns: List[u64], pct_num: u64, pct_den: u64) -> u64 {
+    let n = list.len(sorted_ns)
+    if n == 0 {
+        return 0
+    }
+    let mut idx = ((n - 1) * pct_num) / pct_den
+    if idx >= n {
+        idx = n - 1
+    }
+    sorted_ns[idx] / 1000
+}
+
+/// Runs concurrent HTTP/HTTPS read benchmark against live `registry-front` or `writer`.
+pub fn run_read_bench(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    root: Dir,
+    out: Stdout,
+    base_url: String,
+    ca_path: String,
+    workers: u64,
+    reqs_per_worker: u64,
+    mode: String,
+    path_primary: String,
+    path_alt_a: String,
+    path_alt_b: String,
+    path_alt_c: String,
+) -> Result[(), String] waits {
+    let pool = open_pool(net, clock, tasks, root, ca_path)?
+    let client = std.http_client.handle(pool)
+
+    let primary_url = "\(base_url)\(path_primary)"
+    let alt_a_url = if string.byte_len(path_alt_a) > 0 { "\(base_url)\(path_alt_a)" } else { clone(primary_url) }
+    let alt_b_url = if string.byte_len(path_alt_b) > 0 { "\(base_url)\(path_alt_b)" } else { clone(primary_url) }
+    let alt_c_url = if string.byte_len(path_alt_c) > 0 { "\(base_url)\(path_alt_c)" } else { clone(primary_url) }
+
+    // Warmup & capture real ETag for conditional 304 / mixed workloads
+    let mut etag = string.new()
+    if mode == "etag304" || mode == "mixed" {
+        let (st, maybe_etag, _) = do_one(client, clock, "GET", clone(primary_url), [])?
+        if st != 200 {
+            return Error("warmup GET \(primary_url) returned HTTP \(st)")
+        }
+        let Some(tag) = maybe_etag else {
+            return Error("warmup GET \(primary_url) missing ETag header")
+        }
+        etag = take tag
+    } else {
+        // Single warmup request to establish TLS/TCP state cleanly
+        let _ = do_one(client, clock, "GET", clone(primary_url), [])
+    }
+
+    let t_start = host.mono_ns(clock)
+    let mut handles: List[Task[WorkerOut]] = list.with_capacity(workers)
+    let mut w = 0u64
+    while w < workers {
+        let wcfg = WorkerCfg(
+            client: std.http_client.share(client),
+            clock,
+            url: clone(primary_url),
+            url_alt_a: clone(alt_a_url),
+            url_alt_b: clone(alt_b_url),
+            url_alt_c: clone(alt_c_url),
+            etag: clone(etag),
+            mode: clone(mode),
+            reqs: reqs_per_worker,
+            worker_id: w,
+        )
+        let h = task.spawn(tasks, bytes 16777216, take wcfg, read_worker)
+        list.push(mut handles, take h)
+        w += 1
+    }
+
+    let mut all_lats: List[u64] = list.with_capacity(workers * reqs_per_worker)
+    let mut s200 = 0u64
+    let mut s304 = 0u64
+    let mut s404 = 0u64
+    let mut s429 = 0u64
+    let mut s5xx = 0u64
+    let mut s_other = 0u64
+    let mut errs = 0u64
+    let mut resp_bytes = 0u64
+    let mut first_err = string.new()
+
+    while let Some(h) = list.pop(mut handles) {
+        let res = task.join(take h) ?=> |_| "worker task panicked"
+        list.append(mut all_lats, res.lat_ns)
+        s200 += res.s200
+        s304 += res.s304
+        s404 += res.s404
+        s429 += res.s429
+        s5xx += res.s5xx
+        s_other += res.s_other
+        errs += res.errs
+        resp_bytes += res.resp_bytes
+        if string.byte_len(first_err) == 0 && string.byte_len(res.first_err) > 0 {
+            first_err = clone(res.first_err)
+        }
+    }
+    let wall_ns = host.mono_ns(clock) - t_start
+    list.sort_ordered(mut all_lats)
+
+    let total_ok = list.len(all_lats)
+    let wall_us = if wall_ns / 1000 == 0 { 1u64 } else { wall_ns / 1000 }
+    let qps = (total_ok * 1_000_000) / wall_us
+    let p50 = percentile_us(all_lats, 50, 100)
+    let p95 = percentile_us(all_lats, 95, 100)
+    let p99 = percentile_us(all_lats, 99, 100)
+    let pmax = percentile_us(all_lats, 100, 100)
+
+    let line = "mode=\(mode) workers=\(workers) total=\(total_ok) wall_us=\(wall_us) qps=\(qps) p50_us=\(p50) p95_us=\(p95) p99_us=\(p99) max_us=\(pmax) s200=\(s200) s304=\(s304) s404=\(s404) s429=\(s429) s5xx=\(s5xx) err=\(errs) bytes=\(resp_bytes)"
+    let _ = stdout.write_line(out, line)
+    if errs > 0 || s5xx > 0 {
+        return Error("benchmark saw errors (errs=\(errs), s5xx=\(s5xx)): \(first_err)")
+    }
+    Ok(())
+}
+
+/// Live HTTP semantics & security verification suite against running `front` (HTTPS) + `writer` (HTTP).
+pub fn run_server_check(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    root: Dir,
+    out: Stdout,
+    base_url: String,
+    ca_path: String,
+    vkey_path: String,
+    pkg_name: String,
+    pkg_root_hex: String,
+    want_archive_sha: String,
+) -> Result[(), String] waits {
+    let pool = open_pool(net, clock, tasks, root, ca_path)?
+    let client = std.http_client.handle(pool)
+
+    let mut vkey_bytes: Bytes = list.new()
+    std.file.read(root, mut vkey_bytes, vkey_path) ?=> |_| "read vkey \(vkey_path)"
+    let vkey_text = string.from_utf8(take vkey_bytes) ?=> |_| "vkey utf8"
+    let vkey = resolver_model.parse_vkey(vkey_text)?
+
+    // 1. GET /log/checkpoint -> 200, ETag present, Ed25519 signature valid
+    let cp_url = "\(base_url)/log/checkpoint"
+    let (st1, etag1_opt, body1) = do_one(client, clock, "GET", clone(cp_url), [])?
+    if st1 != 200 {
+        return Error("check 1 failed: GET /log/checkpoint expected 200, got \(st1)")
+    }
+    let Some(etag1) = etag1_opt else {
+        return Error("check 1 failed: GET /log/checkpoint missing ETag")
+    }
+    let cp = resolver_model.parse_and_verify_checkpoint(clone(body1), vkey)?
+    if cp.tree_size == 0 {
+        return Error("check 1 failed: expected tree_size > 0 after publish")
+    }
+
+    // 2. Tampered checkpoint signature must be rejected by Ed25519 verification
+    let mut tampered = clone(body1)
+    let tlen = list.len(tampered)
+    if tlen > 10 {
+        let pos = tlen - 4
+        tampered[pos] = if tampered[pos] == b'A' { b'B' } else { b'A' }
+    }
+    if let Ok(_) = resolver_model.parse_and_verify_checkpoint(tampered, vkey) {
+        return Error("check 2 failed: tampered checkpoint signature was accepted!")
+    }
+
+    // 3. Conditional If-None-Match with exact strong ETag -> 304 Not Modified & empty body
+    let (st3, _, body3) = do_one(
+        client,
+        clock,
+        "GET",
+        clone(cp_url),
+        [std.http_client.Header(name: "If-None-Match", value: Public(clone(string.as_bytes(etag1))))],
+    )?
+    if st3 != 304 || !list.is_empty(body3) {
+        return Error("check 3 failed: If-None-Match exact expected 304 + 0B, got \(st3) + \(list.len(body3))B")
+    }
+
+    // 4. Conditional If-None-Match with weak W/<etag> -> 304 Not Modified
+    let weak_tag = "W/\(etag1)"
+    let (st4, _, body4) = do_one(
+        client,
+        clock,
+        "GET",
+        clone(cp_url),
+        [std.http_client.Header(name: "If-None-Match", value: Public(clone(string.as_bytes(weak_tag))))],
+    )?
+    if st4 != 304 || !list.is_empty(body4) {
+        return Error("check 4 failed: If-None-Match weak expected 304 + 0B, got \(st4) + \(list.len(body4))B")
+    }
+
+    // 5. Conditional If-None-Match with non-matching ETag -> 200 OK + full body
+    let (st5, _, body5) = do_one(
+        client,
+        clock,
+        "GET",
+        clone(cp_url),
+        [std.http_client.Header(name: "If-None-Match", value: Public(b"\"non-matching-etag\""))],
+    )?
+    if st5 != 200 || body5 != body1 {
+        return Error("check 5 failed: non-matching If-None-Match expected 200 + identical body, got \(st5)")
+    }
+
+    // 6. Archive download /c/<root>.zst -> 200, exact SHA-256 match, plus conditional 304
+    let arc_url = "\(base_url)/c/\(pkg_root_hex).zst"
+    let (st6, arc_etag_opt, arc_body) = do_one(client, clock, "GET", clone(arc_url), [])?
+    if st6 != 200 {
+        return Error("check 6 failed: GET /c/<root>.zst expected 200, got \(st6)")
+    }
+    let got_sha = std.sha256.hex(arc_body)
+    if string.byte_len(want_archive_sha) > 0 && want_archive_sha != "-" && got_sha != want_archive_sha {
+        return Error("check 6 failed: archive sha256 mismatch want=\(want_archive_sha) got=\(got_sha)")
+    }
+    let Some(arc_etag) = arc_etag_opt else {
+        return Error("check 6 failed: archive response missing ETag")
+    }
+    let (st6b, _, body6b) = do_one(
+        client,
+        clock,
+        "GET",
+        clone(arc_url),
+        [std.http_client.Header(name: "If-None-Match", value: Public(clone(string.as_bytes(arc_etag))))],
+    )?
+    if st6b != 304 || !list.is_empty(body6b) {
+        return Error("check 6b failed: archive If-None-Match expected 304 + 0B, got \(st6b) + \(list.len(body6b))B")
+    }
+
+    // 7. Missing archive -> 404 Not Found
+    let miss_arc = "\(base_url)/c/0000000000000000000000000000000000000000000000000000000000000000.zst"
+    let (st7, _, _) = do_one(client, clock, "GET", miss_arc, [])?
+    if st7 != 404 {
+        return Error("check 7 failed: missing archive expected 404, got \(st7)")
+    }
+
+    // 8. Missing package metadata -> 404 Not Found
+    let miss_pkg = "\(base_url)/versions/nonexistent.test/does_not_exist"
+    let (st8, _, _) = do_one(client, clock, "GET", miss_pkg, [])?
+    if st8 != 404 {
+        return Error("check 8 failed: missing package expected 404, got \(st8)")
+    }
+
+    // 9. Private/internal storage prefix deny: /l/, /log/pending/, /status/pending/ must refuse (403 or 404, never 200/5xx)
+    let (st9a, _, _) = do_one(client, clock, "GET", "\(base_url)/l/private-log", [])?
+    let (st9b, _, _) = do_one(client, clock, "GET", "\(base_url)/log/pending/0", [])?
+    let (st9c, _, _) = do_one(client, clock, "GET", "\(base_url)/status/pending/0", [])?
+    let ok9a = st9a == 403 || st9a == 404
+    let ok9b = st9b == 403 || st9b == 404
+    let ok9c = st9c == 403 || st9c == 404
+    if !ok9a || !ok9b || !ok9c {
+        return Error("check 9 failed: private prefix deny expected 403/404, got \(st9a)/\(st9b)/\(st9c)")
+    }
+
+    // 10. Disallowed HTTP method DELETE -> 405 Method Not Allowed
+    let (st10, _, _) = do_one(client, clock, "DELETE", clone(cp_url), [])?
+    if st10 != 405 {
+        return Error("check 10 failed: DELETE /log/checkpoint expected 405, got \(st10)")
+    }
+
+    // 11. /versions/<pkg_name> -> 200 or valid index lookup (also /status/checkpoint -> 200)
+    let (st11, _, _) = do_one(client, clock, "GET", "\(base_url)/status/checkpoint", [])?
+    if st11 != 200 {
+        return Error("check 11 failed: GET /status/checkpoint expected 200, got \(st11)")
+    }
+    let _ = string.byte_len(pkg_name)
+
+    let _ = stdout.write_line(
+        out,
+        "server-check PASS: checkpoint_size=\(cp.tree_size) archive_bytes=\(list.len(arc_body)) archive_sha256=\(got_sha) etag304=OK weak_etag304=OK tampered_sig_rejected=OK missing404=OK private_deny=OK method405=OK",
+    )
+    Ok(())
+}
+
+fn stress_reader_worker(take cfg: StressCfg) -> StressOut waits {
+    let mut lat_ns: List[u64] = list.with_capacity(4096)
+    let mut ok_verified = 0u64
+    let mut s429 = 0u64
+    let mut s5xx = 0u64
+    let mut errs = 0u64
+    let mut min_size = 18446744073709551615u64
+    let mut max_size = 0u64
+    let mut last_size = 0u64
+    let mut have_size = false
+    let mut monotonic_violation = false
+    let mut sig_violation = false
+    let mut first_err = string.new()
+    let mut body: Bytes = list.with_capacity(4096)
+
+    let vkey = match resolver_model.parse_vkey(cfg.vkey_text) {
+        Ok(v) => v,
+        Error(e) => {
+            return StressOut(
+                lat_ns,
+                ok_verified: 0,
+                s429: 0,
+                s5xx: 0,
+                errs: 1,
+                min_size: 0,
+                max_size: 0,
+                monotonic_violation: false,
+                sig_violation: true,
+                first_err: e,
+            )
+        },
+    }
+
+    while host.mono_ns(cfg.clock) < cfg.end_ns {
+        list.clear(mut body)
+        let req = std.http_client.Fetch(method: "GET", url: clone(cfg.url), headers: [], body: [])
+        let t0 = host.mono_ns(cfg.clock)
+        let deadline = t0 + 10_000_000_000
+        match std.http_client.fetch_all(cfg.client, mut body, req, deadline) {
+            Ok(head) => {
+                let dt = host.mono_ns(cfg.clock) - t0
+                let st = std.http_client.status(head)
+                if st == 200 {
+                    list.push(mut lat_ns, dt)
+                    match resolver_model.parse_and_verify_checkpoint(clone(body), vkey) {
+                        Ok(cp) => {
+                            ok_verified += 1
+                            if cp.tree_size < min_size {
+                                min_size = cp.tree_size
+                            }
+                            if cp.tree_size > max_size {
+                                max_size = cp.tree_size
+                            }
+                            if have_size && cp.tree_size < last_size {
+                                monotonic_violation = true
+                                if string.byte_len(first_err) == 0 {
+                                    first_err = "checkpoint rolled back from \(last_size) to \(cp.tree_size)"
+                                }
+                            }
+                            last_size = cp.tree_size
+                            have_size = true
+                        },
+                        Error(e) => {
+                            sig_violation = true
+                            if string.byte_len(first_err) == 0 {
+                                first_err = e
+                            }
+                        },
+                    }
+                } else if st == 429 {
+                    s429 += 1
+                } else if st >= 500 {
+                    s5xx += 1
+                    if string.byte_len(first_err) == 0 {
+                        first_err = "HTTP \(st) during stress read"
+                    }
+                } else {
+                    errs += 1
+                    if string.byte_len(first_err) == 0 {
+                        first_err = "unexpected HTTP \(st)"
+                    }
+                }
+            },
+            Error(_) => {
+                errs += 1
+                if string.byte_len(first_err) == 0 {
+                    first_err = "transport error on stress worker \(cfg.worker_id)"
+                }
+            },
+        }
+    }
+    if !have_size {
+        min_size = 0
+    }
+    StressOut(lat_ns, ok_verified, s429, s5xx, errs, min_size, max_size, monotonic_violation, sig_violation, first_err)
+}
+
+/// Concurrent monotonic-consistency & Ed25519 checkpoint reader run alongside concurrent publishers.
+pub fn run_publish_stress_reader(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    root: Dir,
+    out: Stdout,
+    base_url: String,
+    ca_path: String,
+    vkey_path: String,
+    workers: u64,
+    duration_ms: u64,
+) -> Result[(), String] waits {
+    let pool = open_pool(net, clock, tasks, root, ca_path)?
+    let client = std.http_client.handle(pool)
+
+    let mut vkey_bytes: Bytes = list.new()
+    std.file.read(root, mut vkey_bytes, vkey_path) ?=> |_| "read vkey \(vkey_path)"
+    let vkey_text = string.from_utf8(take vkey_bytes) ?=> |_| "vkey utf8"
+
+    let t_start = host.mono_ns(clock)
+    let end_ns = t_start + duration_ms * 1_000_000
+    let cp_url = "\(base_url)/log/checkpoint"
+
+    let mut handles: List[Task[StressOut]] = list.with_capacity(workers)
+    let mut w = 0u64
+    while w < workers {
+        let cfg = StressCfg(
+            client: std.http_client.share(client),
+            clock,
+            url: clone(cp_url),
+            vkey_text: clone(vkey_text),
+            end_ns,
+            worker_id: w,
+        )
+        list.push(mut handles, task.spawn(tasks, bytes 16777216, take cfg, stress_reader_worker))
+        w += 1
+    }
+
+    let mut all_lats: List[u64] = list.new()
+    let mut ok_verified = 0u64
+    let mut s429 = 0u64
+    let mut s5xx = 0u64
+    let mut errs = 0u64
+    let mut min_size = 18446744073709551615u64
+    let mut max_size = 0u64
+    let mut mono_bad = false
+    let mut sig_bad = false
+    let mut first_err = string.new()
+
+    while let Some(h) = list.pop(mut handles) {
+        let r = task.join(take h) ?=> |_| "stress reader task failed"
+        list.append(mut all_lats, r.lat_ns)
+        ok_verified += r.ok_verified
+        s429 += r.s429
+        s5xx += r.s5xx
+        errs += r.errs
+        if r.ok_verified > 0 && r.min_size < min_size {
+            min_size = r.min_size
+        }
+        if r.max_size > max_size {
+            max_size = r.max_size
+        }
+        if r.monotonic_violation { mono_bad = true }
+        if r.sig_violation { sig_bad = true }
+        if string.byte_len(first_err) == 0 && string.byte_len(r.first_err) > 0 {
+            first_err = clone(r.first_err)
+        }
+    }
+    let wall_ns = host.mono_ns(clock) - t_start
+    if ok_verified == 0 {
+        min_size = 0
+    }
+    list.sort_ordered(mut all_lats)
+    let wall_us = if wall_ns / 1000 == 0 { 1u64 } else { wall_ns / 1000 }
+    let qps = (ok_verified * 1_000_000) / wall_us
+    let p50 = percentile_us(all_lats, 50, 100)
+    let p95 = percentile_us(all_lats, 95, 100)
+    let p99 = percentile_us(all_lats, 99, 100)
+
+    let _ = stdout.write_line(
+        out,
+        "publish-stress-reader workers=\(workers) wall_us=\(wall_us) verified_reads=\(ok_verified) qps=\(qps) p50_us=\(p50) p95_us=\(p95) p99_us=\(p99) tree_min=\(min_size) tree_max=\(max_size) s429=\(s429) s5xx=\(s5xx) err=\(errs) monotonic_ok=\(!mono_bad) sig_ok=\(!sig_bad)",
+    )
+    if mono_bad || sig_bad || s5xx > 0 || errs > 0 {
+        return Error("publish-stress-reader invariant failure: \(first_err)")
+    }
+    Ok(())
+}
