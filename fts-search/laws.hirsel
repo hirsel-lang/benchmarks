@@ -1,0 +1,301 @@
+// Deep full-text search conformance & edge-case tests for fts-search suite.
+
+fn open_test_db(
+    clock: Clock,
+    random: Random,
+    docs: List[String],
+) -> (store.Db, Index) waits {
+    let mut db = result.unwrap(store.memory(
+        clock,
+        random,
+        store.writer_opening(Memory, 134217728, store.default_settings()),
+    ))
+    let mut d = result.unwrap(store.declare(db, Migrate))
+    let mut decl: store.TableDecl[u64, Page] = result.unwrap(store.declare_table(mut d, "pages"))
+    let index = result.unwrap(search.declare(
+        mut d,
+        mut decl,
+        "body",
+        search.positional(search.tokenizer([])),
+        code.describe(terms),
+    ))
+    let pages = result.unwrap(store.finish(mut d, take decl))
+    let _ = result.unwrap(store.seal(mut db, take d))
+    let mut data: List[Page] = []
+    for doc in docs {
+        list.push(mut data, Page(body: clone(doc)))
+    }
+    if !list.is_empty(data) {
+        build(mut db, pages, data)
+    }
+    (take db, index)
+}
+
+fn ask_limit(
+    db: store.Db,
+    index: Index,
+    prompt: String,
+    kind: u64,
+    limit: u64,
+) -> Hits waits {
+    let looked = result.unwrap(store.look_scoped(
+        result.unwrap(store.reader(db)),
+        store.snapshot(db),
+        None,
+        scoped fn(tx: store.Tx) -> Hits {
+            let clause: search.Clause = if kind == 1 {
+                Phrase(clone(prompt))
+            } else {
+                Should(clone(prompt))
+            }
+            result.unwrap(search.query_boolean(
+                tx,
+                index,
+                [take clause],
+                limit,
+                search.defaults(),
+                Every,
+                scoped fn(id: u64) -> u64 {
+                    id
+                },
+                scoped fn(id: u64) -> bool {
+                    kind != 2 || id % 4 == 1
+                },
+            ))
+        },
+    ))
+    let Seen(store.Seen(value: take hits, ..)) = take looked else {
+        fail("query")
+    }
+    take hits
+}
+
+fn stop_terms(_id: u64, p: Page) -> Result[search.Terms, Capacity] {
+    Ok(search.analyze(search.positional(search.tokenizer(["The", "OF", "and"])), p.body))
+}
+
+@test
+fn empty_index_and_empty_result_sets(clock: Clock, random: Random) waits {
+    // 1. Completely empty index (0 documents)
+    let (take empty_db, empty_idx) = open_test_db(clock, random, [])
+    assert(list.is_empty(ask(empty_db, empty_idx, "glacier", 0)))
+    assert(list.is_empty(ask(empty_db, empty_idx, "stone bridge", 1)))
+    assert(list.is_empty(ask(empty_db, empty_idx, "glacier", 2)))
+    assert(list.is_empty(ask(empty_db, empty_idx, "", 0)))
+    result.unwrap(store.close(take empty_db))
+
+    // 2. Populated index with non-matching queries, empty/punctuation queries, and filter-emptied hits
+    let (take db, idx) = open_test_db(
+        clock,
+        random,
+        [
+            "river valley forest",
+            "glacier ice peak", // id 2 (2 % 4 != 1)
+            "stone arch wooden bridge", // id 3: terms present but non-adjacent
+            "glacier snow ridge", // id 4 (4 % 4 != 1)
+        ],
+    )
+    assert(list.is_empty(ask(db, idx, "", 0)))
+    assert(list.is_empty(ask(db, idx, "   --- !!! ??? ... ", 0)))
+    assert(list.is_empty(ask(db, idx, "nonexistent", 0)))
+    assert(list.is_empty(ask(db, idx, "stone bridge", 1)))
+    // "glacier" only appears in docs 2 and 4; filter (id % 4 == 1) must yield empty set!
+    assert(list.len(ask(db, idx, "glacier", 0)) == 2)
+    assert(list.is_empty(ask(db, idx, "glacier", 2)))
+    result.unwrap(store.close(take db))
+}
+
+@test
+fn unicode_punctuation_and_case_folding_tokenization(clock: Clock, random: Random) waits {
+    let (take db, idx) = open_test_db(
+        clock,
+        random,
+        [
+            "Café naïve — Straße, (東京)! [Ωmega] Москва",
+            "stone, bridge! (old) — \"rock\"; a/b/c... [glacier]",
+            "ordinary ascii valley river",
+        ],
+    )
+
+    // Accented Latin, full Unicode case folding (ß -> ss), CJK, Greek, Cyrillic
+    let h_cafe = ask(db, idx, "CAFÉ", 0)
+    assert(list.len(h_cafe) == 1 && h_cafe[0].key == 1)
+    let h_naive = ask(db, idx, "NaÏvE", 0)
+    assert(list.len(h_naive) == 1 && h_naive[0].key == 1)
+    let h_strasse = ask(db, idx, "STRASSE", 0)
+    assert(list.len(h_strasse) == 1 && h_strasse[0].key == 1)
+    let h_omega = ask(db, idx, "ωMEGA", 0)
+    assert(list.len(h_omega) == 1 && h_omega[0].key == 1)
+    let h_cyr = ask(db, idx, "МОСКВА", 0)
+    assert(list.len(h_cyr) == 1 && h_cyr[0].key == 1)
+
+    // Punctuation splits cleanly and preserves adjacency for phrase queries
+    let h_phrase = ask(db, idx, "stone bridge", 1)
+    assert(list.len(h_phrase) == 1 && h_phrase[0].key == 2)
+    let h_rock = ask(db, idx, "ROCK", 0)
+    assert(list.len(h_rock) == 1 && h_rock[0].key == 2)
+    let h_glacier = ask(db, idx, "glacier", 0)
+    assert(list.len(h_glacier) == 1 && h_glacier[0].key == 2)
+
+    // Token filter pipeline (AsciiFold + Porter2) consistency
+    let folded = search.filtered(search.filtered(search.tokenizer([]), AsciiFold), Porter2)
+    assert(search.tokenize(folded, "CAFÉS, Naïve — running!") == ["cafe", "naiv", "run"])
+
+    result.unwrap(store.close(take db))
+}
+
+@test
+fn phrase_word_order_and_adjacency_rejection(clock: Clock, random: Random) waits {
+    let (take db, idx) = open_test_db(
+        clock,
+        random,
+        [
+            "ancient stone bridge across river", // id 1: matches "stone bridge" once
+            "ancient bridge stone across river", // id 2: REVERSED -> MUST NOT match "stone bridge"
+            "stone arch and wooden bridge", // id 3: NON-ADJACENT -> MUST NOT match "stone bridge"
+            "old stone bridge near stone bridge made of stone", // id 4: matches "stone bridge" twice
+            "bridge stone bridge", // id 5: contains both "bridge stone" AND "stone bridge"
+        ],
+    )
+
+    // "stone bridge" must match ONLY docs 1, 4, 5 (never 2 reversed or 3 non-adjacent)
+    let sb = ask(db, idx, "stone bridge", 1)
+    assert(list.len(sb) == 3)
+    for hit in sb {
+        assert(hit.key == 1 || hit.key == 4 || hit.key == 5)
+    }
+
+    // "bridge stone" must match ONLY docs 2 and 5 (never 1, 3, or 4)
+    let bs = ask(db, idx, "bridge stone", 1)
+    assert(list.len(bs) == 2)
+    for hit in bs {
+        assert(hit.key == 2 || hit.key == 5)
+    }
+
+    // 3-word phrase "ancient stone bridge" matches ONLY doc 1; permutations match NONE
+    let asb = ask(db, idx, "ancient stone bridge", 1)
+    assert(list.len(asb) == 1 && asb[0].key == 1)
+    assert(list.is_empty(ask(db, idx, "stone bridge ancient", 1)))
+    assert(list.is_empty(ask(db, idx, "ancient bridge stone river", 1)))
+
+    result.unwrap(store.close(take db))
+}
+
+@test
+fn stopword_and_case_folding_consistency(clock: Clock, random: Random) waits {
+    // 1. Benchmark tokenizer (no stopwords): exact case-folding consistency across queries
+    let (take db, idx) = open_test_db(
+        clock,
+        random,
+        [
+            "The Ancient STONE Bridge of Valley",
+            "the river of the mountain",
+            "Stone Bridge and Alpine Lake",
+        ],
+    )
+    let lower = ask(db, idx, "stone bridge", 1)
+    let upper = ask(db, idx, "STONE BRIDGE", 1)
+    let mixed = ask(db, idx, "StOnE BrIdGe", 1)
+    assert(list.len(lower) == 2)
+    assert(list.len(upper) == 2)
+    assert(list.len(mixed) == 2)
+    for i in 0u64 .. 2u64 {
+        assert(lower[i].key == upper[i].key && lower[i].key == mixed[i].key)
+        assert(float.to_bits64(lower[i].score) == float.to_bits64(upper[i].score))
+        assert(float.to_bits64(lower[i].score) == float.to_bits64(mixed[i].score))
+    }
+    // Without stopwords, "the" is indexed and searchable
+    assert(list.len(ask(db, idx, "THE", 0)) == 2)
+    result.unwrap(store.close(take db))
+
+    // 2. Stopword tokenizer: stopwords dropped consistently on both index & query side
+    let mut sdb = result.unwrap(store.memory(
+        clock,
+        random,
+        store.writer_opening(Memory, 134217728, store.default_settings()),
+    ))
+    let mut d = result.unwrap(store.declare(sdb, Migrate))
+    let mut decl: store.TableDecl[u64, Page] = result.unwrap(store.declare_table(mut d, "pages"))
+    let sidx = result.unwrap(search.declare(
+        mut d,
+        mut decl,
+        "body",
+        search.positional(search.tokenizer(["The", "OF", "and"])),
+        code.describe(stop_terms),
+    ))
+    let pages = result.unwrap(store.finish(mut d, take decl))
+    let _ = result.unwrap(store.seal(mut sdb, take d))
+    build(
+        mut sdb,
+        pages,
+        [
+            Page(body: "The stone of the bridge"),
+            Page(body: "stone and bridge"),
+            Page(body: "the of and"),
+        ],
+    )
+
+    // Querying only stopwords (any case) returns empty
+    assert(list.is_empty(ask(sdb, sidx, "the of AND", 0)))
+    assert(list.is_empty(ask(sdb, sidx, "THE", 0)))
+    // Because dropped stopwords take no position, "stone bridge" and "stone OF the bridge" match both docs 1 & 2 identically
+    let p1 = ask(sdb, sidx, "stone bridge", 1)
+    let p2 = ask(sdb, sidx, "STONE of THE bridge", 1)
+    assert(list.len(p1) == 2 && list.len(p2) == 2)
+    for i in 0u64 .. 2u64 {
+        assert(p1[i].key == p2[i].key)
+        assert(float.to_bits64(p1[i].score) == float.to_bits64(p2[i].score))
+    }
+    result.unwrap(store.close(take sdb))
+}
+
+@test
+fn filtered_bm25_whole_corpus_idf_invariant(clock: Clock, random: Random) waits {
+    // 16 docs with varied doc lengths and term frequencies across id % 4 == 1 and != 1
+    let docs: List[String] = [
+        "glacier alpine lake river valley forest coast", // id 1 (1%4==1)
+        "glacier glacier glacier alpine lake", // id 2
+        "river valley mountain island desert coast", // id 3
+        "alpine lake mountain river valley", // id 4
+        "glacier glacier alpine lake stone bridge", // id 5 (5%4==1)
+        "river forest island mountain desert", // id 6
+        "glacier mountain river valley", // id 7
+        "alpine river valley forest coast", // id 8
+        "glacier river valley forest coast desert island mountain", // id 9 (9%4==1)
+        "stone bridge river valley", // id 10
+        "alpine lake forest coast", // id 11
+        "glacier alpine mountain", // id 12
+        "alpine lake alpine lake alpine lake river", // id 13 (13%4==1)
+        "river valley coast desert", // id 14
+        "stone bridge alpine lake", // id 15
+        "glacier river", // id 16
+    ]
+    let (take db, idx) = open_test_db(clock, random, docs)
+
+    for q in ["glacier", "alpine lake", "river"] {
+        let all_hits = ask_limit(db, idx, q, 0, 20)
+        let filt_hits = ask_limit(db, idx, q, 2, 20)
+        assert(!list.is_empty(filt_hits))
+
+        // Build expected filtered subset from unfiltered results preserving exact order & scores
+        let mut expected: Hits = []
+        for h in all_hits {
+            if h.key % 4 == 1 {
+                list.push(mut expected, clone(h))
+            }
+        }
+        assert(list.len(filt_hits) == list.len(expected))
+        for i in 0u64 .. list.len(expected) {
+            assert(filt_hits[i].key == expected[i].key)
+            // Whole-corpus IDF invariant: BM25 score must be bit-identical with or without filter!
+            assert(float.to_bits64(filt_hits[i].score) == float.to_bits64(expected[i].score))
+        }
+    }
+
+    // Sanity check BM25 monotonicity: doc 5 has 2x "glacier" (len 6) vs doc 9 has 1x "glacier" (len 8)
+    let g_filt = ask_limit(db, idx, "glacier", 2, 10)
+    assert(g_filt[0].key == 5)
+    assert(g_filt[0].score > g_filt[1].score)
+
+    result.unwrap(store.close(take db))
+}

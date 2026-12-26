@@ -4,7 +4,7 @@ ROUNDS ?= 3
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: measure
+.PHONY: measure test check
 export LC_ALL := C
 
 define timer
@@ -44,6 +44,19 @@ target/node: node.c
 	mkdir -p target
 	gcc -O3 -Wall -Wextra -o $@ $<
 	chmod 555 $@
+
+target/test_worker: test_worker.c
+	mkdir -p target
+	gcc -O3 -Wall -Wextra -o $@ $<
+	chmod 555 $@
+
+target/test.policy: target/node target/test_worker
+	printf 'exec_v1.Policy(profiles: [("node", Profile(image: "%s/target/node", argv0: "node", args: [[]], env: [], dirs: [("root", "%s")])), ("worker", Profile(image: "%s/target/test_worker", argv0: "worker", args: [[Rest]], env: [], dirs: [("root", "%s")]))])\n' "$$PWD" "$$PWD" "$$PWD" "$$PWD" >$@
+
+test: target/test.policy
+	$(HIRSEL) test . --all --locked --grant Tasks --grant Cores=8 --grant Clock --grant 'Exec=target/test.policy node,worker'
+
+check: test
 
 target/posix: posix.c | target/node
 	gcc -O3 -pthread -Wall -Wextra -o $@ $<

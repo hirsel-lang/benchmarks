@@ -3,7 +3,7 @@ CPU ?= 25
 SIMDJSON_LIBS ?= -lsimdjson
 RUN := taskset -c $(CPU)
 
-.PHONY: measure
+.PHONY: measure test check
 measure:
 	mkdir -p target
 	$(HIRSEL) build . --release --locked -o target/hirsel
@@ -24,3 +24,8 @@ endif
 	@cat target/hirsel.check
 	@echo 'engine input stage ms MB/s GB/s'
 	@for e in hirsel simdjson; do awk -v engine=$$e -f report.awk target/$$e.[123]; done
+
+test:
+	$(HIRSEL) test . --all --locked
+
+check: test

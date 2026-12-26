@@ -1,7 +1,7 @@
 HIRSEL ?= hirsel
 CPU ?= 25
 SQLITE_LIBS ?= -lsqlite3
-.PHONY: measure
+.PHONY: measure test check
 measure:
 	mkdir -p target
 	$(HIRSEL) build . --release --locked -o target/hirsel
@@ -22,3 +22,8 @@ measure:
 	    awk -v e=$$e -v q=$$q 'NR==150 {p=$$1} NR==297 {printf "%s %s p50 %.3f ms p99 %.3f ms\n",e,q,p/1e6,$$1/1e6} END {exit NR!=300}'; \
 	  done; \
 	done
+
+test:
+	$(HIRSEL) test . --all --locked --grant Clock --grant Random
+
+check: test

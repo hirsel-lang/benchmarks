@@ -2,7 +2,7 @@ HIRSEL ?= hirsel
 CPU ?= 25
 DUCKDB_LIBS ?= -lduckdb
 
-.PHONY: measure
+.PHONY: measure test check
 measure:
 	mkdir -p target
 	$(HIRSEL) build . --release --locked -o target/hirsel
@@ -25,3 +25,8 @@ endif
 	  paste target/$$e.time.[123] | awk -v e=$$e '{a=$$2;b=$$4;c=$$6; \
 	    m=a>b?(c>a?a:(c>b?c:b)):(c>b?b:(c>a?c:a));printf "%s %s %.3f\n",e,$$1,m/1e6}'; \
 	done
+
+test:
+	$(HIRSEL) test . --all --locked --grant Dir=.
+
+check: test

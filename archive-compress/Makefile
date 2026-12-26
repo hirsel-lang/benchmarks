@@ -4,7 +4,7 @@ ROUNDS ?= 3
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: measure
+.PHONY: measure test check
 export LC_ALL := C
 
 define timer
@@ -61,3 +61,8 @@ measure: target/bench
 target/bench: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
 	$(HIRSEL) build . --locked --release --grant Args --grant Dir=. -o $@
+
+test:
+	$(HIRSEL) test . --all --locked --grant Dir=.
+
+check: test

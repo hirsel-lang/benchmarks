@@ -1,0 +1,220 @@
+fn pattern_bytes(len: u64, seed: u64) -> Bytes {
+    let mut out: Bytes = list.with_capacity(len)
+    for i in 0u64 .. len {
+        list.push(mut out, int.truncate((i * 41 + seed * 17 + 5) & 255))
+    }
+    take out
+}
+
+fn fresh_case_dir(root: Dir, name: String) -> Dir waits {
+    let base = "target/test-archive-\(name)"
+    let _ = std.dir.remove_all(root, base)
+    result.unwrap(std.dir.create_dir_all(root, base))
+}
+
+fn cleanup_case_dir(root: Dir, name: String) waits {
+    let _ = std.dir.remove_all(root, "target/test-archive-\(name)")
+}
+
+fn read_file_bytes(d: Dir, p: String) -> Bytes waits {
+    let mut out: Bytes = []
+    result.unwrap(std.file.read(d, mut out, p))
+    take out
+}
+
+@test
+fn tar_empty_and_512_byte_boundary_and_multichunk_files(root: Dir) waits {
+    let case_dir = fresh_case_dir(root, "boundaries")
+    let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
+    let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
+
+    let sizes: List[u64] = [0u64, 1u64, 511u64, 512u64, 513u64, 1024u64, 1025u64, 100000u64]
+    for idx in 0u64 .. list.len(sizes) {
+        let sz = sizes[idx]
+        result.unwrap(std.file.write(src, "f_\(sz).bin", pattern_bytes(sz, idx)))
+    }
+
+    let tar = result.unwrap(create(case_dir, "src"))
+    assert(list.len(tar) >= 10240 && list.len(tar) % 10240 == 0)
+    result.unwrap(extract(dst, tar))
+
+    for idx in 0u64 .. list.len(sizes) {
+        let sz = sizes[idx]
+        let got = read_file_bytes(dst, "f_\(sz).bin")
+        assert(got == pattern_bytes(sz, idx))
+    }
+    cleanup_case_dir(root, "boundaries")
+}
+
+@test
+fn tar_nested_directories_and_empty_dirs(root: Dir) waits {
+    let case_dir = fresh_case_dir(root, "nested")
+    let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
+    let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
+
+    let deep = result.unwrap(std.dir.create_dir_all(src, "alpha/beta/gamma/delta"))
+    result.unwrap(std.file.write(deep, "empty.txt", b""))
+    result.unwrap(std.file.write(deep, "leaf.txt", b"deep-leaf-payload"))
+    let _ = result.unwrap(std.dir.create_dir_all(src, "empty_parent/empty_child"))
+
+    let tar = result.unwrap(create(case_dir, "src"))
+    result.unwrap(extract(dst, tar))
+
+    assert(read_file_bytes(dst, "alpha/beta/gamma/delta/empty.txt") == b"")
+    assert(read_file_bytes(dst, "alpha/beta/gamma/delta/leaf.txt") == b"deep-leaf-payload")
+    // Verify empty nested directory was actually created
+    let _ = result.unwrap(std.dir.narrow(dst, "empty_parent/empty_child"))
+    cleanup_case_dir(root, "nested")
+}
+
+@test
+fn tar_long_paths_over_100_and_over_255_bytes_ustar_and_pax(root: Dir) waits {
+    let case_dir = fresh_case_dir(root, "longpaths")
+    let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
+    let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
+
+    // 1. >100 bytes but fits USTAR prefix + name split (~140 bytes)
+    let dir_ustar = "seg_aaaaaaaaaaaa/seg_bbbbbbbbbbbb/seg_cccccccccccc/seg_dddddddddddd/seg_eeeeeeeeeeee"
+    let d1 = result.unwrap(std.dir.create_dir_all(src, dir_ustar))
+    let f1 = "ustar_split_payload_file_name_beyond_100_bytes.txt"
+    let path_ustar = "\(dir_ustar)/\(f1)"
+    assert(string.byte_len(path_ustar) > 100 && string.byte_len(path_ustar) <= 255)
+    result.unwrap(std.file.write(d1, f1, b"ustar-long-path-ok"))
+
+    // 2. >255 bytes total path (forces PAX extended header!)
+    let seg = "long_directory_component_0123456789"
+    let dir_pax = "\(seg)/\(seg)/\(seg)/\(seg)/\(seg)/\(seg)/\(seg)"
+    let d2 = result.unwrap(std.dir.create_dir_all(src, dir_pax))
+    let f2 = "pax_deep_file.txt"
+    let path_pax = "\(dir_pax)/\(f2)"
+    assert(string.byte_len(path_pax) > 255)
+    result.unwrap(std.file.write(d2, f2, b"pax-very-long-path-ok"))
+
+    // 3. Single filename component > 100 bytes (also forces PAX extended header!)
+    let f3 = "single_component_name_exceeding_one_hundred_bytes_0123456789_0123456789_0123456789_0123456789_end.txt"
+    assert(string.byte_len(f3) > 100)
+    result.unwrap(std.file.write(src, f3, b"pax-long-basename-ok"))
+
+    let tar = result.unwrap(create(case_dir, "src"))
+    result.unwrap(extract(dst, tar))
+
+    assert(read_file_bytes(dst, path_ustar) == b"ustar-long-path-ok")
+    assert(read_file_bytes(dst, path_pax) == b"pax-very-long-path-ok")
+    assert(read_file_bytes(dst, f3) == b"pax-long-basename-ok")
+    cleanup_case_dir(root, "longpaths")
+}
+
+@test
+fn tar_bad_header_checksum_and_truncation_rejection(root: Dir) waits {
+    let case_dir = fresh_case_dir(root, "badtar")
+    let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
+    let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
+    result.unwrap(std.file.write(src, "hello.txt", b"checksum-protected-content"))
+    let valid_tar = result.unwrap(create(case_dir, "src"))
+
+    // 1. Corrupt a byte inside the header filename (offset 0) -> checksum mismatch
+    let mut bad_name = clone(valid_tar)
+    bad_name[0] = bad_name[0] ^ 1u8
+    assert(result.is_err(extract(dst, bad_name)))
+
+    // 2. Corrupt a byte inside the header checksum field (offset 148..156)
+    let mut bad_cksum = clone(valid_tar)
+    bad_cksum[150] = bad_cksum[150] ^ 1u8
+    assert(result.is_err(extract(dst, bad_cksum)))
+
+    // 3. Non-zero byte in padding after file payload (offset 512 + 30)
+    let mut bad_pad = clone(valid_tar)
+    bad_pad[512 + 30] = 0xffu8
+    assert(result.is_err(extract(dst, bad_pad)))
+
+    // 4. Truncated archive (cuts off before EOF blocks)
+    let trunc = clone(list.slice(valid_tar, 0, 520))
+    assert(result.is_err(extract(dst, trunc)))
+
+    cleanup_case_dir(root, "badtar")
+}
+
+@test
+fn zstd_corrupt_checksum_payload_and_truncation_rejection() {
+    let mut sample: Bytes = []
+    for i in 0u64 .. 4096u64 {
+        list.append(mut sample, string.as_bytes("row=\(i),val=alpha-beta-gamma\n"))
+    }
+    let level = option.unwrap(std.zstd.checked_level(3))
+    let profile = std.zstd.Profile(level, window_log: 18, checksum: true)
+    let mut enc = result.unwrap(std.zstd.try_encoder(profile, list.len(sample)))
+    let bound = option.unwrap(std.zstd.encode_bound(profile, list.len(sample)))
+    let mut compressed: Bytes = list.with_capacity(bound)
+    let Fit = std.zstd.encode_bounded(mut enc, mut compressed, sample, bound) else {
+        fail("expected Fit")
+    }
+
+    // Sanity check: clean decode matches sample exactly
+    let mut decoded: Bytes = []
+    result.unwrap(std.zstd.decode(mut decoded, compressed, list.len(sample) + 64, 1 << 20))
+    assert(decoded == sample)
+
+    // 1. Corrupt trailing 4-byte XXH64 content checksum -> MUST fail!
+    let mut bad_crc = clone(compressed)
+    let last = list.len(bad_crc) - 1
+    bad_crc[last] = bad_crc[last] ^ 0x01u8
+    list.clear(mut decoded)
+    assert(result.is_err(std.zstd.decode(mut decoded, bad_crc, list.len(sample) + 64, 1 << 20)))
+
+    // 2. Corrupt frame magic byte -> MUST fail!
+    let mut bad_magic = clone(compressed)
+    bad_magic[0] = bad_magic[0] ^ 0xffu8
+    list.clear(mut decoded)
+    assert(result.is_err(std.zstd.decode(mut decoded, bad_magic, list.len(sample) + 64, 1 << 20)))
+
+    // 3. Corrupt compressed payload mid-stream -> MUST fail!
+    let mut bad_mid = clone(compressed)
+    let mid = list.len(bad_mid) / 2
+    bad_mid[mid] = bad_mid[mid] ^ 0x55u8
+    list.clear(mut decoded)
+    assert(result.is_err(std.zstd.decode(mut decoded, bad_mid, list.len(sample) + 64, 1 << 20)))
+
+    // 4. Truncated zstd frame (missing checksum bytes) -> MUST fail!
+    let trunc = clone(list.slice(compressed, 0, list.len(compressed) - 2))
+    list.clear(mut decoded)
+    assert(result.is_err(std.zstd.decode(mut decoded, trunc, list.len(sample) + 64, 1 << 20)))
+}
+
+@test
+fn gzip_corrupt_crc32_isize_payload_and_truncation_rejection() {
+    let mut sample: Bytes = []
+    for i in 0u64 .. 2048u64 {
+        list.append(mut sample, string.as_bytes("entry:\(i):gzip-crc-check\n"))
+    }
+    let mut gz: Bytes = []
+    std.flate.encode(mut gz, Gzip, sample, option.unwrap(std.flate.checked_level(6)))
+
+    // Sanity check: clean decode matches sample exactly
+    let mut decoded: Bytes = []
+    result.unwrap(std.flate.decode(mut decoded, Gzip, gz, list.len(sample) + 64))
+    assert(decoded == sample)
+
+    let n = list.len(gz)
+    // 1. Corrupt gzip CRC32 trailer (last 8..-4 bytes) -> MUST fail!
+    let mut bad_crc = clone(gz)
+    bad_crc[n - 6] = bad_crc[n - 6] ^ 0x80u8
+    list.clear(mut decoded)
+    assert(result.is_err(std.flate.decode(mut decoded, Gzip, bad_crc, list.len(sample) + 64)))
+
+    // 2. Corrupt gzip ISIZE trailer (last 4 bytes) -> MUST fail!
+    let mut bad_isize = clone(gz)
+    bad_isize[n - 1] = bad_isize[n - 1] ^ 0x01u8
+    list.clear(mut decoded)
+    assert(result.is_err(std.flate.decode(mut decoded, Gzip, bad_isize, list.len(sample) + 64)))
+
+    // 3. Corrupt gzip magic header -> MUST fail!
+    let mut bad_hdr = clone(gz)
+    bad_hdr[0] = 0x00u8
+    list.clear(mut decoded)
+    assert(result.is_err(std.flate.decode(mut decoded, Gzip, bad_hdr, list.len(sample) + 64)))
+
+    // 4. Truncated gzip stream -> MUST fail!
+    let trunc = clone(list.slice(gz, 0, n - 5))
+    list.clear(mut decoded)
+    assert(result.is_err(std.flate.decode(mut decoded, Gzip, trunc, list.len(sample) + 64)))
+}

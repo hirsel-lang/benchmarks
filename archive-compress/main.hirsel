@@ -67,10 +67,14 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
         members,
         limits(),
         scoped fn(i: u64, at: u64, n: u64) -> Result[Bytes, archive.limits.Error] waits {
-            if at != 0 || n != list.len(bodies[i]) {
+            let total = list.len(bodies[i])
+            if at > total || n > total - at {
                 return Error(EntryLimit)
             }
-            Ok(replace(mut bodies[i], []))
+            if at == 0 && n == total {
+                return Ok(replace(mut bodies[i], []))
+            }
+            Ok(clone(list.slice(bodies[i], at, at + n)))
         },
         scoped fn(chunk: Bytes) -> Result[(), archive.limits.Error] {
             list.append(mut tar, chunk)
@@ -84,9 +88,27 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
     Ok(take tar)
 }
 
+fn ensure_parent_dir(root: Dir, path: String) -> Result[(), archive.limits.Error] waits {
+    let mut last_slash: Option[u64] = None
+    let raw = string.as_bytes(path)
+    for i in 0u64 .. list.len(raw) {
+        if raw[i] == b'/' {
+            last_slash = Some(i)
+        }
+    }
+    if let Some(pos) = last_slash {
+        if pos > 0 {
+            let _ = std.dir.create_dir_all(root, string.slice(path, 0, pos)) ?=> |_| Invalid
+        }
+    }
+    Ok(())
+}
+
 fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
     let mut name = string.new()
-    let mut size = 0u64
+    let mut expected = 0u64
+    let mut pending: Bytes = []
+    let mut active = false
     archive.tar.read(
         list.len(data),
         limits(),
@@ -97,6 +119,14 @@ fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
         scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] waits {
             match event {
                 TarEntry(m) => {
+                    if active {
+                        if list.len(pending) != expected {
+                            return Error(Truncated)
+                        }
+                        std.file.write(root, name, pending) ?=> |_| Invalid
+                        list.clear(mut pending)
+                        active = false
+                    }
                     let path = string.from_utf8(clone(m.name)) ?=> |_| Invalid
                     match m.kind {
                         Folder => {
@@ -106,26 +136,47 @@ fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
                             } else {
                                 end
                             }
-                            std.dir.create_dir(root, string.slice(path, 0, dir)) ?=> |_| Invalid
+                            if dir > 0 {
+                                let _ = std
+                                    .dir
+                                    .create_dir_all(root, string.slice(path, 0, dir))
+                                    ?=> |_| Invalid
+                            }
                         },
                         Regular => {
-                            name = take path
-                            size = m.size
+                            ensure_parent_dir(root, path)?
+                            if m.size == 0 {
+                                std.file.write(root, path, b"") ?=> |_| Invalid
+                            } else {
+                                name = take path
+                                expected = m.size
+                                list.clear(mut pending)
+                                list.reserve(mut pending, m.size)
+                                active = true
+                            }
                         },
                         _ => return Error(Unsupported),
                     }
                 },
                 TarData(chunk) => {
-                    if list.len(chunk) != size {
+                    if !active || list.len(pending) + list.len(chunk) > expected {
                         return Error(EntryLimit)
                     }
-                    std.file.write(root, name, chunk) ?=> |_| Invalid
+                    list.append(mut pending, chunk)
+                    if list.len(pending) == expected {
+                        std.file.write(root, name, pending) ?=> |_| Invalid
+                        list.clear(mut pending)
+                        active = false
+                    }
                 },
             }
             Ok(())
         },
     )
         ?=> |_| "tar reader"
+    if active {
+        return Error("truncated tar entry")
+    }
     Ok(())
 }
 

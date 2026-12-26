@@ -5,5 +5,15 @@ pkg_v1.Package(
     charge: ChargeV1,
     sources: [("main.hirsel", "main")],
     dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    tests: Some(Tests(
+        sources: [("laws.hirsel", "main")],
+        grants: [
+            Clock,
+            Net(Listen(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Net(Connect(cidr: "127.0.0.1/32", first_port: 0, last_port: 65535)),
+            Tasks,
+        ],
+        runs: [],
+    )),
     build: Some(Build(root_limit: Some(2147483648))),
 )

@@ -21,5 +21,6 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
     program: Some(Program(grants: Some([Args, Clock, Dir("."), Stdout]))),
+    tests: Some(Tests(sources: [("laws.hirsel", "main")], root_limit: Some(536870912), grants: [Dir(".")], runs: [])),
     build: Some(Build(root_limit: Some(17179869184))),
 )

@@ -4,7 +4,7 @@ ROUNDS ?= 3
 SHELL := /bin/bash
 .SHELLFLAGS := -euo pipefail -c
 .ONESHELL:
-.PHONY: measure
+.PHONY: measure test check
 export LC_ALL := C
 
 define timer
@@ -64,3 +64,13 @@ $(CLIENT):
 	test -d target/upstream || git clone -q https://github.com/hirsel-lang/git.git target/upstream
 	git -C target/upstream checkout -q $(REV)
 	$(MAKE) -C target/upstream install HIRSEL=$(HIRSEL)
+	chmod 555 $@
+
+target/test.policy: $(CLIENT)
+	git_bin=$$(command -v git)
+	printf 'exec_v1.Policy(profiles: [("git", Profile(image: "%s", argv0: "git", args: [[Rest]], env: [], dirs: [("root", "%s")])), ("hgit", Profile(image: "%s/%s", argv0: "hirsel-git", args: [[Rest]], env: [], dirs: [("root", "%s")]))])\n' "$$git_bin" "$$PWD" "$$PWD" "$(CLIENT)" "$$PWD" >$@
+
+test: target/test.policy
+	$(HIRSEL) test . --all --locked --grant Clock --grant Fs --grant Tasks --grant 'Exec=target/test.policy git,hgit'
+
+check: test

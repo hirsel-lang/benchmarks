@@ -2,8 +2,11 @@ HIRSEL ?= hirsel
 FIRST_CPU ?= 16
 .ONESHELL:
 .SHELLFLAGS := -eu -c
-.PHONY: build check bench
+.PHONY: build test check bench
 build: target/hirsel target/c target/rust
+
+test:
+	$(HIRSEL) test . --all --locked --grant Tasks --grant Cores=4
 
 target/hirsel: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
@@ -17,7 +20,7 @@ target/rust: peer.rs Cargo.toml Cargo.lock
 	cargo build --locked --release
 	cp target/release/alloc-peer $@
 
-check: build
+check: test build
 	@for name in alloc-test larson xmalloc cache-scratch; do
 	  for t in 1 4 8 16; do
 	    cpus=$(FIRST_CPU)-$$(( $(FIRST_CPU) + t - 1 ))

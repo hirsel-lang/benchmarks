@@ -67,13 +67,15 @@ fn walk(x: std.json.Json, h: u64) -> u64 {
             let digits = string.as_bytes(text.as_string(t))
             if let None = std.list.find_byte3(digits, 0, list.len(digits), b'.', b'e', b'E') {
                 if digits[0] == b'-' {
-                    let n = option.unwrap(std.json.as_i64(x))
-                    if n == 0 {
-                        return mix(mix(h, 4), 0)
+                    if let Some(n) = std.json.as_i64(x) {
+                        if n == 0 {
+                            return mix(mix(h, 4), 0)
+                        }
+                        return mix(mix(h, 5), int.truncate(n))
                     }
-                    return mix(mix(h, 5), int.truncate(n))
+                } else if let Some(u) = std.json.as_u64(x) {
+                    return mix(mix(h, 4), u)
                 }
-                return mix(mix(h, 4), option.unwrap(std.json.as_u64(x)))
             }
             mix(mix(h, 6), float.to_bits64(option.unwrap(std.json.as_f64(x))))
         },

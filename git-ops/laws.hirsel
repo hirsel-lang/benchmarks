@@ -1,0 +1,358 @@
+type CmdResult {
+    code: u8,
+    stdout: Bytes,
+    stderr: Bytes
+}
+
+fn drain(take pipe: ReadHalf, clock: Clock) -> Bytes waits {
+    let mut r = take pipe
+    let until = At(clock, host.mono_ns(clock) + 15000000000)
+    let mut out: Bytes = list.with_capacity(16384)
+    loop {
+        list.reserve(mut out, 16384)
+        let n = result.unwrap(host.recv_bounded(mut r, mut out, 16384, until))
+        if n == 0 {
+            break
+        }
+    }
+    take out
+}
+
+fn run_cmd(
+    e: Exec,
+    c: Clock,
+    t: Tasks,
+    program: String,
+    args_list: List[String],
+    stdin_data: Bytes,
+) -> CmdResult waits {
+    let mut raw_args: List[Bytes] = list.with_capacity(list.len(args_list))
+    for a in args_list {
+        list.push(mut raw_args, clone(string.as_bytes(a)))
+    }
+    let launch = Launch(
+        program: clone(program),
+        args: take raw_args,
+        env: [],
+        dir: "root",
+        path: "",
+        io: Streams(stdin: Piped, stdout: Piped, stderr: Piped),
+    )
+    let spawned = result.unwrap(std.process.spawn(e, launch))
+    let Spawned(
+        take child,
+        Some(take input),
+        Some(take output),
+        Some(take errors),
+    ) = take spawned else {
+        fail("missing process pipes")
+    }
+    let mut p = take child
+    let mut w = take input
+    let until = At(c, host.mono_ns(c) + 15000000000)
+    if !list.is_empty(stdin_data) {
+        result.unwrap(std.net.send_all(mut w, stdin_data, b"", until))
+    }
+    drop(take w)
+    let ot = task.spawn(t, bytes 4194304, take output, c, drain)
+    let et = task.spawn(t, bytes 4194304, take errors, c, drain)
+    let stdout_b = result.unwrap(task.join(take ot))
+    let stderr_b = result.unwrap(task.join(take et))
+    let Exited(code) = result.unwrap(std.process.wait(mut p, until)) else {
+        fail("process signalled unexpectedly")
+    }
+    CmdResult(code, stdout: take stdout_b, stderr: take stderr_b)
+}
+
+fn run_ok(
+    e: Exec,
+    c: Clock,
+    t: Tasks,
+    program: String,
+    args_list: List[String],
+    stdin_data: Bytes,
+) -> Bytes waits {
+    let res = run_cmd(e, c, t, program, args_list, stdin_data)
+    if res.code != 0 {
+        let err_s = result.unwrap_or(string.from_utf8(clone(res.stderr)), string.from("<bin>"))
+        fail("command exited \(res.code): \(err_s)")
+    }
+    clone(res.stdout)
+}
+
+fn init_repo(target: Dir, e: Exec, c: Clock, t: Tasks, name: String) -> (String, Dir) waits {
+    let sub = "test-git-\(name)"
+    let rel = "target/\(sub)"
+    let _ = std.dir.remove_all(target, sub)
+    let repo_dir = result.unwrap(std.dir.create_dir_all(target, sub))
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        ["init", "-q", "--object-format=sha1", "-b", "main", clone(rel)],
+        b"",
+    )
+    (take rel, take repo_dir)
+}
+
+fn fast_import(e: Exec, c: Clock, t: Tasks, repo: String, stream: String) waits {
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        ["-C", clone(repo), "fast-import", "--quiet", "--done"],
+        string.into_bytes(clone(stream)),
+    )
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "reset", "-q", "--hard", "HEAD"], b"")
+}
+
+fn assert_git_parity(e: Exec, c: Clock, t: Tasks, repo: String, sub_args: List[String]) -> Bytes waits {
+    let mut g_args: List[String] = ["-C", clone(repo)]
+    let mut h_args: List[String] = ["-C", clone(repo)]
+    for a in sub_args {
+        list.push(mut g_args, clone(a))
+        list.push(mut h_args, clone(a))
+    }
+    let g_out = run_ok(e, c, t, string.from("git"), g_args, b"")
+    let h_out = run_ok(e, c, t, string.from("hgit"), h_args, b"")
+    if g_out != h_out {
+        let gs = result.unwrap_or(string.from_utf8(clone(g_out)), string.from("<bin>"))
+        let hs = result.unwrap_or(string.from_utf8(clone(h_out)), string.from("<bin>"))
+        fail("git vs hirsel-git mismatch:\n--- git ---\n\(gs)\n--- hirsel-git ---\n\(hs)")
+    }
+    take h_out
+}
+
+@test
+fn clean_vs_dirty_working_tree_status_parity(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+    let (repo, dir) = init_repo(root, e, c, t, string.from("status"))
+    let stream = "commit refs/heads/main\ncommitter Test <t@example.org> 1700000100 +0000\ndata 4\ninit\nM 100644 inline keep.txt\ndata 5\nkeep\n\nM 100644 inline mod_work.txt\ndata 5\nbase\n\nM 100644 inline mod_idx.txt\ndata 5\nbase\n\nM 100644 inline mod_both.txt\ndata 5\nbase\n\nM 100644 inline del_idx.txt\ndata 4\ndel\n\nM 100644 inline del_work.txt\ndata 4\ndel\n\nM 100644 inline old_name.txt\ndata 22\nunique rename content\n\n\ndone\n"
+    fast_import(e, c, t, clone(repo), stream)
+
+    // 1. Clean working tree must produce empty status
+    let clean = assert_git_parity(e, c, t, clone(repo), ["status", "--porcelain=v1"])
+    assert(list.is_empty(clean))
+
+    // 2. Introduce every status state: ??, A ,  M, M , MM, D ,  D, R
+    result.unwrap(std.file.write(dir, "untracked.txt", b"new\n"))
+    result.unwrap(std.file.write(dir, "staged_add.txt", b"added\n"))
+    result.unwrap(std.file.write(dir, "mod_work.txt", b"worktree edit\n"))
+    result.unwrap(std.file.write(dir, "mod_idx.txt", b"index edit\n"))
+    result.unwrap(std.file.write(dir, "mod_both.txt", b"index edit\n"))
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        ["-C", clone(repo), "add", "staged_add.txt", "mod_idx.txt", "mod_both.txt"],
+        b"",
+    )
+    result.unwrap(std.file.write(dir, "mod_both.txt", b"worktree edit on top\n"))
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "rm", "-q", "del_idx.txt"], b"")
+    result.unwrap(std.file.remove(dir, "del_work.txt"))
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        ["-C", clone(repo), "mv", "old_name.txt", "new_name.txt"],
+        b"",
+    )
+
+    let dirty = assert_git_parity(e, c, t, clone(repo), ["status", "--porcelain=v1"])
+    let text = result.unwrap(string.from_utf8(take dirty))
+    assert(std.string.contains(text, "?? untracked.txt\n"))
+    assert(std.string.contains(text, "A  staged_add.txt\n"))
+    assert(std.string.contains(text, " M mod_work.txt\n"))
+    assert(std.string.contains(text, "M  mod_idx.txt\n"))
+    assert(std.string.contains(text, "MM mod_both.txt\n"))
+    assert(std.string.contains(text, "D  del_idx.txt\n"))
+    assert(std.string.contains(text, " D del_work.txt\n"))
+    assert(std.string.contains(text, "R  old_name.txt -> new_name.txt\n"))
+
+    let _ = std.dir.remove_all(root, "test-git-status")
+}
+
+@test
+fn multi_hunk_add_delete_and_rename_diff_parity(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+    let (repo, dir) = init_repo(root, e, c, t, string.from("diff"))
+    let mut base_lines = string.new()
+    for i in 1u64 .. 41u64 {
+        string.push(mut base_lines, "line \(i) original content\n")
+    }
+    let rename_body = "alpha\nbeta\ngamma\ndelta\nepsilon\nzeta\neta\ntheta\n"
+    let gone_body = "deleted line 1\ndeleted line 2\n"
+    let stream = "commit refs/heads/main\ncommitter Test <t@example.org> 1700000100 +0000\ndata 4\nbase\nM 100644 inline multi.txt\ndata \(string.byte_len(base_lines))\n\(base_lines)\nM 100644 inline gone.txt\ndata \(string.byte_len(gone_body))\n\(gone_body)\nM 100644 inline before.txt\ndata \(string.byte_len(rename_body))\n\(rename_body)\n\ndone\n"
+    fast_import(e, c, t, clone(repo), stream)
+
+    // Multi-hunk edit: modify lines 2, 20, and 38 (creates 3 distinct unified hunks)
+    let mut edited = string.new()
+    for i in 1u64 .. 41u64 {
+        if i == 2 {
+            string.push(mut edited, "line 2 FIRST HUNK CHANGE\n")
+        } else if i == 20 {
+            string.push(mut edited, "line 20 MIDDLE HUNK A\nline 20 MIDDLE HUNK B\n")
+        } else if i == 38 {
+            string.push(mut edited, "line 38 LAST HUNK CHANGE\n")
+        } else {
+            string.push(mut edited, "line \(i) original content\n")
+        }
+    }
+    result.unwrap(std.file.write(dir, "multi.txt", string.as_bytes(edited)))
+    result.unwrap(std.file.write(dir, "added.txt", b"brand new line 1\nbrand new line 2\n"))
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "add", "added.txt"], b"")
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "rm", "-q", "gone.txt"], b"")
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        ["-C", clone(repo), "mv", "before.txt", "after.txt"],
+        b"",
+    )
+
+    // Verify diff HEAD (default) and diff -M HEAD (rename detection) match git byte-for-byte
+    let diff_out = assert_git_parity(e, c, t, clone(repo), ["diff", "HEAD"])
+    let diff_text = result.unwrap(string.from_utf8(take diff_out))
+    assert(std.string.contains(diff_text, "FIRST HUNK CHANGE"))
+    assert(std.string.contains(diff_text, "MIDDLE HUNK A"))
+    assert(std.string.contains(diff_text, "LAST HUNK CHANGE"))
+    assert(std.string.contains(diff_text, "brand new line 1"))
+    assert(std.string.contains(diff_text, "-deleted line 1"))
+
+    let diff_m = assert_git_parity(e, c, t, clone(repo), ["diff", "-M", "HEAD"])
+    let diff_m_text = result.unwrap(string.from_utf8(take diff_m))
+    assert(std.string.contains(diff_m_text, "rename from before.txt"))
+    assert(std.string.contains(diff_m_text, "rename to after.txt"))
+
+    let _ = std.dir.remove_all(root, "test-git-diff")
+}
+
+@test
+fn commit_ancestry_traversal_order_merge_dag_loose_and_packed(
+    root: Dir,
+    e: Exec,
+    c: Clock,
+    t: Tasks,
+) waits {
+    let (repo, _dir) = init_repo(root, e, c, t, string.from("log"))
+    // Build a diamond merge DAG with interleaved timestamps:
+    // C0 (100) -> C1 (200) -> C3 (400) -> M(C3, C4) (600) -> C5 (700)
+    //          \-> C2 (300) -> C4 (500) -/
+    let stream = "commit refs/heads/main\nmark :1\ncommitter Test <t@example.org> 1700000100 +0000\ndata 2\nC0\nM 100644 inline root.txt\ndata 2\n0\n\n\ncommit refs/heads/main\nmark :2\ncommitter Test <t@example.org> 1700000200 +0000\ndata 2\nC1\nfrom :1\nM 100644 inline main1.txt\ndata 2\n1\n\n\ncommit refs/heads/side\nmark :3\ncommitter Test <t@example.org> 1700000300 +0000\ndata 2\nC2\nfrom :1\nM 100644 inline side1.txt\ndata 2\n2\n\n\ncommit refs/heads/main\nmark :4\ncommitter Test <t@example.org> 1700000400 +0000\ndata 2\nC3\nfrom :2\nM 100644 inline main2.txt\ndata 2\n3\n\n\ncommit refs/heads/side\nmark :5\ncommitter Test <t@example.org> 1700000500 +0000\ndata 2\nC4\nfrom :3\nM 100644 inline side2.txt\ndata 2\n4\n\n\ncommit refs/heads/main\nmark :6\ncommitter Test <t@example.org> 1700000600 +0000\ndata 1\nM\nfrom :4\nmerge :5\nM 100644 inline side1.txt\ndata 2\n2\n\nM 100644 inline side2.txt\ndata 2\n4\n\n\ncommit refs/heads/main\nmark :7\ncommitter Test <t@example.org> 1700000700 +0000\ndata 2\nC5\nfrom :6\nM 100644 inline top.txt\ndata 2\n5\n\n\ndone\n"
+    fast_import(e, c, t, clone(repo), stream)
+
+    // Verify loose commit ancestry order and object rev-list parity
+    let log_loose = assert_git_parity(e, c, t, clone(repo), ["log", "--format=%H %s"])
+    let log_text = result.unwrap(string.from_utf8(clone(log_loose)))
+    // Verify commit order is C5 -> M -> C4 -> C3 -> C2 -> C1 -> C0
+    let p_c5 = option.unwrap(string.find(log_text, 0, " C5\n"))
+    let p_m = option.unwrap(string.find(log_text, 0, " M\n"))
+    let p_c4 = option.unwrap(string.find(log_text, 0, " C4\n"))
+    let p_c3 = option.unwrap(string.find(log_text, 0, " C3\n"))
+    let p_c2 = option.unwrap(string.find(log_text, 0, " C2\n"))
+    let p_c1 = option.unwrap(string.find(log_text, 0, " C1\n"))
+    let p_c0 = option.unwrap(string.find(log_text, 0, " C0\n"))
+    assert(p_c5 < p_m && p_m < p_c4 && p_c4 < p_c3 && p_c3 < p_c2 && p_c2 < p_c1 && p_c1 < p_c0)
+
+    let _ = assert_git_parity(e, c, t, clone(repo), ["rev-list", "--objects", "HEAD"])
+
+    // Repack into packfile and re-verify exact same log & rev-list parity
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "repack", "-adq", "--threads=1"], b"")
+    let log_packed = assert_git_parity(e, c, t, clone(repo), ["log", "--format=%H %s"])
+    assert(log_packed == log_loose)
+    let _ = assert_git_parity(e, c, t, clone(repo), ["rev-list", "--objects", "HEAD"])
+
+    let _ = std.dir.remove_all(root, "test-git-log")
+}
+
+@test
+fn corrupt_and_missing_object_rejection(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+    let (repo, dir) = init_repo(root, e, c, t, string.from("corrupt"))
+    // Use git add + git commit so objects are stored as LOOSE objects under .git/objects/xx/
+    result.unwrap(std.file.write(dir, "payload.txt", b"hello git objects\n"))
+    let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "add", "payload.txt"], b"")
+    let _ = run_ok(
+        e,
+        c,
+        t,
+        string.from("git"),
+        [
+            "-C",
+            clone(repo),
+            "-c",
+            "user.name=Test",
+            "-c",
+            "user.email=test@example.org",
+            "commit",
+            "-q",
+            "-m",
+            "first",
+        ],
+        b"",
+    )
+
+    // Find the loose blob OID for payload.txt
+    let oid_bytes = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "rev-parse", "HEAD:payload.txt"], b"")
+    let oid_raw = result.unwrap(string.from_utf8(take oid_bytes))
+    let oid = string.slice(oid_raw, 0, 40)
+    let obj_path = ".git/objects/\(string.slice(oid, 0, 2))/\(string.slice(oid, 2, 40))"
+
+    // Save original loose blob bytes
+    let mut orig_obj: Bytes = []
+    result.unwrap(std.file.read(dir, mut orig_obj, obj_path))
+
+    // 1. Corrupt loose object zlib bytes -> hirsel-git MUST reject (nonzero exit)!
+    let mut bad_obj = clone(orig_obj)
+    let mid = list.len(bad_obj) / 2
+    bad_obj[mid] = bad_obj[mid] ^ 0xffu8
+    result.unwrap(std.file.remove(dir, obj_path))
+    result.unwrap(std.file.write(dir, obj_path, bad_obj))
+    let r_corrupt = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "cat-file", "-p", clone(oid)], b"")
+    assert(r_corrupt.code != 0)
+
+    // 2. Valid zlib payload with invalid object type / bad header -> cat-file MUST reject!
+    let mut bad_type: Bytes = []
+    std.flate.encode(mut bad_type, Zlib, b"bogus 5\x00short", option.unwrap(std.flate.checked_level(6)))
+    result.unwrap(std.file.remove(dir, obj_path))
+    result.unwrap(std.file.write(dir, obj_path, bad_type))
+    let r_bad_type = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "cat-file", "-p", clone(oid)], b"")
+    assert(r_bad_type.code != 0)
+
+    let mut bad_size: Bytes = []
+    std.flate.encode(mut bad_size, Zlib, b"blob abc\x00short", option.unwrap(std.flate.checked_level(6)))
+    result.unwrap(std.file.remove(dir, obj_path))
+    result.unwrap(std.file.write(dir, obj_path, bad_size))
+    let r_bad_size = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "cat-file", "-p", clone(oid)], b"")
+    assert(r_bad_size.code != 0)
+
+    // 3. Valid zlib payload with declared size mismatch or forged payload -> fsck MUST reject!
+    let mut bad_hdr: Bytes = []
+    std.flate.encode(mut bad_hdr, Zlib, b"blob 9999\x00short", option.unwrap(std.flate.checked_level(6)))
+    result.unwrap(std.file.remove(dir, obj_path))
+    result.unwrap(std.file.write(dir, obj_path, bad_hdr))
+    let r_bad_hdr_fsck = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "fsck"], b"")
+    assert(r_bad_hdr_fsck.code != 0)
+
+    let mut forged: Bytes = []
+    std.flate.encode(mut forged, Zlib, b"blob 18\x00FORGED git objects", option.unwrap(std.flate.checked_level(6)))
+    result.unwrap(std.file.remove(dir, obj_path))
+    result.unwrap(std.file.write(dir, obj_path, forged))
+    let r_forged_fsck = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "fsck"], b"")
+    assert(r_forged_fsck.code != 0)
+
+    // 4. Missing referenced blob object -> cat-file, fsck, and diff MUST reject!
+    result.unwrap(std.file.remove(dir, obj_path))
+    let r_missing = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "cat-file", "-p", clone(oid)], b"")
+    assert(r_missing.code != 0)
+    let r_missing_fsck = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "fsck"], b"")
+    assert(r_missing_fsck.code != 0)
+    // Also diff against modified worktree when HEAD blob is missing -> must reject!
+    result.unwrap(std.file.write(dir, "payload.txt", b"modified worktree\n"))
+    let r_diff_missing = run_cmd(e, c, t, string.from("hgit"), ["-C", clone(repo), "diff", "HEAD"], b"")
+    assert(r_diff_missing.code != 0)
+
+    let _ = std.dir.remove_all(root, "test-git-corrupt")
+}
