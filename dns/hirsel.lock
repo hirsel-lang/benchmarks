@@ -1,0 +1,24 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/dns@1", LockRow(
+            kind: Published(
+                version: "1.0.1",
+                root: "sha256:457cbe100dc2f1d0398f5d8d9b312dd4470cf3fe6cc262d38f1c72e02c52028c",
+                source: Git(url: "https://github.com/hirsel-lang/dns", rev: "2b26bd8e3e925f7b7e55bad03c6eb79b182f82b9"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/dns@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: ".",
+            ),
+            edges: ["hirsel.ai/dns@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

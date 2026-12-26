@@ -1,0 +1,68 @@
+fn upgrade(mut listener: Listener) -> Result[(ReadHalf, WriteHalf, Bytes), Exit] waits {
+    let (take socket, _) = host.accept(mut listener, Never) ?=> |_| Exit(status: 1)
+    let (take input, take output) = net.split(take socket)
+    let mut r = take input
+    let mut w = take output
+    let mut head: Bytes = list.with_capacity(4096)
+    while list.len(head) < 4096 {
+        let n = host.recv_bounded(mut r, mut head, 4096 - list.len(head), Never)
+            ?=> |_| Exit(status: 2)
+        if n == 0 {
+            break
+        }
+        match std.websocket.server(head) {
+            Waiting => continue,
+            Upgraded(end, take reply) => {
+                std.net.send_all(mut w, reply, b"", Never) ?=> |_| Exit(status: 3)
+                return Ok((take r, take w, clone(list.slice(head, end, list.len(head)))))
+            },
+            _ => break,
+        }
+    }
+    Error(Exit(status: 4))
+}
+
+pub fn main(argv: Args, n: Net) -> Result[(), Exit] waits {
+    let Some(text) = args.get(argv, 0) else {
+        return Error(Exit(status: 5))
+    }
+    let count: u64 = int.parse(text) ?=> |_| Exit(status: 5)
+    let (take l, _) = host.listen(n, std.net.localhost(32755), 1024) ?=> |_| Exit(status: 6)
+    let mut listener = take l
+    let mut clients: List[(ReadHalf, WriteHalf)] = list.with_capacity(count)
+    for _ in 0 .. count {
+        let (take r, take w, _) = upgrade(mut listener)?
+        list.push(mut clients, (take r, take w))
+    }
+    let (take input, take output, take extra) = upgrade(mut listener)?
+    let mut publisher = take input
+    let mut buf: Bytes = list.with_capacity(8192)
+    list.append(mut buf, extra)
+    let mut decoder = std.websocket.decoder(Server, 4096)
+    let mut encoder = std.websocket.server_encoder(4096)
+    let mut frame: Bytes = list.with_capacity(4110)
+    loop {
+        let mut pos = 0u64
+        while pos < list.len(buf) {
+            match std.websocket.next(mut decoder, buf, mut pos) {
+                Need => break,
+                Message(take payload) => {
+                    list.clear(mut frame)
+                    std.websocket.encode_server(mut encoder, mut frame, true, 2, payload)
+                        ?=> |_| Exit(status: 7)
+                    for i in 0 .. count {
+                        std.net.send_all(mut clients[i].1, frame, b"", Never)
+                            ?=> |_| Exit(status: 8)
+                    }
+                },
+                Closed(_) => return Ok(()),
+                _ => return Error(Exit(status: 9)),
+            }
+        }
+        list.clear(mut buf)
+        let size = host.recv_bounded(mut publisher, mut buf, 8192, Never) ?=> |_| Exit(status: 10)
+        if size == 0 {
+            return Ok(())
+        }
+    }
+}

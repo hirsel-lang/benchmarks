@@ -1,0 +1,26 @@
+server
+9.88% server hirsel_core_alloc_small
+5.93% server hirsel_core_free_small
+3.16% server udp_refill
+3.16% server udp_window
+2.37% server hirsel_core_alloc
+1.58% server address_match
+1.19% server alloc_wide
+1.19% server big_endian
+1.19% server granted
+1.19% server hirsel_core_reactor_metadata
+1.19% server packet_peer
+1.19% server prefix_match
+peer
+8.95% libc.so.6 malloc
+8.02% libc.so.6 cfree
+7.41% libc.so.6 0x00000000000a0506
+4.32% libldns.so.3.6.0 ldns_dname_label_count
+4.01% libldns.so.3.6.0 ldns_dname2buffer_wire_compress
+3.70% libldns.so.3.6.0 ldns_dname_compare
+3.09% libldns.so.3.6.0 ldns_pkt2buffer_wire_compress
+3.09% libldns.so.3.6.0 ldns_rdf_data
+2.16% libldns.so.3.6.0 ldns_rdf_get_type
+1.85% libldns.so.3.6.0 ldns_buffer_reserve
+1.85% libldns.so.3.6.0 ldns_rdf_size
+1.54% libldns.so.3.6.0 free@plt

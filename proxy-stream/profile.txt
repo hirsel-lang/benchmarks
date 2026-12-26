@@ -1,0 +1,26 @@
+server
+5.19% server hirsel_core_live_send_pair
+3.11% server granted
+2.81% server hirsel_core_host_socket_send
+2.67% [vdso] 0x0000000000000a09
+2.67% server hirsel_core_host_sendmsg
+2.22% server hirsel_core_live_recv_bounded
+1.93% server socket_row
+1.78% libc.so.6 clock_gettime
+1.63% server hirsel_core_host_recv
+1.48% server hirsel_core_poll_cancel
+1.33% server hirsel_core_cancel_visible
+1.33% server hirsel_core_host_clock
+nginx
+20.53% libc.so.6 0x00000000000a0506
+7.28% nginx ngx_http_write_filter
+5.63% nginx ngx_chain_update_chains
+4.64% nginx ngx_chain_update_sent
+3.15% nginx ngx_http_parse_chunked
+3.15% nginx ngx_vslprintf
+2.81% nginx ngx_unix_recv
+1.82% nginx ngx_linux_sendfile_chain
+1.66% libc.so.6 0x00000000000a0512
+1.66% nginx ngx_output_chain
+1.49% nginx 0x00000000000d7ec2
+1.32% nginx ngx_chain_get_free_buf

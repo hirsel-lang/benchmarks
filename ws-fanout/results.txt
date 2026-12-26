@@ -1,0 +1,6 @@
+hirsel round=0 subscribers=64 warm_delivered=64 delivered=192
+libwebsockets round=0 subscribers=64 warm_delivered=64 delivered=192
+hirsel round=1 subscribers=10000 warm_delivered=10000 delivered=200000 ramp_s=16077 base_KiB=2616 rss_KiB=4144 KiB_conn=0.414 server_cpu_pct=98.9 load_cpu_pct=57.6 p50_us=35528.56 p99_us=77945.25 first_wave_p99_us=231126.55
+libwebsockets round=1 subscribers=10000 warm_delivered=10000 delivered=200000 ramp_s=581 base_KiB=5724 rss_KiB=62652 KiB_conn=6.265 server_cpu_pct=93.4 load_cpu_pct=46.0 p50_us=47489.52 p99_us=109721.51 first_wave_p99_us=287590.61
+hirsel round=2 subscribers=10000 warm_delivered=10000 delivered=200000 ramp_s=8459 base_KiB=2652 rss_KiB=4192 KiB_conn=0.419 server_cpu_pct=94.7 load_cpu_pct=56.6 p50_us=39911.03 p99_us=98821.54 first_wave_p99_us=233863.51
+libwebsockets round=2 subscribers=10000 warm_delivered=10000 delivered=200000 ramp_s=593 base_KiB=5724 rss_KiB=62664 KiB_conn=6.266 server_cpu_pct=96.1 load_cpu_pct=50.0 p50_us=52388.40 p99_us=110337.55 first_wave_p99_us=243208.04

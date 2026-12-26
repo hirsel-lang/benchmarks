@@ -1,0 +1,18 @@
+hirsel round=0 bytes=65536 sha256_ok=128 upstream_sockets=22
+nginx round=0 bytes=65536 sha256_ok=128 upstream_sockets=36
+hirsel round=0 bytes=1048576 sha256_ok=128 upstream_sockets=25
+nginx round=0 bytes=1048576 sha256_ok=128 upstream_sockets=64
+hirsel round=0 bytes=4194304 sha256_ok=128 upstream_sockets=32
+nginx round=0 bytes=4194304 sha256_ok=128 upstream_sockets=64
+hirsel round=1 bytes=65536 sha256_ok=4160 upstream_sockets=64 req_s=8530.6 MiB_s=533.2 peak_KiB=14652 server_cpu_pct=97.7 load_cpu_pct=87.3 origin_cpu_pct=66.2 p50_us=7115.18 p99_us=17420.74
+nginx round=1 bytes=65536 sha256_ok=4160 upstream_sockets=64 req_s=8036.9 MiB_s=502.3 peak_KiB=10244 server_cpu_pct=99.3 load_cpu_pct=101.6 origin_cpu_pct=67.4 p50_us=8211.72 p99_us=10898.79
+hirsel round=1 bytes=1048576 sha256_ok=576 upstream_sockets=48 req_s=929.6 MiB_s=929.6 peak_KiB=13864 server_cpu_pct=99.9 load_cpu_pct=95.3 origin_cpu_pct=34.3 p50_us=66119.18 p99_us=113533.25
+nginx round=1 bytes=1048576 sha256_ok=576 upstream_sockets=64 req_s=660.4 MiB_s=660.4 peak_KiB=10216 server_cpu_pct=99.9 load_cpu_pct=92.8 origin_cpu_pct=30.3 p50_us=75551.76 p99_us=210983.02
+hirsel round=1 bytes=4194304 sha256_ok=320 upstream_sockets=55 req_s=213.8 MiB_s=855.2 peak_KiB=14260 server_cpu_pct=99.0 load_cpu_pct=93.5 origin_cpu_pct=32.9 p50_us=198132.14 p99_us=700799.89
+nginx round=1 bytes=4194304 sha256_ok=320 upstream_sockets=64 req_s=195.2 MiB_s=781.0 peak_KiB=10436 server_cpu_pct=99.9 load_cpu_pct=96.3 origin_cpu_pct=32.0 p50_us=230402.59 p99_us=869357.55
+hirsel round=2 bytes=65536 sha256_ok=4160 upstream_sockets=64 req_s=8392.8 MiB_s=524.5 peak_KiB=14724 server_cpu_pct=96.5 load_cpu_pct=86.6 origin_cpu_pct=53.0 p50_us=7115.79 p99_us=23424.17
+nginx round=2 bytes=65536 sha256_ok=4160 upstream_sockets=64 req_s=6745.3 MiB_s=421.6 peak_KiB=10184 server_cpu_pct=98.9 load_cpu_pct=89.4 origin_cpu_pct=45.3 p50_us=8876.59 p99_us=15543.48
+hirsel round=2 bytes=1048576 sha256_ok=576 upstream_sockets=55 req_s=760.0 MiB_s=760.0 peak_KiB=14236 server_cpu_pct=96.5 load_cpu_pct=86.8 origin_cpu_pct=44.3 p50_us=82604.27 p99_us=132915.73
+nginx round=2 bytes=1048576 sha256_ok=576 upstream_sockets=64 req_s=525.7 MiB_s=525.7 peak_KiB=10240 server_cpu_pct=99.8 load_cpu_pct=77.4 origin_cpu_pct=35.0 p50_us=112488.75 p99_us=205923.37
+hirsel round=2 bytes=4194304 sha256_ok=320 upstream_sockets=49 req_s=213.9 MiB_s=855.7 peak_KiB=13960 server_cpu_pct=99.7 load_cpu_pct=92.8 origin_cpu_pct=51.6 p50_us=254323.72 p99_us=645084.87
+nginx round=2 bytes=4194304 sha256_ok=320 upstream_sockets=64 req_s=145.2 MiB_s=580.7 peak_KiB=10176 server_cpu_pct=99.6 load_cpu_pct=75.4 origin_cpu_pct=31.7 p50_us=369526.78 p99_us=876562.40

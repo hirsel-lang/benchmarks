@@ -1,0 +1,26 @@
+server
+17.17% server hirsel_core_host_socket_send
+9.09% server hirsel_core_live_send_pair
+7.07% server socket_row
+4.55% server socket_at
+3.54% server 0x00000000001bd108
+3.03% server sent_bytes
+2.53% server hirsel_core_alloc_small
+2.53% server hirsel_core_live_accept
+2.53% server net_cancel
+2.53% server row_sent
+2.53% server socket_chunk
+2.02% server reserve_buffers
+peer
+81.35% libwebsockets.so.19 lws_dll2_add_sorted
+4.20% libwebsockets.so.19 0x000000000002e40c
+2.22% libwebsockets.so.19 _lws_plat_service_forced_tsi
+1.32% libwebsockets.so.19 lws_service_fd_tsi
+0.69% libc.so.6 0x00000000000a0506
+0.67% libwebsockets.so.19 lws_callback_on_writable_all_protocol_vhost
+0.60% libwebsockets.so.19 0x000000000002e421
+0.58% libwebsockets.so.19 0x000000000002e400
+0.28% libwebsockets.so.19 _lws_log
+0.28% peer hub
+0.25% libwebsockets.so.19 0x00000000000540fc
+0.21% libwebsockets.so.19 0x000000000002e416

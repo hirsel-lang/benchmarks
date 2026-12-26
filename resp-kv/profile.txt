@@ -1,0 +1,26 @@
+server
+4.21% server park_word
+3.82% server hirsel_core_live_recv_bounded
+3.82% server run_one
+3.06% server hirsel_core_host_socket_send
+3.06% server hirsel_core_io_wait
+3.06% server wait_for
+2.68% server hirsel_core_host_recv
+2.49% server end_wait
+2.49% server park_channel
+1.91% server hirsel_core_live_send_pair
+1.91% server park_wait_kind
+1.91% server turn
+redis-server
+7.17% libc.so.6 0x00000000000ac922
+4.56% redis-check-rdb processMultibulkBuffer
+4.23% libjemalloc.so.2 malloc_usable_size
+3.58% redis-check-rdb dictFindByHash
+3.26% redis-check-rdb call
+3.26% redis-check-rdb readQueryFromClient
+2.93% redis-check-rdb processCommand
+2.93% redis-check-rdb zmalloc
+2.28% libc.so.6 0x00000000000a04bc
+1.95% [vdso] 0x0000000000000a09
+1.95% redis-check-rdb processInputBuffer
+1.63% redis-check-rdb _addReplyToBufferOrList

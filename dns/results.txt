@@ -1,0 +1,6 @@
+hirsel round=0 tcp=4 udp=1024
+ldns round=0 tcp=4 udp=1024
+hirsel round=1 tcp=4 udp=131072 qps=283266 server_cpu_pct=98.2 load_cpu_pct=106.6 p50_us=51.76 p99_us=89.64
+ldns round=1 tcp=4 udp=131072 qps=247276 server_cpu_pct=99.1 load_cpu_pct=96.7 p50_us=63.76 p99_us=116.03
+hirsel round=2 tcp=4 udp=131072 qps=298953 server_cpu_pct=99.9 load_cpu_pct=117.0 p50_us=49.10 p99_us=116.63
+ldns round=2 tcp=4 udp=131072 qps=315852 server_cpu_pct=100.0 load_cpu_pct=110.8 p50_us=50.54 p99_us=55.72

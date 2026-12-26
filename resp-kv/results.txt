@@ -1,0 +1,12 @@
+hirsel P=1 round=0 verified=2560
+redis P=1 round=0 verified=2560
+hirsel P=1 round=1 verified=131072 ops_s=128336 peak_KiB=3508 server_cpu_pct=100.0 load_cpu_pct=80.5 p50_us=124.66 p99_us=147.87
+redis P=1 round=1 verified=131072 ops_s=207525 peak_KiB=14948 server_cpu_pct=98.7 load_cpu_pct=112.6 p50_us=67.77 p99_us=159.04
+hirsel P=1 round=2 verified=131072 ops_s=176619 peak_KiB=3488 server_cpu_pct=99.9 load_cpu_pct=100.0 p50_us=80.45 p99_us=136.34
+redis P=1 round=2 verified=131072 ops_s=245858 peak_KiB=14948 server_cpu_pct=94.2 load_cpu_pct=119.9 p50_us=57.02 p99_us=122.77
+hirsel P=16 round=0 verified=2560
+redis P=16 round=0 verified=2560
+hirsel P=16 round=1 verified=131072 ops_s=2667712 peak_KiB=3564 server_cpu_pct=99.9 load_cpu_pct=96.4 p50_us=94.71 p99_us=116.55
+redis P=16 round=1 verified=131072 ops_s=2275537 peak_KiB=14996 server_cpu_pct=99.9 load_cpu_pct=81.4 p50_us=101.74 p99_us=173.11
+hirsel P=16 round=2 verified=131072 ops_s=2501558 peak_KiB=3488 server_cpu_pct=99.8 load_cpu_pct=87.3 p50_us=101.36 p99_us=120.57
+redis P=16 round=2 verified=131072 ops_s=2389975 peak_KiB=15128 server_cpu_pct=99.8 load_cpu_pct=80.4 p50_us=99.97 p99_us=143.68
