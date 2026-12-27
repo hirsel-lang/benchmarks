@@ -56,7 +56,7 @@ Details are in [helium-20b40deb69d1.json](helium-20b40deb69d1.json) and [claude-
 
 - Kit `hirsel 0.0.0-dev (20b40deb69)`, binary SHA-256 `3644fc9f29513bea811fb0e1607369f173ecaa92f259121fb095186867f3edd8`.
 - Grading used four shards instead of six. Helium's L1 was coded on one host and everything after it ran on another. Claude shared the first host with other work. Compare times loosely.
-- Helium's attempt was resumed after L1, so L2 and L3 were coded against a restored Store.
+- Helium's attempt was resumed before L2 and again before L3. Each resume restored the agent's home but started an empty Store, so those sessions did not see earlier data.
 - The Playwright image's Node 24.18.1 crashes in `undici` when an app closes a readiness response that the grader never reads. That left some of Helium's first grades empty. The runner now grades with its own Node (22.24 here), and those suites were graded again. Claude's L1 was graded before the change.
 - `check-observer.mjs` and `check-fault-boundary.mjs` fail on a clean checkout: the reference app's `JWT_SECRET` defaults to an empty string, so every sign-up returns 500. Both passed with a temporary secret in the image. Live attempts do not use that app. `check-qualification.mjs` was not run.
 
