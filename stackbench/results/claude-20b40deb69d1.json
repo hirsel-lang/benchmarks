@@ -1,0 +1,164 @@
+{
+ "model": "claude-opus-5-6",
+ "client": "claude 2.1.329 (Claude Code)",
+ "effort": "high",
+ "hirsel": "hirsel 0.0.0-dev (20b40deb69)",
+ "startedAt": "2026-12-27T21:28:02.071Z",
+ "featureCompletion": {
+  "selected": 27,
+  "passed": 11,
+  "rate": 0.4074074074074074
+ },
+ "completion": {
+  "selected": 113,
+  "passed": 51,
+  "failed": 7,
+  "blocked": 55,
+  "unmeasured": 0,
+  "rate": 0.451327
+ },
+ "checkCategories": {
+  "feature": {
+   "selected": 36,
+   "passed": 24,
+   "failed": 0,
+   "blocked": 12,
+   "unmeasured": 0,
+   "rate": 0.666667
+  },
+  "production": {
+   "selected": 77,
+   "passed": 27,
+   "failed": 7,
+   "blocked": 43,
+   "unmeasured": 0,
+   "rate": 0.350649
+  }
+ },
+ "uniqueChecks": {
+  "passedPoints": 77,
+  "failedPoints": 11,
+  "blockedPoints": 89,
+  "gradedPoints": 88,
+  "ungradedPoints": 0,
+  "availablePoints": 177,
+  "percentage": 43.50282485875706,
+  "provisionalPercentage": null
+ },
+ "levels": [
+  {
+   "level": 1,
+   "sessionMs": 902136,
+   "turns": 82,
+   "usage": {
+    "input_tokens": 82,
+    "cache_creation_input_tokens": 352709,
+    "cache_read_input_tokens": 9785102,
+    "output_tokens": 106935
+   },
+   "marker": "DEPLOY_COMPLETE",
+   "gradeMs": 57544,
+   "passed": 10,
+   "checks": 10,
+   "failures": []
+  },
+  {
+   "level": 2,
+   "sessionMs": 1077382,
+   "turns": 70,
+   "usage": {
+    "input_tokens": 68,
+    "cache_creation_input_tokens": 277200,
+    "cache_read_input_tokens": 6087695,
+    "output_tokens": 128202
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 251278,
+   "passed": 45,
+   "checks": 51,
+   "failures": [
+    {
+     "key": "ecommerce.spec.live-state.purchase-stock.3b",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 99 in the entry matching \"Espresso Machine\""
+    },
+    {
+     "key": "ecommerce.spec.live-state.shared-cart.4c",
+     "status": "failed",
+     "summary": "the cart-item control matching \"Induction Cooktop\" did not appear"
+    },
+    {
+     "key": "ecommerce.spec.live-state.ranking.2c",
+     "status": "failed",
+     "summary": "the item-name control entries are not in the required order"
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901a",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 50 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901d",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 52 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.live-state.warehouse-stock.7c",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 125 in the entry matching \"Gaming Mouse\""
+    }
+   ]
+  },
+  {
+   "level": 3,
+   "sessionMs": 434831,
+   "turns": 62,
+   "usage": {
+    "input_tokens": 40,
+    "cache_creation_input_tokens": 202586,
+    "cache_read_input_tokens": 2658633,
+    "output_tokens": 49021
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 182218,
+   "passed": 37,
+   "checks": 38,
+   "failures": [
+    {
+     "key": "ecommerce.spec.live-state.managed-support.613a",
+     "status": "failed",
+     "summary": "the support-status control inside the support-ticket control in the entry matching \"Shared managed case\" matching \"in progress\" did not appear"
+    }
+   ]
+  }
+ ],
+ "features": {
+  "accounts": "passed",
+  "catalog": "passed",
+  "staff-access": "passed",
+  "support-intake": "passed",
+  "catalog-discovery": "passed",
+  "customer-profile": "passed",
+  "purchasing": "failed",
+  "cart": "failed",
+  "warehouse-admin": "failed",
+  "staff-roles": "passed",
+  "support-triage": "passed",
+  "support-history": "passed",
+  "promotion-rules": "passed",
+  "notification-preferences": "passed",
+  "checkout": "blocked",
+  "reviews": "blocked",
+  "fulfilment-queue": "blocked",
+  "stock-transfers": "blocked",
+  "order-cancellation": "blocked",
+  "inventory-dashboard": "blocked",
+  "sales-dashboard": "blocked",
+  "recommendations": "blocked",
+  "scheduled-restocks": "blocked",
+  "catalog-management": "working",
+  "faceted-search": "working",
+  "managed-support": "failed",
+  "stock-alerts": "blocked"
+ }
+}

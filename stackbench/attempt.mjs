@@ -150,8 +150,9 @@ async function startShard(level, index) {
   await run('cp', ['-a', '--no-preserve=ownership', `${appDir}/.`, dir])
   const pair = await startPair(dir, { withBrowserContainer: true })
   await restore(pair, level)
+  // Grade with this Node: the image's 24.18 asserts when an app closes a readiness response that nobody read.
   pair.sidecar = docker(['run', '-d', '--init', '--user', `${process.getuid()}:${process.getgid()}`,
-    '--network', `container:${pair.dbId}`, '-e', 'HOME=/tmp', '-e', 'STACK_BENCH_LEASE', '-e', 'STACK_BENCH_LEASE_TOKEN',
+    '-v', `${process.execPath}:/usr/local/bin/node:ro`, '--network', `container:${pair.dbId}`, '-e', 'HOME=/tmp', '-e', 'STACK_BENCH_LEASE', '-e', 'STACK_BENCH_LEASE_TOKEN',
     '--shm-size=1g', '-v', '/var/run/docker.sock:/var/run/docker.sock', '-v', '/usr/bin/docker:/usr/bin/docker:ro',
     '-v', `${STACKBENCH_DIR}:${STACKBENCH_DIR}:ro`, '-v', `${out}:${out}`, '-v', `${resolve(pair.leasePath, '..')}:${resolve(pair.leasePath, '..')}`,
     PLAYWRIGHT_IMAGE, 'sleep', String(12 * 3600)], { env: pair.env })
