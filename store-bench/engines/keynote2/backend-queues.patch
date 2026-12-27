@@ -1,0 +1,34 @@
+--- a/src/connectors/hirsel.ts
++++ b/src/connectors/hirsel.ts
+@@ -182,6 +182,9 @@
+   const nullPlace = process.env.HIRSEL_NULL === '1';
+   let client: any = null;
+   let api: any = null;
++  // The backend arm offers one independent SDK queue per outstanding call.
++  const free = Array.from({ length: Number(process.env.MAX_INFLIGHT_PER_WORKER ?? 1) },
++    (_, i) => ({ queue: `backend-${i}` }));
+
+   // All calls on this connection await the same SDK readiness and binding.
+   let ready: Promise<void> | undefined;
+@@ -222,10 +225,17 @@
+     async call(name: string, args: Record<string, any> = {}) {
+       await open();
+       switch (name) {
+-        case 'transfer':
+-          return unwrap(name, await (nullPlace ? api.null_transfer : api.transfer)({
+-            from_id: Number(args.from_id), to_id: Number(args.to_id), amount: BigInt(args.amount),
+-          }));
++        case 'transfer': {
++          const slot = free.pop();
++          if (!slot) throw new Error('no free backend queue');
++          try {
++            return unwrap(name, await (nullPlace ? api.null_transfer : api.transfer)({
++              from_id: Number(args.from_id), to_id: Number(args.to_id), amount: BigInt(args.amount),
++            }, slot));
++          } finally {
++            free.push(slot);
++          }
++        }
+         case 'seed':
+           return unwrap(name, await api.seed({
+             start: Number(args.start), count: Number(args.count), balance: BigInt(args.balance),

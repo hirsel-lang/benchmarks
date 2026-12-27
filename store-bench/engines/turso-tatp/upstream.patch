@@ -1,0 +1,16 @@
+--- a/perf/tatp/main.rs
++++ b/perf/tatp/main.rs
+@@ -9,0 +10,2 @@
++mod adapter;
++mod hirsel_engine;
+@@ -27,0 +30 @@
++    Hirsel,
+@@ -34,0 +38 @@
++            Engine::Hirsel => "hirsel",
+@@ -113 +117 @@
+-            Engine::Sqlite => TxnMode::Immediate,
++            Engine::Hirsel | Engine::Sqlite => TxnMode::Immediate,
+@@ -419,0 +424 @@
++        Engine::Hirsel => hirsel_engine::populate(&config),
+@@ -518,0 +524 @@
++        Engine::Hirsel => hirsel_engine::run(&config),

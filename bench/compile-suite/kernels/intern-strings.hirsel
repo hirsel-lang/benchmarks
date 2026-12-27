@@ -1,0 +1,22 @@
+fn digest(names: List[String]) -> u64 {
+    let mut ids: Map[String, u64] = map.new()
+    map.reserve(mut ids, list.len(names))
+    let mut sum: u64 = 0
+    for name in names {
+        let fresh = map.len(ids)
+        sum += map.update_or_insert(
+            mut ids,
+            clone(name),
+            fresh,
+            fn(mut id: u64) -> u64 {
+                id
+            },
+        )
+    }
+    support.chain(sum, map.len(ids))
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let names = support.numbered("k", support.size(argv, 100_000))
+    support.show(out, digest(names))
+}

@@ -1,0 +1,29 @@
+fn chosen(n: u64, salt: u64) -> List[u64] {
+    let mut words: List[u64] = std.list.filled(int.div_ceil(n, 64), 0u64)
+    for i in 0 .. n {
+        if support.mix(i + salt) & 1 == 0 {
+            words[i / 64] = words[i / 64] | (1 << (i % 64))
+        }
+    }
+    words
+}
+
+fn common(a: List[u64], b: List[u64]) -> u64 {
+    let n = list.len(a)
+    let mut both: List[u64] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut both, a[i] & b[i])
+    }
+    let mut ones: u64 = 0
+    for word in both {
+        ones += int.widen(int.count_ones(word))
+    }
+    ones
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 10_000_000)
+    let a = chosen(n, 0)
+    let b = chosen(n, 999)
+    support.show(out, common(a, b))
+}

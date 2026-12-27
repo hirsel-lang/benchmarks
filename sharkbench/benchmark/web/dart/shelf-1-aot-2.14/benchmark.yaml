@@ -1,0 +1,15 @@
+language: Dart
+mode: AOT
+version: # only even versions and last minor
+  - '2.14'
+  - '2.16'
+  - '2.18'
+  - '2.19'
+  - '3.0'
+  - '3.2'
+  - '3.4'
+framework: Shelf
+framework_website: https://pub.dev/packages/shelf
+framework_flavor: Default
+framework_version:
+  - '1'

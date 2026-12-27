@@ -1,0 +1,73 @@
+@test
+fn counted_sdk() {
+    region r {
+        let header =
+            "\"workload\":\"sdk.client:packed_consumer\",\"contract\":\"hirsel.sdk.packed-counts/1\""
+        let contract = result
+            .unwrap(std.json.parse(r, "{\(header),\"counts\":{\"logicalWrites\":4}}"))
+        for n in 3u64 .. 6 {
+            let input = result
+                .unwrap(std.json.parse(r, "{\(header),\"counts\":{\"logicalWrites\":\(n)}}"))
+            let failures = result.unwrap(verdict(SDK, input, contract))
+            if n == 4 {
+                assert(list.len(failures) == 0)
+            } else {
+                assert(
+                    list.len(failures) == 1 && failures[0] == "\"logicalWrites=\(n), expected 4\"",
+                )
+            }
+        }
+        let wrong = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"workload\":\"sdk.client:packed_consumer\",\"contract\":\"hirsel.sdk.packed-counts/0\",\"counts\":{\"logicalWrites\":4}}",
+        ))
+        assert(
+            verdict(SDK, wrong, contract)
+                == Error("steady SDK exchange has the wrong workload or count contract"),
+        )
+    }
+}
+
+@test
+fn counted_transfer() {
+    let digest = "e54020bac4e77cfc3a35f28321c693254d36a69e3f30635a424991e01613fae3"
+    assert(balance_hash() == digest)
+    let input = "{\"workload\":\"keynote2-distinct-account-pairs-v1\",\"acks\":4096,\"balances_sha256\":\"\(digest)\",\"inflight\":2,\"leader_instructions\":32768}"
+    region r {
+        let doc = result.unwrap(std.json.parse(r, result.unwrap(fixed("cell", input))))
+        assert(float.eq(result.unwrap(leader(doc)), 8.0))
+    }
+    let mut rows: List[String] = list.new()
+    result
+        .unwrap(perf(
+        mut rows,
+        "p-8,20,,instructions:u,,100\np-7,1000,,instructions:u,,100",
+        "place-stat.csv",
+        "7",
+        10,
+    ))
+    assert(list.len(rows) == 1 && string.contains(rows[0], "\"per_ack\":100"))
+    assert(result.is_err(perf(mut rows, "p-7,1000,,instructions:u,,90", "place-stat.csv", "7", 10)))
+}
+
+@test
+fn counted_durability() {
+    let mut cases: List[String] = list.new()
+    for name in [
+        "runner@1/runner/test_release_after_durable",
+        "store@1/store/journal_test_streams",
+        "store@1/store/stream_quota_reopen_lost_response",
+    ] {
+        list.push(
+            mut cases, "{\"definition\":\"\(name)\",\"source\":\"executed\",\"wall_ms\":1,\"passed\":true}",
+        )
+    }
+    let receipt = "{\"tests\":\(j.array(cases))}"
+    assert(result.unwrap(durable([clone(receipt)])) == ("{}", true))
+    assert(result.is_err(durable([clone(receipt), take receipt])))
+    assert(result
+        .is_err(durable([
+        "{\"tests\":[{\"definition\":\"runner@1/runner/test_release_after_durable\",\"source\":\"cached\",\"wall_ms\":1,\"passed\":true}]}",
+    ])))
+}

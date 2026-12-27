@@ -1,0 +1,177 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "sharkbench",
+  "title": "Leibniz computation and a JSON web server in one-CPU containers",
+  "requires": [
+    {
+      "name": "Docker with Compose",
+      "argv": [
+        "docker",
+        "compose",
+        "version"
+      ],
+      "expect": "Docker Compose version"
+    },
+    {
+      "name": "Rust",
+      "argv": [
+        "cargo",
+        "--version"
+      ],
+      "expect": "cargo "
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-R",
+      "{workload}",
+      "{setup}/sharkbench"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$0/sharkbench\" && cargo build --release --locked --target-dir target",
+      "{setup}"
+    ],
+    [
+      "bash",
+      "{setup}/sharkbench/scripts/build-hirsel-image.sh",
+      "{toolchain}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "computation",
+      "samples": 1,
+      "timeout_s": 1800,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "computation",
+            "hirsel/llvm-0.1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "computation",
+            "c/gcc-10"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "computation",
+            "rust/rust-1.40"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "median_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/median_ns"
+        },
+        {
+          "name": "memory_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/memory_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/validated": true
+        }
+      }
+    },
+    {
+      "id": "web",
+      "samples": 1,
+      "timeout_s": 1800,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "web",
+            "hirsel/std-http-0.1-llvm-0.1"
+          ]
+        },
+        {
+          "engine": "hyper",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "web",
+            "rust/hyper-1-rust-1.98.1"
+          ]
+        },
+        {
+          "engine": "axum",
+          "argv": [
+            "bash",
+            "{setup}/sharkbench/scripts/portable-row.sh",
+            "{setup}",
+            "web",
+            "rust/axum-0.8.9-rust-1.98.1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "median_rps",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/median_rps"
+        },
+        {
+          "name": "latency_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/latency_p99_ns"
+        },
+        {
+          "name": "memory_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/memory_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/errors": 0,
+          "/validated": true
+        }
+      }
+    }
+  ]
+}

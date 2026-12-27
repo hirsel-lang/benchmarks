@@ -1,0 +1,13 @@
+ARG JAVA_VERSION=11
+
+FROM maven:3-eclipse-temurin-${JAVA_VERSION}
+
+WORKDIR /app
+
+COPY pom.xml .
+
+RUN mvn dependency:go-offline -B
+
+COPY src ./src
+
+CMD ["mvn", "compile", "exec:java"]

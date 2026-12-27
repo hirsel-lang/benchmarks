@@ -1,0 +1,737 @@
+const PROJECT: String = "body"
+
+const LOOK_STEPS: u64 = 2000000000
+
+const WORKER_BYTES: u64 = 67108864
+
+type Job: send {
+    reader: store.Reader,
+    snapshot: store.Snapshot,
+    index: search.Text[u64, String],
+    queries: List[String],
+    clock: Clock,
+    out: Dir,
+    phase: String,
+    schedule: Bytes,
+    count: u64,
+    threads: u64,
+    worker: u64
+}
+
+fn entries(d: Dir) -> List[std.dir.Entry] waits {
+    let mut found: List[std.dir.Entry] = list.new()
+    result.unwrap(std.dir.list(d, mut found, None))
+    take found
+}
+
+fn read_file(d: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    result.unwrap(std.file.read(d, mut raw, path))
+    take raw
+}
+
+fn file_name(prefix: String, n: u64, suffix: String) -> String {
+    let mut name = string.from(prefix)
+    string.push(mut name, "\(n)")
+    string.push(mut name, suffix)
+    take name
+}
+
+fn next_string(raw: Bytes, mut at: u64) -> String {
+    let n: u64 = list.word_le(raw, at)
+    let start = at + 8
+    at = start + n
+    result.unwrap(string.from_utf8(clone(list.slice(raw, start, at))))
+}
+
+fn strings(raw: Bytes) -> List[String] {
+    let mut values: List[String] = list.new()
+    let mut at = 0u64
+    while at < list.len(raw) {
+        list.push(mut values, next_string(raw, mut at))
+    }
+    take values
+}
+
+fn terms(_key: u64, text: String) -> Result[search.Terms, Capacity] {
+    Ok(search.analyze(search.tokenizer(list.new()), text))
+}
+
+fn options(resident: u64) -> store.Opening {
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    let need = store.directory_writer_need(clone(sizes))
+    store.writer_opening(Directory, need, sizes)
+}
+
+fn insert(
+    mut db: store.Db,
+    docs: store.Table[u64, String],
+    values: List[String],
+    from: u64,
+    to: u64,
+    first_key: u64,
+) waits {
+    let mut batch: List[String] = list.with_capacity(to - from)
+    for i in from .. to {
+        list.push(mut batch, clone(values[i]))
+    }
+    let written = result
+        .unwrap(store.run(
+        mut db,
+        None,
+        (store.copy_env(docs), take batch, first_key),
+        fn(mut tx, env) -> Result[(), store.Error] {
+            for i in 0u64 .. list.len(env.1) {
+                store.put(mut tx, env.0, env.2 + i, clone(env.1[i]))?
+            }
+            Ok(())
+        },
+    ))
+    let Committed(take done) = take written else {
+        fail("document batch commit refused")
+    }
+    result.unwrap(store.durable(mut db, done.ticket))
+}
+
+fn load(mut db: store.Db, docs: store.Table[u64, String], input: Dir, shards: u64) -> u64 waits {
+    let mut count = 0u64
+    for shard in 0u64 .. shards {
+        let batch = strings(read_file(input, file_name("docs-", shard, ".bin")))
+        insert(mut db, docs, batch, 0, list.len(batch), count + 1)
+        count += list.len(batch)
+    }
+    count
+}
+
+fn publish(mut db: store.Db) -> u64 waits {
+    let mut count = 0u64
+    loop {
+        match store.tend(mut db, store.Limits(rows: 32, byte_limit: 1048576, postings: 4096)) {
+            Ok(debt) => {
+                if let Projected(_, Published(_) | Folded(_)) = debt.did {
+                    count += 1
+                }
+                if store.idle(debt) {
+                    return count
+                }
+            },
+            Error(Stopped(_)) => fail("search projector step ran out of steps"),
+            Error(Apply(_)) => fail("search projector could not apply a change"),
+            Error(Store(_)) => fail("search projector returned a Store error"),
+            Error(Raised(_)) => fail("search projector trapped"),
+        }
+    }
+}
+
+fn bytes_on_disk(dir: Dir) -> u64 waits {
+    let mut size = 0u64
+    for entry in entries(dir) {
+        size += match entry.kind {
+            Directory => bytes_on_disk(result.unwrap(host.open_dir(dir, entry.name))),
+            File => result.unwrap(host.stat(dir, entry.name)).size,
+            _ => 0u64,
+        }
+    }
+    size
+}
+
+fn query(
+    reader: store.Reader,
+    snapshot: store.Snapshot,
+    index: search.Text[u64, String],
+    text: String,
+) -> List[search.Hit[u64]] waits {
+    let env = (store.copy_env(index), store.copy_env(text))
+    let looked = result
+        .unwrap(store.look(
+        reader,
+        snapshot,
+        Some(LOOK_STEPS),
+        env,
+        fn(tx, args) -> Result[List[search.Hit[u64]], store.Error] {
+            search.query(
+                tx,
+                args.0,
+                args.1,
+                10,
+                search.defaults(),
+                scoped fn(_key: u64) -> bool {
+                    true
+                },
+            )
+        },
+    ))
+    match take looked {
+        Seen(take answer) => {
+            let store.Seen(value: take hits, ..) = take answer
+            result.unwrap(take hits)
+        },
+        Stopped(_, _) => fail("search query ran out of steps"),
+        Refused(_, _) => fail("search query allocation refused"),
+        Failed(_, _) => fail("search transaction failed"),
+    }
+}
+
+fn rankings(
+    out: Dir,
+    name: String,
+    reader: store.Reader,
+    snap: store.Snapshot,
+    index: search.Text[u64, String],
+    queries: List[String],
+) waits {
+    let mut rows = string.from("")
+    for text in queries {
+        let hits = query(reader, snap, index, text)
+        string.push(mut rows, "[")
+        for i in 0u64 .. list.len(hits) {
+            if i > 0 {
+                string.push(mut rows, ",")
+            }
+            string.push(mut rows, "\(hits[i].key)")
+        }
+        string.push(mut rows, "]\n")
+    }
+    result.unwrap(std.file.write(out, name, string.into_bytes(take rows)))
+}
+
+fn wait_until(clock: Clock, deadline: u64) waits {
+    loop {
+        let now = host.mono_ns(clock)
+        if now >= deadline {
+            return
+        }
+        if deadline - now > 200000 {
+            host.sleep_until(clock, deadline - 100000)
+        }
+    }
+}
+
+fn worker(take launch: (Job, Inbox[u64], Client[u64])) -> u64 waits {
+    let (take job, take go, take ready) = take launch
+    let _ = query(job.reader, job.snapshot, job.index, job.queries[0])
+    result.unwrap(conn.send(ready, 1u64))
+    let zero = result.unwrap(conn.receive(go))
+    query_window(take job, zero)
+}
+
+fn query_window(take job: Job, zero: u64) -> u64 waits {
+    let texts = list.len(job.queries)
+    let mut records: Bytes = list.with_capacity(((job.count + job.threads - 1) / job.threads) * 32)
+    wait_until(job.clock, zero)
+    let mut end = 0u64
+    let mut i = job.worker
+    while i < job.count {
+        let intended = if list.len(job.schedule) > 0 {
+            let due: u64 = list.word_le(job.schedule, i * 8)
+            wait_until(job.clock, zero + due)
+            due
+        } else {
+            host.mono_ns(job.clock) - zero
+        }
+        let start = host.mono_ns(job.clock) - zero
+        let _ = query(job.reader, job.snapshot, job.index, job.queries[i % texts])
+        end = host.mono_ns(job.clock) - zero
+        list.put_word_le(mut records, intended)
+        list.put_word_le(mut records, start)
+        list.put_word_le(mut records, end)
+        list.put_word_le(mut records, 0u64)
+        i += job.threads
+    }
+    let prefix = file_name(job.phase, job.threads, "-")
+    result.unwrap(std.file.write(job.out, file_name(prefix, job.worker, ".lat"), records))
+    end
+}
+
+type QueryPass {
+    phase: String,
+    queries: List[String],
+    schedule: Bytes,
+    count: u64
+}
+
+type Run {
+    out: Stdout,
+    dir: Dir,
+    clock: Clock,
+    tasks: Tasks,
+    docs: store.Table[u64, String],
+    index: search.Text[u64, String]
+}
+
+fn field(mut row: String, name: String, value: u64) {
+    string.push(mut row, ",\"")
+    string.push(mut row, name)
+    string.push(mut row, "\":")
+    string.push(mut row, "\(value)")
+}
+
+fn emit(out: Stdout, take row: String) waits {
+    let mut line = take row
+    string.push(mut line, "}\n")
+    result.unwrap(stdout.write(out, line))
+}
+
+fn head(phase: String) -> String {
+    let mut row = string.from("{\"kind\":\"")
+    string.push(mut row, phase)
+    string.push(mut row, "\"")
+    take row
+}
+
+fn pass(
+    run: Run,
+    mut db: store.Db,
+    snap: store.Snapshot,
+    p: QueryPass,
+    ingest: List[String],
+    first_key: u64,
+    ingest_batches: u64,
+) waits {
+    let (ready, inbox): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+    let (begin, go): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+    let job = Job(
+        reader: result.unwrap(store.reader(db)),
+        snapshot: clone(snap),
+        index: clone(run.index),
+        queries: clone(p.queries),
+        clock: run.clock,
+        out: run.dir,
+        phase: clone(p.phase),
+        schedule: clone(p.schedule),
+        count: p.count,
+        threads: 1,
+        worker: 0,
+    )
+    let running = task.spawn(run.tasks, bytes WORKER_BYTES, (take job, take go, take ready), worker)
+    let _ = result.unwrap(conn.receive(inbox))
+    let zero = host.mono_ns(run.clock) + 20000000
+    result.unwrap(conn.send(begin, zero))
+    let mut committed_at: List[u64] = list.with_capacity(ingest_batches)
+    // Ten documents per durable commit, every 10 ms, while readers hold snap.
+    for batch in 0u64 .. ingest_batches {
+        wait_until(run.clock, zero + batch * 10000000)
+        insert(mut db, run.docs, ingest, batch * 10, batch * 10 + 10, first_key + batch * 10)
+        list.push(mut committed_at, host.mono_ns(run.clock) - zero)
+    }
+    let end = result.unwrap(task.join(take running))
+    let mut row = head(p.phase)
+    field(mut row, "threads", 1)
+    field(mut row, "ops", p.count)
+    field(mut row, "ns", end)
+    if ingest_batches > 0 {
+        field(mut row, "ingest_docs", ingest_batches * 10)
+        field(mut row, "ingest_ns", committed_at[ingest_batches - 1])
+        let mut overlapped = 0u64
+        for at in committed_at {
+            if at <= end {
+                overlapped += 10
+            }
+        }
+        field(mut row, "ingest_docs_by_last_query", overlapped)
+    }
+    emit(run.out, take row)
+}
+
+fn copy_tree(source: Dir, target: Dir) waits {
+    for entry in entries(source) {
+        match entry.kind {
+            Directory => {
+                result.unwrap(std.dir.create_dir(target, entry.name))
+                copy_tree(
+                    result.unwrap(host.open_dir(source, entry.name)),
+                    result.unwrap(host.open_dir(target, entry.name)),
+                )
+            },
+            File => result
+                .unwrap(std.file.write(target, entry.name, read_file(source, entry.name))),
+            _ => fail("unexpected index directory entry"),
+        }
+    }
+}
+
+type Replica: cross {
+    out: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    resident: u64,
+    texts: Bytes,
+    schedule: Bytes,
+    count: u64,
+    worker: u64,
+    ready: Client[Client[u64]]
+}
+
+fn replica(take item: Replica) -> u64 waits {
+    let dir = result.unwrap(host.open_dir(item.out, file_name("replica-", item.worker, "")))
+    let mut db = result
+        .unwrap(store.open(item.tasks, dir, item.clock, item.random, options(item.resident)))
+    let (docs, index, projection) = result.unwrap(store.bind_declaration(mut db, Open, schema))
+    let snap = store.snapshot(db)
+    let reader = result.unwrap(store.reader(db))
+    check_tail(reader, snap, docs, projection, 0)
+    let queries = strings(item.texts)
+    let is_open = list.len(item.schedule) != 0
+    if !is_open {
+        rankings(
+            item.out,
+            file_name("replica-", item.worker, ".jsonl"),
+            reader,
+            snap,
+            index,
+            queries,
+        )
+    }
+    let _ = query(reader, snap, index, queries[item.worker % list.len(queries)])
+    let (start, go): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+    result.unwrap(conn.send(item.ready, take start))
+    let zero = result.unwrap(conn.receive(go))
+    let phase = if is_open {
+        "open-"
+    } else {
+        "closed-"
+    }
+    let job = Job(
+        reader: take reader,
+        snapshot: take snap,
+        index: take index,
+        queries: take queries,
+        clock: item.clock,
+        out: item.out,
+        phase: string.from(phase),
+        schedule: clone(item.schedule),
+        count: item.count,
+        threads: 8,
+        worker: item.worker,
+    )
+    let end = query_window(take job, zero)
+    result.unwrap(store.close(take db))
+    end
+}
+
+fn parallel(
+    run: Run,
+    random: Random,
+    resident: u64,
+    texts: Bytes,
+    schedule: Bytes,
+    count: u64,
+) waits {
+    let (
+        ready,
+        inbox,
+    ): (Client[Client[u64]], Inbox[Client[u64]]) = result.unwrap(conn.new(8, bytes 0))
+    let mut jobs: List[Task[u64]] = list.with_capacity(8)
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    let unit_bytes = store.directory_writer_need(sizes) + 268435456
+    for i in 0u64 .. 8 {
+        let item = Replica(
+            out: run.dir,
+            clock: run.clock,
+            random: random,
+            tasks: run.tasks,
+            resident: resident,
+            texts: clone(texts),
+            schedule: clone(schedule),
+            count: count,
+            worker: i,
+            ready: conn.client(ready),
+        )
+        list.push(
+            mut jobs,
+            result.unwrap(task.spawn_unit(run.tasks, bytes unit_bytes, take item, replica)),
+        )
+    }
+    let _ = take ready
+    let mut starts: List[Client[u64]] = list.with_capacity(8)
+    for _ in 0u64 .. 8 {
+        list.push(mut starts, result.unwrap(conn.receive(inbox)))
+    }
+    let zero = host.mono_ns(run.clock) + 20000000
+    for start in starts {
+        result.unwrap(conn.send(start, zero))
+    }
+    let mut end = 0u64
+    while let Some(take job) = list.pop(mut jobs) {
+        end = order.max(end, result.unwrap(task.join(take job)))
+    }
+    let mut row = head(
+        if list.len(schedule) > 0 {
+            "open-"
+        } else {
+            "closed-"
+        },
+    )
+    field(mut row, "threads", 8)
+    field(mut row, "ops", count)
+    field(mut row, "ns", end)
+    emit(run.out, take row)
+}
+
+fn arg(a: Args, i: u64) -> String {
+    clone(option.unwrap(args.get(a, i)))
+}
+
+fn number(a: Args, i: u64) -> u64 {
+    result.unwrap(int.parse(arg(a, i)))
+}
+
+fn check_tail(
+    reader: store.Reader,
+    snap: store.Snapshot,
+    docs: store.Table[u64, String],
+    projection: store.ProjectionDecl,
+    expected: u64,
+) waits {
+    let env = (store.copy_env(docs), store.copy_env(projection))
+    let looked = result
+        .unwrap(store.look(
+        reader,
+        snap,
+        Some(LOOK_STEPS),
+        env,
+        fn(tx, e) -> Result[u64, store.Error] {
+            let mut resume: Option[Bytes] = None
+            let mut rows = 0u64
+            loop {
+                let Some(
+                    take page,
+                ) = store.read_tail(
+                    tx,
+                    e.1,
+                    e.0,
+                    resume,
+                    store.Limits(rows: 256, byte_limit: 1048576, postings: 4096),
+                )? else {
+                    fail("search snapshot has no published projector base")
+                }
+                let store.Tail(rows: entries, next: take next) = take page
+                rows += list.len(entries)
+                let Some(take key) = take next else {
+                    return Ok(rows)
+                }
+                resume = Some(take key)
+            }
+        },
+    ))
+    let Seen(take seen) = take looked else {
+        fail("projector tail inspection failed")
+    }
+    let store.Seen(value: take value, ..) = take seen
+    let measured = result.unwrap(take value)
+    if measured != expected {
+        fail("projector tail depth differs from the planned window")
+    }
+}
+
+fn schema(
+    mut declaration: store.Declare,
+) -> Result[
+    (store.Table[u64, String], search.Text[u64, String], store.ProjectionDecl),
+    store.Error,
+] {
+    let mut declared = store.declare_table_with(
+        mut declaration,
+        "docs",
+        std.codec.key_u64(),
+        std.codec.of_string(),
+    )?
+    let index = search.declare(
+        mut declaration,
+        mut declared,
+        PROJECT,
+        search.tokenizer(list.new()),
+        code.describe(terms),
+    )?
+    let docs = store.finish(mut declaration, take declared)?
+    let projection = store.projection(mut declaration, PROJECT)?
+    Ok((take docs, take index, take projection))
+}
+
+pub fn main(
+    out: Stdout,
+    d: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    a: Args,
+) -> Result[(), Exit] waits {
+    let input = result.unwrap(host.open_dir(d, arg(a, 0)))
+    let target = result.unwrap(host.open_dir(d, arg(a, 1)))
+    let shards = number(a, 2)
+    let closed = number(a, 3)
+    let resident = number(a, 4)
+    let max_tail = number(a, 5)
+    let queries = strings(read_file(input, "queries.bin"))
+    let schedule = read_file(input, "open.sched")
+    result.unwrap(std.dir.create_dir(target, "index"))
+    let dir = result.unwrap(host.open_dir(target, "index"))
+    let start = host.mono_ns(clock)
+    let sized = options(resident)
+    let mut db = result.unwrap(store.open(tasks, dir, clock, random, clone(sized)))
+    let mut declaration = result.unwrap(store.declare_migrate(mut db))
+    let (docs, index, projection) = result.unwrap(schema(mut declaration))
+    let sealed = result.unwrap(store.seal(mut db, take declaration))
+    result.unwrap(store.durable(mut db, sealed))
+    let count = load(mut db, docs, input, shards)
+    let generations = publish(mut db)
+    if generations == 0 {
+        fail("search projector never published the initial corpus")
+    }
+    let cut = result.unwrap(store.checkpoint(mut db))
+    result.unwrap(store.durable(mut db, cut))
+    let elapsed = host.mono_ns(clock) - start
+    let mut config = head("settings")
+    field(mut config, "resident_limit", resident)
+    field(mut config, "look_steps", LOOK_STEPS)
+    field(mut config, "worker_bytes", WORKER_BYTES)
+    emit(out, take config)
+    let mut build = head("build")
+    field(mut build, "ns", elapsed)
+    field(mut build, "docs", count)
+    field(mut build, "index_bytes", bytes_on_disk(dir))
+    field(mut build, "published", generations)
+    emit(out, take build)
+    let snapshot = store.snapshot(db)
+    let reader = result.unwrap(store.reader(db))
+    check_tail(reader, snapshot, docs, projection, 0)
+    rankings(target, "rankings.jsonl", reader, snapshot, index, queries)
+    let run = Run(
+        out: out,
+        dir: target,
+        clock: clock,
+        tasks: tasks,
+        docs: clone(docs),
+        index: clone(index),
+    )
+    let none: List[String] = list.new()
+    pass(
+        run,
+        mut db,
+        snapshot,
+        QueryPass(phase: "closed-", queries: clone(queries), schedule: list.new(), count: closed),
+        none,
+        0,
+        0,
+    )
+    pass(
+        run,
+        mut db,
+        snapshot,
+        QueryPass(
+            phase: "open-",
+            queries: clone(queries),
+            schedule: clone(schedule),
+            count: list.len(schedule) / 8,
+        ),
+        none,
+        0,
+        0,
+    )
+    for i in 0u64 .. 8 {
+        let name = file_name("replica-", i, "")
+        result.unwrap(std.dir.create_dir(target, name))
+        copy_tree(dir, result.unwrap(host.open_dir(target, name)))
+    }
+    if max_tail > 0 {
+        let tail = strings(read_file(input, "tail.bin"))
+        let texts = strings(read_file(input, "tail-queries.bin"))
+        let dues = read_file(input, "tail.sched")
+        let tail_ops = list.len(dues) / 8
+        let mut depth = 0u64
+        for level in [0u64, 100u64, 1000u64, 10000u64] {
+            if level > max_tail {
+                break
+            }
+            while depth < level {
+                let to = order.min(depth + 100, level)
+                insert(mut db, docs, tail, depth, to, count + depth + 1)
+                depth = to
+            }
+            let at_depth = store.snapshot(db)
+            check_tail(reader, at_depth, docs, projection, level)
+            rankings(target, file_name("tail-", level, ".jsonl"), reader, at_depth, index, texts)
+            pass(
+                run,
+                mut db,
+                at_depth,
+                QueryPass(
+                    phase: file_name("tail-", level, "-"),
+                    queries: clone(texts),
+                    schedule: clone(dues),
+                    count: tail_ops,
+                ),
+                none,
+                0,
+                0,
+            )
+        }
+        let tail_snap = store.snapshot(db)
+        if publish(mut db) == 0 {
+            fail("search projector never published the tail documents")
+        }
+        let published = store.snapshot(db)
+        check_tail(reader, published, docs, projection, 0)
+        rankings(target, "republished.jsonl", reader, published, index, texts)
+        pass(
+            run,
+            mut db,
+            published,
+            QueryPass(
+                phase: "republished-",
+                queries: clone(texts),
+                schedule: clone(dues),
+                count: tail_ops,
+            ),
+            none,
+            0,
+            0,
+        )
+        let ingest = strings(read_file(input, "ingest.bin"))
+        let batches = list.len(ingest) / 10u64
+        for tail_state in [false, true] {
+            let captured: store.Snapshot = if tail_state {
+                clone(tail_snap)
+            } else {
+                clone(published)
+            }
+            let phase = if tail_state {
+                "ingest-tail-"
+            } else {
+                "ingest-published-"
+            }
+            let first = count
+                + max_tail
+                + 1
+                + (
+                    if tail_state {
+                        list.len(ingest)
+                    } else {
+                        0u64
+                    }
+                )
+            pass(
+                run,
+                mut db,
+                captured,
+                QueryPass(
+                    phase: string.from(phase),
+                    queries: clone(texts),
+                    schedule: clone(dues),
+                    count: tail_ops,
+                ),
+                ingest,
+                first,
+                batches,
+            )
+        }
+    }
+    result.unwrap(store.close(take db))
+    let raw = read_file(input, "queries.bin")
+    parallel(run, random, resident, raw, list.new(), closed)
+    parallel(run, random, resident, raw, schedule, list.len(schedule) / 8u64)
+    Ok(())
+}

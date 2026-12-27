@@ -1,0 +1,153 @@
+// The load consumes the integer-seeded MT19937 stream, independently of
+// the PCG64 operation stream. Row keys sort big-endian. Values are little-endian.
+const BIAS: u64 = 1125899906842624
+
+fn balance(mut init: seed.Stream) -> u64 {
+    100 * (10000 + int.widen(seed.row(mut init, 40001)))
+}
+
+fn load(mut data: Bytes, accounts: u64, smallbank: bool, initial: u64) {
+    let mut init = seed.integer(initial)
+    for i in 0 .. accounts {
+        let checking: u64 = if smallbank {
+            balance(mut init)
+        } else {
+            1000000000
+        }
+        let savings: u64 = if smallbank {
+            balance(mut init)
+        } else {
+            0
+        }
+        list.put_word_be(mut data, i)
+        list.put_word_le(mut data, BIAS + checking)
+        list.put_word_le(mut data, BIAS + savings)
+    }
+}
+
+fn distribution(accounts: u64, skew: bool) -> List[f64] {
+    let mut cdf: List[f64] = list.new()
+    if skew {
+        let mut sum: f64 = 0.0
+        for i in 0 .. accounts {
+            let k: f64 = float.from_int(i + 1)
+            sum += 1.0 / (k * float.sqrt(k))
+            list.push(mut cdf, sum)
+        }
+        for i in 0 .. accounts {
+            cdf[i] /= sum
+        }
+    }
+    take cdf
+}
+
+fn choose(mut rng: pcg.Stream, accounts: u64, cdf: List[f64]) -> u64 {
+    if list.is_empty(cdf) {
+        return pcg.below(mut rng, accounts)
+    }
+    let sample = pcg.uniform(mut rng)
+    let mut low = 0u64
+    let mut high = accounts
+    while low < high {
+        let mid = low + (high - low) / 2
+        if cdf[mid] > sample {
+            high = mid
+        } else {
+            low = mid + 1
+        }
+    }
+    low
+}
+
+fn batch(mut rng: pcg.Stream, accounts: u64, cdf: List[f64], n: u64) -> List[u64] {
+    let mut values: List[u64] = list.new()
+    list.reserve(mut values, n)
+    for i in 0 .. n {
+        list.push(mut values, choose(mut rng, accounts, cdf))
+    }
+    take values
+}
+
+fn trace(
+    smallbank: bool,
+    accounts: u64,
+    n: u64,
+    initial: u64,
+    skew: bool,
+) -> Result[Bytes, String] {
+    if accounts < 2 || accounts > 1000000 || (smallbank && skew) {
+        return Error("expected 2..1000000 accounts and skew only for transfers")
+    }
+    let mut data: Bytes = list.new()
+    list.reserve(mut data, accounts * 24 + n * 32)
+    load(mut data, accounts, smallbank, initial)
+    let mut rng = pcg.stream(initial)
+    let cdf = distribution(accounts, skew)
+    let src = batch(mut rng, accounts, cdf, n)
+    let mut dest = batch(mut rng, accounts, cdf, n)
+    // Resample collisions in rounds, never finish one pair ahead of the others.
+    let mut same: List[u64] = list.new()
+    for i in 0 .. n {
+        if src[i] == dest[i] {
+            list.push(mut same, i)
+        }
+    }
+    while !list.is_empty(same) {
+        let mut pending: List[u64] = list.new()
+        for i in same {
+            dest[i] = choose(mut rng, accounts, cdf)
+            if src[i] == dest[i] {
+                list.push(mut pending, i)
+            }
+        }
+        same = take pending
+    }
+    let mix: List[f64] = [0.15, 0.30, 0.45, 0.70, 0.85, 1.0]
+    for i in 0 .. n {
+        let kind: u64 = if smallbank {
+            choose(mut rng, 6, mix)
+        } else {
+            0
+        }
+        let amount: u64 = if smallbank {
+            0
+        } else {
+            1
+        }
+        list.put_word_le(mut data, kind)
+        list.put_word_le(mut data, src[i])
+        list.put_word_le(mut data, dest[i])
+        list.put_word_le(mut data, amount)
+    }
+    Ok(take data)
+}
+
+fn number(a: Args, n: u64) -> Result[u64, String] {
+    let Ok(value): Result[u64, ParseError] = int.parse(option.unwrap(args.get(a, n))) else {
+        return Error("invalid number")
+    }
+    Ok(value)
+}
+
+pub fn main(a: Args, out: Stdout) -> Result[(), String] waits {
+    if args.len(a) != 5 {
+        return Error("expected transfer|smallbank ACCOUNTS OPS SEED uniform|zipf")
+    }
+    let workload = option.unwrap(args.get(a, 0))
+    let skew = option.unwrap(args.get(a, 4))
+    if (workload != "transfer" && workload != "smallbank")
+        || (skew != "uniform" && skew != "zipf") {
+        return Error("unsupported workload or skew")
+    }
+    let data = trace(
+        workload == "smallbank",
+        number(a, 1)?,
+        number(a, 2)?,
+        number(a, 3)?,
+        skew == "zipf",
+    )?
+    if result.is_err(stdout.write_bytes(out, data)) {
+        return Error("stdout")
+    }
+    Ok(())
+}

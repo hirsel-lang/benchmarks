@@ -1,0 +1,57 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -837,6 +837,54 @@ export async function runOne({
+     `[${connector.name}] All workers finished (including in-flight ops)`,
+   );
+ 
++  // store-bench: hold before the verification call until the Store device has completed no
++  // write and has nothing in flight for SB_STORE_QUIET_MS, polling /sys/block/<dev>/stat.
++  // The store_quiet mark is the Store drain edge (runtime 9856 drain-plan.md). Reaching the
++  // cap prints a null mark and the controller refuses the cell. The poll that first sees a write
++  // follows its completion by up to one poll, and an independent 1 ms sampler may place it up to
++  // one sample later, so the mark waits STORE_QUIET_GUARD_MS beyond the quiet period: no write the
++  // hold saw can fall inside [mark - quiet, mark] at the sampler's resolution.
++  const quietDevice = process.env.SB_STORE_QUIET_DEVICE;
++  if (quietDevice) {
++    const quietMs = Number(process.env.SB_STORE_QUIET_MS);
++    const capMs = Number(process.env.SB_STORE_QUIET_CAP_MS);
++    if (process.env.SB_PROFILE_WINDOW !== '1' || !/^[a-z0-9]+$/.test(quietDevice)
++        || !Number.isInteger(quietMs) || quietMs <= 0 || !Number.isInteger(capMs) || capMs < quietMs) {
++      throw new Error('bad SB_STORE_QUIET_DEVICE, SB_STORE_QUIET_MS or SB_STORE_QUIET_CAP_MS');
++    }
++    const statPath = `/sys/block/${quietDevice}/stat`;
++    const readStat = () => {
++      const f = readFileSync(statPath, 'utf8').trim().split(/\s+/).map(Number);
++      return { writes: f[4], inFlight: f[8] };
++    };
++    const guardMs = 5;
++    const quietNs = BigInt(quietMs + guardMs) * 1_000_000n;
++    const capNs = BigInt(capMs) * 1_000_000n;
++    const begin = process.hrtime.bigint();
++    const first = readStat();
++    let last = first;
++    let quietSince: bigint | null = first.inFlight === 0 ? begin : null;
++    let mark: bigint | null = null;
++    let polls = 1;
++    for (;;) {
++      const now = process.hrtime.bigint();
++      if (quietSince !== null && now - quietSince >= quietNs) { mark = now; break; }
++      if (now - begin >= capNs) break;
++      await delay(1);
++      const cur = readStat();
++      const at = process.hrtime.bigint();
++      polls += 1;
++      if (cur.inFlight !== 0) quietSince = null;
++      else if (cur.writes !== last.writes || quietSince === null) quietSince = at;
++      last = cur;
++    }
++    console.log("profile-window " + JSON.stringify({
++      event: "store_quiet", device: quietDevice, quiet_ms: quietMs, guard_ms: guardMs, cap_ms: capMs,
++      observed_monotonic_ns: mark === null ? null : mark.toString(),
++      hold_begin_monotonic_ns: begin.toString(), writes_during_hold: last.writes - first.writes, polls,
++    }));
++  }
++
+   if (verifyTransactions) {
+     console.log(`[${connector.name}] Running verification pass...`);
+     try {

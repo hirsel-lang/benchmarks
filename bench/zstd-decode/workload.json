@@ -1,0 +1,196 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "zstd-decode",
+  "title": "Decompressing one Zstandard frame against libzstd",
+  "requires": [
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    },
+    {
+      "name": "libzstd",
+      "argv": [
+        "bash",
+        "-c",
+        "ldconfig -p | grep -F libzstd.so.1"
+      ],
+      "expect": "libzstd.so.1"
+    },
+    {
+      "name": "perf, directly or through sudo",
+      "argv": [
+        "bash",
+        "-c",
+        "perf stat -e instructions:u true || sudo -n perf stat -e instructions:u true"
+      ],
+      "expect": "instructions"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-r",
+      "{workload}/hirsel",
+      "{setup}/source"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "build",
+      "{setup}/source",
+      "{toolchain}/hirsel",
+      "{setup}/hirsel"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-Wall",
+      "{workload}/peer.c",
+      "-o",
+      "{setup}/peer",
+      "-l:libzstd.so.1"
+    ],
+    [
+      "{setup}/peer",
+      "corpus",
+      "{setup}/text.zst",
+      "4194304"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "text",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel",
+            "text.zst",
+            "4194304",
+            "64"
+          ]
+        },
+        {
+          "engine": "libzstd",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./peer",
+            "decode",
+            "text.zst",
+            "4194304",
+            "64"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "decode_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/decode_ns"
+        },
+        {
+          "name": "bytes_per_ns",
+          "unit": "bytes/ns",
+          "better": "higher",
+          "from": "output",
+          "path": "/bytes",
+          "per": "/decode_ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/bytes": 268435456
+        },
+        "same": [
+          "/digest"
+        ]
+      }
+    },
+    {
+      "id": "text-instructions",
+      "samples": 3,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "4194304",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel",
+            "text.zst",
+            "4194304"
+          ]
+        },
+        {
+          "engine": "libzstd",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "4194304",
+            "env",
+            "-C",
+            "{setup}",
+            "./peer",
+            "decode",
+            "text.zst",
+            "4194304"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "instructions_per_byte",
+          "unit": "instructions/byte",
+          "better": "lower",
+          "from": "output",
+          "path": "/instructions",
+          "per": "/bytes"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/digest"
+        ]
+      }
+    }
+  ]
+}

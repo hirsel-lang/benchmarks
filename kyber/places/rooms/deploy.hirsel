@@ -1,0 +1,4 @@
+pub fn compose() -> app.App {
+    let place = app.place("app", ".")
+    app.new("app", [app.host(place), app.limits(place, 3221225472u64)])
+}

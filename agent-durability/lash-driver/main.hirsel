@@ -1,0 +1,431 @@
+type Session {
+    db: store.Db,
+    handles: lash.Handles,
+    registry: runner.Registry[Grants, lash.Handles],
+    grants: runner.PlaceGrants[Grants],
+    events: Receiver[Seen],
+}
+
+type Host {
+    dir: Dir,
+    input: Stdin,
+    out: Stdout,
+    resume: bool,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    telemetry: Telemetry
+}
+
+fn open(h: Host, memory: bool, fresh: bool) -> Session waits {
+    let kind: store.Kind = if memory {
+        Memory
+    } else {
+        Directory
+    }
+    let opts = store.writer_opening(kind, 134217728u64, store.default_settings())
+    let mut db = if memory {
+        result.unwrap(store.memory(h.clock, h.random, opts))
+    } else {
+        result.unwrap(store.open(h.tasks, h.dir, h.clock, h.random, opts))
+    }
+    if h.resume {
+        let returned = host.mono_ns(h.clock)
+        checkpoint(h.input, h.out, "open-return \(returned)")
+        let bind = host.mono_ns(h.clock)
+        say(h.out, "bind-start \(bind)")
+    }
+    let handles = result.unwrap(store.bind_declaration(
+        mut db,
+        if fresh {
+            Migrate
+        } else {
+            Open
+        },
+        lash.declare_tables,
+    ))
+    if h.resume {
+        let bound = host.mono_ns(h.clock)
+        say(h.out, "bind-return \(bound)")
+    }
+    if fresh {
+        let ran = store.run(
+            mut db,
+            None,
+            store.copy_env(handles),
+            fn(mut tx, held) -> Result[(), lash.Refused] {
+                lash.open_session(mut tx, held, "claude-sonnet-4-6", All)
+            },
+        )
+        let Ok(Committed(done)) = take ran else {
+            fail("open_session did not commit")
+        }
+        result.unwrap(store.durable(mut db, done.ticket))
+    }
+    let mut reg: runner.Registry[Grants, lash.Handles] = runner.registry()
+    result
+        .unwrap(lash.register_standard(
+        mut reg,
+        code.describe(advance),
+        code.describe(effect),
+        code.describe(settle),
+        lash.select_handles,
+        4194304u64,
+        33554432u64,
+    ))
+    let (to, events): (Sender[Seen], Receiver[Seen]) = channel.new(16u64)
+    let policy = runner.Grants(
+        attempt: Some(runner.Mint(
+            seed: Seed(
+                seen: take to,
+                clock: h.clock,
+                sampling: if h.resume {
+                    Some(Sampling(input: h.input, out: h.out))
+                } else {
+                    None
+                },
+            ),
+            mint: mint,
+            mint_bytes: 131072u64,
+            mint_steps: runner.DEFAULT_STEPS,
+        )),
+        claim: None,
+        call: None,
+        bind: None,
+    )
+    let grants = runner.grant_task(h.tasks, store.copy_env(handles), take policy)
+    Session(
+        db: take db,
+        handles: take handles,
+        registry: take reg,
+        grants: take grants,
+        events: take events,
+    )
+}
+
+fn close(take s: Session) waits {
+    let Session(db: take db, grants: take grants, ..) = take s
+    runner.stop_grants(Some(take grants))
+    result.unwrap(store.close(take db))
+}
+
+fn submit(mut db: store.Db, handles: lash.Handles, turn: u64, compact: bool) waits {
+    let ran = store.run(
+        mut db,
+        None,
+        (store.copy_env(handles), turn, compact),
+        fn(mut tx, env) -> Result[lash.Disposition, lash.Refused] {
+            let w = wired()?
+            let caller = store.Caller(issuer: 1u8, subject: [])
+            let at = env.1
+            if env.2 {
+                lash.command(mut tx, env.0, agent(), w, caller, "compact-\(at)", Compact(None))
+            } else {
+                lash.submit(
+                    mut tx,
+                    env.0,
+                    agent(),
+                    w,
+                    caller,
+                    NextTurn,
+                    lash.Submit(client_key: "turn-\(at)", text: prompt(at)),
+                )
+            }
+        },
+    )
+    let Ok(Committed(done)) = take ran else {
+        fail("ingress did not commit")
+    }
+    result.unwrap(store.durable(mut db, done.ticket))
+}
+
+type Step {
+    requests: u64,
+    reads: u64,
+    summaries: u64,
+    max_tokens: u64,
+    overflows: u64,
+    first_ns: u64
+}
+
+fn step(take s: Session, h: Host, turn: u64, compact: bool) -> (Session, Step) waits {
+    let Session(
+        db: take opened,
+        handles,
+        grants: take grants,
+        registry: take r,
+        events: take events,
+    ) = take s
+    let mut db = take opened
+    submit(mut db, handles, turn, compact)
+    let config = runner.TriggerConfig(
+        entries: lash.entries(result.unwrap(wired())),
+        author: store.Caller(issuer: 0u8, subject: []),
+    )
+    let (
+        post,
+        reg,
+        settled,
+    ) = runner.run_due_triggers(
+        take db,
+        take r,
+        handles,
+        take config,
+        b"bench",
+        h.clock,
+        h.tasks,
+        runner.grant_attempts_of(grants),
+        runner.head_telemetry(h.telemetry, h.random, 0u64),
+    )
+    let _ = result.unwrap(take settled)
+    let mut stats = Step(
+        requests: 0u64,
+        reads: 0u64,
+        summaries: 0u64,
+        max_tokens: 0u64,
+        overflows: 0u64,
+        first_ns: 0u64,
+    )
+    while let Ok(event) = channel.try_receive(events) {
+        match event {
+            Read => {
+                stats.reads += 1u64
+            },
+            Request(at, tokens, summary) => {
+                if stats.requests == 0u64 {
+                    stats.first_ns = at
+                }
+                stats.requests += 1u64
+                if tokens > stats.max_tokens {
+                    stats.max_tokens = tokens
+                }
+                if tokens > 200000u64 {
+                    stats.overflows += 1u64
+                }
+                if summary {
+                    stats.summaries += 1u64
+                }
+            },
+        }
+    }
+    if stats.overflows == 0u64 {
+        let snap = store.snapshot(post)
+        let reader = result.unwrap(store.reader(post))
+        let session = option.unwrap(result.unwrap(store.get(reader, snap, handles.session, 0u64)))
+        let run = option
+            .unwrap(result.unwrap(store.get(reader, snap, handles.runs, session.next_run - 1u64)))
+        if let Finished(Answered) = run.phase {} else {
+            fail("run did not finish Answered")
+        }
+        if compact || stats.summaries > 0u64 {
+            let frame = option
+                .unwrap(result.unwrap(store.get(reader, snap, handles.frames, session.frame)))
+            if frame.seed != summary_text() {
+                fail("canonical summary missing from frame")
+            }
+        }
+        if !compact {
+            let last = result
+                .unwrap(lash.read_entry(reader, snap, handles, session.next_pos - 1u64))
+            if let Some(Assistant(a)) = last {
+                if a.text != answer_text() {
+                    fail("stored final answer mismatch")
+                }
+            } else {
+                fail("final assistant answer missing")
+            }
+        }
+    }
+    (
+        Session(
+            db: take post,
+            handles: take handles,
+            registry: take reg,
+            grants: take grants,
+            events: take events,
+        ),
+        take stats,
+    )
+}
+
+fn resume_report(s: Session, initial: store.Snapshot, h: Host) waits {
+    let current = store.version(store.snapshot(s.db))
+    let opened = store.version(initial)
+    say(h.out, "versions \(opened) \(current)")
+    let read = result.unwrap(store.reader(s.db))
+    let table = runner.park.state_table(s.handles.wakes)
+    let mut wakes = result.unwrap(store.scan(read, initial, table, Unbounded, Unbounded))
+    while let Some((id, take wake)) = result.unwrap(store.next(read, mut wakes)) {
+        if let Some(trigger) = result.unwrap(runner.park.pending_trigger(read, initial, s.handles.wakes, id)) {
+            if let Some(take pending) = result.unwrap(runner.triggers.pending_at(read, initial, s.handles.triggers, trigger)) {
+                if let At(at) = runner.triggers.pending_due(pending) {
+                    let cohort: u64 = match take wake {
+                        EffectDue(key) => if key.kind == lash.MODEL { 0u64 }
+                            else if key.kind == lash.TOOL { 1u64 }
+                            else if key.kind == lash.WARM { 3u64 }
+                            else if key.kind == 4u8 { 2u64 }
+                            else { 6u64 },
+                        Warm(_) => 3u64,
+                        ApprovalDue(_) => 4u64,
+                        Kick => 5u64,
+                    }
+                    say(h.out, "deadline \(cohort) \(at)")
+                }
+            }
+        }
+    }
+}
+
+fn checkpoint(input: Stdin, out: Stdout, name: String) waits {
+    say(out, name)
+    let mut ack: Bytes = list.with_capacity(1u64)
+    if result.unwrap(stdin.read(input, mut ack, Never)) != 1u64 {
+        fail("sampler closed")
+    }
+}
+
+fn say(out: Stdout, text: String) waits {
+    let _ = stdout.write(out, "\(text)\n")
+}
+
+fn number(argv: Args, index: u64) -> u64 {
+    let Some(value) = args.get(argv, index) else {
+        fail("missing argument")
+    }
+    result.unwrap(int.parse(value))
+}
+
+pub fn main(
+    argv: Args,
+    input: Stdin,
+    out: Stdout,
+    dir: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    telemetry: Telemetry,
+) -> Result[(), Exit] waits {
+    let main_ns = host.mono_ns(clock)
+    let arm = option.unwrap(args.get(argv, 0u64))
+    let mode = option.unwrap(args.get(argv, 1u64))
+    let n: u64 = number(argv, 2u64)
+    let k: u64 = number(argv, 3u64)
+    let h = Host(
+        dir: dir,
+        input: input,
+        out: out,
+        resume: mode == "resume",
+        clock: clock,
+        random: random,
+        tasks: tasks,
+        telemetry: telemetry,
+    )
+    let mem = arm == "lash-mem"
+    if mode == "idle" {
+        checkpoint(input, out, "empty")
+        let mut held: List[Session] = list.new()
+        for i in 0u64 .. 1000u64 {
+            let folder = if mem {
+                dir
+            } else {
+                let name = "session-\(i)"
+                result.unwrap(std.dir.create_dir(dir, name))
+                result.unwrap(std.dir.narrow(dir, name))
+            }
+            list.push(
+                mut held,
+                open(
+                    Host(
+                        dir: folder,
+                        input: input,
+                        out: out,
+                        resume: false,
+                        clock: clock,
+                        random: random,
+                        tasks: tasks,
+                        telemetry: telemetry,
+                    ),
+                    mem,
+                    true,
+                ),
+            )
+        }
+        checkpoint(input, out, "held")
+        while let Some(take item) = list.pop(mut held) {
+            close(take item)
+        }
+        return Ok(())
+    }
+    if mode == "resume" {
+        checkpoint(input, out, "before-cold")
+    }
+    let open_wall = if h.resume { host.wall_ms(clock) } else { 0u64 }
+    let open_ns = host.mono_ns(clock)
+    let mut session = open(h, mem, mode != "resume")
+    let ready = host.mono_ns(clock)
+    if mode == "resume" {
+        say(out, "ready \(main_ns) \(ready)")
+    } else {
+        checkpoint(input, out, "ready \(main_ns) \(ready)")
+    }
+    if mode == "start" {
+        close(take session)
+        checkpoint(input, out, "closed")
+        return Ok(())
+    }
+    if mode == "resume" {
+        let cold_image = store.snapshot(session.db)
+        let (first, stats) = step(take session, h, n, false)
+        say(out, "cold \(open_ns) \(stats.first_ns) \(stats.requests) \(stats.reads) \(stats.summaries) \(stats.overflows) \(open_wall)")
+        resume_report(first, cold_image, h)
+        close(take first)
+        let cold_closed = host.wall_ms(clock)
+        checkpoint(input, out, "before-warm \(cold_closed)")
+        let warm_wall = host.wall_ms(clock)
+        let warm = host.mono_ns(clock)
+        let reopened = open(h, false, false)
+        let warm_ready = host.mono_ns(clock)
+        say(out, "warm-ready \(warm_ready)")
+        let warm_image = store.snapshot(reopened.db)
+        let (second, after) = step(take reopened, h, n + 1u64, false)
+        say(out, "warm \(warm) \(after.first_ns) \(after.requests) \(after.reads) \(after.summaries) \(after.overflows) \(warm_wall)")
+        resume_report(second, warm_image, h)
+        close(take second)
+        checkpoint(input, out, "closed")
+        return Ok(())
+    }
+    let loop_start = host.mono_ns(clock)
+    let mut t = 0u64
+    while t < n {
+        let start = host.mono_ns(clock)
+        let (next, stats) = step(take session, h, t, false)
+        session = take next
+        let elapsed = host.mono_ns(clock) - start
+        say(
+            out, "turn \(t) \(elapsed) \(stats.requests) \(stats.reads) \(stats.max_tokens) \(stats.overflows) \(stats.summaries)",
+        )
+        if stats.requests != 2u64 + stats.summaries || stats.reads != 1u64 || stats.overflows != 0u64 {
+            break
+        }
+        t += 1u64
+        if k != 0u64 && t % k == 0u64 && t < n {
+            let before = host.mono_ns(clock)
+            let (after, summary) = step(take session, h, t, true)
+            session = take after
+            let duration = host.mono_ns(clock) - before
+            say(
+                out, "compact \(t) \(duration) \(summary.summaries) \(summary.max_tokens) \(summary.overflows)",
+            )
+            if summary.summaries != 1u64 || summary.overflows != 0u64 {
+                break
+            }
+        }
+    }
+    let loop_elapsed = host.mono_ns(clock) - loop_start
+    checkpoint(input, out, "end-loop \(loop_elapsed)")
+    let version = store.version(store.snapshot(session.db))
+    close(take session)
+    let closed = host.wall_ms(clock)
+    checkpoint(input, out, "closed \(closed) \(version)")
+    Ok(())
+}

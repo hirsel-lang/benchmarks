@@ -1,0 +1,267 @@
+// The suite's own steps, run by its workload outside every measurement:
+//   gen SHAPE N DIR         writes a generated package
+//   handlers N FILE         adds N Place handlers to a copy of the starter's main.hirsel
+//   edit FILE OLD NEW       replaces text that must occur exactly once
+//   write FILE TEXT         writes a new file
+//   differs A B             fails when two files hold the same bytes
+//   answers GOT FRESH OLD [NEW|SAME]
+//                           fails unless the report GOT names the program and diagnostics of FRESH,
+//                           and the program of OLD only for SAME
+//   passes GOT FRESH      fails unless the test report GOT ran the tests of FRESH and all passed
+//   trace FILE              fails unless FILE is a compile trace that lost no event
+//   rows, cross, loop       print the workload.json of compile-suite, compile-cross, git-loop
+// Paths are absolute.
+
+const FILE_MAX: u64 = 268435456u64
+
+fn below(path: String) -> String {
+    let mut p = clone(path)
+    while string.starts_with(p, "/") {
+        p = string.from(string.slice(p, 1u64, string.byte_len(p)))
+    }
+    p
+}
+
+fn read(root: Dir, path: String) -> Result[Bytes, String] waits {
+    let mut data: Bytes = list.new()
+    match std.file.read_bounded(root, mut data, below(path), FILE_MAX) {
+        Ok(_) => Ok(data),
+        Error(_) => Error("cannot read \(path)"),
+    }
+}
+
+fn read_text(root: Dir, path: String) -> Result[String, String] waits {
+    match string.from_utf8(read(root, path)?) {
+        Ok(text) => Ok(text),
+        Error(_) => Error("\(path) is not text"),
+    }
+}
+
+fn write(root: Dir, path: String, text: String) -> Result[(), String] waits {
+    if let Error(_) = std.file.write(root, below(path), string.as_bytes(text)) {
+        return Error("cannot write \(path)")
+    }
+    Ok(())
+}
+
+fn generate(root: Dir, name: String, n: u64, dir: String) -> Result[(), String] waits {
+    let Some(files) = shapes.shape(name, n) else {
+        return Error("no shape \(name)")
+    }
+    for f in files {
+        let path = "\(dir)/\(f.path)"
+        let Some((folder, _)) = string.rsplit_once(path, "/") else {
+            return Error("no folder in \(path)")
+        }
+        if let Error(_) = std.dir.create_dir_all(root, below(string.from(folder))) {
+            return Error("cannot make \(folder)")
+        }
+        write(root, path, f.text)?
+    }
+    Ok(())
+}
+
+fn replaced(text: String, old: String, new: String, path: String) -> Result[String, String] {
+    let Some((head, tail)) = string.split_once(text, old) else {
+        return Error("\(path) does not hold the text to replace")
+    }
+    if string.contains(tail, old) {
+        return Error("\(path) holds the text to replace more than once")
+    }
+    Ok("\(head)\(new)\(tail)")
+}
+
+fn add_handlers(root: Dir, n: u64, path: String) -> Result[(), String] waits {
+    let (code, calls) = shapes.handlers(n)
+    let text = read_text(root, path)?
+    let anchor = "    runner.event(mut entries, edit_feed()"
+    let called = replaced(text, anchor, "\(calls)\(anchor)", path)?
+    write(root, path, "\(called)\(code)")
+}
+
+/// The digest of the program a compiler report is about, and its diagnostics.
+fn answer(text: String, path: String) -> Result[(String, String), String] {
+    let mut said: Option[String] = None
+    std.json.decode(
+        text,
+        scoped fn(whole: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            std.json.visit_object(
+                whole,
+                mut c,
+                scoped fn(
+                    key: String,
+                    s: String,
+                    mut at: std.json.Cursor,
+                ) -> Result[std.json.VisitControl, std.json.Error] {
+                    let raw = std.json.read_raw(s, mut at)?
+                    if key == "diagnostics" {
+                        said = Some(clone(raw))
+                    }
+                    Ok(Continue)
+                },
+            )
+        },
+    )
+        ?=> |_| "\(path) is not a report"
+    let Some(diagnostics) = take said else {
+        return Error("\(path) holds no diagnostics")
+    }
+    region r {
+        let Ok(doc) = std.json.parse(r, text) else {
+            return Error("\(path) is not a report")
+        }
+        let Some(result) = std.json.field(doc, "result") else {
+            return Error("\(path) holds no result")
+        }
+        let Ok(program) = std.json.text_field(result, "root") else {
+            return Error("\(path) names no program")
+        }
+        Ok((program, take diagnostics))
+    }
+}
+
+/// The tests a report names, provided that it says every one of them passed.
+fn passed(text: String, path: String) -> Result[List[String], String] {
+    region r {
+        let Ok(doc) = std.json.parse(r, text) else {
+            return Error("\(path) is not a report")
+        }
+        let Some(result) = std.json.field(doc, "result") else {
+            return Error("\(path) holds no result")
+        }
+        let Some(tests) = std.json.field(result, "tests") else {
+            return Error("\(path) names no test")
+        }
+        let mut names: List[String] = list.new()
+        for i in 0u64 .. option.unwrap_or(std.json.array_len(tests), 0u64) {
+            if let Some(test) = std.json.array_get(tests, i) {
+                let Ok(name) = std.json.text_field(test, "definition") else {
+                    return Error("\(path) has a test without a name")
+                }
+                if std.json.bool_field(test, "passed") != Ok(true) {
+                    return Error("\(name) did not pass")
+                }
+                list.push(mut names, take name)
+            }
+        }
+        if list.is_empty(names) {
+            return Error("\(path) names no test")
+        }
+        Ok(take names)
+    }
+}
+
+/// Whether the trace names at least one phase and lost no event.
+fn complete(text: String) -> bool {
+    region r {
+        let Ok(doc) = std.json.parse(r, text) else {
+            return false
+        }
+        let Some(events) = std.json.field(doc, "traceEvents") else {
+            return false
+        }
+        let Some(other) = std.json.field(doc, "otherData") else {
+            return false
+        }
+        if std.json.u64_field(other, "dropped") != Ok(0u64) {
+            return false
+        }
+        for i in 0u64 .. option.unwrap_or(std.json.array_len(events), 0u64) {
+            if let Some(event) = std.json.array_get(events, i) {
+                if std.json.text_field(event, "cat") == Ok(string.from("phase")) {
+                    return true
+                }
+            }
+        }
+        false
+    }
+}
+
+fn step(root: Dir, words: List[String], out: Stdout) -> Result[(), String] waits {
+    let count = list.len(words)
+    let verb = if count == 0u64 {
+        ""
+    } else {
+        words[0]
+    }
+    if (verb == "rows" || verb == "cross" || verb == "loop") && count == 1u64 {
+        let text = match verb {
+            "rows" => rows.workload(),
+            "cross" => rows.cross(),
+            _ => rows.git_loop(),
+        }
+        return match stdout.write(out, text) {
+            Ok(()) => Ok(()),
+            Error(_) => Error(string.from("cannot write")),
+        }
+    }
+    if verb == "gen" && count == 4u64 {
+        return generate(root, words[1], number(words[2])?, words[3])
+    }
+    if verb == "kernels" && count == 2u64 {
+        for k in kernels.all() {
+            write(root, "\(words[1])/\(k.name).hdata", kernels.manifest(k.name))?
+        }
+        return Ok(())
+    }
+    if verb == "handlers" && count == 3u64 {
+        return add_handlers(root, number(words[1])?, words[2])
+    }
+    if verb == "edit" && count == 4u64 {
+        let text = read_text(root, words[1])?
+        return write(root, words[1], replaced(text, words[2], words[3], words[1])?)
+    }
+    if verb == "write" && count == 3u64 {
+        return write(root, words[1], words[2])
+    }
+    if verb == "differs" && count == 3u64 {
+        if read(root, words[1])? == read(root, words[2])? {
+            return Error("\(words[1]) and \(words[2]) are the same")
+        }
+        return Ok(())
+    }
+    if verb == "answers" && count == 5u64 {
+        let got = answer(read_text(root, words[1])?, words[1])?
+        if got != answer(read_text(root, words[2])?, words[2])? {
+            return Error("\(words[1]) and the fresh \(words[2]) answer differently")
+        }
+        let (old, _) = answer(read_text(root, words[3])?, words[3])?
+        if (got.0 == old) != (words[4] == "SAME") {
+            return Error("\(words[1]) is not about the edited program")
+        }
+        return Ok(())
+    }
+    if verb == "passes" && count == 3u64 {
+        let got = passed(read_text(root, words[1])?, words[1])?
+        if got != passed(read_text(root, words[2])?, words[2])? {
+            return Error("\(words[1]) and the fresh \(words[2]) ran different tests")
+        }
+        return Ok(())
+    }
+    if verb == "trace" && count == 2u64 {
+        if !complete(read_text(root, words[1])?) {
+            return Error("\(words[1]) is not a complete trace")
+        }
+        return Ok(())
+    }
+    Error(string.from("no such step"))
+}
+
+fn number(text: String) -> Result[u64, String] {
+    match std.int.parse_uint(text, 10) {
+        Ok(n) => Ok(n),
+        Error(_) => Error("\(text) is not a count"),
+    }
+}
+
+pub fn main(a: Args, out: Stdout, err: Stderr, root: Dir) -> Result[(), Exit] waits {
+    let mut words: List[String] = list.new()
+    for i in 0u64 .. args.len(a) {
+        list.push(mut words, string.from(option.unwrap(args.get(a, i))))
+    }
+    if let Error(why) = step(root, words, out) {
+        let _ = stderr.write(err, "drive: \(why)\n")
+        return Error(Exit(status: 1u8))
+    }
+    Ok(())
+}

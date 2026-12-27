@@ -1,0 +1,173 @@
+{
+ "model": "claude-opus-5-6",
+ "effort": "high",
+ "client": "claude 2.1.329 (Claude Code)",
+ "hirsel": "hirsel 0.0.0-dev (7c3c48821f)",
+ "startedAt": "2026-12-27T17:48:56.352Z",
+ "featureCompletion": {
+  "selected": 27,
+  "passed": 12,
+  "rate": 0.4444444444444444
+ },
+ "completion": {
+  "selected": 113,
+  "passed": 52,
+  "failed": 6,
+  "blocked": 55,
+  "unmeasured": 0,
+  "rate": 0.460177
+ },
+ "checkCategories": {
+  "feature": {
+   "selected": 36,
+   "passed": 24,
+   "failed": 0,
+   "blocked": 12,
+   "unmeasured": 0,
+   "rate": 0.666667
+  },
+  "production": {
+   "selected": 77,
+   "passed": 28,
+   "failed": 6,
+   "blocked": 43,
+   "unmeasured": 0,
+   "rate": 0.363636
+  }
+ },
+ "uniqueChecks": {
+  "passedPoints": 79,
+  "failedPoints": 9,
+  "blockedPoints": 89,
+  "gradedPoints": 88,
+  "ungradedPoints": 0,
+  "availablePoints": 177,
+  "percentage": 44.632768361581924,
+  "provisionalPercentage": null
+ },
+ "levels": [
+  {
+   "level": 1,
+   "sessionMs": 1247281,
+   "turns": 96,
+   "usage": {
+    "input_tokens": 116,
+    "cache_creation_input_tokens": 316013,
+    "cache_read_input_tokens": 12384926,
+    "output_tokens": 104999
+   },
+   "marker": "DEPLOY_COMPLETE",
+   "gradeMs": 93840,
+   "passed": 10,
+   "checks": 10,
+   "failures": []
+  },
+  {
+   "level": 2,
+   "sessionMs": 1286576,
+   "turns": 62,
+   "usage": {
+    "input_tokens": 80,
+    "cache_creation_input_tokens": 260241,
+    "cache_read_input_tokens": 6662704,
+    "output_tokens": 134622
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 322766,
+   "passed": 45,
+   "checks": 51,
+   "failures": [
+    {
+     "key": "ecommerce.spec.live-state.purchase-stock.3b",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 99 in the entry matching \"Espresso Machine\""
+    },
+    {
+     "key": "ecommerce.spec.live-state.shared-cart.4c",
+     "status": "failed",
+     "summary": "the cart-item control matching \"Induction Cooktop\" did not appear"
+    },
+    {
+     "key": "ecommerce.spec.live-state.ranking.2c",
+     "status": "failed",
+     "summary": "the item-name control entries are not in the required order"
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901a",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 50 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901d",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 52 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.live-state.warehouse-stock.7c",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 125 in the entry matching \"Gaming Mouse\""
+    }
+   ]
+  },
+  {
+   "level": 3,
+   "sessionMs": 647311,
+   "turns": 37,
+   "usage": {
+    "input_tokens": 36,
+    "cache_creation_input_tokens": 201775,
+    "cache_read_input_tokens": 2287546,
+    "output_tokens": 64373
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 223474,
+   "passed": 38,
+   "checks": 38,
+   "failures": []
+  }
+ ],
+ "features": {
+  "accounts": "passed",
+  "catalog": "passed",
+  "staff-access": "passed",
+  "support-intake": "passed",
+  "catalog-discovery": "passed",
+  "customer-profile": "passed",
+  "purchasing": "failed",
+  "cart": "failed",
+  "warehouse-admin": "failed",
+  "staff-roles": "passed",
+  "support-triage": "passed",
+  "support-history": "passed",
+  "promotion-rules": "passed",
+  "notification-preferences": "passed",
+  "checkout": "blocked",
+  "reviews": "blocked",
+  "fulfilment-queue": "blocked",
+  "stock-transfers": "blocked",
+  "order-cancellation": "blocked",
+  "inventory-dashboard": "blocked",
+  "sales-dashboard": "blocked",
+  "recommendations": "blocked",
+  "scheduled-restocks": "blocked",
+  "catalog-management": "working",
+  "faceted-search": "working",
+  "managed-support": "passed",
+  "stock-alerts": "blocked"
+ },
+ "followUp": {
+  "prompt": "follow-up-live.md",
+  "from": "L2",
+  "sessionMs": 1167995,
+  "turns": 67,
+  "usage": {
+   "input_tokens": 60,
+   "cache_creation_input_tokens": 251297,
+   "cache_read_input_tokens": 4813460,
+   "output_tokens": 70731
+  },
+  "passed": 7,
+  "checks": 7,
+  "failures": []
+ }
+}

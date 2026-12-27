@@ -1,0 +1,344 @@
+const STAGES: Inline[String, 8] = ["load", "a", "b", "c", "f", "d", "reload", "e"]
+
+const CASES: Inline[String, 7] = ["load", "a", "b", "c", "d", "e", "f"]
+
+const WORKLOADS: Inline[String, 6] = ["a", "b", "c", "d", "e", "f"]
+
+fn mix(stage: String) -> String {
+    match stage {
+        "a" => "A (50% read, 50% update)",
+        "b" => "B (95% read, 5% update)",
+        "c" => "C (100% read)",
+        "d" => "D (95% read latest, 5% insert)",
+        "e" => "E (95% scan (1-100), 5% insert)",
+        "f" => "F (50% read, 50% read-modify-write)",
+        _ => "load",
+    }
+}
+
+fn durability(engine: String) -> String {
+    match engine {
+        "hirsel" | "hirsel-tiered" | "hirsel-tiered-default" => "store.durable awaited on every commit ticket (O_DSYNC journal)",
+        "hirsel-nosync" => "store.durable awaited only at the end of each pass",
+        "sqlite-wal" => "WAL, synchronous=FULL",
+        "rocksdb" => "sync=true, WAL on",
+        "redb" => "Durability::Immediate",
+        "lmdb" => "default flags without MDB_NOSYNC or MDB_NOMETASYNC",
+        "postgres" => "fsync, synchronous_commit and full_page_writes enabled, Docker Unix socket",
+        _ => "?",
+    }
+}
+
+fn item(row: std.json.Json, stage: String, pass: String) -> Option[View[std.json.Json]] in row {
+    for i in 0 .. j.size(row, "rows") {
+        let rec = j.at(j.get(row, "rows"), i)
+        if j.str(rec, "stage") == stage {
+            let kind = j.str(rec, "kind")
+            if (kind == "state" && pass == "state")
+                || (kind == "pass" && j.str(rec, "pass") == pass) {
+                return Some(rec)
+            }
+        }
+    }
+    None
+}
+
+fn vacuity(model: std.json.Json, host: std.json.Json) -> List[String] {
+    let mut errors: List[String] = list.new()
+    if j.val(model, "exit") != "0" {
+        list.push(mut errors, "model exited unsuccessfully")
+    }
+    for stage in STAGES {
+        let Some(state) = item(model, stage, "state") else {
+            list.push(mut errors, "\(stage) has no model state");
+            continue
+        }
+        if j.nat(state, "count") == 0 || !j.hex(j.str(state, "fp1_sha256"), 64) {
+            list.push(mut errors, "\(stage) invalid model count or FP1")
+        }
+        let load = stage == "load" || stage == "reload"
+        if load && j.nat(state, "count") != j.nat(host, "records") {
+            list.push(mut errors, "\(stage) record count differs from the plan")
+        }
+        for pass in ["load", "closed", "open"] {
+            if (pass == "load") != load {
+                continue
+            }
+            let Some(p) = item(model, stage, pass) else {
+                list.push(mut errors, "\(stage) \(pass) missing model pass");
+                continue
+            }
+            if j.nat(p, "ops") == 0 || !j.has(p, "digest") {
+                list.push(mut errors, "\(stage) \(pass) empty model pass");
+                continue
+            }
+            let digest = j.get(p, "digest")
+            if j.val(digest, "found") != j.val(digest, "reads") {
+                list.push(mut errors, "\(stage) \(pass) reads missed")
+            }
+            if stage == "e" && j.nat(digest, "scan_rows") == 0 {
+                list.push(mut errors, "e \(pass) no rows scanned")
+            }
+            if !load && stage != "e" && j.nat(digest, "reads") == 0 && j.nat(digest, "scans") == 0 {
+                list.push(mut errors, "\(stage) \(pass) no reads")
+            }
+        }
+    }
+    take errors
+}
+
+fn syncs(row: std.json.Json) -> Option[u64] {
+    if j.str(row, "engine") == "postgres" {
+        let a = std.json.as_u64(std.json.pointer(row, "/pg_wal/before/wal_sync")?)?
+        let b = std.json.as_u64(std.json.pointer(row, "/pg_wal/after/wal_sync")?)?
+        return int.checked_sub(b, a)
+    }
+    std.json.as_u64(std.json.pointer(row, "/syncs/total")?)
+}
+
+fn check(row: std.json.Json, model: std.json.Json, host: std.json.Json) -> List[String] {
+    let mut errors: List[String] = list.new()
+    let engine = j.str(row, "engine")
+    let status = j.val(row, "exit")
+    if status != "0" {
+        let tail = j.str(row, "stderr_tail")
+        list.push(mut errors, "exit \(status) \(tail)")
+    }
+    for stage in STAGES {
+        let Some(actual) = item(row, stage, "state") else {
+            list.push(mut errors, "\(stage) missing state");
+            continue
+        }
+        if let Some(want) = item(model, stage, "state") {
+            if j.val(actual, "count") != j.val(want, "count")
+                || j.str(actual, "fp1_sha256") != j.str(want, "fp1_sha256") {
+                list.push(mut errors, "\(stage) count or FP1 differs from model")
+            }
+        }
+    }
+    for i in 0 .. j.size(model, "rows") {
+        let want = j.at(j.get(model, "rows"), i)
+        if j.str(want, "kind") != "pass" {
+            continue
+        }
+        let stage = j.str(want, "stage")
+        let pass = j.str(want, "pass")
+        let Some(actual) = item(row, stage, pass) else {
+            list.push(mut errors, "\(stage) \(pass) missing pass");
+            continue
+        }
+        if j.val(actual, "ops") != j.val(want, "ops")
+            || !j.has(actual, "digest")
+            || !j.has(want, "digest")
+            || j.canon(j.get(actual, "digest")) != j.canon(j.get(want, "digest")) {
+            list.push(mut errors, "\(stage) \(pass) op count or digest differs from model")
+        }
+    }
+    let mut checked = 0u64
+    if let Some(verify) = std.json.field(row, "verify") {
+        for name in j.keys(verify) {
+            checked += 1
+            let v = j.get(verify, name)
+            if j.val(v, "exit") != "0" || !redb.verified(j.str(v, "stdout"), "0 faults") {
+                list.push(mut errors, "store verify \(name) failed")
+            }
+        }
+    }
+    if string.starts_with(engine, "hirsel") && status == "0" && checked != 2 {
+        list.push(mut errors, "store verify did not run on both stores")
+    }
+    if j.str(host, "kind") == "diag" && engine != "hirsel-nosync" {
+        let required = j.nat(host, "durable_commits")
+        let max_ratio = if j.has(host, "max_syncs_per_commit") {
+            j.num(host, "max_syncs_per_commit")
+        } else {
+            1.25
+        }
+        if let Some(n) = syncs(row) {
+            if n < required || required == 0 {
+                list.push(mut errors, "\(n) syncs for \(required) durable commits (FR1)")
+            } else if max_ratio > 0.0 {
+                let per: f64 = float.from_int(n) / float.from_int(required)
+                if per > max_ratio {
+                    list.push(
+                        mut errors,
+                        "sync budget exceeded: \(n) syncs for \(required) durable commits (\(stats.fixed(per, 2))/commit > \(stats.fixed(max_ratio, 2)))",
+                    )
+                }
+            }
+        } else {
+            list.push(mut errors, "diag run without a sync count")
+        }
+    }
+    take errors
+}
+
+fn round_number(row: std.json.Json) -> u64 {
+    if j.has(row, "round") {
+        j.nat(row, "round")
+    } else {
+        1u64
+    }
+}
+
+fn engines(host: std.json.Json) -> Result[List[String], String] {
+    let mut order: List[String] = list.new()
+    for i in 0 .. j.size(host, "engines") {
+        let Some(name) = std.json.as_text(j.at(j.get(host, "engines"), i)) else {
+            return Error("invalid engine")
+        }
+        if name == "model" {
+            continue
+        }
+        if list.contains(order, name) {
+            return Error("duplicate engine")
+        }
+        list.push(mut order, string.from(name))
+    }
+    if list.len(order) == 0 {
+        return Error("missing engine plan")
+    }
+    Ok(take order)
+}
+
+fn joined(items: List[String], separator: String) -> String {
+    let mut output = string.new()
+    string.join(mut output, items, separator)
+    take output
+}
+
+fn heading(mut report: String, host: std.json.Json, noisy: bool, rnd: u64) {
+    let scale = j.nat(host, "scale")
+    let mut labels: List[String] = list.new()
+    if scale != 1 {
+        list.push(mut labels, "SMOKE (scale \(scale))")
+    }
+    if noisy {
+        list.push(mut labels, "NOISY (load above 2)")
+    }
+    if j.str(host, "kind") == "diag" {
+        list.push(mut labels, "DIAG (strace attached, times are diagnostic)")
+    }
+    if j.nat(host, "rounds") < 3 || j.num(host, "idle_seconds") < 30.0 {
+        list.push(mut labels, "Reduced rounds or idle")
+    }
+    let stamp = j.str(host, "stamp")
+    string.push(mut report, "\n## Round \(rnd)\n\n### YCSB A–F · \(stamp)\n\n")
+    if list.len(labels) > 0 {
+        let tag = joined(labels, " · ")
+        string.push(mut report, "**Not publishable.** \(tag) (FR9).\n\n")
+    }
+    let mut fields: List[String] = list.new()
+    for key in [
+        "hostname",
+        "cpu",
+        "kernel",
+        "data_fs",
+        "cpuset",
+        "memory_max",
+        "load_before",
+        "load_after",
+        "records",
+        "closed_ops",
+        "open_ops",
+        "seed",
+    ] {
+        j.field(mut fields, key, j.val(host, key))
+    }
+    string.push(
+        mut report, "Host and trace settings \x60\(j.object(fields))\x60\n\nEach record has a 24-byte key and a 1000-byte value. A single client replays the same traces and schedules per engine, Zipfian 0.99 with latest for D. Order is load, A, B, C, F, D, fresh store, reload, E. Trace hashes are in host.json.\n\n### Oracle (FR13)\n\n| engine | durability | result |\n|---|---|---|\n",
+    )
+}
+
+pub fn render(host: std.json.Json, rows: std.json.Json) -> Result[(String, bool), String] {
+    let order = engines(host)?
+    let rounds = if j.has(host, "rounds") {
+        j.nat(host, "rounds")
+    } else {
+        1u64
+    }
+    if rounds == 0 {
+        return Error("missing rounds")
+    }
+    let mut source: Option[u64] = None
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        if j.str(row, "engine") == "model" {
+            if option.is_some(source) {
+                return Error("duplicate model")
+            }
+            source = Some(i)
+        } else if round_number(row) == 0 || round_number(row) > rounds {
+            return Error("unexpected round")
+        }
+    }
+    let Some(k) = source else {
+        return Error("missing model")
+    }
+    let model = j.at(rows, k)
+    let vac = vacuity(model, host)
+    let mut failures: List[String] = list.new()
+    let mut passed: List[u64] = list.new()
+    let mut sections = string.new()
+    for rnd in 1 .. rounds + 1 {
+        let mut group: List[u64] = list.new()
+        let mut noisy = j.yes(model, "noisy")
+        let mut ordered = true
+        for i in 0 .. j.len(rows) {
+            let row = j.at(rows, i)
+            if i == k || round_number(row) != rnd {
+                continue
+            }
+            if j.str(row, "engine") != order[(list.len(group) + rnd - 1) % list.len(order)] {
+                ordered = false
+            }
+            list.push(mut group, i)
+            if j.yes(row, "noisy") {
+                noisy = true
+            }
+        }
+        if !ordered || list.len(group) != list.len(order) {
+            list.push(mut failures, "round \(rnd) engine order or coverage")
+        }
+        heading(mut sections, host, noisy, rnd)
+        let mut good: List[u64] = list.new()
+        for i in group {
+            let row = j.at(rows, i)
+            let engine = j.str(row, "engine")
+            let errors = check(row, model, host)
+            let mut status = string.from(
+                "PASS — count and FP1 after all 8 stages, all pass digests",
+            )
+            if list.len(errors) > 0 {
+                list.push(mut failures, "round \(rnd) \(engine)")
+                let detail = joined(errors, " · ")
+                status = "FAIL — \(detail)"
+            } else if list.len(vac) == 0 {
+                list.push(mut good, i);
+                list.push(mut passed, i)
+            }
+            string.push(mut sections, "| \(engine) | \(durability(engine)) | \(status) |\n")
+        }
+        if list.len(vac) > 0 {
+            list.push(mut failures, "round \(rnd) non-vacuity")
+            let details = joined(vac, " · ")
+            string.push(mut sections, "\nModel refused — \(details)\n")
+        } else {
+            string.push(
+                mut sections,
+                "\nLoad holds every record, point reads found their keys and every scan pass returned rows.\n",
+            )
+        }
+        tables(mut sections, host, rows, group, good)
+    }
+    let mut report = "# YCSB A–F, \(rounds) round(s)\n\nOracle PASS on \(list.len(passed))/\(list.len(order)*rounds) rows.\n"
+    if list.len(failures) > 0 {
+        let detail = joined(failures, ", ")
+        string.push(mut report, "\nFAIL — \(detail)\n")
+    }
+    if j.str(host, "kind") != "diag" {
+        spread(mut report, rows, passed, order, rounds)
+    }
+    string.push(mut report, sections)
+    Ok((take report, list.len(failures) == 0))
+}

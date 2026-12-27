@@ -1,0 +1,728 @@
+const PROJECT: String = "near_ivf"
+
+const LOOK_STEPS: u64 = 2000000000
+
+const PROJECT_STEPS: u64 = 1099511627776
+
+const UNIT_HEADROOM: u64 = 134217728
+
+type Points = store.Table[u64, List[i8]]
+
+type Index =
+    Flat(vector.Vectors[u64, List[i8]])
+    | Ivf(vector.Ivf[u64, List[i8]], store.ProjectionDecl)
+
+type Shape {
+    dims: u64,
+    clusters: u32,
+    metric: vector.Metric,
+    flat: bool,
+    resident: u64
+}
+
+type SearchCase {
+    id: u64,
+    probes: u64,
+    threshold: u64
+}
+
+type Windows: cross {
+    out: Dir,
+    clock: Clock,
+    raw_queries: Bytes,
+    cases: List[SearchCase],
+    schedule: Bytes,
+    closed: u64,
+    rows: u64
+}
+
+type Replica: cross {
+    windows: Windows,
+    shape: Shape,
+    random: Random,
+    tasks: Tasks,
+    expected_tail: u64,
+    worker: u64,
+    ready: Client[Client[u64]]
+}
+
+fn entries(d: Dir) -> List[std.dir.Entry] waits {
+    let mut found: List[std.dir.Entry] = list.new()
+    result.unwrap(std.dir.list(d, mut found, None))
+    take found
+}
+
+fn read_file(d: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    result.unwrap(std.file.read(d, mut raw, path))
+    take raw
+}
+
+fn code_for(_key: u64, value: List[i8]) -> Result[List[i8], Capacity] {
+    Ok(clone(value))
+}
+
+fn ordinal(key: u64) -> u64 {
+    key
+}
+
+fn schema(mut d: store.Declare, shape: Shape) -> (Points, Index) {
+    let codec: std.codec.Codec[List[i8]] = std.codec.of_list()
+    let mut table = result
+        .unwrap(store.declare_table_with(mut d, "points", std.codec.key_u64(), codec))
+    if shape.flat {
+        let flat = result
+            .unwrap(vector.declare(
+            mut d,
+            mut table,
+            "near_flat",
+            shape.metric,
+            code.describe(code_for),
+            code.describe(ordinal),
+        ))
+        return (result.unwrap(store.finish(mut d, take table)), Flat(take flat))
+    }
+    let points = result.unwrap(store.finish(mut d, take table))
+    let far = result
+        .unwrap(vector.declare_ivf(
+        mut d,
+        points,
+        PROJECT,
+        shape.metric,
+        code.describe(code_for),
+        code.describe(ordinal),
+        vector.Shape(dims: shape.dims, clusters: shape.clusters, steps: PROJECT_STEPS),
+    ))
+    let projection = result.unwrap(store.projection(mut d, PROJECT))
+    (take points, Ivf(take far, take projection))
+}
+
+fn options(resident: u64) -> store.Opening {
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    let need = store.directory_writer_need(clone(sizes))
+    store.writer_opening(Directory, need, sizes)
+}
+
+fn code_at(raw: Bytes, at: u64, dims: u64) -> List[i8] {
+    let mut code: List[i8] = list.with_capacity(dims)
+    for j in at .. at + dims {
+        list.push(mut code, int.truncate(raw[j]))
+    }
+    take code
+}
+
+fn read_cases(raw: Bytes) -> List[SearchCase] {
+    let mut out: List[SearchCase] = list.new()
+    for i in 0u64 .. list.len(raw) / 24 {
+        list.push(
+            mut out,
+            SearchCase(
+                id: list.word_le(raw, i * 24),
+                probes: list.word_le(raw, i * 24 + 8),
+                threshold: list.word_le(raw, i * 24 + 16),
+            ),
+        )
+    }
+    take out
+}
+
+fn queries(w: Windows, dims: u64) -> List[List[i8]] {
+    let mut out: List[List[i8]] = list.with_capacity(list.len(w.raw_queries) / dims)
+    for i in 0u64 .. list.len(w.raw_queries) / dims {
+        list.push(mut out, code_at(w.raw_queries, i * dims, dims))
+    }
+    take out
+}
+
+fn put_rows(
+    mut db: store.Db,
+    points: Points,
+    take raw: Bytes,
+    dims: u64,
+    first: u64,
+    mutations: bool,
+) waits {
+    let answer = result
+        .unwrap(store.run(
+        mut db,
+        None,
+        (store.copy_env(points), take raw, dims, first, mutations),
+        fn(mut tx, env) -> Result[(), store.Error] {
+            let stride = env.2
+                + (
+                    if env.4 {
+                        8u64
+                    } else {
+                        0u64
+                    }
+                )
+            for i in 0u64 .. list.len(env.1) / stride {
+                let at = i * stride
+                let key: u64 = if env.4 {
+                    list.word_le(env.1, at)
+                } else {
+                    env.3 + i
+                }
+                let code = code_at(env.1, at + stride - env.2, env.2)
+                store.put(mut tx, env.0, key, code)?
+            }
+            Ok(())
+        },
+    ))
+    let Committed(take done) = take answer else {
+        fail("vector row batch did not commit")
+    }
+    result.unwrap(store.durable(mut db, done.ticket))
+}
+
+fn publish(mut db: store.Db) -> (u64, u64) waits {
+    let mut published = 0u64
+    let mut steps = 0u64
+    loop {
+        match store.tend(mut db, store.Limits(rows: 256, byte_limit: 16777216, postings: 4096)) {
+            Ok(debt) => {
+                if let Projected(_, step) = debt.did {
+                    if let Published(_) = step {
+                        published += 1
+                    }
+                    steps += 1
+                }
+                if store.idle(debt) {
+                    return (published, steps)
+                }
+            },
+            Error(Stopped(_)) => fail("vector projector ran out of steps"),
+            Error(Apply(_)) => fail("vector projector apply failed"),
+            Error(Store(_)) => fail("vector projector returned a Store error"),
+            Error(Raised(_)) => fail("vector projector trapped"),
+        }
+    }
+}
+
+fn check_tail(
+    reader: store.Reader,
+    snap: store.Snapshot,
+    points: Points,
+    idx: Index,
+    expected: u64,
+) waits {
+    if let Ivf(_, projection) = idx {
+        let env = (store.copy_env(points), store.copy_env(projection))
+        let looked = result
+            .unwrap(store.look(
+            reader,
+            snap,
+            Some(LOOK_STEPS),
+            env,
+            fn(tx, e) -> Result[u64, store.Error] {
+                let mut resume: Option[Bytes] = None
+                let mut rows = 0u64
+                loop {
+                    let Some(
+                        take page,
+                    ) = store.read_tail(
+                        tx,
+                        e.1,
+                        e.0,
+                        resume,
+                        store.Limits(rows: 256, byte_limit: 16777216, postings: 4096),
+                    )? else {
+                        fail("IVF snapshot has no published base")
+                    }
+                    let store.Tail(rows: entries, next: take next) = take page
+                    rows += list.len(entries)
+                    let Some(take key) = take next else {
+                        return Ok(rows)
+                    }
+                    resume = Some(take key)
+                }
+            },
+        ))
+        let Seen(take seen) = take looked else {
+            fail("could not read the IVF tail")
+        }
+        let store.Seen(value: take value, ..) = take seen
+        if result.unwrap(take value) != expected {
+            fail("IVF tail depth differs from the planned window")
+        }
+    }
+}
+
+fn search(
+    reader: store.Reader,
+    snap: store.Snapshot,
+    idx: Index,
+    q: List[i8],
+    probes: u64,
+    filter: vector.Filter,
+) -> List[vector.Hit[u64]] waits {
+    let env = (store.copy_env(idx), store.copy_env(q), probes, store.copy_env(filter))
+    let looked = result
+        .unwrap(store.look(
+        reader,
+        snap,
+        Some(LOOK_STEPS),
+        env,
+        fn(tx, e) -> Result[List[vector.Hit[u64]], vector.Error] {
+            match e.0 {
+                Flat(index) => vector.query(tx, index, e.1, 10, e.3),
+                Ivf(index, _) => vector.query_ivf(tx, index, e.1, 10, int.narrow(e.2), e.3),
+            }
+        },
+    ))
+    match take looked {
+        Seen(take seen) => {
+            let store.Seen(value: take found, ..) = take seen
+            result.unwrap(take found)
+        },
+        Stopped(_, _) => fail("vector query ran out of steps"),
+        Refused(_, _) => fail("vector query allocation refused"),
+        Failed(_, _) => fail("vector query transaction failed"),
+    }
+}
+
+fn filter_for(rows: u64, threshold: u64) -> vector.Filter {
+    if threshold == 0 {
+        return Every
+    }
+    let mut bits = std.bitset.new(rows)
+    for key in threshold .. rows {
+        std.bitset.set(mut bits, key)
+    }
+    Only(take bits)
+}
+
+fn filename(prefix: String, n: u64, suffix: String) -> String {
+    let mut name = string.from(prefix)
+    string.push(mut name, "\(n)")
+    string.push(mut name, suffix)
+    take name
+}
+
+fn window_name(phase: String, id: u64, readers: u64, worker: u64) -> String {
+    let mut name = filename(phase, id, "-")
+    string.push(mut name, "\(readers)")
+    string.push(mut name, "-")
+    string.push(mut name, "\(worker)")
+    take name
+}
+
+fn wait_until(clock: Clock, deadline: u64) waits {
+    loop {
+        let now = host.mono_ns(clock)
+        if now >= deadline {
+            return
+        }
+        if deadline - now > 200000 {
+            host.sleep_until(clock, deadline - 100000)
+        }
+    }
+}
+
+type ReadPass {
+    reader: store.Reader,
+    snap: store.Snapshot,
+    idx: Index,
+    qs: List[List[i8]],
+    windows: Windows,
+    readers: u64,
+    worker: u64
+}
+
+fn window(
+    pass: ReadPass,
+    case: SearchCase,
+    filter: vector.Filter,
+    zero: u64,
+    open_loop: bool,
+) waits {
+    let w = view pass.windows
+    let count = if open_loop {
+        list.len(w.schedule) / 8
+    } else {
+        w.closed
+    }
+    let per_worker = (count + pass.readers - 1) / pass.readers
+    let mut lat: Bytes = list.with_capacity(per_worker * 32)
+    let mut ranks: Bytes = list.with_capacity(per_worker * 160)
+    wait_until(w.clock, zero)
+    let mut i = pass.worker
+    while i < count {
+        let due = if open_loop {
+            let due: u64 = list.word_le(w.schedule, i * 8)
+            wait_until(w.clock, zero + due)
+            due
+        } else {
+            host.mono_ns(w.clock) - zero
+        }
+        let start = host.mono_ns(w.clock) - zero
+        let hits = search(
+            pass.reader,
+            pass.snap,
+            pass.idx,
+            pass.qs[i % list.len(pass.qs)],
+            case.probes,
+            filter,
+        )
+        let end = host.mono_ns(w.clock) - zero
+        list.put_word_le(mut lat, due)
+        list.put_word_le(mut lat, start)
+        list.put_word_le(mut lat, end)
+        list.put_word_le(mut lat, 0u64)
+        for j in 0u64 .. 10 {
+            if j < list.len(hits) {
+                list.put_word_le(mut ranks, hits[j].key)
+                let bits: u64 = int.truncate(hits[j].score)
+                list.put_word_le(mut ranks, bits)
+            } else {
+                list.put_word_le(mut ranks, 18446744073709551615u64)
+                list.put_word_le(mut ranks, 0u64)
+            }
+        }
+        i += pass.readers
+    }
+    let phase = if open_loop {
+        "open-"
+    } else {
+        "closed-"
+    }
+    let mut name = window_name(phase, case.id, pass.readers, pass.worker)
+    let prefix = string.byte_len(name)
+    string.push(mut name, ".lat")
+    result.unwrap(std.file.write(w.out, name, lat))
+    string.truncate(mut name, prefix)
+    string.push(mut name, ".hits")
+    result.unwrap(std.file.write(w.out, name, ranks))
+}
+
+fn passes(pass: ReadPass, ready: Option[Client[Client[u64]]]) waits {
+    let w = view pass.windows
+    for case in w.cases {
+        let filter = filter_for(w.rows, case.threshold)
+        let _ = search(
+            pass.reader,
+            pass.snap,
+            pass.idx,
+            pass.qs[pass.worker % list.len(pass.qs)],
+            case.probes,
+            filter,
+        )
+        for open_loop in [false, true] {
+            let zero = match ready {
+                Some(client) => {
+                    let (start, go): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+                    result.unwrap(conn.send(client, take start))
+                    result.unwrap(conn.receive(go))
+                },
+                None => host.mono_ns(w.clock) + 20000000,
+            }
+            window(pass, case, filter, zero, open_loop)
+        }
+    }
+}
+
+fn replica(take job: Replica) -> () waits {
+    let dir = result.unwrap(host.open_dir(job.windows.out, filename("replica-", job.worker, "")))
+    let mut db = result
+        .unwrap(store.open(
+        job.tasks,
+        dir,
+        job.windows.clock,
+        job.random,
+        options(job.shape.resident),
+    ))
+    let mut d = result.unwrap(store.declare(db, Open))
+    let (points, idx) = schema(mut d, job.shape)
+    let _ = result.unwrap(store.seal(mut db, take d))
+    let snap = store.snapshot(db)
+    let reader = result.unwrap(store.reader(db))
+    check_tail(reader, snap, points, idx, job.expected_tail)
+    let qs = queries(job.windows, job.shape.dims)
+    let pass = ReadPass(
+        reader: take reader,
+        snap: take snap,
+        idx: take idx,
+        qs: take qs,
+        windows: clone(job.windows),
+        readers: 8,
+        worker: job.worker,
+    )
+    passes(pass, Some(conn.client(job.ready)))
+    result.unwrap(store.close(take db))
+}
+
+fn copy_tree(source: Dir, target: Dir) waits {
+    for entry in entries(source) {
+        match entry.kind {
+            Directory => {
+                result.unwrap(std.dir.create_dir(target, entry.name))
+                copy_tree(
+                    result.unwrap(host.open_dir(source, entry.name)),
+                    result.unwrap(host.open_dir(target, entry.name)),
+                )
+            },
+            File => {
+                let mut src = result.unwrap(std.file.open(source, entry.name, Read))
+                let mut dst = result.unwrap(std.file.open(target, entry.name, CreateNew))
+                let mut buf: Bytes = list.with_capacity(1048576)
+                loop {
+                    let n = result.unwrap(std.file.read_into(mut src, mut buf))
+                    if n == 0 {
+                        break
+                    }
+                    result.unwrap(std.file.write_all(mut dst, buf))
+                    list.clear(mut buf)
+                }
+                result.unwrap(std.file.close(take src))
+                result.unwrap(std.file.close(take dst))
+            },
+            _ => fail("unexpected entry in vector store"),
+        }
+    }
+}
+
+fn parallel(w: Windows, shape: Shape, random: Random, tasks: Tasks, dir: Dir, tail: u64) waits {
+    let (
+        ready,
+        inbox,
+    ): (Client[Client[u64]], Inbox[Client[u64]]) = result.unwrap(conn.new(8, bytes 0))
+    let mut jobs: List[Task[()]] = list.with_capacity(8)
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(shape.resident)
+    let unit_bytes = store.directory_writer_need(sizes) + UNIT_HEADROOM
+    for i in 0u64 .. 8 {
+        let name = filename("replica-", i, "")
+        result.unwrap(std.dir.create_dir(w.out, name))
+        copy_tree(dir, result.unwrap(host.open_dir(w.out, name)))
+    }
+    for i in 0u64 .. 8 {
+        let job = Replica(
+            windows: clone(w),
+            shape: clone(shape),
+            random: random,
+            tasks: tasks,
+            expected_tail: tail,
+            worker: i,
+            ready: conn.client(ready),
+        )
+        list.push(
+            mut jobs,
+            result.unwrap(task.spawn_unit(tasks, bytes unit_bytes, take job, replica)),
+        )
+    }
+    let _ = take ready
+    for _ in 0u64 .. 2 * list.len(w.cases) {
+        let mut starts: List[Client[u64]] = list.with_capacity(8)
+        for _ in 0u64 .. 8 {
+            list.push(mut starts, result.unwrap(conn.receive(inbox)))
+        }
+        let zero = host.mono_ns(w.clock) + 20000000
+        for start in starts {
+            result.unwrap(conn.send(start, zero))
+        }
+    }
+    while let Some(take job) = list.pop(mut jobs) {
+        result.unwrap(task.join(take job))
+    }
+    for i in 0u64 .. 8 {
+        result.unwrap(std.dir.remove_all(w.out, filename("replica-", i, "")))
+    }
+}
+
+fn read_state(
+    mut db: store.Db,
+    points: Points,
+    idx: Index,
+    shape: Shape,
+    w: Windows,
+    random: Random,
+    tasks: Tasks,
+    dir: Dir,
+    tail: u64,
+) waits {
+    let reader = result.unwrap(store.reader(db))
+    let snap = store.snapshot(db)
+    check_tail(reader, snap, points, idx, tail)
+    let qs = queries(w, shape.dims)
+    let pass = ReadPass(
+        reader: take reader,
+        snap: take snap,
+        idx: clone(idx),
+        qs: take qs,
+        windows: clone(w),
+        readers: 1,
+        worker: 0,
+    )
+    passes(pass, None)
+    parallel(w, shape, random, tasks, dir, tail)
+}
+
+fn checkpoint(mut db: store.Db) waits {
+    let ticket = result.unwrap(store.checkpoint(mut db))
+    result.unwrap(store.durable(mut db, ticket))
+}
+
+fn store_bytes(dir: Dir) -> u64 waits {
+    let mut total = 0u64
+    for entry in entries(dir) {
+        total += match entry.kind {
+            Directory => store_bytes(result.unwrap(host.open_dir(dir, entry.name))),
+            File => result.unwrap(host.stat(dir, entry.name)).size,
+            _ => fail("unexpected entry in vector store"),
+        }
+    }
+    total
+}
+
+fn record(
+    out: Stdout,
+    name: String,
+    ns: u64,
+    publishes: u64,
+    steps: u64,
+    tail: u64,
+    size: u64,
+) waits {
+    let mut line = string.from("{\"phase\":\"")
+    string.push(mut line, name)
+    string.push(mut line, "\",\"ns\":")
+    string.push(mut line, "\(ns)")
+    string.push(mut line, ",\"published\":")
+    string.push(mut line, "\(publishes)")
+    string.push(mut line, ",\"tail_rows\":")
+    string.push(mut line, "\(tail)")
+    string.push(mut line, ",\"projector_steps\":")
+    string.push(mut line, "\(steps)")
+    string.push(mut line, ",\"index_bytes\":")
+    string.push(mut line, "\(size)")
+    string.push(mut line, "}\n")
+    result.unwrap(stdout.write(out, line))
+}
+
+// Reads every stored point back after the last window, so that no window's cache is warmed by it.
+fn record_rows(out: Stdout, db: store.Db, points: Points) waits {
+    let reader = result.unwrap(store.reader(db))
+    let mut rows = 0u64
+    let visited = store.visit_scan(
+        reader,
+        store.snapshot(db),
+        points,
+        Unbounded,
+        Unbounded,
+        scoped fn(_row: store.RowView[u64, List[i8]]) -> Result[store.Visit, store.Error] {
+            rows += 1
+            Ok(Continue)
+        },
+    )
+    result.unwrap(result.unwrap(visited))
+    result.unwrap(stdout.write(out, "{\"stored_rows\":\(rows)}\n"))
+}
+
+fn arg(a: Args, i: u64) -> String {
+    clone(option.unwrap(args.get(a, i)))
+}
+
+fn number(a: Args, i: u64) -> u64 {
+    result.unwrap(int.parse(arg(a, i)))
+}
+
+pub fn main(
+    out: Stdout,
+    d: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    a: Args,
+) -> Result[(), Exit] waits {
+    let input = result.unwrap(host.open_dir(d, arg(a, 0)))
+    let target = result.unwrap(host.open_dir(d, arg(a, 1)))
+    let flat = arg(a, 2) == "hirsel-flat"
+    let shape = Shape(
+        dims: number(a, 3),
+        clusters: int.narrow(number(a, 4)),
+        metric: if arg(a, 5) == "l2" {
+            L2
+        } else {
+            Dot
+        },
+        flat: flat,
+        resident: number(a, 6),
+    )
+    let shards = number(a, 7)
+    let mutation_shards = number(a, 8)
+    let shard_rows = number(a, 9)
+    let mutations = number(a, 10)
+    let mut w = Windows(
+        out: target,
+        clock: clock,
+        raw_queries: read_file(input, "queries.bin"),
+        cases: read_cases(read_file(target, "base.cases")),
+        schedule: read_file(input, "open.sched"),
+        closed: number(a, 11),
+        rows: number(a, 12),
+    )
+
+    result.unwrap(std.dir.create_dir(target, "index"))
+    let dir = result.unwrap(host.open_dir(target, "index"))
+    let build_started = host.mono_ns(clock)
+    let mut db = result.unwrap(store.open(tasks, dir, clock, random, options(shape.resident)))
+    let mut declaration = result.unwrap(store.declare_migrate(mut db))
+    let (points, idx) = schema(mut declaration, shape)
+    let sealed = result.unwrap(store.seal(mut db, take declaration))
+    result.unwrap(store.durable(mut db, sealed))
+    for s in 0u64 .. shards {
+        let raw = read_file(input, filename("base-", s, ".bin"))
+        put_rows(mut db, points, take raw, shape.dims, s * shard_rows, false)
+    }
+    let (published, steps) = if flat {
+        (0u64, 0u64)
+    } else {
+        publish(mut db)
+    }
+    if !flat && published == 0 {
+        fail("vector projector did not publish the base")
+    }
+    checkpoint(mut db)
+    record(out, "build", host.mono_ns(clock) - build_started, published, steps, 0, store_bytes(dir))
+    read_state(mut db, points, idx, shape, w, random, tasks, dir, 0)
+    if !flat {
+        let mutation_started = host.mono_ns(clock)
+        for s in 0u64 .. mutation_shards {
+            let raw = read_file(input, filename("mutations-", s, ".bin"))
+            put_rows(mut db, points, take raw, shape.dims, 0, true)
+        }
+        checkpoint(mut db)
+        record(
+            out,
+            "unstepped",
+            host.mono_ns(clock) - mutation_started,
+            0,
+            0,
+            mutations,
+            store_bytes(dir),
+        )
+        w.cases = read_cases(read_file(target, "unstepped.cases"))
+        read_state(mut db, points, idx, shape, w, random, tasks, dir, mutations)
+        let step_started = host.mono_ns(clock)
+        let (mutation_publishes, mutation_steps) = publish(mut db)
+        if mutation_steps == 0 {
+            fail("vector projector did not step the mutations")
+        }
+        checkpoint(mut db)
+        record(
+            out,
+            "stepped",
+            host.mono_ns(clock) - step_started,
+            mutation_publishes,
+            mutation_steps,
+            0,
+            store_bytes(dir),
+        )
+        w.cases = read_cases(read_file(target, "stepped.cases"))
+        read_state(mut db, points, idx, shape, w, random, tasks, dir, 0)
+    }
+    record_rows(out, db, points)
+    result.unwrap(store.close(take db))
+    Ok(())
+}

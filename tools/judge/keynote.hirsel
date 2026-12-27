@@ -1,0 +1,435 @@
+fn field(d: std.json.Json, key: String) -> String {
+    if let Ok(take value) = std.json.text_field(d, key) {
+        return take value
+    }
+    if !j.has(d, key) {
+        return "None"
+    }
+    j.val(d, key)
+}
+
+fn nested(d: std.json.Json, key: String, name: String) -> String {
+    let Some(obj) = std.json.field(d, key) else {
+        return ""
+    }
+    j.str(obj, name)
+}
+
+fn show(d: std.json.Json, key: String, n: u64) -> String {
+    stats.decimal(j.num(d, key), n)
+}
+
+fn general(n: f64) -> String {
+    if float.eq(n, float.floor(n)) {
+        return stats.fixed(n, 0)
+    }
+    j.number(n)
+}
+
+fn joined(xs: List[String], sep: String) -> String {
+    let mut s = string.new()
+    string.join(mut s, xs, sep)
+    take s
+}
+
+fn engines() -> List[String] {
+    [
+        "hirsel",
+        "node-pg",
+        "bun-pg",
+        "node-sqlite-full",
+        "node-sqlite-default",
+        "spacetimedb",
+        "convex",
+        "hirsel-memclient",
+        "hirsel-matched",
+    ]
+}
+
+fn label(name: String) -> String {
+    if name == "hirsel-memclient" {
+        return "\(name) (diagnostic)"
+    }
+    string.from(name)
+}
+
+fn has_result(row: std.json.Json) -> bool {
+    if let Some(Obj(xs)) = std.json.field(row, "result") {
+        return seq.len(xs) > 0
+    }
+    false
+}
+
+const LOAD1_LIMIT: f64 = 0.25
+
+fn load_ok(v: f64) -> bool {
+    v >= 0.0 && v < LOAD1_LIMIT
+}
+
+fn check(row: std.json.Json, hash: String) -> String {
+    if !j.yes(row, "verify_ok") {
+        return field(row, "verify_problem")
+    }
+    if !has_result(row) {
+        return ""
+    }
+    for k in ["load_before", "load_after", "max_load", "load1"] {
+        if j.has(row, k) {
+            let v = j.num(row, k)
+            if !load_ok(v) {
+                return "host load gate: \(k) \(j.val(row, k)) >= 0.25"
+            }
+        }
+    }
+    let e = j.str(row, "engine")
+    let Some(rb) = std.json.field(row, "readback") else {
+        return "durability read-back: missing evidence"
+    }
+    if string.starts_with(e, "hirsel") {
+        let want_storage = if e == "hirsel-matched" {
+            "matched"
+        } else if e == "hirsel-memclient" {
+            "memory"
+        } else {
+            "node"
+        }
+        if j.str(rb, "store") == "" || j.str(rb, "client_storage") != want_storage {
+            return "durability read-back: expected store and client_storage \(want_storage), recorded \(j.raw(rb))"
+        }
+        if j.has(rb, "ok") && !j.yes(rb, "ok") {
+            return "durability read-back: hirsel readback failed \(j.raw(rb))"
+        }
+        if let Some(reopen) = std.json.field(rb, "round_crash_reopen") {
+            if !j.yes(reopen, "ok") {
+                return "durability read-back: crash reopen failed \(j.raw(reopen))"
+            }
+        }
+    } else if string.ends_with(e, "-pg") {
+        for key in [
+            "fsync",
+            "synchronous_commit",
+            "full_page_writes",
+            "default_transaction_isolation",
+            "transaction_isolation",
+        ] {
+            let want = if string.ends_with(key, "isolation") {
+                "serializable"
+            } else {
+                "on"
+            }
+            if nested(rb, "pg_settings", key) != want {
+                return "durability read-back: \(key) expected \(want), recorded \(j.val(rb,"pg_settings"))"
+            }
+        }
+    } else if string.starts_with(e, "node-sqlite") {
+        let Some(p) = std.json.field(rb, "sqlite_pragmas") else {
+            return "durability read-back: missing pragmas"
+        }
+        let want = if e == "node-sqlite-full" {
+            "2"
+        } else {
+            "1"
+        }
+        if field(p, "synchronous") != want
+            || !string.eq_ignore_ascii_case(j.str(p, "journal_mode"), "wal") {
+            return "durability read-back: \(j.raw(p))"
+        }
+    } else if e == "convex" {
+        if j.str(rb, "journal_header_error") != ""
+            || j.val(rb, "file_format_write_read") != "[\"1\",\"1\"]" {
+            return "durability read-back: invalid SQLite header \(j.val(rb,"file_format_write_read")), error \(j.val(rb,"journal_header_error"))"
+        }
+    } else if e == "spacetimedb" {
+        let Some(client) = std.json.field(row, "client") else {
+            return "durability read-back: missing client"
+        }
+        if !j.yes(client, "stdb_confirmed_reads")
+            || nested(rb, "attestation", "host_type") != "Wasm"
+            || nested(rb, "attestation", "program_hash") != hash
+            || j.size(rb, "transport") == 0 {
+            return "durability read-back: confirmed reads \(j.val(client,"stdb_confirmed_reads")), attestation \(j.val(rb,"attestation")), transport \(j.val(rb,"transport"))"
+        }
+        let transports = j.get(rb, "transport")
+        for i in 0 .. j.len(transports) {
+            let t = j.at(transports, i)
+            if j.str(t, "protocol") != "v3.bsatn.spacetimedb"
+                || nested(t, "query", "confirmed") != "true" {
+                return "durability read-back: unconfirmed transport \(j.raw(t))"
+            }
+        }
+    }
+    ""
+}
+
+fn audit(row: std.json.Json) -> String {
+    nested(row, "interference", "verdict")
+}
+
+fn verified(row: std.json.Json, hash: String) -> bool {
+    j.yes(row, "verify_ok") && has_result(row) && audit(row) == "PASS" && check(row, hash) == ""
+}
+
+type Case {
+    key: String,
+    alpha: f64,
+    rate: u64,
+    clients: u64,
+    inflight: String,
+}
+
+fn cases(rows: std.json.Json) -> List[Case] {
+    let mut found: List[Case] = list.new()
+    let mut keys: List[String] = list.new()
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let key = j.str(row, "cell")
+        if key == "setup" || list.contains(keys, key) {
+            continue
+        }
+        list.push(mut keys, string.from(key))
+        list.push(
+            mut found,
+            Case(
+                key: take key,
+                alpha: j.num(row, "alpha"),
+                rate: j.nat(row, "rate"),
+                clients: j.nat(row, "clients"),
+                inflight: field(row, "inflight"),
+            ),
+        )
+    }
+    list.sort_stable(
+        mut found,
+        fn(a: Case, b: Case) -> Order {
+            let ac = if a.rate == 0 && a.inflight != "off" {
+                1u64
+            } else {
+                a.rate
+            }
+            let bc = if b.rate == 0 && b.inflight != "off" {
+                1u64
+            } else {
+                b.rate
+            }
+            std.order.then(
+                float.total_order(a.alpha, b.alpha),
+                std.order.then(
+                    order.compare(ac, bc),
+                    std.order.then(
+                        order.compare(a.clients, b.clients),
+                        order.compare(a.inflight, b.inflight),
+                    ),
+                ),
+            )
+        },
+    )
+    take found
+}
+
+fn has_fixed(row: std.json.Json) -> bool {
+    if let Some(Obj(xs)) = std.json.field(row, "fixed_arrival") {
+        return seq.len(xs) > 0
+    }
+    false
+}
+
+fn attempts(
+    rows: std.json.Json,
+    cell: String,
+    engine: String,
+    hash: String,
+    valid: bool,
+    fixed: bool,
+) -> List[u64] {
+    let mut ids: List[u64] = list.new()
+    for i in 0 .. j.len(rows) {
+        let r = j.at(rows, i)
+        if j.str(r, "engine") == engine
+            && j.str(r, "cell") == cell
+            && (!valid || verified(r, hash))
+            && (!fixed || has_fixed(r)) {
+            list.push(mut ids, i)
+        }
+    }
+    list.sort_stable(
+        mut ids,
+        scoped fn(a: u64, b: u64) -> Order {
+            order.compare(j.nat(j.at(rows, a), "round"), j.nat(j.at(rows, b), "round"))
+        },
+    )
+    take ids
+}
+
+fn complete(rows: std.json.Json, ids: List[u64], rounds: u64) -> bool {
+    if list.len(ids) != rounds || rounds == 0 {
+        return false
+    }
+    for i in 0 .. rounds {
+        if j.nat(j.at(rows, ids[i]), "round") != i {
+            return false
+        }
+    }
+    true
+}
+
+fn median(rows: std.json.Json, ids: List[u64], key: String) -> f64 {
+    let mut vals: List[f64] = list.new()
+    for i in ids {
+        list.push(mut vals, j.num(j.get(j.at(rows, i), "result"), key))
+    }
+    stats.median(mut vals)
+}
+
+fn zero(rows: std.json.Json, ids: List[u64]) -> u64 {
+    let mut n = 0u64
+    for i in ids {
+        if j.num(j.get(j.at(rows, i), "result"), "tps") <= 0.0 {
+            n += 1
+        }
+    }
+    n
+}
+
+fn sessions(rows: std.json.Json, ids: List[u64], stamp: String) -> List[String] {
+    let mut stamps: List[String] = list.new()
+    for i in ids {
+        let id = nested(j.at(rows, i), "sample_origin", "stamp")
+        let s = if id == "" {
+            string.from(stamp)
+        } else {
+            take id
+        }
+        if !list.contains(stamps, s) {
+            list.push(mut stamps, take s)
+        }
+    }
+    list.sort_ordered(mut stamps)
+    take stamps
+}
+
+fn losses(
+    mut s: String,
+    rows: std.json.Json,
+    host: std.json.Json,
+    refs: std.json.Json,
+    base: std.json.Json,
+    hash: String,
+    all: List[Case],
+) {
+    string.push(
+        mut s,
+        "## Losses (FR11)\n\nCases where the qualified Hirsel arm is behind the best durable peer. TPS and p99 here are medians of the round values.\n\n",
+    )
+    let mut lines = string.new()
+    let mut compared = false
+    for c in all {
+        if c.rate > 0 {
+            continue
+        }
+        let rounds = j.nat(host, "rounds")
+        let mut arm = string.from("hirsel-matched")
+        let mut ids = attempts(rows, c.key, arm, hash, true, false)
+        if !complete(rows, ids, rounds) {
+            arm = string.from("hirsel")
+            ids = attempts(rows, c.key, arm, hash, true, false)
+        }
+        if !complete(rows, ids, rounds) {
+            continue
+        }
+        let origin = sessions(rows, ids, j.str(host, "stamp"))
+        let missing = zero(rows, ids)
+        for key in ["tps", "p99_ms"] {
+            let mut best = string.new()
+            let mut source = string.new()
+            let mut bv: f64 = 0.0
+            for engine in ["node-pg", "bun-pg", "node-sqlite-full", "spacetimedb", "convex"] {
+                let current = attempts(rows, c.key, engine, hash, true, false)
+                let use_ref = !complete(rows, current, rounds)
+                let pool = if use_ref {
+                    refs
+                } else {
+                    rows
+                }
+                let peers = if use_ref {
+                    attempts(refs, c.key, engine, hash, true, false)
+                } else {
+                    take current
+                }
+                if !complete(
+                    pool,
+                    peers,
+                    if use_ref {
+                        j.nat(base, "rounds")
+                    } else {
+                        rounds
+                    },
+                )
+                    || zero(pool, peers) > 0 {
+                    continue
+                }
+                let v = median(pool, peers, key)
+                if best == "" || (key == "tps" && v > bv) || (key != "tps" && v < bv) {
+                    let stamps = sessions(
+                        pool,
+                        peers,
+                        if use_ref {
+                            j.str(base, "stamp")
+                        } else {
+                            j.str(host, "stamp")
+                        },
+                    )
+                    source = if list.len(stamps) == 1
+                        && list.len(origin) == 1
+                        && stamps[0] == origin[0] {
+                        string.from("Same session")
+                    } else {
+                        "historical baseline: \(joined(stamps,", "))"
+                    }
+                    bv = v
+                    best = string.from(engine)
+                }
+            }
+            if best == "" {
+                continue
+            }
+            compared = true
+            let hv = median(rows, ids, key)
+            let prefix = "| \(arm) α=\(general(c.alpha)) \(c.inflight) c\(c.clients) | \(key) |"
+            if (key == "tps" && float.eq(hv, 0.0)) || (key != "tps" && missing > 0) {
+                let v = if key == "tps" {
+                    stats.decimal(hv, 2)
+                } else {
+                    string.from("—")
+                }
+                string.push(
+                    mut lines, "\(prefix) \(v) (no completed transfer in \(missing) of \(rounds) rounds) | \(best) \(stats.decimal(bv,2)) | — | \(source) |\n",
+                )
+            } else if (key == "tps" && bv > hv) || (key != "tps" && bv < hv) {
+                let ratio = if key == "tps" {
+                    bv / hv
+                } else {
+                    hv / bv
+                }
+                string.push(
+                    mut lines, "\(prefix) \(stats.decimal(hv,2)) | \(best) \(stats.decimal(bv,2)) | \(stats.decimal(ratio,1))× | \(source) |\n",
+                )
+            }
+        }
+    }
+    if !compared {
+        string.push(
+            mut s,
+            "No case had complete, qualified rounds for Hirsel and a durable peer.\n",
+        );
+        return
+    }
+    string.push(
+        mut s,
+        "| Case | Metric | Hirsel | Best peer | Loss ratio | Baseline session |\n|---|---|---|---|---|---|\n",
+    )
+    if lines == "" {
+        string.push(mut s, "| — | — | — | — | none | — |\n")
+    } else {
+        string.push(mut s, lines)
+    }
+}

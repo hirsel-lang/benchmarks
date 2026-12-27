@@ -1,0 +1,10 @@
+language: Hirsel
+mode: LLVM
+version:
+  - '0.1'
+framework: std.http
+framework_stdlib: true
+framework_website: https://github.com/SamGalanakis/hirsel-lang
+framework_flavor: Default
+framework_version:
+  - '0.1'

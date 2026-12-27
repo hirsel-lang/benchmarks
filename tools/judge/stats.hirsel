@@ -1,0 +1,86 @@
+pub fn fixed(v: f64, places: u64) -> String {
+    let mut s = string.new()
+    float.push_fixed64(mut s, v, places)
+    take s
+}
+
+pub fn rate(n: f64) -> String {
+    if n >= 1000000.0 {
+        return "\(fixed(n/1000000.0,2))M"
+    }
+    if n >= 1000.0 {
+        return "\(fixed(n/1000.0,1))k"
+    }
+    fixed(n, 0)
+}
+
+pub fn median(mut vals: List[f64]) -> f64 {
+    list.sort(mut vals, float.total_order)
+    let n = list.len(vals)
+    (vals[(n - 1) / 2] + vals[n / 2]) / 2.0
+}
+
+pub fn grouped(n: f64) -> String {
+    let digits = fixed(n, 0)
+    let len = string.byte_len(digits)
+    let mut out = string.new()
+    let mut at = 0u64
+    while at < len {
+        if at > 0 {
+            string.push(mut out, ",")
+        }
+        let next = if at == 0 && len % 3 != 0 {
+            len % 3
+        } else {
+            at + 3
+        }
+        string.push(mut out, string.slice(digits, at, next))
+        at = next
+    }
+    take out
+}
+
+pub fn ns(n: f64) -> String {
+    if n >= 1000000000.0 {
+        return "\(fixed(n/1000000000.0,2)) s"
+    }
+    if n >= 1000000.0 {
+        return "\(fixed(n/1000000.0,2)) ms"
+    }
+    if n >= 1000.0 {
+        return "\(fixed(n/1000.0,1)) µs"
+    }
+    if float.eq(n, float.floor(n)) {
+        return "\(fixed(n,0)) ns"
+    }
+    "\(j.number(n)) ns"
+}
+
+fn formatted(n: f64, style: String) -> String {
+    match style {
+        "ns" => ns(n),
+        "count" => grouped(n),
+        "memory" => fixed(n, 1),
+        "rate" => rate(n),
+        _ => fixed(n, 3),
+    }
+}
+
+pub fn spread(mut values: List[f64], style: String) -> String {
+    let mid = formatted(median(mut values), style)
+    let lo = formatted(values[0], style)
+    let hi = formatted(values[list.len(values) - 1], style)
+    "\(mid) [\(lo), \(hi)]"
+}
+
+pub fn decimal(value: f64, digits: u64) -> String {
+    if value < 0.0 {
+        return "—"
+    }
+    let fixed = fixed(value, digits)
+    let Some((whole, fraction)) = string.split_once(fixed, ".") else {
+        return grouped(value)
+    }
+    let n = result.unwrap(std.float.parse64(whole))
+    "\(grouped(n)).\(fraction)"
+}

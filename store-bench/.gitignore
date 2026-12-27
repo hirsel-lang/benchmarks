@@ -1,0 +1,17 @@
+# Build products, data directories, traces and toolchains live outside git
+# (/tmp/store-bench-build, /workspace/tmp/store-bench-data); these catch strays.
+build/
+data/
+traces/
+.toolchains/
+refs/
+.hirsel-core/
+.hirsel-debug/
+!engines/hirsel/keynote2/hirsel.lock
+live/
+program
+engines/*/target/
+# Per-run logs (stamped stdout, stderr, bpftrace events) stay local; raw.jsonl, host.json
+# and SUMMARY.md are the tracked evidence.
+results/**/logs/
+__pycache__/

@@ -1,0 +1,54 @@
+{
+  "evidence_tier": "local_functional",
+  "topology": "single-host-loopback",
+  "transport": "ws",
+  "include_serial": false,
+  "seconds": 0.25,
+  "rounds": 1,
+  "control_rounds": 1,
+  "leaderboard": {
+    "isolated": 3,
+    "rates": [
+      60,
+      120,
+      240,
+      480,
+      960,
+      1920
+    ]
+  },
+  "multiwriter": {
+    "isolated": 3,
+    "rates": [
+      240,
+      480,
+      960,
+      1920
+    ]
+  },
+  "saturation": {
+    "isolated": 3,
+    "rates_1": [
+      480,
+      960,
+      1440,
+      1920,
+      2880,
+      3840
+    ],
+    "rates_8": [
+      480,
+      960,
+      1440,
+      1920,
+      2880,
+      3840,
+      5760,
+      7680
+    ]
+  },
+  "room_writes": 3,
+  "wire_writes": 2,
+  "overhead_isolated": 3,
+  "contention_ms": 500
+}

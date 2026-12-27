@@ -1,0 +1,257 @@
+type Sample {
+    before: u64,
+    after: u64,
+    writes: u64,
+    pending: u64,
+}
+
+fn samples(doc: std.json.Json) -> Result[List[Sample], String] {
+    let Ok(data) = std.json.array_field(doc, "samples") else {
+        return Error("missing samples")
+    }
+    let mut rows: List[Sample] = list.new()
+    let mut previous = 0u64
+    for i in 0 .. j.len(data) {
+        let row = j.at(data, i)
+        if j.len(row) < 3 {
+            return Error("incomplete sample")
+        }
+        let Some(before) = std.json.as_u64(j.at(row, 0)) else {
+            return Error("invalid sample start")
+        }
+        let Some(after) = std.json.as_u64(j.at(row, 1)) else {
+            return Error("invalid sample end")
+        }
+        if before < previous || after < before {
+            return Error("unordered sample times")
+        }
+        previous = after
+        let Ok(device) = std.json.array_field(j.at(row, 2), "nvme0n1") else {
+            return Error("missing nvme0n1")
+        }
+        if j.len(device) < 9 {
+            return Error("incomplete diskstats")
+        }
+        let Some(writes) = std.json.as_u64(j.at(device, 4)) else {
+            return Error("invalid writes")
+        }
+        let Some(pending) = std.json.as_u64(j.at(device, 8)) else {
+            return Error("invalid pending count")
+        }
+        list.push(mut rows, Sample(before: before, after: after, writes: writes, pending: pending))
+    }
+    Ok(take rows)
+}
+
+fn before(rows: List[Sample], t: u64, name: String, mut refused: List[String]) -> Option[u64] {
+    let mut lo = 0u64
+    let mut hi = list.len(rows)
+    while lo < hi {
+        let mid = lo + (hi - lo) / 2
+        if rows[mid].after <= t {
+            lo = mid + 1
+        } else {
+            hi = mid
+        }
+    }
+    if lo == 0 || lo == list.len(rows) {
+        list.push(mut refused, "\(name): outside sampled range")
+        return None
+    }
+    let gap = t - rows[lo - 1].after
+    if gap > 60000000 {
+        list.push(mut refused, "\(name): last read \(gap) ns before edge (heartbeat missed)")
+    }
+    Some(lo - 1)
+}
+
+fn bracket(
+    rows: List[Sample],
+    name: String,
+    t: u64,
+    mut out: List[String],
+    mut refused: List[String],
+) -> Option[u64] {
+    let i = before(rows, t, name, mut refused)?
+    let a = rows[i]
+    let next = rows[i + 1]
+    let kept = next.before <= int.saturating_add(t, 3000000u64)
+    let b = if kept {
+        next
+    } else {
+        a
+    }
+    let ok = a.writes == b.writes && a.pending == 0 && b.pending == 0
+    if !ok {
+        list.push(
+            mut refused, "\(name): nvme0n1 writes \(a.writes)->\(b.writes), in_flight \(a.pending)/\(b.pending) across edge",
+        )
+    }
+    j.field(mut out, "t", "\(t)")
+    j.field(mut out, "before_read_ns", "[\(a.before),\(a.after)]")
+    j.field(
+        mut out,
+        "after_read_ns",
+        if kept {
+            "[\(b.before),\(b.after)]"
+        } else {
+            "[null,null]"
+        },
+    )
+    j.field(mut out, "writes", "[\(a.writes),\(b.writes)]")
+    j.field(mut out, "in_flight", "[\(a.pending),\(b.pending)]")
+    j.field(mut out, "counts", "\(ok)")
+    Some(i)
+}
+
+fn quiet(
+    rows: List[Sample],
+    flight: std.json.Json,
+    cell: Option[u64],
+    gate: u64,
+    drained: u64,
+    mut drain: List[String],
+    mut out: List[String],
+    mut refused: List[String],
+) {
+    if j.val(flight, "store_quiet") == "null" {
+        let _ = bracket(rows, "drain", drained, mut drain, mut refused)
+        return
+    }
+    let settings = j.get(flight, "store_quiet")
+    if j.str(settings, "device") != "nvme0n1"
+        || j.nat(settings, "quiet_ms") != 50
+        || j.nat(settings, "cap_ms") != 2000 {
+        list.push(
+            mut refused, "drain: store_quiet settings \(j.raw(settings)) differ from the plan (nvme0n1, 50 ms quiet, 2000 ms cap)",
+        )
+    }
+    let Ok(mark) = std.json.u64_field(settings, "observed_monotonic_ns") else {
+        list.push(mut refused, "drain: store quiet cap reached")
+        return
+    }
+    if mark < 50000000 || mark < drained || drained < gate {
+        list.push(mut refused, "drain: invalid edge order");
+        return
+    }
+    let end = bracket(rows, "drain", mark, mut drain, mut refused)
+    let start = before(rows, mark - 50000000, "quiet window", mut refused)
+    let tail = before(rows, drained, "transfer drain", mut refused)
+    let Some(last) = end else {
+        return
+    }
+    let Some(first) = start else {
+        return
+    }
+    let Some(from) = tail else {
+        return
+    }
+    for i in first .. last + 1 {
+        if rows[i].writes != rows[first].writes || rows[i].pending != 0 {
+            let age = mark - rows[i].before
+            list.push(
+                mut refused, "drain: nvme0n1 write or in-flight I/O \(age) ns before store_quiet, inside the 50 ms quiet window",
+            )
+            break
+        }
+    }
+    j.field(mut drain, "quiet_window_reads", "[\(rows[first].before),\(rows[last].after)]")
+    if rows[last].writes < rows[from].writes {
+        list.push(mut refused, "drain: writes decreased");
+        return
+    }
+    j.field(mut drain, "store_tail_writes", "\(rows[last].writes-rows[from].writes)")
+    let Some(origin) = cell else {
+        list.push(mut refused, "background: no lease baseline");
+        return
+    }
+    let Some(base) = std.json.pointer(flight, "/lease_store_baseline/writes_per_s") else {
+        list.push(mut refused, "background: no lease baseline");
+        return
+    }
+    let Some(rate) = std.json.as_f64(base) else {
+        list.push(mut refused, "background: invalid lease baseline");
+        return
+    }
+    if rate < 0.0 || rows[last].writes <= rows[origin].writes {
+        list.push(mut refused, "background: invalid rate or no in-window writes");
+        return
+    }
+    let elapsed: f64 = float.from_int(mark - gate) / 1000000000.0
+    let n = rows[last].writes - rows[origin].writes
+    let expected = rate * elapsed
+    let ratio = expected / float.from_int(n)
+    let mut bg: List[String] = list.new()
+    j.field(mut bg, "writes_per_s", j.number(rate))
+    j.field(mut bg, "window_s", j.number(elapsed))
+    j.field(mut bg, "expected_writes", j.number(expected))
+    j.field(mut bg, "in_window_writes", "\(n)")
+    j.field(mut bg, "ratio", j.number(ratio))
+    j.field(mut out, "background", j.object(bg))
+    if ratio >= 0.01 {
+        let mut pct = string.new()
+        float.push_fixed64(mut pct, ratio * 100.0, 2)
+        list.push(
+            mut refused, "background: \(j.number(expected)) expected foreign writes are \(pct)% of \(n) in-window nvme0n1 writes (limit 1%)",
+        )
+    }
+}
+
+fn edges(rows: List[Sample], flight: std.json.Json) -> Result[(String, List[String]), String] {
+    let Some(cell_time) = std.json.pointer(flight, "/gates/cell/ns") else {
+        return Error("missing cell gate")
+    }
+    let Some(gate) = std.json.as_u64(cell_time) else {
+        return Error("invalid cell gate")
+    }
+    let drained = if let Ok(t) = std.json.u64_field(flight, "transfer_drained_ns") {
+        t
+    } else {
+        let Some(end) = std.json.pointer(flight, "/transfer_window_ns/1") else {
+            return Error("missing transfer drain")
+        }
+        let Some(t) = std.json.as_u64(end) else {
+            return Error("invalid transfer drain")
+        }
+        t
+    }
+    let mut refused: List[String] = list.new()
+    let mut out: List[String] = list.new()
+    let mut start: List[String] = list.new()
+    let mut drain: List[String] = list.new()
+    let cell = bracket(rows, "cell", gate, mut start, mut refused)
+    if option.is_some(cell) {
+        j.field(mut out, "cell", j.object(start))
+    }
+    quiet(rows, flight, cell, gate, drained, mut drain, mut out, mut refused)
+    if list.len(drain) > 0 {
+        j.field(mut out, "drain", j.object(drain))
+    }
+    Ok((j.object(out), take refused))
+}
+
+pub fn evaluate(sampler: String, data: String) -> Result[(String, bool), String] {
+    region r {
+        let Ok(doc) = std.json.parse(r, sampler) else {
+            return Error("invalid sampler JSON")
+        }
+        let Ok(flight) = std.json.parse(r, data) else {
+            return Error("invalid flight JSON")
+        }
+        let (take body, take refused) = edges(samples(doc)?, flight)?
+        let ok = list.len(refused) == 0
+        let mut result = "{\"edges\":\(body)}\n"
+        string.push(
+            mut result,
+            if ok {
+                "edges: both count"
+            } else {
+                "REFUSED:"
+            },
+        )
+        for why in refused {
+            string.push(mut result, "\n  \(why)")
+        }
+        return Ok((take result, ok))
+    }
+}

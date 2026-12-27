@@ -1,0 +1,20 @@
+fn digest(xs: List[u64]) -> u64 {
+    let mut state: u64 = 0
+    for x in xs {
+        let text = "\(x)"
+        let digits = string.as_bytes(text)
+        let n = list.len(digits)
+        state = support.chain(state, n)
+        state = support.chain(state, int.widen(digits[0]) + int.widen(digits[n - 1]))
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 4_000_000)
+    let mut xs: List[u64] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut xs, support.mix(i))
+    }
+    support.show(out, digest(xs))
+}

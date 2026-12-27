@@ -1,0 +1,624 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hirsel-lang/benchmarks/schema/speedtest-results.schema.json",
+  "title": "hirsel-speedtest results v1",
+  "description": "One full SpeedTest run (vx-lang/SpeedTest at a pinned commit) on one timed host. target/judge speedtest is the enforcing validator: it recomputes medians and ratios from samples, checks every output against the pinned oracle, checks the declared round order (alternating or rotated) and withholds the file, group, task or subject that fails, keeping the rest. Per-task rows may be partial; complete-suite geomeans exist only for a full 10-task or 7-task series. This schema documents the shape; it does not by itself qualify a run.",
+  "type": "object",
+  "required": [
+    "schema",
+    "upstream",
+    "profile",
+    "timing_boundary",
+    "harness",
+    "host",
+    "subjects",
+    "rounds",
+    "tasks",
+    "qualified",
+    "refusals",
+    "measured_at"
+  ],
+  "properties": {
+    "schema": {
+      "const": "hirsel-speedtest/results/1"
+    },
+    "upstream": {
+      "const": {
+        "repo": "https://github.com/vx-lang/SpeedTest",
+        "commit": "4daebb56d36606e16f4969b088f144f420bd98e6"
+      }
+    },
+    "timing_boundary": {
+      "enum": ["process_launch", "in_process"],
+      "description": "process_launch includes fresh process and runtime startup through exit. in_process measures work inside an existing process and cannot enter the launch series."
+    },
+    "profile": {
+      "const": "full",
+      "description": "\"oracle\" (tiny inputs) files may exist but are always refused; they are never timed results."
+    },
+    "harness": {
+      "type": "object",
+      "required": [
+        "repo",
+        "commit",
+        "dirty"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "dirty": {
+          "const": false
+        }
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": [
+        "hostname",
+        "cpu_model",
+        "cpus",
+        "memory_bytes",
+        "kernel",
+        "arch",
+        "load1_before",
+        "pinned_cpus"
+      ],
+      "properties": {
+        "hostname": {
+          "type": "string",
+          "minLength": 1,
+          "not": {
+            "enum": [
+              "bazelbox-03",
+              "bb03",
+              "turbo2-sam"
+            ]
+          },
+          "description": "Any host qualifies, shared or not, except bazelbox-03 (Keynote2) and turbo2-sam (interactive). Every available subject records the same hostname."
+        },
+        "cpu_model": {
+          "type": "string"
+        },
+        "cpus": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "memory_bytes": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "kernel": {
+          "type": "string"
+        },
+        "arch": {
+          "type": "string"
+        },
+        "load1_before": {
+          "type": "number",
+          "minimum": 0,
+          "description": "Load average before the first timed process. Recorded, not bounded: subjects alternate on the same CPUs, so the host's other work reaches each of them."
+        },
+        "pinned_cpus": {
+          "type": "object",
+          "required": [
+            "benchmarks_game",
+            "benchlang"
+          ],
+          "properties": {
+            "benchmarks_game": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 4,
+              "maxItems": 4,
+              "uniqueItems": true,
+              "description": "Distinct online CPUs (each < host.cpus)."
+            },
+            "benchlang": {
+              "type": "array",
+              "items": {
+                "type": "integer",
+                "minimum": 0
+              },
+              "minItems": 1,
+              "maxItems": 1,
+              "description": "Distinct online CPUs (each < host.cpus).",
+              "uniqueItems": true
+            }
+          }
+        }
+      }
+    },
+    "subjects": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "available"
+        ],
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "hirsel-* (at least one) and the eight external entries keyed as upstream bg.py names them: c, c-clang, cpp, java, ocaml, python, rust (baseline), vx. c through python run benchmarks_game only. An external entry is listed even when missing, with available false and a missing_reason."
+          },
+          "available": {
+            "type": "boolean"
+          },
+          "version": {
+            "type": "string"
+          },
+          "commit": {
+            "type": "string",
+            "description": "Required for hirsel-*, rust and vx; the other external entries record the host toolchain's version."
+          },
+          "binary_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "flags": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "missing_reason": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Required when available is false."
+          },
+          "release": {
+            "type": "object",
+            "required": [
+              "tag",
+              "source_commit"
+            ],
+            "properties": {
+              "tag": {
+                "type": "string"
+              },
+              "source_commit": {
+                "type": "string",
+                "pattern": "^[0-9a-f]{40}$"
+              }
+            },
+            "description": "Required for hirsel-* subjects; source_commit equals commit."
+          },
+          "hostname": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Host the subject was built and measured on; must equal host.hostname for every available subject."
+          },
+          "flags_by_task": {
+            "type": "object",
+            "description": "Program-specific flags per group/task, as upstream bg.py FLAGS states them ({suite}, {jars}, {opam_lib} unfilled)."
+          },
+          "compiler_version": {
+            "type": "string",
+            "description": "java: the javac of the same JDK."
+          },
+          "runtime_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "vx: libvx_std_core.so; java: the JDK lib/modules image."
+          }
+        }
+      }
+    },
+    "rounds": {
+      "type": "object",
+      "required": [
+        "warmup",
+        "measured",
+        "order"
+      ],
+      "properties": {
+        "warmup": {
+          "type": "integer",
+          "minimum": 0
+        },
+        "measured": {
+          "type": "integer",
+          "minimum": 3
+        },
+        "order": {
+          "enum": [
+            "alternating",
+            "rotated"
+          ],
+          "description": "alternating: odd rounds run the process sequence of round 1, even rounds run it reversed. rotated: every round runs a cyclic rotation of round 1's sequence. Every round completes before the next starts."
+        },
+        "seed": {
+          "type": [
+            "integer",
+            "null"
+          ]
+        },
+        "stopping_rule": {
+          "const": "fixed",
+          "description": "The measured round count is set before the run; the validator refuses any other rule. Absent means fixed."
+        }
+      }
+    },
+    "tasks": {
+      "type": "array",
+      "description": "benchmarks_game: binarytrees fannkuchredux fasta knucleotide mandelbrot nbody pidigits regexredux revcomp spectralnorm. benchlang: primes fib mandelbrot binarytrees knucleotide text dispatch.",
+      "items": {
+        "type": "object",
+        "required": [
+          "id",
+          "group",
+          "input_spec",
+          "input_sha256",
+          "validation_mode",
+          "tolerance",
+          "results"
+        ],
+        "properties": {
+          "id": {
+            "type": "string"
+          },
+          "group": {
+            "enum": [
+              "benchmarks_game",
+              "benchlang"
+            ]
+          },
+          "input_spec": {
+            "type": "object",
+            "required": [
+              "args",
+              "stdin"
+            ],
+            "properties": {
+              "args": {
+                "type": "array",
+                "items": {
+                  "type": "string"
+                }
+              },
+              "stdin": {
+                "type": [
+                  "string",
+                  "null"
+                ],
+                "description": "e.g. \"fasta 25000000\""
+              }
+            }
+          },
+          "input_sha256": {
+            "oneOf": [
+              {
+                "type": "string",
+                "pattern": "^[0-9a-f]{64}$"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "validation_mode": {
+            "enum": [
+              "sha256",
+              "checksum",
+              "pbm"
+            ],
+            "description": "sha256 for benchmarks_game, except pbm for mandelbrot (expected.json exact=false); checksum for benchlang."
+          },
+          "expected_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "expected_checksum": {
+            "type": "integer"
+          },
+          "tolerance": {
+            "const": null,
+            "description": "No tolerance. mandelbrot records bytes_different_from_c instead; the validator refuses more than 0.1% of the bytes."
+          },
+          "known_exception": {
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "results": {
+            "type": "object",
+            "additionalProperties": {
+              "type": "object",
+              "required": [
+                "status"
+              ],
+              "properties": {
+                "status": {
+                  "enum": [
+                    "pass",
+                    "optimization_anomaly",
+                    "missing_toolchain",
+                    "missing_impl",
+                    "compile_error",
+                    "runtime_error",
+                    "timeout",
+                    "output_mismatch"
+                  ],
+                  "description": "Only pass is reported; any other status withholds that subject's row for this task (the whole task when the subject is rust)."
+                },
+                "output_verified": {
+                  "type": "boolean"
+                },
+                "output_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "checksum": {
+                  "type": "integer"
+                },
+                "samples": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "required": [
+                      "round",
+                      "seq",
+                      "ms"
+                    ],
+                    "properties": {
+                      "round": {
+                        "type": "integer",
+                        "minimum": 1
+                      },
+                      "seq": {
+                        "type": "integer",
+                        "description": "Process index. Every workload one process runs shares its seq; a seq never spans two subjects."
+                      },
+                      "ms": {
+                        "type": "number"
+                      },
+                      "output_sha256": {
+                        "type": "string",
+                        "pattern": "^[0-9a-f]{64}$"
+                      },
+                      "checksum": {
+                        "type": "integer"
+                      },
+                      "bytes_different_from_c": {
+                        "type": "integer",
+                        "minimum": 0
+                      },
+                      "max_rss_kb": {
+                        "type": "integer",
+                        "description": "GNU time maximum resident set size of the process."
+                      },
+                      "load1": {
+                        "type": "number",
+                        "description": "One-minute load average immediately before the launch."
+                      }
+                    }
+                  },
+                  "description": "When status is pass: exactly rounds.measured samples, rounds 1..N, each output equal to the oracle (pbm: equal to the result's output_sha256 and bytes_different_from_c)."
+                },
+                "median_ms": {
+                  "type": "number"
+                },
+                "min_ms": {
+                  "type": "number"
+                },
+                "max_ms": {
+                  "type": "number"
+                },
+                "iqr_ms": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "max_rss_kb": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ]
+                },
+                "binary_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "description": "The program's own artifact: the executable, Java's class files or Python's source."
+                },
+                "binary_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$"
+                },
+                "ratio_vs_rust": {
+                  "type": [
+                    "number",
+                    "null"
+                  ]
+                },
+                "ratio_vs_vx": {
+                  "type": [
+                    "number",
+                    "null"
+                  ],
+                  "description": "null unless vx is verified for this task; never a ranking against a missing vx."
+                },
+                "refusal_reason": {
+                  "type": [
+                    "string",
+                    "null"
+                  ]
+                },
+                "small_output_sha256": {
+                  "type": "string",
+                  "pattern": "^[0-9a-f]{64}$",
+                  "description": "pbm: the n=200 output, equal to small_check.expected_sha256."
+                },
+                "pbm_header": {
+                  "type": "string"
+                },
+                "output_bytes": {
+                  "type": "integer"
+                },
+                "bytes_different_from_c": {
+                  "type": "integer",
+                  "minimum": 0,
+                  "description": "pbm: bytes of the n=16000 output that differ from the C reference (upstream bg.py bytes_different); 0 exactly when output_sha256 is the reference's."
+                },
+                "shared_runtime_bytes": {
+                  "type": [
+                    "integer",
+                    "null"
+                  ],
+                  "minimum": 0,
+                  "description": "Bytes the program shares with its toolchain, kept apart from binary_bytes: dynamic libraries, plus the interpreter or JVM, its module image and classpath jars."
+                },
+                "shared_runtime": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "The files counted in shared_runtime_bytes."
+                }
+              }
+            },
+            "description": "Keyed by subject id."
+          },
+          "reference_sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$",
+            "description": "pbm: sha256 of the C (gcc-6) output at n=16000, from expected.json."
+          },
+          "reference": {
+            "const": "c"
+          },
+          "small_check": {
+            "type": "object",
+            "required": [
+              "args",
+              "stdin",
+              "expected_sha256"
+            ],
+            "properties": {
+              "args": {
+                "const": [
+                  "200"
+                ]
+              },
+              "stdin": {
+                "const": null
+              },
+              "expected_sha256": {
+                "const": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5"
+              }
+            },
+            "description": "pbm: upstream's exact check, the sha256 of suites/benchmarksgame/mandelbrot/200_out."
+          },
+          "pbm_header": {
+            "const": "P4\n16000 16000\n"
+          },
+          "output_bytes": {
+            "const": 32000015
+          },
+          "rounding_caveat": {
+            "type": "string",
+            "minLength": 1,
+            "description": "pbm: why n=16000 output may differ from C (bg.py:9-11)."
+          }
+        }
+      }
+    },
+    "qualified": {
+      "type": "boolean",
+      "description": "The runner's own verdict. Informational: the validator never relies on it."
+    },
+    "refusals": {
+      "type": "array",
+      "items": {
+        "type": "string"
+      },
+      "description": "The runner's own refusals. Informational."
+    },
+    "measured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "selection": {
+      "type": "object",
+      "required": [
+        "kind"
+      ],
+      "properties": {
+        "kind": {
+          "enum": [
+            "complete",
+            "partial"
+          ],
+          "description": "partial: a targeted --tasks or --group run. It never yields a score and never replaces a complete file. Absent means complete."
+        },
+        "group": {
+          "type": "string"
+        },
+        "tasks": {
+          "type": [
+            "array",
+            "null"
+          ],
+          "items": {
+            "type": "string"
+          }
+        }
+      }
+    },
+    "peer_baseline": {
+      "type": "object",
+      "required": [
+        "schema",
+        "sha256",
+        "measured_at",
+        "competition",
+        "host",
+        "subjects"
+      ],
+      "properties": {
+        "schema": {
+          "const": "hirsel-speedtest/peer-baseline/1"
+        },
+        "path": {
+          "type": "string"
+        },
+        "sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "measured_at": {
+          "type": "string",
+          "format": "date-time"
+        },
+        "competition": {
+          "type": "string"
+        },
+        "host": {
+          "type": "object"
+        },
+        "subjects": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        }
+      },
+      "description": "Present when external peer timings come from a cached same-host, same-competition baseline run while Hirsel backends are re-measured alone."
+    }
+  }
+}

@@ -1,0 +1,351 @@
+fn speed(row: std.json.Json, stage: String) -> f64 {
+    let name = if stage == "load" {
+        "load"
+    } else {
+        "closed"
+    }
+    let Some(p) = item(row, stage, name) else {
+        return 0.0
+    }
+    let ns = j.num(p, "ns")
+    if ns <= 0.0 {
+        return 0.0
+    }
+    j.num(p, "ops") / (ns / 1000000000.0)
+}
+
+fn tail(row: std.json.Json, stage: String) -> Option[f64] {
+    let value = std.json.pointer(row, "/latency/\(stage)-open/ops_by_type/all/latency_ns/p99")?
+    std.json.as_f64(value)
+}
+
+fn spread(
+    mut report: String,
+    rows: std.json.Json,
+    passed: List[u64],
+    order: List[String],
+    rounds: u64,
+) {
+    string.push(
+        mut report,
+        "\n## Round spread\n\nMedian [minimum, maximum] over passing complete sets.\n\n| engine | stage | closed ops/s | open p99 |\n|---|---|---|---|\n",
+    )
+    for engine in order {
+        for stage in CASES {
+            let mut rates: List[f64] = list.new()
+            let mut lat: List[f64] = list.new()
+            for i in passed {
+                let row = j.at(rows, i)
+                if j.str(row, "engine") != engine {
+                    continue
+                }
+                list.push(mut rates, speed(row, stage))
+                if let Some(ns) = tail(row, stage) {
+                    list.push(mut lat, ns)
+                }
+            }
+            if list.len(rates) != rounds {
+                continue
+            }
+            let speed = stats.spread(mut rates, "rate")
+            let latency = if list.len(lat) > 0 {
+                stats.spread(mut lat, "ns")
+            } else {
+                "–"
+            }
+            string.push(mut report, "| \(engine) | \(stage) | \(speed) | \(latency) |\n")
+        }
+    }
+}
+
+fn columns(mut report: String, rows: std.json.Json, group: List[u64], title: String) {
+    string.push(mut report, "| \(title) |")
+    for i in group {
+        let engine = j.str(j.at(rows, i), "engine")
+        string.push(mut report, " \(engine) |")
+    }
+    string.push(mut report, "\n|---|")
+    string.push_repeat(mut report, "---|", list.len(group))
+    string.push(mut report, "\n")
+}
+
+fn throughput(mut report: String, rows: std.json.Json, group: List[u64], title: String) {
+    if list.len(group) == 0 {
+        return
+    }
+    string.push(mut report, "\n### \(title)\n\nClosed-loop ops/s with service time p50 / p99.\n\n")
+    columns(mut report, rows, group, "workload")
+    for stage in CASES {
+        string.push(mut report, "| \(mix(stage)) |")
+        for i in group {
+            let row = j.at(rows, i)
+            let mut text = stats.rate(speed(row, stage))
+            if let Some(
+                p,
+            ) = std.json.pointer(row, "/latency/\(stage)-closed/ops_by_type/all/service_ns") {
+                let a = stats.ns(j.num(p, "p50"))
+                let b = stats.ns(j.num(p, "p99"))
+                string.push(mut text, " (\(a) / \(b))")
+            }
+            string.push(mut report, " \(text) |")
+        }
+        string.push(mut report, "\n")
+    }
+}
+
+fn latency(mut report: String, host: std.json.Json, rows: std.json.Json, group: List[u64]) {
+    string.push(
+        mut report,
+        "\n### Open-loop latency (§7)\n\nLatency from intended Poisson send time, p50 / p99 / p99.9 / max across op types. **SAT** indicates achieved rate below 95% of the offered rate.\n\n",
+    )
+    columns(mut report, rows, group, "workload (target ops/s)")
+    for stage in WORKLOADS {
+        let target = stats.fixed(j.num(j.get(host, "rates"), stage), 0)
+        string.push(mut report, "| \(stage) (\(target)) |")
+        for i in group {
+            let row = j.at(rows, i)
+            let Some(rep) = std.json.pointer(row, "/latency/\(stage)-open") else {
+                string.push(mut report, " – |");
+                continue
+            }
+            let Some(p) = std.json.pointer(rep, "/ops_by_type/all/latency_ns") else {
+                string.push(mut report, " – |");
+                continue
+            }
+            if j.yes(rep, "saturated") {
+                string.push(mut report, " **SAT**")
+            }
+            let mut cells: List[String] = list.new()
+            for key in ["p50", "p99", "p999", "max"] {
+                list.push(mut cells, stats.ns(j.num(p, key)))
+            }
+            let line = joined(cells, " / ")
+            string.push(mut report, " \(line) |")
+        }
+        string.push(mut report, "\n")
+    }
+    for stage in WORKLOADS {
+        string.push(
+            mut report, "\n#### Workload \(mix(stage)) open loop by op type\n\n| engine | op | n | p50 | p95 | p99 | p99.9 | max | achieved/s |\n|---|---|---|---|---|---|---|---|---|\n",
+        )
+        for i in group {
+            let row = j.at(rows, i)
+            let engine = j.str(row, "engine")
+            let Some(rep) = std.json.pointer(row, "/latency/\(stage)-open") else {
+                continue
+            }
+            let ops = j.get(rep, "ops_by_type")
+            for name in j.keys(ops) {
+                if name == "all" {
+                    continue
+                }
+                let op = j.get(ops, name)
+                let n = j.nat(op, "count")
+                let p = j.get(op, "latency_ns")
+                string.push(mut report, "| \(engine) | \(name) | \(n) |")
+                for key in ["p50", "p95", "p99", "p999", "max"] {
+                    string.push(mut report, " \(stats.ns(j.num(p,key))) |")
+                }
+                let sat = if j.yes(rep, "saturated") {
+                    " SAT"
+                } else {
+                    ""
+                }
+                let achieved = stats.fixed(j.num(rep, "achieved_rate"), 0)
+                string.push(mut report, " \(achieved)\(sat) |\n")
+            }
+        }
+    }
+}
+
+fn losses(mut report: String, rows: std.json.Json, group: List[u64]) {
+    if list.len(group) < 2 {
+        return
+    }
+    let mut present = false
+    for i in group {
+        if j.str(j.at(rows, i), "engine") == "hirsel" {
+            present = true
+        }
+    }
+    if !present {
+        return
+    }
+    string.push(
+        mut report,
+        "\n### Losses (FR11)\n\nClosed-loop throughput and open-loop p99 against the best durable engine, including PostgreSQL.\n\n| row | hirsel | best | ratio |\n|---|---|---|---|\n",
+    )
+    let mut any = false
+    for stage in CASES {
+        for open in [false, true] {
+            if open && stage == "load" {
+                continue
+            }
+            let mut own: f64 = 0.0
+            let mut best: f64 = 0.0
+            let mut peer = string.new()
+            for i in group {
+                let row = j.at(rows, i)
+                let name = j.str(row, "engine")
+                if name == "hirsel-tiered" || name == "hirsel-tiered-default" {
+                    continue
+                }
+                let value = if open {
+                    option.unwrap_or(tail(row, stage), 0.0)
+                } else {
+                    speed(row, stage)
+                }
+                if value <= 0.0 {
+                    continue
+                }
+                if name == "hirsel" {
+                    own = value
+                }
+                if peer == "" || (open && value < best) || (!open && value > best) {
+                    best = value;
+                    peer = take name
+                }
+            }
+            if own <= 0.0 || peer == "hirsel" || peer == "" {
+                continue
+            }
+            any = true
+            if open {
+                let ratio = stats.fixed(own / best, 1)
+                string.push(
+                    mut report, "| \(stage) open p99 | \(stats.ns(own)) | \(peer) \(stats.ns(best)) | \(ratio)× |\n",
+                )
+            } else {
+                let ratio = stats.fixed(best / own, 1)
+                string.push(
+                    mut report, "| \(stage) throughput | \(stats.rate(own))/s | \(peer) \(stats.rate(best))/s | \(ratio)× |\n",
+                )
+            }
+        }
+    }
+    if !any {
+        string.push(mut report, "| (none) | | | |\n")
+    }
+}
+
+fn readback(row: std.json.Json) -> String {
+    for k in 0 .. j.size(row, "rows") {
+        let cfg = j.at(j.get(row, "rows"), k)
+        if j.str(cfg, "kind") != "config" {
+            continue
+        }
+        if j.has(cfg, "readback") {
+            return j.canon(j.get(cfg, "readback"))
+        }
+        let mut fields: List[String] = list.new()
+        for key in j.keys(cfg) {
+            if key != "engine" && key != "kind" {
+                j.field(mut fields, key, j.val(cfg, key))
+            }
+        }
+        return j.object(fields)
+    }
+    "{}"
+}
+
+fn accounting(mut report: String, rows: std.json.Json, group: List[u64], commits: u64) {
+    string.push(
+        mut report, "\n### Sync accounting (--diag)\n\nThe trace requests \(commits) durable commits, including both loads, updates, inserts and read-modify-write operations. Full strace counts include sync-family calls and O_DSYNC/O_SYNC writes. PostgreSQL uses the WAL fsyncs in pg_stat_io.\n\n| engine | sync calls | O_DSYNC writes | total | per durable commit |\n|---|---|---|---|---|\n",
+    )
+    for i in group {
+        let row = j.at(rows, i)
+        let engine = j.str(row, "engine")
+        let Some(n) = syncs(row) else {
+            continue
+        }
+        let per = if commits == 0 {
+            "–"
+        } else {
+            stats.fixed(float.from_int(n) / float.from_int(commits), 2)
+        }
+        if engine == "postgres" {
+            string.push(mut report, "| postgres (server) | wal_sync \(n) | – | \(n) | \(per) |\n")
+        } else {
+            let s = j.get(row, "syncs")
+            let mut parts: List[String] = list.new()
+            if let Some(calls) = std.json.field(s, "sync_calls") {
+                for key in j.keys(calls) {
+                    list.push(mut parts, "\(key) \(j.val(calls,key))")
+                }
+            }
+            let calls = if list.len(parts) == 0 {
+                "0"
+            } else {
+                joined(parts, ", ")
+            }
+            let writes = j.nat(s, "dsync_writes")
+            let uring = j.nat(s, "io_uring_submitted")
+            let dsync_col = if uring > 0 {
+                "\(writes) (+uring \(uring))"
+            } else {
+                "\(writes)"
+            }
+            string.push(mut report, "| \(engine) | \(calls) | \(dsync_col) | \(n) | \(per) |\n")
+        }
+    }
+}
+
+fn tables(
+    mut report: String,
+    host: std.json.Json,
+    rows: std.json.Json,
+    group: List[u64],
+    good: List[u64],
+) {
+    let mut durable: List[u64] = list.new()
+    let mut embedded: List[u64] = list.new()
+    let mut server: List[u64] = list.new()
+    let mut relaxed: List[u64] = list.new()
+    for i in good {
+        let engine = j.str(j.at(rows, i), "engine")
+        if engine == "hirsel-nosync" {
+            list.push(mut relaxed, i);
+            continue
+        }
+        list.push(mut durable, i)
+        if engine == "postgres" {
+            list.push(mut server, i)
+        } else {
+            list.push(mut embedded, i)
+        }
+    }
+    throughput(mut report, rows, embedded, "Throughput, embedded durable engines")
+    throughput(mut report, rows, server, "Throughput, PostgreSQL including socket round trips")
+    latency(mut report, host, rows, durable)
+    let diag = j.str(host, "kind") == "diag"
+    if !diag {
+        losses(mut report, rows, durable)
+    }
+    if list.len(relaxed) > 0 {
+        string.push(
+            mut report,
+            "\n### Not durable (FR1)\n\nThese rows wait for durability only at the end of each pass.\n",
+        )
+        for i in relaxed {
+            let row = j.at(rows, i)
+            string.push(mut report, "\n- **hirsel-nosync**")
+            for stage in CASES {
+                string.push(mut report, " \(stage) \(stats.rate(speed(row,stage)))/s")
+            }
+            string.push(mut report, "\n")
+        }
+    }
+    string.push(mut report, "\n### Durability read back (FR1, FR14)\n\n")
+    for i in group {
+        let row = j.at(rows, i)
+        let name = j.str(row, "engine")
+        string.push(mut report, "- **\(name)** \x60\(readback(row))\x60\n")
+    }
+    if diag {
+        accounting(mut report, rows, group, j.nat(host, "durable_commits"))
+    }
+    let redis = j.val(host, "redis")
+    string.push(
+        mut report, "\n### Scope\n\nSingle-client runs only. PostgreSQL includes one Unix-socket round trip per statement. Redis installation on this host was recorded as \(redis).\n",
+    )
+}

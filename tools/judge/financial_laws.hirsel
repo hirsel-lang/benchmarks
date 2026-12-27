@@ -1,0 +1,17 @@
+@test
+fn financial_inputs() {
+    for (
+        small,
+        skew,
+        expected,
+    ) in [
+        (false, false, "e2427df59a089a208f674ac216b406b3518535c914b5168244e3939071841e25"),
+        (false, true, "8dbf772a03432914c5b9ec670f7fd6f3f0e3e3c9bfbe574913da8ecc53f42c14"),
+        (true, false, "083f90e6e6ccc9865ac13361e9ade49eff9f5b4f73c46c5e5d6049e1766cebc5"),
+    ] {
+        let data = result.unwrap(trace(small, 13, 111, 42, skew))
+        assert(std.sha256.hex(data) == expected)
+    }
+    assert(result.is_err(trace(false, 1, 1, 0, false)))
+    assert(result.is_err(trace(true, 2, 1, 0, true)))
+}

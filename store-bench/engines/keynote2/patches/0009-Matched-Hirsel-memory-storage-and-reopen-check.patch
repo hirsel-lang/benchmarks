@@ -1,0 +1,56 @@
+--- a/src/connectors/hirsel.ts
++++ b/src/connectors/hirsel.ts
+@@ -6,7 +6,8 @@
+ // HIRSEL_STORAGE selects the client's Storage:
+ //   node   (default, as shipped) NodeStorage, one state directory per worker under
+ //          HIRSEL_STATE_DIR; pending call records become durable before send.
+-//   memory an in-process Storage with no persistence: a labelled diagnostic row only.
++//   memory historical storage diagnostic, with whole-installation clones.
++//   matched the packed SDK's memory-only Storage.
+ import { randomBytes } from 'node:crypto';
+ import { join } from 'node:path';
+ import { pathToFileURL } from 'node:url';
+@@ -22,12 +23,15 @@
+   const sdk = process.env.HIRSEL_SDK;
+   if (!sdk) throw new Error('HIRSEL_SDK not set');
+   const m = (name: string) => import(pathToFileURL(join(sdk, name)).href);
+-  runtime ??= Promise.all([import('@hirsel/client'), import('@hirsel/client/node'), m('entries.js'), m('frame.js')])
+-    .then((parts) => Object.assign({}, ...parts));
++  if (runtime === null) {
++    const parts = [import('@hirsel/client'), import('@hirsel/client/node'), m('entries.js'), m('frame.js')];
++    if (process.env.HIRSEL_STORAGE === 'matched') parts.push(import('@hirsel/client/memory'));
++    runtime = Promise.all(parts).then((loaded) => Object.assign({}, ...loaded));
++  }
+   return runtime;
+ }
+
+-class MemoryStorage {
++class CloningMemoryStorage {
+   private raw: unknown = null;
+   async read() { return this.raw === null ? null : structuredClone(this.raw); }
+   async write(state: unknown) { this.raw = structuredClone(state); }
+@@ -60,9 +64,11 @@
+   async function open() {
+     if (client) return;
+     const rt = await load();
+-    const storage = mode === 'memory'
+-      ? new MemoryStorage()
+-      : new rt.NodeStorage(join(process.env.HIRSEL_STATE_DIR ?? '.hirsel-state', `client-${process.pid}-${index}-${++opened}`));
++    const storage = mode === 'matched'
++      ? new rt.MemoryStorage()
++      : mode === 'memory'
++        ? new CloningMemoryStorage()
++        : new rt.NodeStorage(join(process.env.HIRSEL_STATE_DIR ?? '.hirsel-state', `client-${process.pid}-${index}-${++opened}`));
+     const credential = randomBytes(16);
+     client = await rt.Client.open({
+       url, frame: rt.Frame, wants: rt.want, kinds: rt.kind, identity: rt.identity,
+--- a/src/storebench.ts
++++ b/src/storebench.ts
+@@ -119,5 +119,6 @@
+
+ if (phase === 'seed') await seed();
+ else if (phase === 'run') await run();
+-else throw new Error(`usage: storebench.ts seed|run (got ${phase})`);
++else if (phase === 'verify') console.log(JSON.stringify({ verified: await totals() }, big));
++else throw new Error(`usage: storebench.ts seed|run|verify (got ${phase})`);
+ process.exit(0);

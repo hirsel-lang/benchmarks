@@ -1,0 +1,189 @@
+{
+ "model": "gemini-helium-high",
+ "client": "opencode opencode v2.6.7",
+ "hirsel": "hirsel 0.0.0-dev (7c3c48821f)",
+ "startedAt": "2026-12-27T17:48:27.598Z",
+ "featureCompletion": {
+  "selected": 27,
+  "passed": 11,
+  "rate": 0.4074074074074074
+ },
+ "completion": {
+  "selected": 113,
+  "passed": 50,
+  "failed": 8,
+  "blocked": 55,
+  "unmeasured": 0,
+  "rate": 0.442478
+ },
+ "checkCategories": {
+  "feature": {
+   "selected": 36,
+   "passed": 24,
+   "failed": 0,
+   "blocked": 12,
+   "unmeasured": 0,
+   "rate": 0.666667
+  },
+  "production": {
+   "selected": 77,
+   "passed": 26,
+   "failed": 8,
+   "blocked": 43,
+   "unmeasured": 0,
+   "rate": 0.337662
+  }
+ },
+ "uniqueChecks": {
+  "passedPoints": 75,
+  "failedPoints": 13,
+  "blockedPoints": 89,
+  "gradedPoints": 88,
+  "ungradedPoints": 0,
+  "availablePoints": 177,
+  "percentage": 42.3728813559322,
+  "provisionalPercentage": null
+ },
+ "levels": [
+  {
+   "level": 1,
+   "sessionMs": 555000,
+   "turns": 62,
+   "usage": {
+    "input_tokens": 295859,
+    "output_tokens": 75284,
+    "reasoning_tokens": 17445,
+    "cache_read_input_tokens": 9682506
+   },
+   "marker": "DEPLOY_COMPLETE",
+   "gradeMs": 82073,
+   "passed": 10,
+   "checks": 10,
+   "failures": []
+  },
+  {
+   "level": 2,
+   "sessionMs": 616498,
+   "turns": 50,
+   "usage": {
+    "input_tokens": 318830,
+    "output_tokens": 118956,
+    "reasoning_tokens": 30636,
+    "cache_read_input_tokens": 7960879
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 302314,
+   "passed": 44,
+   "checks": 51,
+   "failures": [
+    {
+     "key": "ecommerce.spec.live-state.purchase-stock.3b",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 99 in the entry matching \"Espresso Machine\""
+    },
+    {
+     "key": "ecommerce.spec.live-state.shared-cart.4c",
+     "status": "failed",
+     "summary": "the cart-item control matching \"Induction Cooktop\" did not appear"
+    },
+    {
+     "key": "ecommerce.spec.live-state.ranking.2c",
+     "status": "failed",
+     "summary": "the item-name control entries are not in the required order"
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901a",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 50 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.external-data-sync.external-stock.901d",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 52 in the entry matching \"Desk Lamp\""
+    },
+    {
+     "key": "ecommerce.spec.access-control.purchase-session.101a",
+     "status": "failed",
+     "summary": "the purchase orders for account kim295706a9-b568-49f101 control reads 1, expected exactly 0"
+    },
+    {
+     "key": "ecommerce.spec.live-state.warehouse-stock.7c",
+     "status": "failed",
+     "summary": "the item-stock control reads 100, expected exactly 125 in the entry matching \"Gaming Mouse\""
+    }
+   ]
+  },
+  {
+   "level": 3,
+   "sessionMs": 369082,
+   "turns": 50,
+   "usage": {
+    "input_tokens": 286176,
+    "output_tokens": 43972,
+    "reasoning_tokens": 19251,
+    "cache_read_input_tokens": 8552309
+   },
+   "marker": "UPGRADE_COMPLETE",
+   "gradeMs": 246309,
+   "passed": 37,
+   "checks": 38,
+   "failures": [
+    {
+     "key": "ecommerce.spec.live-state.managed-support.613a",
+     "status": "failed",
+     "summary": "the support-status control inside the support-ticket control in the entry matching \"Shared managed case\" matching \"in progress\" did not appear"
+    }
+   ]
+  }
+ ],
+ "features": {
+  "accounts": "passed",
+  "catalog": "passed",
+  "staff-access": "passed",
+  "support-intake": "passed",
+  "catalog-discovery": "passed",
+  "customer-profile": "passed",
+  "purchasing": "failed",
+  "cart": "failed",
+  "warehouse-admin": "failed",
+  "staff-roles": "passed",
+  "support-triage": "passed",
+  "support-history": "passed",
+  "promotion-rules": "passed",
+  "notification-preferences": "passed",
+  "checkout": "blocked",
+  "reviews": "blocked",
+  "fulfilment-queue": "blocked",
+  "stock-transfers": "blocked",
+  "order-cancellation": "blocked",
+  "inventory-dashboard": "blocked",
+  "sales-dashboard": "blocked",
+  "recommendations": "blocked",
+  "scheduled-restocks": "blocked",
+  "catalog-management": "working",
+  "faceted-search": "working",
+  "managed-support": "failed",
+  "stock-alerts": "blocked"
+ },
+ "followUp": {
+  "prompt": "follow-up-live.md",
+  "from": "L2",
+  "sessionMs": 401669,
+  "turns": 46,
+  "usage": {
+   "input_tokens": 283090,
+   "output_tokens": 38569,
+   "reasoning_tokens": 23009,
+   "cache_read_input_tokens": 7714916
+  },
+  "passed": 7,
+  "checks": 8,
+  "failures": [
+   {
+    "key": "ecommerce.spec.access-control.purchase-session.101a",
+    "status": "failed",
+    "summary": "the purchase orders for account kimde3e51cc-efe3-49f101 control reads 1, expected exactly 0"
+   }
+  ]
+ }
+}

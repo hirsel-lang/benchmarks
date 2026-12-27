@@ -1,0 +1,186 @@
+const TAG: String = "v0.9.0"
+
+const SOURCE: String = "1111111111111111111111111111111111111111"
+
+const SPEED_FILE: String = "speedtest/results.json"
+
+const PAIRED_FILE: String = "kyber/results/paired/results.json"
+
+const OTHER_FILE: String = "speedtest/results/targeted/results.json"
+
+fn put(root: Dir, path: String, data: String) waits {
+    if let Some(parent) = std.path.parent(path) {
+        let _ = result.unwrap(std.dir.create_dir_all(root, parent))
+    }
+    result.unwrap(std.file.write(root, path, string.as_bytes(data)))
+}
+
+// The laws see the repository's tools directory, so a repository path loses that prefix.
+fn fixture(tools: Dir, path: String) -> Result[String, String] waits {
+    match string.strip_prefix(path, "tools/") {
+        Some(rest) => j.read(tools, string.from(rest)),
+        None => Error("\(path) is outside tools"),
+    }
+}
+
+fn release(root: Dir, paths: List[String], tag: String, source: String) -> String waits {
+    result
+        .unwrap(manifest.build(
+        root,
+        paths,
+        tag,
+        source,
+        "2222222222222222222222222222222222222222",
+        "2026-12-19T00:00:00Z",
+    ))
+}
+
+fn count(doc: std.json.Json, field: String, suite: String, receipt: String) -> u64 {
+    let mut total = 0u64
+    let rows = j.get(doc, field)
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        if j.str(row, "suite") == suite {
+            assert(receipt == "" || j.str(row, "receipt") == receipt)
+            total += 1
+        }
+    }
+    total
+}
+
+fn missing_vx() -> List[String] {
+    [
+        edit("/subjects/3/available", "false"),
+        edit("/subjects/3/missing_reason", "\"vxc not installed\""),
+        edit("/qualified", "false"),
+        edit("/refusals", "[\"required peer vx missing_toolchain\"]"),
+    ]
+}
+
+@test
+fn release_snapshots(tools: Dir, work: Dir) -> Result[(), String] waits {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
+    let tree = result.unwrap(std.dir.create_temp(work, mut name))
+    let speed_raw = fixture(tools, "tools/fixtures/speedtest-results.json")?
+    let kyber_raw = fixture(tools, "tools/fixtures/kyber-results.json")?
+    put(tree, SPEED_FILE, speed_raw)
+    put(tree, PAIRED_FILE, kyber_raw)
+    let paths: List[String] = [SPEED_FILE, PAIRED_FILE]
+    region r {
+        let doc = result.unwrap(std.json.parse(r, kyber_raw))
+        paired(tree, doc, [], "*")
+        let uncommitted = result
+            .unwrap(std.json.parse(r, release(tree, [PAIRED_FILE], TAG, SOURCE)))
+        assert(
+            count(uncommitted, "rows", "kyber", "") == 0
+                && count(uncommitted, "pending", "kyber", "") > 0,
+        )
+        let raw = j.get(doc, "raw_archives")
+        for i in 0 .. j.len(raw) {
+            let path = j.str(j.at(raw, i), "path")
+            put(tree, path, fixture(tools, path)?)
+        }
+        let good = result.unwrap(std.json.parse(r, release(tree, paths, TAG, SOURCE)))
+        assert(
+            count(good, "rows", "speedtest", SPEED_FILE) == 68
+                && count(good, "scores", "speedtest", SPEED_FILE) == 4,
+        )
+        assert(count(good, "rows", "kyber", PAIRED_FILE) == 7)
+        assert(
+            count(good, "pending", "kyber", "") == 0
+                && count(good, "pending", "speedtest", "") == 0,
+        )
+        let other = result
+            .unwrap(std.json.parse(
+            r,
+            release(tree, paths, "v0.8.0", "4444444444444444444444444444444444444444"),
+        ))
+        assert(j.size(other, "rows") == 0 && count(other, "pending", "speedtest", "") == 1)
+        let speed_doc = result.unwrap(std.json.parse(r, speed_raw))
+        put(tree, SPEED_FILE, apply(speed_doc, [edit("/profile", "\"oracle\"")]))
+        put(
+            tree,
+            PAIRED_FILE,
+            apply(
+                doc,
+                [
+                    edit("/evidence_tier", "\"local_functional\""),
+                    edit("/public_reportable", "false"),
+                ],
+            ),
+        )
+        let denied = result.unwrap(std.json.parse(r, release(tree, paths, TAG, SOURCE)))
+        assert(j.size(denied, "rows") == 0)
+        let reasons = j.val(denied, "pending")
+        assert(string.contains(reasons, "local_functional") && string.contains(reasons, "oracle"))
+        let path = "tools/fixtures/kyber/saturation.jsonl"
+        put(tree, path, "\(fixture(tools, path)?)x")
+        paired(tree, doc, [], "*")
+        let mut generic: List[String] = list.new()
+        for suite in ["speedtest", "kyber"] {
+            let p = "\(suite)/results/run/receipt.json"
+            put(tree, p, "{\"suite\":\(j.quote(suite))}")
+            list.push(mut generic, take p)
+        }
+        let bypass = result.unwrap(std.json.parse(r, release(tree, generic, TAG, SOURCE)))
+        assert(j.size(bypass, "rows") == 0)
+    }
+    result.unwrap(std.dir.remove_all(work, name))
+    Ok(())
+}
+
+@test
+fn release_selection(tools: Dir, work: Dir) -> Result[(), String] waits {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
+    let tree = result.unwrap(std.dir.create_temp(work, mut name))
+    let raw = fixture(tools, "tools/fixtures/speedtest-results.json")?
+    region r {
+        let doc = result.unwrap(std.json.parse(r, raw))
+        put(tree, SPEED_FILE, apply(doc, missing_vx()))
+        let absent = result.unwrap(std.json.parse(r, release(tree, [SPEED_FILE], TAG, SOURCE)))
+        assert(
+            count(absent, "rows", "speedtest", SPEED_FILE) == 51
+                && count(absent, "scores", "speedtest", SPEED_FILE) == 4,
+        )
+        for i in 0 .. j.size(absent, "rows") {
+            assert(j.str(j.at(j.get(absent, "rows"), i), "subject") != "vx")
+        }
+        let pending = j.get(absent, "pending")
+        let mut found = false
+        for i in 0 .. j.len(pending) {
+            let row = j.at(pending, i)
+            if j.str(row, "suite") == "speedtest" && j.str(row, "subject") == "vx" {
+                found = true
+            }
+        }
+        assert(found)
+        for i in 0 .. j.size(absent, "scores") {
+            let score = j.at(j.get(absent, "scores"), i)
+            assert(j.raw(j.get(score, "geomean_ratio_vs_vx")) == "null")
+        }
+        let paths: List[String] = [SPEED_FILE, OTHER_FILE]
+        put(tree, SPEED_FILE, raw)
+        put(
+            tree,
+            OTHER_FILE,
+            apply(
+                doc,
+                [
+                    edit("/selection", "{\"kind\":\"partial\",\"group\":\"all\",\"tasks\":null}"),
+                    edit("/measured_at", "\"2099-01-01T00:00:00+00:00\""),
+                ],
+            ),
+        )
+        let complete = result.unwrap(std.json.parse(r, release(tree, paths, TAG, SOURCE)))
+        assert(
+            count(complete, "rows", "speedtest", SPEED_FILE) == 68
+                && count(complete, "scores", "speedtest", SPEED_FILE) == 4,
+        )
+        put(tree, SPEED_FILE, apply(doc, [edit("/measured_at", "\"2026-12-19T13:00:00+02:00\"")]))
+        put(tree, OTHER_FILE, apply(doc, [edit("/measured_at", "\"2026-12-19T12:00:00Z\"")]))
+        let newest = result.unwrap(std.json.parse(r, release(tree, paths, TAG, SOURCE)))
+        assert(count(newest, "rows", "speedtest", OTHER_FILE) == 68)
+    }
+    result.unwrap(std.dir.remove_all(work, name))
+    Ok(())
+}

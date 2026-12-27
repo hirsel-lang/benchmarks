@@ -1,0 +1,148 @@
+// One warmed operation repeated COUNT times, so two runs that differ only in COUNT differ
+// only by that many operations.
+const KEYS: u64 = 1024
+
+const WARM: u64 = 64
+
+fn store_get(clock: Clock, random: Random, count: u64) -> u64 waits {
+    let mut db = result
+        .unwrap(store.memory(
+        clock,
+        random,
+        store.writer_opening(Memory, 134217728u64, store.default_settings()),
+    ))
+    let mut declaration = result.unwrap(store.declare(db, Migrate))
+    let declared: store.TableDecl[
+        u64,
+        u64,
+    ] = result.unwrap(store.declare_table(mut declaration, "numbers"))
+    let table = result.unwrap(store.finish(mut declaration, take declared))
+    let _ = result.unwrap(store.seal(mut db, take declaration))
+    let written = result
+        .unwrap(store.run(
+        mut db,
+        None,
+        store.copy_env(table),
+        fn(mut tx, table) -> Result[(), store.Error] {
+            for key in 0 .. KEYS {
+                store.put(mut tx, table, key, key * 3)?
+            }
+            Ok(())
+        },
+    ))
+    let Committed(_) = take written else {
+        fail("the rows did not commit")
+    }
+    let reader = result.unwrap(store.reader(db))
+    let snapshot = store.snapshot(db)
+    let mut total = 0u64
+    for i in 0 .. WARM + count {
+        let key = i * 7 % KEYS
+        let value = option.unwrap(result.unwrap(store.get(reader, snapshot, table, key)))
+        assert(value == key * 3)
+        total += value
+    }
+    total
+}
+
+fn plaintext(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut _out: std.http.Responder,
+    _state: (),
+) -> Result[std.http.Outcome, std.http.HandlerError] {
+    let mut reply = std.http.response(200, b"Hello, world", false)?
+    std.http.header(mut reply, b"content-type", b"text/plain")?
+    Ok(Reply(take reply))
+}
+
+type Client: send {
+    net: Net,
+    address: Addr,
+    count: u64,
+}
+
+fn read_reply(mut input: ReadHalf, mut reply: Bytes) waits {
+    list.clear(mut reply)
+    while !list.ends_with(reply, b"Hello, world") {
+        let n = result.unwrap(host.recv_bounded(mut input, mut reply, 4096, Never))
+        assert(n > 0)
+    }
+    assert(list.starts_with(reply, b"HTTP/1.1 200 "))
+}
+
+fn requests(take c: Client) -> u64 waits {
+    let (take input, take output) = net.split(result.unwrap(host.connect(c.net, c.address, Never)))
+    let mut input = take input
+    let mut output = take output
+    let mut reply: Bytes = list.with_capacity(8192)
+    for _ in 0 .. WARM + c.count {
+        result
+            .unwrap(std.net.send_all(
+            mut output,
+            b"GET /plaintext HTTP/1.1\r\nHost: localhost\r\n\r\n",
+            b"",
+            Never,
+        ))
+        read_reply(mut input, mut reply)
+    }
+    c.count
+}
+
+fn http_request(
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+    network: Net,
+    count: u64,
+) waits {
+    let (take bound, local) = result.unwrap(host.listen(network, std.net.localhost(0u16), 16u16))
+    let mut routes: std.router.Builder[()] = std.router.builder()
+    result.unwrap(std.router.add(mut routes, "GET", "/plaintext", std.router.raw(plaintext)))
+    let routing = result.unwrap(std.router.build(take routes))
+    let client = Client(net: network, address: std.net.localhost(local.port), count: count)
+    let done = task.spawn(tasks, bytes 1048576, take client, requests)
+    let mut served = task.spawn(
+        tasks,
+        bytes 268435456,
+        (take bound, clock, tasks, err, take routing),
+        fn(take s) waits {
+            let (take bound, clock, tasks, err, take routing) = take s
+            let _ = std.http.serve(
+                Listeners([take bound], None),
+                clock,
+                tasks,
+                err,
+                std.http.defaults(),
+                take routing,
+                (),
+            )
+        },
+    )
+    let total = result.unwrap(task.join(take done))
+    let _ = stdout.write(out, "\(total)\n")
+    task.cancel(mut served)
+    let _ = task.join(take served)
+}
+
+pub fn main(
+    argv: Args,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    network: Net,
+) -> Result[(), Exit] waits {
+    let count = result.unwrap(int.parse::[u64](option.unwrap(args.get(argv, 1))))
+    match option.unwrap(args.get(argv, 0)) {
+        "store-get" => {
+            let total = store_get(clock, random, count)
+            let _ = stdout.write(out, "\(total)\n")
+        },
+        "http-request" => http_request(out, err, clock, tasks, network, count),
+        _ => fail("usage: store-get|http-request COUNT"),
+    }
+    Ok(())
+}

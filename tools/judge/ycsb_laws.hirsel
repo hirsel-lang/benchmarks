@@ -1,0 +1,97 @@
+fn evidence(name: String, rnd: u64, changed: bool, sum: u64, synced: u64) -> String {
+    let mut records: List[String] = list.new()
+    for stage in STAGES {
+        let n = if changed && stage == "e" {
+            9u64
+        } else {
+            10u64
+        }
+        list.push(
+            mut records, "{\"stage\":\"\(stage)\",\"kind\":\"state\",\"count\":\(n),\"fp1_sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}",
+        )
+        for pass in ["load", "open", "closed"] {
+            if (stage == "load" || stage == "reload") != (pass == "load") {
+                continue
+            }
+            list.push(
+                mut records, "{\"kind\":\"pass\",\"stage\":\"\(stage)\",\"pass\":\"\(pass)\",\"ops\":10,\"ns\":100000,\"digest\":{\"found\":4,\"reads\":4,\"scans\":1,\"scan_rows\":3,\"sum\":\(sum)}}",
+            )
+        }
+    }
+    "{\"engine\":\"\(name)\",\"round\":\(rnd),\"exit\":0,\"rows\":\(j.array(records)),\"syncs\":{\"total\":\(synced),\"dsync_writes\":\(synced)}}"
+}
+
+@test
+fn ycsb_order_and_state() {
+    region r {
+        let host = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"kind\":\"diag\",\"scale\":10,\"records\":10,\"rounds\":2,\"engines\":[\"model\",\"redb\",\"lmdb\"],\"rates\":{},\"durable_commits\":10}",
+        ))
+        for mode in ["ok", "reordered", "state", "read", "unsynced", "oversynced"] {
+            let reversed = mode == "reordered"
+            let data = j
+                .array([
+                evidence("model", 1, false, 7, 0),
+                evidence(
+                    "redb",
+                    1,
+                    mode == "state",
+                    if mode == "read" {
+                        8u64
+                    } else {
+                        7u64
+                    },
+                    if mode == "unsynced" {
+                        9u64
+                    } else if mode == "oversynced" {
+                        20u64
+                    } else {
+                        10u64
+                    },
+                ),
+                evidence("lmdb", 1, false, 7, 10),
+                evidence(
+                    if reversed {
+                        "redb"
+                    } else {
+                        "lmdb"
+                    },
+                    2,
+                    false,
+                    7,
+                    10,
+                ),
+                evidence(
+                    if reversed {
+                        "lmdb"
+                    } else {
+                        "redb"
+                    },
+                    2,
+                    false,
+                    7,
+                    10,
+                ),
+            ])
+            let rows = result.unwrap(std.json.parse(r, data))
+            let (take text, passed) = result.unwrap(render(host, rows))
+            assert(passed == (mode == "ok"))
+            assert(string.contains(text, "engine order or coverage") == reversed)
+            assert(string.contains(text, "count or FP1 differs from model") == (mode == "state"))
+            assert(string.contains(text, "9 syncs for 10 durable commits") == (mode == "unsynced"))
+            assert(
+                string.contains(text, "sync budget exceeded: 20 syncs for 10 durable commits (2.00/commit > 1.25)")
+                    == (mode == "oversynced"),
+            )
+            assert(string.contains(text, "| lmdb | 0 | 10 | 10 | 1.00 |"))
+        }
+        let pg = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"postgres\",\"pg_wal\":{\"before\":{\"wal_sync\":4},\"after\":{\"wal_sync\":13}}}",
+        ))
+        assert(syncs(pg) == Some(9))
+    }
+}

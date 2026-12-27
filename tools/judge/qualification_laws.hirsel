@@ -1,0 +1,184 @@
+fn edit(path: String, value: String) -> String {
+    if value == "" {
+        return "{\"op\":\"remove\",\"path\":\(j.quote(path))}"
+    }
+    "{\"op\":\"add\",\"path\":\(j.quote(path)),\"value\":\(value)}"
+}
+
+fn apply(doc: std.json.Json, ops: List[String]) -> String {
+    region r {
+        let patch = result.unwrap(std.json.parse(r, j.array(ops)))
+        let y = option.unwrap(result.unwrap(std.json.patch(r, doc, patch)))
+        j.raw(y)
+    }
+}
+
+fn rejected(v: std.json.Json) {
+    assert(j.no(v, "green") && j.size(v, "rows") == 0 && j.size(v, "refusals") > 0)
+}
+
+fn paired(root: Dir, doc: std.json.Json, ops: List[String], withheld: String) waits {
+    region r {
+        let input = result.unwrap(std.json.parse(r, apply(doc, ops)))
+        let v = result.unwrap(std.json.parse(r, manifest.results(root, "kyber", input)))
+        if withheld == "*" {
+            rejected(v)
+            return
+        }
+        let rows = j.get(v, "rows")
+        let mut actual: List[(String, String)] = list.new()
+        for i in 0 .. j.len(rows) {
+            let row = j.at(rows, i)
+            assert(
+                j.val(row, "pairing")
+                    == "[\"self_hosted_paired\",\"two-host-paired\",\"bench-client-1\",\"bench-db-1\"]",
+            )
+            list.push(mut actual, (j.str(row, "case"), j.str(row, "family")))
+            assert(j.str(row, "workload") != withheld)
+        }
+        assert(j.yes(v, "green") == (withheld == ""))
+        let mut count = 0u64
+        for (
+            name,
+            family,
+        ) in [
+            ("leaderboard", "delivery"),
+            ("rooms", "join"),
+            ("multiwriter", "contention"),
+            ("saturation", "saturation"),
+            ("wire_bandwidth", "bandwidth"),
+            ("unwatched_overhead", "overhead"),
+            ("contention", "contention"),
+        ] {
+            if name != withheld {
+                assert(list.contains(actual, ("self_hosted_paired/\(name)", string.from(family))))
+                count += 1
+            }
+        }
+        assert(list.len(actual) == count)
+    }
+}
+
+@test
+fn kyber_cells(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/kyber-results.json")?))
+        paired(root, doc, [], "")
+        for (
+            path,
+            value,
+        ) in [
+            ("contention", ""),
+            ("leaderboard/rounds", "3"),
+            ("leaderboard/scheduled/1920", ""),
+            ("rooms/reply_to_last_room_ms/p99", ""),
+            ("wire_bandwidth/cells/rename:1000", ""),
+            ("contention/arms/hirsel-1000/64", ""),
+            ("unwatched_overhead/postgres_only_scope_note", ""),
+            ("contention/arms/pg_notify_trigger", ""),
+            ("leaderboard/isolated/delivered", "499"),
+            ("rooms/unaffected_room_spurious_updates", "2"),
+            ("unwatched_overhead/arms/hirsel-1000/spurious_notifications", "1"),
+            ("unwatched_overhead/arms/hirsel-1000/active_queries", "0"),
+        ] {
+            let name = match string.split_once(path, "/") {
+                Some((s, _)) => string.from(s),
+                None => string.from(path),
+            }
+            paired(root, doc, [edit("/workloads/\(path)", value)], name)
+        }
+        paired(root, doc, [edit("/raw_archives/1", "")], "rooms")
+        let board = "/workloads/leaderboard/isolated/reply_to_board_ms"
+        let room = "/workloads/rooms/reply_to_last_room_ms"
+        paired(root, doc, [edit(board, "{\"p50\":-0.4,\"p95\":-0.1,\"p99\":0.2}")], "")
+        paired(root, doc, [edit(board, "{\"p50\":-0.9,\"p95\":-0.5}")], "")
+        paired(root, doc, [edit(room, "{\"p50\":-0.3,\"p95\":-0.3,\"p99\":0.1}")], "")
+        paired(root, doc, [edit(room, "{\"p50\":-2.0,\"p95\":-1.0,\"p99\":-0.5}")], "")
+        paired(root, doc, [edit(board, "{\"p50\":-0.1,\"p95\":-0.4,\"p99\":0.2}")], "leaderboard")
+        paired(root, doc, [edit(board, "{\"p50\":0.5,\"p95\":0.3}")], "leaderboard")
+        paired(root, doc, [edit(board, "{\"p50\":-0.4,\"p95\":-0.1,\"p99\":-0.2}")], "leaderboard")
+        paired(root, doc, [edit(room, "{\"p50\":-0.3,\"p95\":0.1,\"p99\":0.0}")], "rooms")
+        assert(result.is_err(std.json.parse(r, "{\"p50\":NaN,\"p95\":0.1}")))
+        assert(result.is_err(std.json.parse(r, "{\"p50\":-0.3,\"p95\":0.1,\"p99\":Infinity}")))
+        assert(result.is_err(std.json.parse(r, "{\"p50\":-Infinity,\"p95\":0.1,\"p99\":0.2}")))
+        paired(root, doc, [edit(room, "{\"p50\":-0.3,\"p95\":0.1}")], "rooms")
+        paired(
+            root,
+            doc,
+            [edit("/workloads/leaderboard/isolated/write_reply_ms", "{\"p50\":-0.1,\"p95\":0.5}")],
+            "leaderboard",
+        )
+        paired(
+            root,
+            doc,
+            [edit("/workloads/rooms/from_send_ms", "{\"p50\":-1.0,\"p95\":2.0,\"p99\":3.0}")],
+            "rooms",
+        )
+        paired(
+            root,
+            doc,
+            [edit("/workloads/multiwriter/scheduled/480/from_send_ms", "{\"p50\":-0.5}")],
+            "multiwriter",
+        )
+    }
+    Ok(())
+}
+
+@test
+fn kyber_evidence(root: Dir) -> Result[(), String] waits {
+    region r {
+        for raw in ["null", "{}", "{\"schema\":\"hirsel-speedtest/results/1\"}"] {
+            let doc = result.unwrap(std.json.parse(r, raw))
+            paired(root, doc, [], "*")
+        }
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/kyber-results.json")?))
+        for (
+            path,
+            value,
+        ) in [
+            ("/output_verified", "false"),
+            ("/validation_passed", "false"),
+            ("/refusal_reason", "\"verify.mjs: 3 cells differ\""),
+            ("/verification/invariants_checked/4", ""),
+            ("/verification/cells_checked", "0"),
+            ("/environment/server_host/hostname", "\"bench-client-1\""),
+            ("/public_reportable", "false"),
+            ("/evidence_tier", "\"hosted\""),
+            ("/environment/durability/fsync_equivalent", "\"off\""),
+            ("/environment/backpressure/max_pending_default", "1024"),
+            ("/upstream_commit", "\"0aa19e2f157f5b7f29e17a514cc96661a62e6187\""),
+            ("/subject/release/source_commit", "\"3333333333333333333333333333333333333333\""),
+            ("/harness/dirty", "true"),
+        ] {
+            paired(root, doc, [edit(path, value)], "*")
+        }
+        paired(
+            root,
+            doc,
+            [edit("/evidence_tier", "\"local_functional\""), edit("/public_reportable", "false")],
+            "*",
+        )
+        paired(
+            root,
+            doc,
+            [
+                edit("/environment/topology", "\"single-host-loopback\""),
+                edit("/environment/server_host/hostname", "\"local\""),
+                edit("/environment/client_host/hostname", "\"local\""),
+            ],
+            "*",
+        )
+        paired(
+            root,
+            doc,
+            [
+                edit("/raw_archives/1", j.raw(j.at(j.get(doc, "raw_archives"), 0))),
+                edit("/raw_archives/1/workload", "\"rooms\""),
+            ],
+            "*",
+        )
+    }
+    Ok(())
+}

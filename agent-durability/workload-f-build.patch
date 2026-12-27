@@ -1,0 +1,39 @@
+diff --git i/nanocode-driver/src/workload_f.rs w/nanocode-driver/src/workload_f.rs
+index d313123..504f5c9 100644
+--- i/nanocode-driver/src/workload_f.rs
++++ w/nanocode-driver/src/workload_f.rs
+@@ -38,7 +38,7 @@ use serde_json::{Value, json};
+
+ use crate::{
+     Args, CONTEXT_WINDOW_TOKENS, Counts, Host, Kind, MODEL, Res, SESSION, close_host,
+-    compact_summary, connect, identity, io, policy, r3, status_kib, store_disk, too_long, total_changes,
++    compact_summary, connect, identity, io, policy, r3, status_kib, store_disk, total_changes,
+ };
+
+ const F1_PARALLEL_CALLS: u64 = 8;
+@@ -1225,3 +1225,25 @@ pub async fn run(args: &Args) -> Res<Value> {
+
+     Ok(Value::Object(out))
+ }
++fn too_long(input_tokens: u64) -> HttpResponse {
++    let mut headers = nanocode_http::types::HeaderMap::new();
++    headers.insert(
++        nanocode_http::types::header::CONTENT_TYPE,
++        nanocode_http::types::HeaderValue::from_static("application/json"),
++    );
++    headers.insert("request-id", nanocode_http::types::HeaderValue::from_static("req_too_long"));
++    let body = json!({
++        "type": "error",
++        "error": {
++            "type": "invalid_request_error",
++            "message": format!("prompt is too long: {input_tokens} tokens > {CONTEXT_WINDOW_TOKENS} maximum")
++        }
++    })
++    .to_string()
++    .into_bytes();
++    HttpResponse::new(
++        nanocode_http::types::StatusCode::BAD_REQUEST,
++        headers,
++        Box::pin(nanocode_sync::stream::once(async move { Ok(body) })),
++    )
++}

@@ -1,0 +1,92 @@
+fn trace(extra: String) -> String {
+    let mut rows: List[String] = list.new()
+    for ms in 900u64 .. 2300 {
+        let changed = ms == 1201
+            || ms == 2001
+            || (extra == "pending" && ms == 2061)
+            || (extra == "straddle" && ms == 2101)
+        if ms % 10 != 0 && !changed {
+            continue
+        }
+        let n = if ms < 1200 {
+            100u64
+        } else if ms == 1200 {
+            150
+        } else if ms < 2000 {
+            200
+        } else if ms == 2000 {
+            300
+        } else if (extra == "moved" && ms >= 2080) || (extra == "straddle" && ms >= 2101) {
+            304
+        } else {
+            303
+        }
+        let pending = if ms == 1200 || (extra == "pending" && ms == 2060) {
+            1u64
+        } else {
+            0u64
+        }
+        let t = ms * 1000000
+        list.push(mut rows, "[\(t),\(t+20000),{\"nvme0n1\":[0,0,0,0,\(n),0,0,0,\(pending)]}]")
+    }
+    "{\"samples\":\(j.array(rows))}"
+}
+
+fn check_edge(extra: String, settings: String, rate: String, reason: String) {
+    let mut fields: List[
+        String,
+    ] = [
+        "\"gates\":{\"cell\":{\"ns\":1000500000}}",
+        "\"transfer_drained_ns\":2000500000",
+        "\"transfer_window_ns\":[1000500000,2000500000]",
+    ]
+    if rate != "" {
+        j.field(mut fields, "lease_store_baseline", "{\"writes_per_s\":\(rate)}")
+    }
+    if settings != "absent" {
+        let ms = if settings == "wrong" {
+            5u64
+        } else {
+            50u64
+        }
+        let mark = if settings == "cap" {
+            "null"
+        } else {
+            "2100500000"
+        }
+        j.field(
+            mut fields,
+            "store_quiet", "{\"device\":\"nvme0n1\",\"quiet_ms\":\(ms),\"cap_ms\":2000,\"observed_monotonic_ns\":\(mark)}",
+        )
+    }
+    let (take report, passed) = result.unwrap(evaluate(trace(extra), j.object(fields)))
+    let Some((line, status)) = string.split_once(report, "\n") else {
+        fail("missing verdict")
+    }
+    if reason != "" {
+        assert(!passed && string.contains(status, reason))
+        assert(option.is_none(string.find(status, 10, "\n  ")))
+    } else {
+        assert(passed && status == "edges: both count")
+        region r {
+            let doc = result.unwrap(std.json.parse(r, line))
+            let out = j.get(doc, "edges")
+            assert(j.nat(j.get(out, "drain"), "store_tail_writes") == 3)
+            assert(j.nat(j.get(out, "background"), "in_window_writes") == 203)
+        }
+    }
+}
+
+@test
+fn store_drain() {
+    check_edge("", "", "0.5", "")
+    check_edge("", "absent", "0.5", "drain: nvme0n1 writes 300->303")
+    check_edge("moved", "", "0.5", "inside the 50 ms quiet window")
+    check_edge("pending", "", "0.5", "inside the 50 ms quiet window")
+    check_edge("straddle", "", "0.5", "drain: nvme0n1 writes 303->304")
+    check_edge("", "cap", "0.5", "drain: store quiet cap reached")
+    check_edge("", "", "1.8", "")
+    check_edge("", "", "1.9", "background:")
+    check_edge("", "", "", "background: no lease baseline")
+    check_edge("", "wrong", "0.5", "differ from the plan")
+}

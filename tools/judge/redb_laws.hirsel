@@ -1,0 +1,76 @@
+fn host_row(stamp: String, host: String, hash: String, dirty: bool, scale: u64) -> String {
+    "{\"stamp\":\"\(stamp)\",\"hostname\":\"\(host)\",\"cpu\":\"cpu\",\"store_bench_commit\":\"1111111111111111111111111111111111111111\",\"store_bench_dirty\":\(dirty),\"binary_sha256\":\(hash),\"scale\":\(scale)}"
+}
+
+@test
+fn redb_pool() {
+    let builds = "{\"peer\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\"}"
+    let changed = "{\"peer\":\"bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb\"}"
+    let first = host_row("A", "box", builds, false, 1)
+    let second = host_row("B", "box", builds, false, 1)
+    region r {
+        let good = result.unwrap(std.json.parse(r, "[\(first),\(second)]"))
+        assert(result.unwrap(matched(good)) == "A, B")
+        let unfinished = result.unwrap(std.json.parse(r, "[{\"build_verified\":false}]"))
+        assert(result.is_err(matched(unfinished)))
+        for row in [
+            host_row("B", "other", builds, false, 1),
+            host_row("B", "box", changed, false, 1),
+            host_row("B", "box", "{}", false, 1),
+            host_row("B", "box", builds, true, 1),
+            host_row("B", "box", builds, false, 10),
+        ] {
+            let pair = result.unwrap(std.json.parse(r, "[\(first),\(row)]"))
+            assert(result.is_err(matched(pair)))
+        }
+    }
+}
+
+@test
+fn redb_states() {
+    let hash = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+    let final_state = "{\"count\":3575500,\"fp1_sha256\":\"\(hash)\"}"
+    let reads = "\"reads\":{\"random reads (4 threads)\":[\"2 rows, fold a\",\"2 rows, fold b\"]}"
+    let model = "{\(reads),\"round\":1,\"exit\":0,\"diag\":false,\"scale\":1,\"engine\":\"model\",\"final\":\(final_state)}"
+    let peer = "{\(reads),\"round\":1,\"exit\":0,\"diag\":false,\"scale\":1,\"engine\":\"redb\",\"final\":\(final_state),\"phases\":[{\"phase\":\"pop\",\"kind\":\"throughput\",\"ns\":20,\"unit\":\"keys\",\"count\":1}]}"
+    let (take text, passed) = result.unwrap(fingerprint("\(model)\n\(peer)"))
+    assert(passed && string.contains(text, "PASS redb"))
+    for (individual, small, fine) in [(1000u64, 100u64, true), (999u64, 100u64, false), (1000u64, 99u64, false)] {
+        let io = "[{\"phase\":\"individual writes\",\"file_syncs\":\(individual)},{\"phase\":\"small batch writes\",\"file_syncs\":\(small)}]"
+        let traced = "{\(reads),\"round\":1,\"exit\":0,\"diag\":true,\"scale\":1,\"engine\":\"redb\",\"final\":\(final_state),\"phases\":[],\"io\":\(io)}"
+        let (_, accepted) = result.unwrap(fingerprint("\(model)\n\(traced)"))
+        assert(accepted == fine)
+    }
+    let phase = "random reads (4 threads)"
+    for (read, kind, fine) in [
+        ("[\"2 rows, fold a\",\"2 rows, fold b\"]", "throughput", true),
+        ("[\"2 rows, fold a\",\"2 rows, fold c\"]", "throughput", false),
+        ("[\"2 rows, fold a\"]", "throughput", false),
+        ("[]", "refused", true),
+    ] {
+        let line = "{\"phase\":\"\(phase)\",\"kind\":\"\(kind)\"}"
+        let read_row = "{\"round\":1,\"exit\":0,\"diag\":false,\"scale\":1,\"engine\":\"redb\",\"final\":\(final_state),\"reads\":{\"\(phase)\":\(read)},\"phases\":[\(line)]}"
+        let (_, accepted) = result.unwrap(fingerprint("\(model)\n\(read_row)"))
+        assert(accepted == fine)
+    }
+    let (_, missing) = result.unwrap(fingerprint(peer))
+    assert(!missing)
+    assert(
+        verified("store: 0 faults.", "0 faults")
+            && !verified("10 faults", "0 faults")
+            && !verified("0 problems_found", "0 problems"),
+    )
+    assert(!list.contains(durable(), "pop") && list.contains(nondurable(), "pop"))
+    region r {
+        let hosts = result.unwrap(std.json.parse(r, "[{\"stamp\":\"A\",\"scale\":1}]"))
+        let rows = result.unwrap(std.json.parse(r, "[\(model),\(peer)]"))
+        let report = result.unwrap(render(hosts, rows))
+        let Some((before, after)) = string.split_once(report, "## Not durable") else {
+            fail("missing non-durable table")
+        }
+        assert(
+            !string.contains(before, "| pop |")
+                && string.contains(after, "| pop | 50.00M keys/s |"),
+        )
+    }
+}

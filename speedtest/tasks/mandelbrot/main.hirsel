@@ -1,0 +1,119 @@
+type Strip: cross {
+    cr: Shared[List[f64]],
+    scale: f64,
+    start: u64,
+    end: u64,
+}
+
+// Test membership in the main cardioid or the period-two bulb in every lane.
+fn interior(x: Simd[f64, 4], y2: Simd[f64, 4]) -> Simd[u64, 4] {
+    let quarter: Simd[f64, 4] = simd.splat(0.25)
+    let u = simd.sub(x, quarter)
+    let q = simd.add(simd.mul(u, u), y2)
+    let cardioid = simd.le(simd.mul(q, simd.add(q, u)), simd.mul(quarter, y2))
+    let v = simd.add(x, simd.splat(1.0))
+    let bulb = simd.le(simd.add(simd.mul(v, v), y2), simd.splat(0.0625))
+    cardioid | bulb
+}
+
+// Two packets cover one PBM byte. The rightmost pixel is lane zero.
+fn mand8(lo: Simd[f64, 4], hi: Simd[f64, 4], ci: Simd[f64, 4]) -> u8 {
+    let limit: Simd[f64, 4] = simd.splat(4.0)
+    let zero: Simd[f64, 4] = simd.splat(0.0)
+    let mut r0 = zero
+    let mut i0 = zero
+    let mut r1 = zero
+    let mut i1 = zero
+    let mut bits = 0u64
+    for _ in 0u64 .. 10 {
+        for _ in 0u64 .. 5 {
+            let ri0 = simd.mul(r0, i0)
+            let ri1 = simd.mul(r1, i1)
+            r0 = simd.add(simd.sub(simd.mul(r0, r0), simd.mul(i0, i0)), lo)
+            r1 = simd.add(simd.sub(simd.mul(r1, r1), simd.mul(i1, i1)), hi)
+            i0 = simd.add(simd.add(ri0, ri0), ci)
+            i1 = simd.add(simd.add(ri1, ri1), ci)
+        }
+        let mag0 = simd.add(simd.mul(r0, r0), simd.mul(i0, i0))
+        let mag1 = simd.add(simd.mul(r1, r1), simd.mul(i1, i1))
+        bits = simd.bitmask(simd.le(mag0, limit)) | (simd.bitmask(simd.le(mag1, limit)) << 4)
+        if bits == 0 {
+            break
+        }
+    }
+    int.narrow(bits)
+}
+
+fn render(take strip: Strip) -> Bytes {
+    let stride = list.len(strip.cr) / 8
+    let columns = list.slice(strip.cr, 0, list.len(strip.cr))
+    let mut pixels: Bytes = list.with_capacity((strip.end - strip.start) * stride)
+    for row in strip.start .. strip.end {
+        let fy: f64 = float.from_int(row)
+        let ci: Simd[f64, 4] = simd.splat(strip.scale * fy - 1.0)
+        let y2 = simd.mul(ci, ci)
+        let mut bits = 0u8
+        for group in 0 .. stride {
+            let lo: Simd[f64, 4] = list.lanes(columns, group * 8)
+            let hi: Simd[f64, 4] = list.lanes(columns, group * 8 + 4)
+            // The previous byte predicts when the interior test is worth doing.
+            // Only a proof for all eight current pixels can settle the byte.
+            bits = if bits == 255 && simd.bitmask(interior(lo, y2) & interior(hi, y2)) == 15 {
+                255u8
+            } else {
+                mand8(lo, hi, ci)
+            }
+            list.push(mut pixels, bits)
+        }
+    }
+    take pixels
+}
+
+pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+    let n = match args.get(argv, 0) {
+        None => 16000u64,
+        Some(arg) => match (int.parse(arg) : Result[u64, ParseError]) {
+            Ok(size) => size,
+            Error(_) => return Error(Exit(status: 2)),
+        },
+    }
+    if n == 0 || n > 18446744073709551608u64 {
+        return Error(Exit(status: 2))
+    }
+    let width = (n + 7) / 8 * 8
+    let scale = 2.0 / (float.from_int(width) : f64)
+    let mut columns: List[f64] = list.with_capacity(width)
+    for x in 0 .. width {
+        // Reverse each group of eight so mask bit 7 is the leftmost pixel.
+        let fx: f64 = float.from_int(x ^ 7)
+        list.push(mut columns, scale * fx - 1.5)
+    }
+    let cr = shared.new(take columns)
+    let parts = if width < 64 {
+        width
+    } else {
+        64u64
+    }
+    let header = "P4\n\(width) \(width)\n"
+    result.unwrap(stdout.write(out, header))
+    let mut part = 0u64
+    let written = task.each_ordered(
+        tasks,
+        parts,
+        fn() -> Option[task.Work[Strip]] waits {
+            if part == parts {
+                return None
+            }
+            let (start, end) = task.part_range(width, parts, part)
+            part += 1
+            let strip = Strip(cr: shared.share(cr), scale, start, end)
+            Some(task.Work(budget: 65536 + (end - start) * (width / 8), input: take strip))
+        },
+        render,
+        fn(take pixels: Bytes) -> Result[(), WriteError] waits {
+            stdout.write_bytes(out, pixels)
+        },
+    )
+    result.unwrap(take written)
+    Ok(())
+}

@@ -1,0 +1,73 @@
+{
+  "bench_sha": "92bc5dd615314192ca86adcf1586bf8930e840e0",
+  "hirsel": "ada134f346bb3b3a18cd3ea8e98ae4a3a79b51d7",
+  "lash": "7422fbf1ad8bb8f476a21192477619e922441a2c",
+  "nanocode": "26cb207d8235b9520265be8b599e531055575b94",
+  "date": "2026-12-12",
+  "commands": [
+    "python3 matrix.py state reference --until <drained-window-deadline>"
+  ],
+  "drivers": {
+    "lash-driver": {
+      "harness": "lash",
+      "version": "7422fbf1ad8bb8f476a21192477619e922441a2c",
+      "toolchain": "0.0.0-dev",
+      "toolchain_targets": [
+        "//:hirsel-toolchain-base",
+        "//:toolchain-packages"
+      ],
+      "toolchain_platform": "//tools/buck2:release",
+      "toolchain_binary_sha256": "c8bd3720a9f6bc1692f74856bb7ed8af86192d743aad4b91ea3a00ed7a9b14c8",
+      "profile": "release",
+      "s3_root": "fd0a6b0fd6f66086d18f5b023f518642077c882a6ab86e58f63fb94efd1d819f",
+      "mcp_root": "bf1bd3025b613ded5fe28d6da5b2523f5fda530a3574c4535af0c93f1ba88d37",
+      "jsonschema_root": "9618b5c12923a93602869664aac3d033b34e43e97e821f2ef2d7765b39301729",
+      "binary_sha256": "87759b57323340bddb98846742a3688bc3196209eed57fb4ca4d750335499db2",
+      "toolchain_record": "46b8f20a4d6411d2c4323d678c6c2b002c31831f1fd15b7f0aa5bda48162e7f3",
+      "mcp_alignment": "hirsel-lang/mcp@0e973a0b2ccb1a8170b5628fc72f07abc1b62fb3 (1-line handle_place LANG-12 fix for 7b9cdb96)"
+    },
+    "nanocode-driver": {
+      "harness": "nanocode",
+      "version": "26cb207d8235b9520265be8b599e531055575b94",
+      "nanocode": "26cb207d8235b9520265be8b599e531055575b94",
+      "nanocode_ref": "26cb207d8235b9520265be8b599e531055575b94",
+      "bench": "92bc5dd615314192ca86adcf1586bf8930e840e0",
+      "rustc": "rustc 1.99.1 (58cf8f9c3 2026-10-13)",
+      "profile": "dist",
+      "allocator": "nanocode-heap",
+      "sqlite": "rusqlite 0.38 bundled",
+      "postgres": "",
+      "binary_sha256": "a642c369f8f48d818f8de9e041fc3b257da4acb30e9a6c47d5adf96b3244f2d7",
+      "workload_f_build_fix": "workload-f-build.patch"
+    }
+  },
+  "transport": "inproc",
+  "workloads": [
+    "W",
+    "compact"
+  ],
+  "compact_every": 200,
+  "turns": [
+    1,
+    10,
+    100,
+    1000,
+    6400
+  ],
+  "timed_repeats": 3,
+  "spec_sha256": "74521fab541f84262f190092e4e8ce2bb0c4f2d7c500fb8e3b96f5e519b65ca0",
+  "root_limit_bytes": 8589934592,
+  "rlimit_nofile_soft": 65536,
+  "harness_sha": "a9ac16304d7b40ac6b5a19c48e6802f2721da8dd",
+  "measurement": {
+    "box": "dedicated benchmark host",
+    "admission": "exclusive box.lock, drain_on_shutdown clean systemd stop, load1 below 1",
+    "host_wrapper_sha256": "47accd4a994754d9cdfa771af30c6ae82cbafdbbef63829967508cdbbb4343cf",
+    "original_cold_repeats": 3,
+    "fresh_cold_repeats": 1,
+    "aged_cold_repeats": 1,
+    "aged_minimum_ms": 70000,
+    "measurement_memory_max_bytes": 2147483648,
+    "measurement_swap_max_bytes": 0
+  }
+}

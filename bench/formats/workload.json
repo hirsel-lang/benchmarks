@@ -1,0 +1,908 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "formats",
+  "title": "ZIP, tar, bit packing, Base64, hex and SCALE against Go and C++",
+  "requires": [
+    {
+      "name": "Go 1.27",
+      "argv": [
+        "go",
+        "version"
+      ],
+      "expect": "go1.27"
+    },
+    {
+      "name": "GCC C++",
+      "argv": [
+        "g++",
+        "--version"
+      ],
+      "expect": "g++"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "mkdir",
+      "{setup}/source",
+      "{setup}/in"
+    ],
+    [
+      "cp",
+      "-r",
+      "{workload}/hirsel",
+      "{workload}/go",
+      "{setup}/source/"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" fetch . --locked",
+      "fetch",
+      "{setup}/source/hirsel",
+      "{toolchain}/hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release --dir in --grant Stdout --grant Clock --grant Args -o \"$3\"",
+      "build",
+      "{setup}/source/hirsel",
+      "{toolchain}/hirsel",
+      "{setup}/formats-hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && CGO_ENABLED=0 exec go build -p 2 -trimpath -o \"$2\" .",
+      "build",
+      "{setup}/source/go",
+      "{setup}/formats-go"
+    ],
+    [
+      "g++",
+      "-std=c++20",
+      "-O3",
+      "-march=x86-64-v3",
+      "-Wall",
+      "-I{workload}/cpp",
+      "{workload}/cpp/main.cpp",
+      "-o",
+      "{setup}/formats-cpp"
+    ],
+    [
+      "{setup}/formats-go",
+      "make",
+      "{setup}/in"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "formats-zip_deflate",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "zip_deflate",
+            "3"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "zip_deflate",
+            "{setup}/in",
+            "3"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "zip_deflate",
+          "/rounds": 3
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-zip_big",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "zip_big",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "zip_big",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "zip_big",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-zip_many",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "zip_many",
+            "60"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "zip_many",
+            "{setup}/in",
+            "60"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "zip_many",
+          "/rounds": 60
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-tar_big",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "tar_big",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "tar_big",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "tar_big",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-tar_many",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "tar_many",
+            "100"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "tar_many",
+            "{setup}/in",
+            "100"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "tar_many",
+          "/rounds": 100
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-bits_write",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "bits_write",
+            "40"
+          ]
+        },
+        {
+          "engine": "cpp",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-cpp",
+            "bits_write",
+            "{setup}/in",
+            "40"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "bits_write",
+          "/rounds": 40
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-bits_read",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "bits_read",
+            "60"
+          ]
+        },
+        {
+          "engine": "cpp",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-cpp",
+            "bits_read",
+            "{setup}/in",
+            "60"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "bits_read",
+          "/rounds": 60
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-base64_encode",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "base64_encode",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "base64_encode",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "base64_encode",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-base64_decode",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "base64_decode",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "base64_decode",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "base64_decode",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-hex_encode",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "hex_encode",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "hex_encode",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hex_encode",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-hex_decode",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "hex_decode",
+            "20"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "hex_decode",
+            "{setup}/in",
+            "20"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hex_decode",
+          "/rounds": 20
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-scale_ints",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "scale_ints",
+            "60"
+          ]
+        },
+        {
+          "engine": "cpp",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-cpp",
+            "scale_ints",
+            "{setup}/in",
+            "60"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "scale_ints",
+            "{setup}/in",
+            "60"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "scale_ints",
+          "/rounds": 60
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-scale_compact",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "scale_compact",
+            "40"
+          ]
+        },
+        {
+          "engine": "cpp",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-cpp",
+            "scale_compact",
+            "{setup}/in",
+            "40"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "scale_compact",
+            "{setup}/in",
+            "40"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "scale_compact",
+          "/rounds": 40
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    },
+    {
+      "id": "formats-scale_records",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "scale_records",
+            "8"
+          ]
+        },
+        {
+          "engine": "cpp",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-cpp",
+            "scale_records",
+            "{setup}/in",
+            "8"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/formats-go",
+            "scale_records",
+            "{setup}/in",
+            "8"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "scale_records",
+          "/rounds": 8
+        },
+        "same": [
+          "/got",
+          "/check"
+        ]
+      }
+    }
+  ]
+}

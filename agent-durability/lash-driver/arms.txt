@@ -1,0 +1,3 @@
+# arm harness backend layout guarantee modes max_turns
+lash-mem lash memory lash none run,fsync,idle,start 6400
+lash-store-strict lash hirsel-store lash strict run,resume,fsync,idle,start 6400

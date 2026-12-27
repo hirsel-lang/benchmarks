@@ -1,0 +1,296 @@
+type Sample {
+    unix_s: f64,
+    monotonic_s: f64,
+    nvme_writes: u64,
+    place_us: u64,
+    driver_us: List[u64],
+    driver_main_ticks: List[u64],
+}
+
+type Reading {
+    start: Sample,
+    end: Sample,
+    writes: u64,
+    place_cpu_percent: f64,
+    driver_cpu_percent: List[f64],
+    driver_main_cpu_percent: List[f64],
+}
+
+fn read(d: Dir, path: String) -> Result[String, String] waits {
+    let mut s = string.new()
+    let Ok(()) = std.file.read_string(d, mut s, path) else {
+        return Error("cannot read \(path)")
+    }
+    Ok(take s)
+}
+
+fn count(s: String) -> Result[u64, String] {
+    let Ok(n): Result[u64, ParseError] = int.parse(s) else {
+        return Error("expected unsigned counter")
+    }
+    Ok(n)
+}
+
+fn column(s: String, field: u64) -> Result[u64, String] {
+    let raw = string.as_bytes(s)
+    let mut at = 0u64
+    let mut index = 0u64
+    while at < list.len(raw) {
+        if int.is_ascii_whitespace(raw[at]) {
+            at += 1
+            continue
+        }
+        let start = at
+        while at < list.len(raw) && !int.is_ascii_whitespace(raw[at]) {
+            at += 1
+        }
+        if index == field {
+            return count(string.slice(s, start, at))
+        }
+        index += 1
+    }
+    Error("missing counter column")
+}
+
+fn main_ticks(s: String) -> Result[u64, String] {
+    let Some((_, tail)) = string.rsplit_once(s, ")") else {
+        return Error("invalid thread stat")
+    }
+    Ok(column(tail, 11)? + column(tail, 12)?)
+}
+
+fn usage(s: String) -> Result[u64, String] {
+    let mut at = 0u64
+    while at < string.byte_len(s) {
+        let end = option.unwrap_or(string.find(s, at, "\n"), string.byte_len(s))
+        let line = string.slice(s, at, end)
+        if string.starts_with(line, "usage_usec ") {
+            return column(line, 1)
+        }
+        at = end + 1
+    }
+    Error("missing usage_usec")
+}
+
+fn cpu(groups: Dir, group: String) -> Result[u64, String] waits {
+    let path = if group == "." {
+        "cpu.stat"
+    } else {
+        "\(group)/cpu.stat"
+    }
+    usage(read(groups, path)?)
+}
+
+fn sample(
+    clock: Clock,
+    device: Dir,
+    groups: Dir,
+    processes: Dir,
+    place: String,
+    drivers: List[(String, u64)],
+    block: String,
+    at_ms: u64,
+) -> Result[Sample, String] waits {
+    let now = host.wall_ms(clock)
+    if now < at_ms {
+        let Some(delay) = int.checked_mul(at_ms - now, 1000000u64) else {
+            return Error("invalid start time")
+        }
+        host.sleep_until(clock, int.saturating_add(host.mono_ns(clock), delay))
+    }
+    let unix = host.wall_ms(clock)
+    let mono = host.mono_ns(clock)
+    if unix < at_ms || unix - at_ms > 100 {
+        return Error("counter sample missed its deadline")
+    }
+    let writes = column(read(device, "\(block)/stat")?, 4)?
+    let place_us = cpu(groups, place)?
+    let mut cpus: List[u64] = list.new()
+    let mut ticks: List[u64] = list.new()
+    for (group, pid) in drivers {
+        list.push(mut cpus, cpu(groups, group)?)
+        list.push(mut ticks, main_ticks(read(processes, "\(pid)/task/\(pid)/stat")?)?)
+    }
+    Ok(Sample(
+        unix_s: float.from_int(unix) / 1000.0,
+        monotonic_s: float.from_int(mono) / 1000000000.0,
+        nvme_writes: writes,
+        place_us: place_us,
+        driver_us: take cpus,
+        driver_main_ticks: take ticks,
+    ))
+}
+
+fn delta(a: u64, b: u64) -> Result[f64, String] {
+    if b < a {
+        return Error("counter decreased")
+    }
+    Ok(float.from_int(b - a))
+}
+
+fn reading(take a: Sample, take b: Sample, hz: u64) -> Result[Reading, String] {
+    let elapsed = b.monotonic_s - a.monotonic_s
+    if elapsed <= 0.0 || hz == 0 || b.nvme_writes < a.nvme_writes {
+        return Error("invalid sample interval")
+    }
+    let mut cpus: List[f64] = list.new()
+    let mut mains: List[f64] = list.new()
+    for i in 0 .. list.len(a.driver_us) {
+        list.push(mut cpus, delta(a.driver_us[i], b.driver_us[i])? / elapsed / 10000.0)
+        list.push(
+            mut mains,
+            delta(a.driver_main_ticks[i], b.driver_main_ticks[i])?
+                * 100.0
+                / elapsed
+                / float.from_int(hz),
+        )
+    }
+    let writes = b.nvme_writes - a.nvme_writes
+    let place = delta(a.place_us, b.place_us)? / elapsed / 10000.0
+    Ok(Reading(
+        start: take a,
+        end: take b,
+        writes: writes,
+        place_cpu_percent: place,
+        driver_cpu_percent: take cpus,
+        driver_main_cpu_percent: take mains,
+    ))
+}
+
+pub fn main(
+    device: Dir,
+    groups: Dir,
+    processes: Dir,
+    clock: Clock,
+    out: Stdout,
+    a: Args,
+) -> Result[(), String] waits {
+    if args.len(a) < 7 || args.len(a) % 2 != 1 {
+        return Error("expected DEVICE START_MS DURATION_MS CLK_TCK PLACE [DRIVER_GROUP PID]...")
+    }
+    let block = option.unwrap(args.get(a, 0))
+    let start = count(option.unwrap(args.get(a, 1)))?
+    let duration = count(option.unwrap(args.get(a, 2)))?
+    let hz = count(option.unwrap(args.get(a, 3)))?
+    let place = option.unwrap(args.get(a, 4))
+    let Some(end) = int.checked_add(start, duration) else {
+        return Error("invalid end time")
+    }
+    if duration == 0 || hz == 0 {
+        return Error("invalid duration or tick rate")
+    }
+    let mut drivers: List[(String, u64)] = list.new()
+    for i in 2 .. args.len(a) / 2 {
+        let pid = count(option.unwrap(args.get(a, 2 * i + 2)))?
+        list.push(mut drivers, (string.from(option.unwrap(args.get(a, 2 * i + 1))), pid))
+    }
+    let before = sample(clock, device, groups, processes, place, drivers, block, start)?
+    let after = sample(clock, device, groups, processes, place, drivers, block, end)?
+    let row = reading(take before, take after, hz)?
+    let text = encode(row)
+    let Ok(()) = stdout.write_line(out, text) else {
+        return Error("stdout")
+    }
+    Ok(())
+}
+
+fn integers(
+    w: std.json.Writer,
+    mut s: String,
+    mut f: std.json.Items,
+    key: String,
+    values: List[u64],
+) {
+    std.json.write_member(w, mut s, mut f, key)
+    std.json.array(
+        w,
+        mut s,
+        f.depth,
+        scoped fn(a: std.json.Writer, mut text: String, mut items: std.json.Items) {
+            for v in values {
+                std.json.element(a, mut text, mut items)
+                std.json.write_u64(a, mut text, v)
+            }
+        },
+    )
+}
+
+fn percentages_json(
+    w: std.json.Writer,
+    mut s: String,
+    mut f: std.json.Items,
+    key: String,
+    values: List[f64],
+) {
+    std.json.write_member(w, mut s, mut f, key)
+    std.json.array(
+        w,
+        mut s,
+        f.depth,
+        scoped fn(a: std.json.Writer, mut text: String, mut items: std.json.Items) {
+            for v in values {
+                std.json.element(a, mut text, mut items)
+                std.json.write_f64(a, mut text, v)
+            }
+        },
+    )
+}
+
+fn point(w: std.json.Writer, mut s: String, mut fields: std.json.Items, key: String, row: Sample) {
+    std.json.write_member(w, mut s, mut fields, key)
+    std.json.object(
+        w,
+        mut s,
+        fields.depth,
+        scoped fn(o: std.json.Writer, mut text: String, mut f: std.json.Items) {
+            std.json.field_f64(o, mut text, mut f, "unix_s", row.unix_s)
+            std.json.field_f64(o, mut text, mut f, "monotonic_s", row.monotonic_s)
+            std.json.field_u64(o, mut text, mut f, "nvme_writes", row.nvme_writes)
+            std.json.field_u64(o, mut text, mut f, "place_us", row.place_us)
+            integers(o, mut text, mut f, "driver_us", row.driver_us)
+            integers(o, mut text, mut f, "driver_main_ticks", row.driver_main_ticks)
+        },
+    )
+}
+
+fn encode(row: Reading) -> String {
+    let mut line = string.new()
+    std.json.write(
+        mut line,
+        false,
+        scoped fn(w: std.json.Writer, mut s: String) {
+            std.json.object(
+                w,
+                mut s,
+                0,
+                scoped fn(o: std.json.Writer, mut text: String, mut f: std.json.Items) {
+                    point(o, mut text, mut f, "start", row.start)
+                    point(o, mut text, mut f, "end", row.end)
+                    std.json.field_u64(o, mut text, mut f, "writes", row.writes)
+                    std.json.field_f64(
+                        o,
+                        mut text,
+                        mut f,
+                        "place_cpu_percent",
+                        row.place_cpu_percent,
+                    )
+                    percentages_json(
+                        o,
+                        mut text,
+                        mut f,
+                        "driver_cpu_percent",
+                        row.driver_cpu_percent,
+                    )
+                    percentages_json(
+                        o,
+                        mut text,
+                        mut f,
+                        "driver_main_cpu_percent",
+                        row.driver_main_cpu_percent,
+                    )
+                },
+            )
+        },
+    )
+    take line
+}

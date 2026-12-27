@@ -1,0 +1,123 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hirsel-lang/benchmarks/schema/parquet-results.schema.json",
+  "title": "parquet-bench results v1",
+  "description": "One parquet-bench run written by parquet-bench/tools/run.py. target/judge parquet is the enforcing validator: it refuses smoke runs, turbo2-sam, runs without the bb03 box lease or with kiln-executor active or load1 >= 1 at start, fewer than 1 warm or 7 timed iterations, binaries changed since BUILD.json, datasets that are not the MANIFEST files, an incomplete peer x op x compression x dataset x worker matrix, statistics that do not match their raw samples, and any sum that differs from the MANIFEST oracle (METHOD.md §4).",
+  "type": "object",
+  "required": ["schema", "publishable", "refusals", "config", "identity", "cells", "phases"],
+  "properties": {
+    "schema": {"const": "parquet-bench/results/v1"},
+    "publishable": {"type": "boolean", "description": "false for --smoke runs and for any run with refusals."},
+    "refusals": {"type": "array", "items": {"type": "string"}},
+    "config": {
+      "type": "object",
+      "required": ["warm", "iters", "workers", "datasets", "peers", "ops", "comps", "timeout_s"],
+      "properties": {
+        "warm": {"type": "integer", "minimum": 0},
+        "iters": {"type": "integer", "minimum": 1},
+        "workers": {"type": "array", "items": {"type": "integer", "minimum": 1}, "minItems": 1},
+        "datasets": {"type": "array", "items": {"enum": ["taxi", "hits", "lineitem"]}},
+        "peers": {"type": "array", "items": {"enum": ["hirsel", "rust", "polars", "duckdb", "pyarrow"]}},
+        "ops": {"type": "array", "items": {"enum": ["full", "proj", "pred", "ramwrite", "streamwrite"]}},
+        "comps": {"type": "array", "items": {"enum": ["zstd", "plain"]}},
+        "timeout_s": {"type": "integer", "minimum": 1}
+      }
+    },
+    "identity": {
+      "type": "object",
+      "required": ["host", "kernel", "lscpu", "topology", "cpu_masks", "governors", "loadavg_start", "loadavg_end",
+                   "kiln_executor", "lease", "bench_commit", "bench_dirty", "build", "binaries", "datasets",
+                   "python_packages", "started", "finished"],
+      "properties": {
+        "host": {"type": "string"},
+        "cpu_masks": {"type": "object", "additionalProperties": {"type": "string"}, "description": "taskset -c list per worker count."},
+        "governors": {"type": "object", "additionalProperties": {"type": "array", "items": {"type": "integer"}}},
+        "loadavg_start": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "loadavg_end": {"type": "array", "items": {"type": "number"}, "minItems": 3, "maxItems": 3},
+        "kiln_executor": {"type": "string"},
+        "lease": {
+          "type": "object",
+          "required": ["lock", "held"],
+          "properties": {
+            "lock": {"type": "string"},
+            "lease_pid": {"type": ["string", "null"]},
+            "acquired": {"type": ["string", "null"]},
+            "held": {"type": "boolean", "description": "/proc/locks shows a WRITE flock on the lock file owned by lease_pid."},
+            "proc_locks": {"type": "string"}
+          }
+        },
+        "bench_commit": {"type": "string"},
+        "bench_dirty": {"type": "boolean"},
+        "build": {"type": "object", "description": "BUILD.json from tools/build.py: toolchain, parquet commit and archive digest, flags, binaries."},
+        "binaries": {
+          "type": "object",
+          "additionalProperties": {
+            "type": "object",
+            "required": ["path", "sha256", "built_sha256"],
+            "properties": {
+              "path": {"type": "string"},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+              "built_sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "datasets": {"type": "object", "additionalProperties": {"type": "string", "pattern": "^[0-9a-f]{64}$"}, "description": "<dataset>-<comp> to the sha256 re-hashed before the run."}
+      }
+    },
+    "cells": {"type": "array", "items": {"$ref": "#/$defs/cell"}},
+    "phases": {"type": "array", "items": {"$ref": "#/$defs/cell"}, "description": "Hirsel-only phase split: rmem and fetch under op full, wmem under op ramwrite."}
+  },
+  "$defs": {
+    "sums": {
+      "type": "object",
+      "required": ["rows", "cols"],
+      "properties": {
+        "rows": {"type": "integer", "minimum": 0},
+        "cols": {
+          "type": "object",
+          "additionalProperties": {"type": "array", "items": {"type": "integer", "minimum": 0}, "minItems": 3, "maxItems": 3},
+          "description": "Column name to [n, a mod 2^64, b] (METHOD.md §4)."
+        }
+      }
+    },
+    "cell": {
+      "type": "object",
+      "required": ["dataset", "comp", "op", "peer", "w", "mask", "rss_mib", "load1", "ok"],
+      "properties": {
+        "dataset": {"type": "string"},
+        "comp": {"enum": ["zstd", "plain"]},
+        "op": {"enum": ["full", "proj", "pred", "ramwrite", "streamwrite"]},
+        "phase": {"enum": ["rmem", "fetch", "wmem"]},
+        "peer": {"enum": ["hirsel", "rust", "polars", "duckdb", "pyarrow"]},
+        "w": {"type": "integer", "minimum": 1},
+        "mask": {"type": "string"},
+        "rss_mib": {"type": "number", "description": "Peak RSS of the cell process (wait4 ru_maxrss)."},
+        "load1": {"type": "number"},
+        "ok": {"type": "boolean", "description": "The process exited 0 and reported every iteration."},
+        "error": {"type": "string"},
+        "warm_ns": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "ns": {"type": "array", "items": {"type": "integer", "minimum": 0}},
+        "stats": {
+          "type": "object",
+          "required": ["median_ms", "p25_ms", "p75_ms", "iqr_ms", "p95_ms", "max_ms"],
+          "additionalProperties": {"type": "number"}
+        },
+        "sums": {"$ref": "#/$defs/sums"},
+        "fetched": {"type": "integer"},
+        "wrote": {"type": "integer"},
+        "written": {
+          "type": "object",
+          "required": ["bytes"],
+          "properties": {
+            "bytes": {"type": "integer"},
+            "groups": {"type": "integer"},
+            "pyarrow_sums": {"$ref": "#/$defs/sums"},
+            "hirsel_sums": {"$ref": "#/$defs/sums"},
+            "pyarrow_error": {"type": "string"},
+            "hirsel_error": {"type": "string"}
+          }
+        }
+      }
+    }
+  }
+}

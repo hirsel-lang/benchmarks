@@ -1,0 +1,63 @@
+// Successful scalar and vectored VFS syscall returns. The ring path has its own
+// completion boundary below, including work retried by io-wq.
+kretfunc:vfs_write /retval > 0/ {
+    $f = args->file;
+    $d = $f->f_path.dentry;
+    if (($f->f_inode->i_mode & 0xf000) == 0x8000 &&
+        $d->d_parent->d_inode->i_ino == $1 && $d->d_sb->s_dev == $2) {
+        @vfs_write_bytes = sum(retval);
+        @vfs_writes = count();
+    }
+}
+
+kretfunc:vfs_writev /retval > 0/ {
+    $f = args->file;
+    $d = $f->f_path.dentry;
+    if (($f->f_inode->i_mode & 0xf000) == 0x8000 &&
+        $d->d_parent->d_inode->i_ino == $1 && $d->d_sb->s_dev == $2) {
+        @vfs_write_bytes = sum(retval);
+        @vfs_writes = count();
+    }
+}
+
+kretfunc:vfs_read /retval > 0/ {
+    $f = args->file;
+    $d = $f->f_path.dentry;
+    if (($f->f_inode->i_mode & 0xf000) == 0x8000 &&
+        $d->d_parent->d_inode->i_ino == $1 && $d->d_sb->s_dev == $2) {
+        @vfs_read_bytes = sum(retval);
+        @vfs_reads = count();
+    }
+}
+
+
+kretfunc:vfs_readv /retval > 0/ {
+    $f = args->file;
+    $d = $f->f_path.dentry;
+    if (($f->f_inode->i_mode & 0xf000) == 0x8000 &&
+        $d->d_parent->d_inode->i_ino == $1 && $d->d_sb->s_dev == $2) {
+        @vfs_read_bytes = sum(retval);
+        @vfs_reads = count();
+    }
+}
+
+tracepoint:io_uring:io_uring_complete /args->res > 0/ {
+    $req = (struct io_kiocb *)args->req;
+    $op = $req->opcode;
+    // READ[V|_FIXED|_MULTISHOT|V_FIXED], WRITE[V|_FIXED|V_FIXED] (Linux UAPI).
+    $read = $op == 1 || $op == 4 || $op == 22 || $op == 49 || $op == 60;
+    $write = $op == 2 || $op == 5 || $op == 23 || $op == 61;
+    if (!$read && !$write) { return; }
+    $f = $req->file;
+    if ((uint64)$f == 0 || ($f->f_inode->i_mode & 0xf000) != 0x8000) { return; }
+    $d = $f->f_path.dentry;
+    if ($d->d_parent->d_inode->i_ino == $1 && $d->d_sb->s_dev == $2) {
+        if ($read) {
+            @ring_read_bytes = sum(args->res);
+            @ring_reads = count();
+        } else {
+            @ring_write_bytes = sum(args->res);
+            @ring_writes = count();
+        }
+    }
+}

@@ -1,0 +1,11 @@
+#!/usr/bin/env bash
+# Linux normalization wrapper for the benchmark's macOS-oriented compile line.
+args=()
+for arg in "$@"; do
+  case "$arg" in
+    -mcpu=native) args+=("-march=native") ;;
+    -mcpu=apple-m3) args+=("-march=native") ;;
+    *) args+=("$arg") ;;
+  esac
+done
+exec clang++ -fsized-deallocation "${args[@]}"

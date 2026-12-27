@@ -1,0 +1,18 @@
+pkg_v1.Package(
+    name: "local/benchlang_knucleotide",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("bitpack", Published(
+            package: "hirsel.ai/bitpack",
+            major: 1,
+            root: "sha256:b6d1d3d7d874d5b52da18e06d1849a47140833cc071ba9ae295b9b292e9f1eb5",
+            locator: Archive("../../vendor/bitpack-1.1.0.hpkg"),
+            authority: [],
+        )),
+    ],
+    build: Some(Build(root_limit: Some(1073741824))),
+)

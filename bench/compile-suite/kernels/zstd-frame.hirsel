@@ -1,0 +1,28 @@
+fn digest(data: Bytes) -> u64 {
+    let n = list.len(data)
+    let mut state = support.chain(support.BASIS, n)
+    for i in 0 .. n / 8 {
+        state = support.chain(state, list.word_le(data, i * 8))
+    }
+    for i in n / 8 * 8 .. n {
+        state = support.chain(state, int.widen(data[i]))
+    }
+    state
+}
+
+/// Decodes `frame.zst` as many times as the first argument says.
+pub fn main(argv: Args, dir: Dir, out: Stdout) -> Result[(), WriteError] waits {
+    let mut frame: Bytes = list.new()
+    if !result.is_ok(std.file.read(dir, mut frame, "frame.zst")) {
+        fail("frame.zst cannot be read")
+    }
+    let mut state: u64 = 0
+    for _ in 0 .. support.size(argv, 10) {
+        let mut data: Bytes = list.new()
+        if !result.is_ok(std.zstd.decode(mut data, frame, 8_388_608, 8_388_608)) {
+            fail("frame.zst is not one Zstandard frame")
+        }
+        state = digest(data)
+    }
+    support.show(out, state)
+}

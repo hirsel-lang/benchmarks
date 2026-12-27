@@ -1,0 +1,243 @@
+diff --git i/src/connectors/hirsel.ts w/src/connectors/hirsel.ts
+index cdfffeb..8a17607 100644
+--- i/src/connectors/hirsel.ts
++++ w/src/connectors/hirsel.ts
+@@ -11,7 +11,8 @@
+ // HIRSEL_NULL=1 sends each transfer to null_transfer, a compute entry that touches no Store:
+ // the null-Place SDK ceiling.
+ import { randomBytes } from 'node:crypto';
+-import { join } from 'node:path';
++import { statSync } from 'node:fs';
++import { dirname, join } from 'node:path';
+ import { pathToFileURL } from 'node:url';
+ import type { RpcConnector } from '../core/connectors.ts';
+ 
+@@ -37,6 +38,113 @@ function load(): Promise<Runtime> {
+   return runtime;
+ }
+ 
++type OverlayModules = {
++  TransportCounters: new (options: {
++    mode: 'recovered' | 'send-once';
++    depth: number;
++    clientCount: number;
++    identity?: boolean;
++  }) => any;
++  TransportOverlay: new (options: { depth: number }) => any;
++};
++
++type OverlaySession = {
++  counters: any;
++  overlays: any[];
++  depth: number;
++  reset(): void;
++  snapshot(): { counters: unknown; overlays: unknown[] };
++};
++
++let overlayModulesPromise: Promise<OverlayModules> | null = null;
++let overlaySession: OverlaySession | null = null;
++
++function resolveOverlayDepth(): number {
++  const pipelined = process.env.BENCH_PIPELINED !== '0';
++  const raw = Number(process.env.MAX_INFLIGHT_PER_WORKER ?? 1);
++  if (!pipelined || !Number.isFinite(raw) || raw < 1) return 1;
++  return Math.max(1, Math.min(256, Math.trunc(raw)));
++}
++
++function resolveOverlayMode(rt: Runtime): 'recovered' | 'send-once' {
++  const explicit = process.env.SB_R4_OVERLAY_MODE;
++  if (explicit === 'recovered' || explicit === 'send-once') return explicit;
++  const transferWant = rt?.want?.find((x: any) =>
++    new TextDecoder().decode(x.identity).includes('/main/transfer('),
++  );
++  const tag = String(transferWant?.recovery?.value?.tag ?? '').toLowerCase();
++  return tag === 'unrecovered' ? 'send-once' : 'recovered';
++}
++
++async function loadOverlayModules(overlayPath: string): Promise<OverlayModules> {
++  if (overlayModulesPromise !== null) return overlayModulesPromise;
++  overlayModulesPromise = (async () => {
++    const st = statSync(overlayPath);
++    let TransportCounters: any;
++    let TransportOverlay: any;
++    if (st.isDirectory()) {
++      const [cMod, oMod] = await Promise.all([
++        import(pathToFileURL(join(overlayPath, 'transport-counters.js')).href),
++        import(pathToFileURL(join(overlayPath, 'transport-overlay.js')).href),
++      ]);
++      TransportCounters = cMod.TransportCounters;
++      TransportOverlay = oMod.TransportOverlay;
++    } else {
++      const mod = await import(pathToFileURL(overlayPath).href);
++      TransportCounters = mod.TransportCounters;
++      TransportOverlay = mod.TransportOverlay;
++      const dir = dirname(overlayPath);
++      if (typeof TransportCounters !== 'function') {
++        const cMod = await import(pathToFileURL(join(dir, 'transport-counters.js')).href);
++        TransportCounters = cMod.TransportCounters;
++      }
++      if (typeof TransportOverlay !== 'function') {
++        const oMod = await import(pathToFileURL(join(dir, 'transport-overlay.js')).href);
++        TransportOverlay = oMod.TransportOverlay;
++      }
++    }
++    if (typeof TransportCounters !== 'function' || typeof TransportOverlay !== 'function') {
++      throw new Error(`[hirsel] invalid R4 transport overlay module at ${overlayPath}`);
++    }
++    return { TransportCounters, TransportOverlay };
++  })();
++  return overlayModulesPromise;
++}
++
++async function createWorkerOverlay(rt: Runtime): Promise<{ overlay: any; socket: unknown; depth: number }> {
++  const overlayPath = process.env.SB_R4_TRANSPORT_OVERLAY;
++  if (!overlayPath) throw new Error('SB_R4_TRANSPORT_OVERLAY not set');
++  const { TransportCounters, TransportOverlay } = await loadOverlayModules(overlayPath);
++  const depth = resolveOverlayDepth();
++  if (overlaySession === null) {
++    const mode = resolveOverlayMode(rt);
++    const clientCount = Math.max(1, Math.trunc(Number(process.env.SB_CONCURRENCY ?? 1)));
++    const identity = process.env.SB_R4_OVERLAY_IDENTITY === '1';
++    const counters = new TransportCounters({ mode, depth, clientCount, identity });
++    const overlays: any[] = [];
++    overlaySession = {
++      counters,
++      overlays,
++      depth,
++      reset() {
++        counters.reset();
++        for (const o of overlays) o.reset();
++      },
++      snapshot() {
++        return {
++          counters: counters.snapshot(),
++          overlays: overlays.map((o) => o.snapshot()),
++        };
++      },
++    };
++    (globalThis as any).__k2TransportOverlay = overlaySession;
++  }
++  const overlay = new TransportOverlay({ depth: overlaySession.depth });
++  overlaySession.overlays.push(overlay);
++  const socket = overlay.socket(overlaySession.counters.socket());
++  return { overlay, socket, depth: overlaySession.depth };
++}
++
+ class CloningMemoryStorage {
+   private raw: unknown = null;
+   async read() { return this.raw === null ? null : structuredClone(this.raw); }
+@@ -66,6 +174,8 @@ function unwrap(name: string, outcome: any) {
+ const big = (_: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
+ 
+ export default function hirsel(index = 0): RpcConnector & { totals(initial: bigint): Promise<Record<string, string>> } {
++  const overlayEnabled = Boolean(process.env.SB_R4_TRANSPORT_OVERLAY) && index > 0;
++  let overlayEntry: { overlay: any; socket: unknown; depth: number } | null = null;
+   const url = process.env.HIRSEL_URL ?? 'ws://127.0.0.1:4110/hirsel';
+   const mode = process.env.HIRSEL_STORAGE ?? 'node';
+   const nullPlace = process.env.HIRSEL_NULL === '1';
+@@ -81,10 +191,15 @@ export default function hirsel(index = 0): RpcConnector & { totals(initial: bigi
+         ? new CloningMemoryStorage()
+         : new rt.NodeStorage(join(process.env.HIRSEL_STATE_DIR ?? '.hirsel-state', `client-${process.pid}-${index}-${++opened}`));
+     const credential = randomBytes(16);
+-    client = await rt.Client.open({
++    const openOpts: Record<string, any> = {
+       url, wants: rt.want, kinds: rt.kind, identity: rt.identity,
+       credential: async () => credential, storage,
+-    });
++    };
++    if (overlayEnabled) {
++      overlayEntry = await createWorkerOverlay(rt);
++      openOpts.socket = overlayEntry.socket;
++    }
++    client = await rt.Client.open(openOpts);
+     await client.whenReady();
+     api = rt.bind(client).call.modules.main.entries;
+   }
+@@ -169,5 +284,26 @@ export default function hirsel(index = 0): RpcConnector & { totals(initial: bigi
+       };
+     },
+   };
++  if (overlayEnabled) {
++    const rawCall = conn.call;
++    let freeSlots: number[] | null = null;
++    conn.call = async (name: string, args: Record<string, any> = {}) => {
++      if (name !== 'transfer') return rawCall(name, args);
++      await open();
++      if (!overlayEntry) return rawCall(name, args);
++      if (freeSlots === null) {
++        freeSlots = Array.from({ length: overlayEntry.depth }, (_, s) => overlayEntry.depth - 1 - s);
++      }
++      const slot = freeSlots.pop();
++      if (slot === undefined) {
++        throw new Error(`[hirsel] no free transport overlay slot (depth=${overlayEntry.depth})`);
++      }
++      try {
++        return await overlayEntry.overlay.wrapCall(slot, () => rawCall(name, args));
++      } finally {
++        freeSlots.push(slot);
++      }
++    };
++  }
+   return conn as any;
+ }
+diff --git i/src/core/runner.ts w/src/core/runner.ts
+index 0c8b193..3de6b79 100644
+--- i/src/core/runner.ts
++++ w/src/core/runner.ts
+@@ -279,12 +279,16 @@ export async function runOne({
+   const slotWaiters: Array<(() => void) | null> = Array.from({ length: concurrency }, () => null);
+   let admitted = 0;
+   const wsProbe = (globalThis as any).__k2WsProbe;
++  const transportOverlay = (globalThis as any).__k2TransportOverlay;
+ 
+   const run = async (seconds: number, markWindow = process.env.SB_PROFILE_WINDOW === "1", warmingUp = false) => {
+     const start = performance.now();
+     const endAt = start + seconds * 1000;
+     const trackMeasuredR4 = collectR4 && !warmingUp;
+-    if (trackMeasuredR4) wsProbe?.resetWindow?.();
++    if (trackMeasuredR4) {
++      wsProbe?.resetWindow?.();
++      transportOverlay?.reset?.();
++    }
+     if (markWindow) markProfileWindow("start", start, endAt);
+ 
+     if (idleBaseline) {
+@@ -302,6 +306,7 @@ export async function runOne({
+         backlog: undefined,
+         stageHistograms: undefined,
+         wsStats: wsProbe ? wsProbe.snapshot() : undefined,
++        transportOverlaySnapshots: trackMeasuredR4 && transportOverlay ? transportOverlay.snapshot() : undefined,
+       };
+     }
+ 
+@@ -799,6 +804,7 @@ export async function runOne({
+       } : undefined,
+       stageHistograms: encodedStages,
+       wsStats: trackMeasuredR4 && wsProbe ? wsProbe.snapshot() : undefined,
++      transportOverlaySnapshots: trackMeasuredR4 && transportOverlay ? transportOverlay.snapshot() : undefined,
+     };
+   };
+ 
+@@ -832,7 +838,22 @@ export async function runOne({
+   const {
+     start, completedWithinWindow, completedTotal, series,
+     slotOccupancy, drain, backlog, stageHistograms, wsStats,
++    transportOverlaySnapshots,
+   } = await run(seconds);
++  if (transportOverlaySnapshots) {
++    const outBase = process.env.SB_OUT;
++    const countersOut = process.env.SB_R4_OVERLAY_COUNTERS_OUT || (outBase ? `${outBase}.transport_counters.json` : '');
++    const overlayOut = process.env.SB_R4_OVERLAY_OUT || (outBase ? `${outBase}.transport_overlay.json` : '');
++    if (countersOut) {
++      writeFileSync(countersOut, JSON.stringify(transportOverlaySnapshots.counters, null, 2) + '\n');
++    }
++    if (overlayOut) {
++      writeFileSync(overlayOut, JSON.stringify({
++        process_index: processIndex,
++        client_overlays: transportOverlaySnapshots.overlays,
++      }, null, 2) + '\n');
++    }
++  }
+   const cpu = process.cpuUsage(cpuBefore);
+   const clientCpuPercent =
+     ((cpu.user + cpu.system) / 1000 / (performance.now() - wallBefore)) * 100;

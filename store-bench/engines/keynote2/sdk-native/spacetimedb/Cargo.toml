@@ -1,0 +1,16 @@
+[package]
+name = "keynote2-spacetimedb"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+keynote2-ops = { path = "../ops" }
+sha2 = "0.11"
+spacetimedb-sdk = "=2.16.3"
+tokio = { version = "1.54", features = ["rt-multi-thread"] }
+
+[profile.release]
+debug = 1

@@ -1,0 +1,222 @@
+const BODY: String = "S4/transfer/body"
+
+const SDK: String = "S4/sdk/steady/one"
+
+const DURABLE: String = "S4/durable/retry"
+
+const WORKLOAD: String = "keynote2-distinct-account-pairs-v1"
+
+const CALLS: u64 = 4096
+
+const TARGETS: String = "{\"fetches\":8192,\"puts\":8192,\"admissions\":4096}"
+
+fn balance_hash() -> String {
+    let mut payload = string.new()
+    for i in 0 .. 2 * CALLS {
+        let amount = if i % 2 == 0 {
+            999999999u64
+        } else {
+            1000000001u64
+        }
+        string.push(mut payload, "\(i)=\(amount)\n")
+    }
+    j.digest(payload)
+}
+
+fn cohort() -> String {
+    "{\"workload\":\"\(WORKLOAD)\",\"acks\":\(CALLS),\"balances_sha256\":\"\(balance_hash())\",\"counts\":\(TARGETS)}"
+}
+
+fn balance(doc: std.json.Json) -> Result[(), String] {
+    if j.str(doc, "workload") != WORKLOAD
+        || j.nat(doc, "acks") != CALLS
+        || j.str(doc, "balances_sha256") != balance_hash() {
+        return Error("fixed transfer cohort has no matching balance oracle")
+    }
+    Ok(())
+}
+
+fn verdict(
+    row: String,
+    doc: std.json.Json,
+    contract: std.json.Json,
+) -> Result[List[String], String] {
+    if row == BODY {
+        balance(doc)?
+    } else if row == SDK {
+        if j.str(contract, "workload") == ""
+            || j.str(contract, "contract") == ""
+            || j.str(doc, "workload") != j.str(contract, "workload")
+            || j.str(doc, "contract") != j.str(contract, "contract") {
+            return Error("steady SDK exchange has the wrong workload or count contract")
+        }
+    } else {
+        return Error("unsupported counted row \(row)")
+    }
+    let Ok(values) = std.json.object_field(doc, "counts") else {
+        return Error("missing counters")
+    }
+    let Ok(targets) = std.json.object_field(contract, "counts") else {
+        return Error("missing count targets")
+    }
+    let keys = j.keys(targets)
+    if list.len(keys) == 0 || j.keys(values) != keys {
+        return Error("\(row): missing or invalid counter")
+    }
+    let mut failures: List[String] = list.new()
+    for key in keys {
+        let Ok(value) = std.json.u64_field(values, key) else {
+            return Error("\(row): missing or invalid counter")
+        }
+        let Ok(target) = std.json.u64_field(targets, key) else {
+            return Error("invalid target")
+        }
+        if value != target {
+            list.push(mut failures, j.quote("\(key)=\(value), expected \(target)"))
+        }
+    }
+    Ok(take failures)
+}
+
+fn durable(receipts: List[String]) -> Result[(String, bool), String] {
+    let mut seen: List[String] = list.new()
+    let mut failures: List[String] = list.new()
+    for input in receipts {
+        region r {
+            let Ok(doc) = std.json.parse(r, input) else {
+                return Error("invalid durability receipt")
+            }
+            let Ok(tests) = std.json.array_field(doc, "tests") else {
+                return Error("missing tests")
+            }
+            for i in 0 .. j.len(tests) {
+                let t = j.at(tests, i)
+                let name = j.str(t, "definition")
+                if !list.contains(
+                    [
+                        "runner@1/runner/test_release_after_durable",
+                        "store@1/store/journal_test_streams",
+                        "store@1/store/stream_quota_reopen_lost_response",
+                    ],
+                    name,
+                )
+                    || list.contains(seen, name)
+                    || j.str(t, "source") != "executed" {
+                    return Error("unexpected or unexecuted durability case \(name)")
+                }
+                if j.val(t, "wall_ms") == "null" || j.yes(t, "timed_out") {
+                    return Error("\(name): refused before running or lost its final verdict")
+                }
+                if !j.yes(t, "passed") {
+                    let mut why = j.str(t, "stderr")
+                    if why == "" {
+                        why = j.str(t, "stopped")
+                    }
+                    if why == "" {
+                        let status = j.val(t, "status")
+                        why = "status \(status)"
+                    }
+                    j.field(mut failures, name, j.quote(why))
+                }
+                list.push(mut seen, take name)
+            }
+        }
+    }
+    if list.len(seen) != 3 {
+        return Error("missing executed durability cases")
+    }
+    Ok((j.object(failures), list.len(failures) == 0))
+}
+
+fn check(root: Dir, a: Args, row: String) -> Result[(String, bool), String] waits {
+    let mut evidence: List[String] = list.new()
+    let mut contract = string.new()
+    let mut at = 1u64
+    while at < args.len(a) {
+        let path = option.unwrap(args.get(a, at))
+        if path == "--sdk-contract" {
+            let Some(name) = args.get(a, at + 1) else {
+                return Error("missing SDK contract path")
+            }
+            if row != SDK || contract != "" {
+                return Error("unexpected SDK contract")
+            }
+            contract = j.read(root, name)?
+            at += 1
+        } else {
+            list.push(mut evidence, j.read(root, path)?)
+        }
+        at += 1
+    }
+    if row == DURABLE {
+        return durable(evidence)
+    }
+    if list.len(evidence) != 1 {
+        return Error("expected one count receipt")
+    }
+    if row == BODY {
+        contract = cohort()
+    }
+    if contract == "" {
+        return Error("steady SDK exchange requires the Hirsel packed count contract")
+    }
+    region r {
+        let Ok(receipt) = std.json.parse(r, evidence[0]) else {
+            return Error("invalid receipt")
+        }
+        let Ok(expected) = std.json.parse(r, contract) else {
+            return Error("invalid contract")
+        }
+        let failures = verdict(row, receipt, expected)?
+        return Ok((j.array(failures), list.len(failures) == 0))
+    }
+}
+
+pub fn main(root: Dir, a: Args, out: Stdout) -> Result[(), Exit] waits {
+    let Some(row) = args.get(a, 0) else {
+        return Error(Exit(status: 2))
+    }
+    if row == "receipt" {
+        let (take line, ok) = match receipts(root, a) {
+            Ok(take data) => (take data, true),
+            Error(take why) => (j.object(["\"problem\":\(j.quote(why))"]), false),
+        }
+        if result.is_err(stdout.write_line(out, line)) || !ok {
+            return Error(Exit(status: 2))
+        }
+        return Ok(())
+    }
+    let (take text, code): (String, u8) = if row == "cohort" && args.len(a) == 1 {
+        (cohort(), 0u8)
+    } else {
+        let label = j.quote(row)
+        match check(root, a, row) {
+            Error(
+                take why,
+            ) => ("{\"row\":\(label),\"status\":\"refused\",\"problem\":\(j.quote(why))}", 2u8),
+            Ok((take failures, passed)) => {
+                let status = if passed {
+                    "pass"
+                } else {
+                    "fail"
+                }
+                (
+                    "{\"row\":\(label),\"status\":\"\(status)\",\"failures\":\(failures)}",
+                    if passed {
+                        0u8
+                    } else {
+                        1u8
+                    },
+                )
+            }
+        }
+    }
+    if result.is_err(stdout.write_line(out, text)) {
+        return Error(Exit(status: 2))
+    }
+    if code == 0 {
+        Ok(())
+    } else {
+        Error(Exit(status: code))
+    }
+}

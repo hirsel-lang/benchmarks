@@ -1,0 +1,15 @@
+[package]
+name = "keynote2-hirsel"
+version = "0.1.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+hirsel-client = { path = "../hirsel-client" }
+keynote2-ops = { path = "../ops" }
+keynote2_place = { path = "../keynote2_place" }
+
+[profile.release]
+debug = 1

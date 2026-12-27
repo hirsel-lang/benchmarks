@@ -1,0 +1,18 @@
+pkg_v1.Package(
+    name: "local/multicore",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("regimes.hirsel", "regimes"),
+        ("matmul_t16.hirsel", "matmul_t16"),
+        ("binarytrees.hirsel", "binarytrees"),
+        ("mandelbrot.hirsel", "mandelbrot"),
+        ("fannkuchredux.hirsel", "fannkuchredux"),
+        ("knucleotide.hirsel", "knucleotide"),
+        ("spectralnorm.hirsel", "spectralnorm"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    build: Some(Build(root_limit: Some(1073741824))),
+    tests: Some(Tests(sources: [("laws.hirsel", "regimes")], grants: [Tasks], runs: [])),
+)

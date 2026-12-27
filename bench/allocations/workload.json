@@ -1,0 +1,195 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "allocations",
+  "title": "Allocations and bytes of one warmed operation",
+  "requires": [
+    {
+      "name": "Git",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version"
+    }
+  ],
+  "setup": [
+    [
+      "bash",
+      "{workload}/setup.sh",
+      "{workload}",
+      "{setup}",
+      "{toolchain}/hirsel",
+      "b484477264c0121641398df886a3e858d072a655"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "grid-pointer",
+      "samples": 2,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "{toolchain}/hirsel",
+            "{setup}/grid",
+            "pointer",
+            "128"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "allocations_per_op",
+          "unit": "allocations",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocations",
+          "per": "/operations"
+        },
+        {
+          "name": "bytes_per_op",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocated_bytes",
+          "per": "/operations"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 0,
+          "/lost": 0
+        }
+      }
+    },
+    {
+      "id": "grid-one-edit",
+      "samples": 2,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "{toolchain}/hirsel",
+            "{setup}/grid",
+            "one-edit",
+            "4"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "allocations_per_op",
+          "unit": "allocations",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocations",
+          "per": "/operations"
+        },
+        {
+          "name": "bytes_per_op",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocated_bytes",
+          "per": "/operations"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 8,
+          "/lost": 0
+        }
+      }
+    },
+    {
+      "id": "store-get",
+      "samples": 2,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "{toolchain}/hirsel",
+            "{setup}/hot",
+            "store-get",
+            "32"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "allocations_per_op",
+          "unit": "allocations",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocations",
+          "per": "/operations"
+        },
+        {
+          "name": "bytes_per_op",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocated_bytes",
+          "per": "/operations"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 95760,
+          "/lost": 0
+        }
+      }
+    },
+    {
+      "id": "http-request",
+      "samples": 2,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "{workload}/row.sh",
+            "{toolchain}/hirsel",
+            "{setup}/hot",
+            "http-request",
+            "32"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "allocations_per_op",
+          "unit": "allocations",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocations",
+          "per": "/operations"
+        },
+        {
+          "name": "bytes_per_op",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/allocated_bytes",
+          "per": "/operations"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 32,
+          "/lost": 0
+        }
+      }
+    }
+  ]
+}

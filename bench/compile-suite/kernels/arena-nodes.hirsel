@@ -1,0 +1,42 @@
+type Node {
+    a: u64,
+    b: u64,
+    c: u64,
+    d: u64,
+}
+
+type NodeId {
+    at: u32,
+}
+
+fn add(mut nodes: List[Node], node: Node) -> NodeId {
+    let id = NodeId(at: int.narrow(list.len(nodes)))
+    list.push(mut nodes, node)
+    id
+}
+
+fn node(nodes: List[Node], id: NodeId) -> Node noalloc {
+    nodes[int.widen(id.at)]
+}
+
+fn digest(n: u64) -> u64 {
+    let mut nodes: List[Node] = list.with_capacity(n)
+    let mut last = NodeId(at: 0)
+    for i in 0 .. n {
+        last = add(mut nodes, Node(a: i, b: support.mix(i), c: i + 1, d: support.mix(i + 1)))
+    }
+    let count = list.len(nodes)
+    let mut state = support.chain(int.widen(last.at), count)
+    for i in 0 .. count {
+        let x = node(nodes, NodeId(at: int.narrow(i)))
+        state = support.chain_mixed(state, x.a)
+        state = support.chain_mixed(state, x.b)
+        state = support.chain_mixed(state, x.c)
+        state = support.chain_mixed(state, x.d)
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    support.show(out, digest(support.size(argv, 20_000)))
+}

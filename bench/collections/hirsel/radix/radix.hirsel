@@ -1,0 +1,96 @@
+//! The driver's trie interface on the published package. `prefix_count`,
+//! `prefix_values`, `node_count` and `height` have no counterpart there, so they
+//! are derived from a scan and only used for checking.
+
+pub opaque type RadixTree {
+    tree: collections.radix.RadixTree[i64],
+}
+
+pub fn new() -> RadixTree {
+    RadixTree(tree: collections.radix.new())
+}
+
+pub fn insert(mut t: RadixTree, key: Bytes, value: i64) -> bool {
+    collections.radix.insert(mut t.tree, key, value) == None
+}
+
+pub fn get(t: RadixTree, key: Bytes) -> Option[i64] {
+    option.copied(collections.radix.get(t.tree, key))
+}
+
+pub fn remove(mut t: RadixTree, key: Bytes) -> bool {
+    collections.radix.remove(mut t.tree, key) != None
+}
+
+pub fn longest_prefix(t: RadixTree, key: Bytes) -> Option[(u64, i64)] {
+    collections.radix.longest_prefix(t.tree, key)
+}
+
+pub fn prefix_count(t: RadixTree, prefix: Bytes) -> u64 {
+    list.len(collections.radix.prefix_scan(t.tree, prefix))
+}
+
+pub fn prefix_values(t: RadixTree, prefix: Bytes, mut out_values: List[i64]) -> u64 {
+    let found = collections.radix.prefix_scan(t.tree, prefix)
+    let n = order.min(list.len(found), list.len(out_values))
+    for i in 0 .. n {
+        out_values[i] = found[i].1
+    }
+    n
+}
+
+pub fn len(t: RadixTree) -> u64 {
+    collections.radix.len(t.tree)
+}
+
+type Shape {
+    nodes: u64,
+    height: u64,
+}
+
+fn common(a: Bytes, b: Bytes) -> u64 {
+    let n = order.min(list.len(a), list.len(b))
+    let mut i: u64 = 0
+    while i < n && a[i] == b[i] {
+        i += 1
+    }
+    i
+}
+
+// The unique compressed trie of the sorted keys, one root-to-leaf path at a time.
+// Each open node is its depth in bytes and the height of what hangs below it.
+fn shape(t: RadixTree) -> Shape {
+    let found = collections.radix.prefix_scan(t.tree, b"")
+    let mut open: List[(u64, u64)] = [(0u64, 0u64)]
+    let mut nodes: u64 = 1
+    for i in 0 .. list.len(found) + 1 {
+        let shared = if i == 0 || i == list.len(found) {
+            0u64
+        } else {
+            common(found[i - 1].0, found[i].0)
+        }
+        while open[list.len(open) - 1].0 > shared {
+            let (_, below) = option.unwrap(list.pop(mut open))
+            let last = list.len(open) - 1
+            if open[last].0 < shared {
+                list.push(mut open, (shared, below + 1))
+                nodes += 1
+            } else {
+                open[last].1 = order.max(open[last].1, below + 1)
+            }
+        }
+        if i < list.len(found) && list.len(found[i].0) > shared {
+            list.push(mut open, (list.len(found[i].0), 0u64))
+            nodes += 1
+        }
+    }
+    Shape(nodes, height: open[0].1)
+}
+
+pub fn node_count(t: RadixTree) -> u64 {
+    shape(t).nodes
+}
+
+pub fn height(t: RadixTree) -> u64 {
+    shape(t).height
+}

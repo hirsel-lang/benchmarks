@@ -1,0 +1,87 @@
+const WORDS: Inline[
+    String,
+    16,
+] = [
+    "record",
+    "list",
+    "shape",
+    "network",
+    "queue",
+    "item",
+    "entry",
+    "directory",
+    "check",
+    "until",
+    "answer",
+    "cease",
+    "proceeds",
+    "error",
+    "wants",
+    "deliver",
+]
+
+/// Words, names and numbers, ten to a line. An eighth of the tokens are searched for.
+fn prose(n: u64) -> Bytes {
+    let mut out = string.with_capacity(n + 64)
+    let mut state: u64 = 0xfeedfacecafebeef
+    let mut column: u64 = 0
+    while string.byte_len(out) < n {
+        let r = support.next(mut state) >> 32
+        let pick = r % 128
+        if pick < 16 {
+            string.push(mut out, WORDS[pick])
+        } else if pick < 40 {
+            string.push(mut out, "alpha_\(r & 7)")
+        } else if pick < 64 {
+            string.push(mut out, "value_x")
+            if let Some(letter) = char.from_u32(97 + int.truncate((r >> 3) & 7)) {
+                string.push_char(mut out, letter)
+            }
+        } else if pick < 88 {
+            string.push(mut out, "node_id")
+        } else if pick < 104 {
+            string.push(mut out, "compute_hash")
+        } else if pick < 116 {
+            string.push(mut out, "u64")
+        } else {
+            string.push(mut out, "0x1a2b")
+        }
+        column = (column + 1) % 10
+        string.push(
+            mut out,
+            if column == 0 {
+                "\n"
+            } else {
+                " "
+            },
+        )
+    }
+    string.truncate(mut out, n)
+    string.into_bytes(take out)
+}
+
+/// How often the first `count` words occur, and a sum over where.
+fn scan(text: Bytes, count: u64) -> (u64, u64) {
+    let mut found: u64 = 0
+    let mut sum: u64 = 0
+    for id in 0 .. count {
+        let word = string.as_bytes(WORDS[id])
+        let mut at: u64 = 0
+        while let Some(skipped) = std.list.find_slice(list.slice(text, at, list.len(text)), word) {
+            found = found + 1
+            sum = int.wrapping_add(sum, support.mix(((at + skipped) << 8) | id))
+            at = at + skipped + list.len(word)
+        }
+    }
+    (found, sum)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let text = prose(support.size(argv, 8_388_608))
+    let mut state = support.BASIS
+    for count in [8u64, 16u64] {
+        let (found, sum) = scan(text, count)
+        state = support.chain(support.chain(state, found), sum)
+    }
+    support.show(out, state)
+}

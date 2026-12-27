@@ -1,0 +1,141 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "cold-deploy",
+  "title": "Deploying two packed programs to an empty host, against restarting a host that serves them",
+  "requires": [
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "a systemd user manager",
+      "argv": [
+        "bash",
+        "-c",
+        "XDG_RUNTIME_DIR=/run/user/$UID systemctl --user show -p Version"
+      ],
+      "expect": "Version="
+    },
+    {
+      "name": "perf",
+      "argv": [
+        "perf",
+        "--version"
+      ],
+      "expect": "perf version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/portable.py",
+      "setup",
+      "{toolchain}/hirsel",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "packed",
+      "samples": 1,
+      "timeout_s": 900,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "hirsel"
+          ]
+        },
+        {
+          "engine": "warm-restart",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "warm-restart"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "startup_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/startup_ns"
+        },
+        {
+          "name": "first_use_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/first_use_ns"
+        },
+        {
+          "name": "elapsed_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/elapsed_ns"
+        },
+        {
+          "name": "group_peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/group_peak_bytes"
+        },
+        {
+          "name": "instructions_per_run",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "output",
+          "path": "/instructions_per_run"
+        },
+        {
+          "name": "cycles_per_run",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "output",
+          "path": "/cycles_per_run"
+        },
+        {
+          "name": "branch_misses_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/branch_misses_per_run"
+        },
+        {
+          "name": "cache_misses_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/cache_misses_per_run"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/app"
+        ],
+        "expect": {
+          "/served": true
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,13 @@
+{
+  "workload": "actor-churn/portable-1",
+  "lifetime_ms": 10000,
+  "write_interval_ms": 2000,
+  "write_jitter_fraction": 0.2,
+  "rows_per_actor": 16,
+  "payload_bytes": 64,
+  "ramp_ms": 10000,
+  "settle_ms": 5000,
+  "hold_ms": 20000,
+  "slow_ms": 1000,
+  "seed": 20261204
+}

@@ -1,0 +1,40 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("claim_rule@1", LockRow(
+            kind: Toolchain,
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/aws_sigv4@1", LockRow(
+            kind: Published(
+                version: "1.0.5",
+                root: "sha256:8d73dc17e3960daa161782080e92dcfec28ae64ee912c328b5818ea433734118",
+                source: Via("hirsel.ai/s3@2"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/s3@2", LockRow(
+            kind: Published(
+                version: "2.0.7",
+                root: "sha256:46e0c32c85cd8f76ddcbd014c033f8b71a01b6ce65b453576a3bee05d1fa391d",
+                source: Via("store@1"),
+            ),
+            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+        )),
+        ("local/stackbench_store@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: ".",
+            ),
+            edges: ["std@1", "store@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+        ("store@1", LockRow(
+            kind: Toolchain,
+            edges: ["claim_rule@1", "hirsel.ai/s3@2", "std@1"],
+        )),
+    ],
+)

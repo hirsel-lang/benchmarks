@@ -1,0 +1,46 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -54,6 +54,8 @@
+   accounts,
+   alpha,
+   runtimeConfig,
++  onMeasureStart,
++  onMeasureEnd,
+ }: {
+   connector: BaseConnector;
+   scenario: (
+@@ -67,6 +69,8 @@
+   accounts: number;
+   alpha: number;
+   runtimeConfig: RunnerRuntimeConfig;
++  onMeasureStart: () => void;
++  onMeasureEnd: () => void;
+ }): Promise<RunResult> {
+   const {
+     benchPipelined,
+@@ -392,12 +396,14 @@
+   }
+
+   console.log(`[${connector.name}] Starting workers for ${seconds}s run...`);
++  onMeasureStart();
+   const cpuBefore = process.cpuUsage();
+   const wallBefore = performance.now();
+
+   const { start, completedWithinWindow, completedTotal, series } =
+     await run(seconds);
+   const cpu = process.cpuUsage(cpuBefore);
++  onMeasureEnd();
+   const clientCpuPercent =
+     ((cpu.user + cpu.system) / 1000 / (performance.now() - wallBefore)) * 100;
+
+--- a/src/connectors/hirsel.ts
++++ b/src/connectors/hirsel.ts
+@@ -34,7 +34,7 @@
+   return runtime;
+ }
+
+-class CloningMemoryStorage {
++export class CloningMemoryStorage {
+   private raw: unknown = null;
+   async read() { return this.raw === null ? null : structuredClone(this.raw); }
+   async write(state: unknown) { this.raw = structuredClone(state); }

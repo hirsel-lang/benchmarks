@@ -1,0 +1,202 @@
+const MULTIPLIER: u32 = 3877
+
+const INCREMENT: u32 = 29573
+
+const RANGE: u32 = 139968
+
+const MODULUS: u64 = int.widen(RANGE)
+
+const BLOCK: u64 = 60 * 65536
+
+const ALU: String =
+    "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
+
+fn letters(alphabet: String, weights: List[f32]) -> Bytes {
+    let source = string.as_bytes(alphabet)
+    let mut table: Bytes = list.with_capacity(MODULUS)
+    let mut sum = 0.0f32
+    // Find each cumulative boundary with the original f32 comparison,
+    // then fill the whole interval at once.
+    for i in 0 .. list.len(weights) - 1 {
+        sum += weights[i]
+        let mut lo = list.len(table)
+        let mut hi = MODULUS
+        while lo < hi {
+            let mid = (lo + hi) / 2
+            let value: f32 = float.from_int(mid)
+            if float.ge(value / 139968.0, sum) {
+                hi = mid
+            } else {
+                lo = mid + 1
+            }
+        }
+        let run = lo - list.len(table)
+        list.fill(mut table, run, source[i])
+    }
+    let rest = MODULUS - list.len(table)
+    list.fill(mut table, rest, source[list.len(weights) - 1])
+    take table
+}
+
+fn header(out: Stdout, name: String) waits {
+    let mut w = records.writer()
+    let mut dst: Bytes = list.new()
+    result.unwrap(records.begin(mut w, mut dst, string.as_bytes(name)))
+    result.unwrap(stdout.write_bytes(out, dst))
+}
+
+fn repeat_record(out: Stdout, length: u64) waits {
+    header(out, "ONE Homo sapiens alu")
+    let pattern = string.as_bytes(ALU)
+    // 287 and 60 are coprime. After 287 lines both offsets restart at zero.
+    let cycles = 32u64
+    let chunk = list.len(pattern) * 60 * cycles
+    let mut cycle: Bytes = list.with_capacity(list.len(pattern) * 61)
+    for line in 0 .. list.len(pattern) {
+        for col in 0u64 .. 60 {
+            list.push(mut cycle, pattern[(line * 60 + col) % list.len(pattern)])
+        }
+        list.push(mut cycle, b'\n')
+    }
+    let mut dst: Bytes = list.with_capacity(list.len(cycle) * cycles)
+    for _ in 0 .. cycles {
+        list.append(mut dst, cycle)
+    }
+    for _ in 0 .. length / chunk {
+        result.unwrap(stdout.write_bytes(out, dst))
+    }
+    let tail = length % chunk
+    list.truncate(mut dst, tail + tail / 60)
+    if tail % 60 != 0 {
+        list.push(mut dst, b'\n')
+    }
+    result.unwrap(stdout.write_bytes(out, dst))
+}
+
+// Compose powers of the affine LCG to seed each block independently.
+// Squaring the multiplier needs a wider intermediate than a single step.
+fn advance(seed: u32, length: u64) -> u32 noalloc {
+    let mut state: u64 = int.widen(seed)
+    let mut a: u64 = int.widen(MULTIPLIER)
+    let mut b: u64 = int.widen(INCREMENT)
+    let mut n = length
+    while n > 0 {
+        if n & 1 != 0 {
+            state = (state * a + b) % MODULUS
+        }
+        b = ((a + 1) * b) % MODULUS
+        a = (a * a) % MODULUS
+        n = n >> 1
+    }
+    int.narrow(state)
+}
+
+type Block: cross {
+    table: Shared[Bytes],
+    seed: u32,
+    length: u64
+}
+
+fn generate(take block: Block) -> Bytes {
+    let size = block.length + (block.length + 59) / 60
+    let mut dst: Bytes = list.with_capacity(size)
+    list.fill(mut dst, size, b'\n')
+    let table = list.slice(block.table, 0, MODULUS)
+    // Four independent chains let the CPU overlap the modular reductions.
+    let lines = block.length / (4 * 60)
+    let stride = lines * 61
+    let mut a = block.seed
+    let mut b = advance(a, lines * 60)
+    let mut c = advance(b, lines * 60)
+    let mut state = advance(c, lines * 60)
+    for line in 0 .. lines {
+        let base = line * 61
+        for i in base .. base + 60 {
+            a = (a * MULTIPLIER + INCREMENT) % RANGE
+            b = (b * MULTIPLIER + INCREMENT) % RANGE
+            c = (c * MULTIPLIER + INCREMENT) % RANGE
+            state = (state * MULTIPLIER + INCREMENT) % RANGE
+            dst[i] = table[a]
+            dst[i + stride] = table[b]
+            dst[i + 2 * stride] = table[c]
+            dst[i + 3 * stride] = table[state]
+        }
+    }
+    let mut start = 4 * stride
+    while start < size {
+        let end = if size - start >= 61 {
+            start + 60
+        } else {
+            size - 1
+        }
+        for i in start .. end {
+            state = (state * MULTIPLIER + INCREMENT) % RANGE
+            dst[i] = table[state]
+        }
+        start = end + 1
+    }
+    take dst
+}
+
+fn random_record(
+    tasks: Tasks,
+    out: Stdout,
+    name: String,
+    take table: Bytes,
+    length: u64,
+    seed: u32,
+) -> u32 waits {
+    header(out, name)
+    let lookup = shared.new(take table)
+    let mut state = seed
+    let mut left = length
+    // Keep at most four line-aligned blocks live and write in seed order.
+    let written = task.each_ordered(
+        tasks,
+        4,
+        fn() -> Option[task.Work[Block]] waits {
+            if left == 0 {
+                return None
+            }
+            let n = if left < BLOCK {
+                left
+            } else {
+                BLOCK
+            }
+            let block = Block(table: shared.share(lookup), seed: state, length: n)
+            state = advance(state, n)
+            left -= n
+            Some(task.Work(budget: n + n / 60 + 65536, input: take block))
+        },
+        generate,
+        fn(take data: Bytes) -> Result[(), WriteError] waits {
+            stdout.write_bytes(out, data)
+        },
+    )
+    result.unwrap(take written)
+    state
+}
+
+pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+    let Some(arg) = args.get(argv, 0) else {
+        return Error(Exit(status: 1))
+    }
+    let parsed: Result[u64, ParseError] = int.parse(arg)
+    let Ok(n) = parsed else {
+        return Error(Exit(status: 1))
+    }
+    if n > 0xffffffffffffffffu64 / 5 {
+        return Error(Exit(status: 1))
+    }
+    repeat_record(out, n * 2)
+    let mut weights: List[f32] = [0.27, 0.12, 0.12, 0.27]
+    list.fill(mut weights, 11, 0.02)
+    let iub = letters("acgtBDHKMNRSVWY", weights)
+    let seed = random_record(tasks, out, "TWO IUB ambiguity codes", take iub, n * 3, 42)
+    let human = letters(
+        "acgt",
+        [0.3029549426680, 0.1979883004921, 0.1975473066391, 0.3015094502008],
+    )
+    let _ = random_record(tasks, out, "THREE Homo sapiens frequency", take human, n * 5, seed)
+    Ok(())
+}

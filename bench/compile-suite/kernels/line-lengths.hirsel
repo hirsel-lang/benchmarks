@@ -1,0 +1,39 @@
+fn prose(n: u64) -> String {
+    let mut out: Bytes = list.with_capacity(n)
+    let mut state: u64 = 12345
+    let mut left: u64 = 0
+    for _ in 0 .. n {
+        let x = support.next(mut state)
+        if left == 0 {
+            list.push(mut out, b'\n')
+            left = 20 + (x >> 58)
+        } else {
+            list.push(mut out, b'a' + int.truncate(x >> 60))
+            left -= 1
+        }
+    }
+    match string.from_utf8(take out) {
+        Ok(text) => text,
+        Error(_) => fail("the text is not UTF-8"),
+    }
+}
+
+fn lengths(text: String) -> u64 {
+    let mut found: List[u64] = list.new()
+    string.each_line(
+        text,
+        fn(line: String) {
+            list.push(mut found, string.byte_len(line))
+        },
+    )
+    let mut state = list.len(found)
+    for n in found {
+        state = support.chain(state, n)
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let text = prose(support.size(argv, 4_194_304))
+    support.show(out, lengths(text))
+}

@@ -1,0 +1,143 @@
+@test
+fn rate_ladder() {
+    let mut o: Options = map.new()
+    map.insert(mut o, "--sustainable-rate", "180000")
+    let (_, take rungs) = result.unwrap(offered(o, false))
+    region r {
+        let doc = result.unwrap(std.json.parse(r, rungs))
+        assert(j.len(doc) == 4)
+        for i in 0u64 .. 4 {
+            let item = j.at(doc, i)
+            let expected: Inline[u64, 4] = [0, 90000, 144000, 171000]
+            assert(
+                j.str(item, "kind")
+                    == if i == 0 {
+                        "idle-baseline"
+                    } else {
+                        "scheduled"
+                    },
+            )
+            assert(j.nat(item, "rate") == expected[i])
+            assert(float.eq(j.num(item, "pct"), float.from_int(expected[i] / 1800)))
+        }
+    }
+}
+
+@test
+fn lease_plan() {
+    let mut o: Options = map.new()
+    map.insert(mut o, "--out", "results")
+    map.insert(mut o, "--overlay", "overlay")
+    map.insert(mut o, "--stdb-bin", "stdb")
+    map.insert(mut o, "--rates", "20000,40000,60000,80000")
+    map.insert(mut o, "--memory-max", "4G")
+    assert(result.is_err(slice_plan(o)))
+    map.insert(mut o, "--memory-max", "2G")
+    for identity in [false, true] {
+        if identity {
+            let _ = map.remove(mut o, "--rates")
+            map.insert(mut o, "--sustainable-rate", "100000")
+            map.insert(mut o, "--include-identity-twin", "yes")
+        }
+        region r {
+            let plan = result.unwrap(std.json.parse(r, result.unwrap(slice_plan(o))))
+            let caps = j.get(plan, "caps")
+            assert(j.nat(caps, "cap_raises") == 0 && j.yes(caps, "strict_limits"))
+            assert(
+                j.nat(caps, "server_memory_max_bytes") == 2147483648
+                    && j.nat(caps, "client_memory_max_total_bytes") == 2147483648,
+            )
+            assert(j.yes(j.get(plan, "lease_protocol"), "release_before_offline_summary"))
+            let cells = j.get(plan, "cells")
+            assert(
+                j.len(cells)
+                    == if identity {
+                        25u64
+                    } else {
+                        23u64
+                    },
+            )
+            assert(
+                j.val(plan, "offered_rates")
+                    == if identity {
+                        "[25000,50000,80000,95000]"
+                    } else {
+                        "[20000,40000,60000,80000]"
+                    },
+            )
+            let mut twins = 0u64
+            for i in 0 .. j.len(cells) {
+                let cell = j.at(cells, i)
+                let cmd = j.val(cell, "argv")
+                assert(string.contains(cmd, "\"--strict-limits\",\"--memory-max\",\"2G\""))
+                assert(
+                    j.str(cell, "phase")
+                        == if i < 15 {
+                            "scheduled_ladder"
+                        } else if i < 21 {
+                            "refill_control"
+                        } else {
+                            "transport_overlay_twin"
+                        },
+                )
+                assert(string.contains(cmd, "--r4-transport-overlay") == (i >= 21))
+                if string.contains(cmd, "--r4-overlay-identity") {
+                    twins += 1
+                }
+            }
+            assert(
+                twins
+                    == if identity {
+                        2u64
+                    } else {
+                        0u64
+                    },
+            )
+            let batches = j.get(plan, "drain_batches")
+            for i in 0 .. j.len(batches) {
+                assert(j.nat(j.at(batches, i), "est_seconds") <= 900)
+            }
+        }
+    }
+    map.insert(mut o, "--format", "shell")
+    let script = result.unwrap(slice_plan(o))
+    assert(
+        option.unwrap(string.find(script, 0, "systemctl is-active --quiet kiln-executor.service"))
+            < option.unwrap(string.find(script, 0, "'r4' 'summarize'")),
+    )
+    assert(string.contains(script, "'--out' 'SUMMARY.md'"))
+}
+
+@test
+fn diagnostic_report() {
+    let mut rows: List[Row] = list.new()
+    region r {
+        let wrong = result.unwrap(std.json.parse(r, "{\"arm\":\"fair\"}"))
+        assert(result.is_err(append(mut rows, wrong, "bad")))
+        let head =
+            "\"diagnostic_label\":\"r4-diagnostic\",\"arm\":\"fair\",\"processes\":2,\"clients\":32,\"inflight\":\"40\""
+        let closed = result
+            .unwrap(std.json.parse(
+            r, "{\(head),\"tps\":110000,\"slot_occupancy\":{\"utilization\":0.96},\"driver_main_cpu_percent\":[85,84],\"stages\":{\"service\":{\"samples\":100,\"p50_ms\":0.1,\"p99_ms\":0.5}},\"ws_stats\":{\"frames_sent\":500,\"bytes_sent\":50000,\"frames_recv\":500,\"bytes_recv\":25000}}",
+        ))
+        let idle = result
+            .unwrap(std.json.parse(
+            r, "{\(head),\"idle_baseline\":true,\"seconds\":60,\"registration\":{\"verified\":true,\"per_process\":[{\"ws_connections\":33}]},\"reopen\":{\"ok\":true}}",
+        ))
+        result.unwrap(append(mut rows, closed, "closed"))
+        result.unwrap(append(mut rows, idle, "idle"))
+    }
+    let report = render(mut rows)
+    for expected in [
+        "DIAGNOSTIC ONLY (\x60r4-diagnostic\x60)",
+        "1 / 2 / 4 Node Process Split & Refill Controls",
+        "Idle-Connected Baselines",
+        "Six-Stage Lifecycle Timing",
+        "WebSocket Frame/Byte Telemetry",
+        "110,000.0",
+        "0.100 / 0.500",
+        "33 | PASS | PASS",
+    ] {
+        assert(string.contains(report, expected))
+    }
+}

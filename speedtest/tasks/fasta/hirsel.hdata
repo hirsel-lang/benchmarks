@@ -1,0 +1,19 @@
+pkg_v1.Package(
+    name: "local/fasta",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("records", Published(
+            package: "hirsel.ai/fasta",
+            major: 1,
+            root: "sha256:9779fb180ac11f4501e414e93e1a8a339314dab886e16c21a50687ddcf632336",
+            locator: Archive("../../vendor/fasta-1.1.0.hpkg"),
+            authority: [],
+        )),
+    ],
+    program: Some(Program(grants: Some([Stdout, Tasks]))),
+    build: Some(Build(root_limit: Some(33554432))),
+)

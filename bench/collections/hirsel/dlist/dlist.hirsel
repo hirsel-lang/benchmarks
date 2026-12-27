@@ -1,0 +1,74 @@
+//! The driver's list interface on the published package. Handles stay the
+//! package's own checked handles, and every checked result is unwrapped.
+
+pub opaque type DList {
+    items: collections.dlist.DList[i64],
+}
+
+pub fn new() -> DList {
+    DList(items: collections.dlist.new())
+}
+
+pub fn len(l: DList) -> u64 {
+    collections.dlist.len(l.items)
+}
+
+pub fn front(l: DList) -> Option[collections.dlist.Handle] {
+    collections.dlist.front(l.items)
+}
+
+pub fn back(l: DList) -> Option[collections.dlist.Handle] {
+    collections.dlist.back(l.items)
+}
+
+pub fn next(l: DList, h: collections.dlist.Handle) -> Option[collections.dlist.Handle] {
+    collections.dlist.next(l.items, h)
+}
+
+pub fn prev(l: DList, h: collections.dlist.Handle) -> Option[collections.dlist.Handle] {
+    collections.dlist.prev(l.items, h)
+}
+
+pub fn get(l: DList, h: collections.dlist.Handle) -> i64 {
+    option.unwrap(option.copied(collections.dlist.get(l.items, h)))
+}
+
+pub fn push_front(mut l: DList, value: i64) -> collections.dlist.Handle {
+    collections.dlist.push_front(mut l.items, value)
+}
+
+pub fn push_back(mut l: DList, value: i64) -> collections.dlist.Handle {
+    collections.dlist.push_back(mut l.items, value)
+}
+
+pub fn insert_before(
+    mut l: DList,
+    h: collections.dlist.Handle,
+    value: i64,
+) -> collections.dlist.Handle {
+    result.unwrap(collections.dlist.insert_before(mut l.items, h, value))
+}
+
+pub fn insert_after(
+    mut l: DList,
+    h: collections.dlist.Handle,
+    value: i64,
+) -> collections.dlist.Handle {
+    result.unwrap(collections.dlist.insert_after(mut l.items, h, value))
+}
+
+pub fn remove(mut l: DList, h: collections.dlist.Handle) -> i64 {
+    option.unwrap(collections.dlist.remove(mut l.items, h))
+}
+
+pub fn pop_front(mut l: DList) -> Option[i64] {
+    collections.dlist.pop_front(mut l.items)
+}
+
+pub fn pop_back(mut l: DList) -> Option[i64] {
+    collections.dlist.pop_back(mut l.items)
+}
+
+pub fn move_to_front(mut l: DList, h: collections.dlist.Handle) {
+    assert(collections.dlist.move_to_front(mut l.items, h))
+}

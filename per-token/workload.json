@@ -1,0 +1,133 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "per-token",
+  "title": "Compile time per source token against rustc",
+  "requires": [
+    {
+      "name": "Rust 1.99.0",
+      "argv": [
+        "bash",
+        "-c",
+        "RUSTUP_TOOLCHAIN=1.99.0 rustc --version"
+      ],
+      "expect": "rustc 1.99.0"
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "git",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/build.py",
+      "setup",
+      "{toolchain}",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "core",
+      "samples": 3,
+      "timeout_s": 900,
+      "engines": [
+        {
+          "engine": "hirsel-release",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/build.py",
+            "run",
+            "{toolchain}",
+            "{setup}",
+            "hirsel-release"
+          ]
+        },
+        {
+          "engine": "hirsel-dev",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/build.py",
+            "run",
+            "{toolchain}",
+            "{setup}",
+            "hirsel-dev"
+          ]
+        },
+        {
+          "engine": "rust-release",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/build.py",
+            "run",
+            "{toolchain}",
+            "{setup}",
+            "rust-release"
+          ]
+        },
+        {
+          "engine": "rust-dev",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/build.py",
+            "run",
+            "{toolchain}",
+            "{setup}",
+            "rust-dev"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "ns_per_token",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns_per_token"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        },
+        {
+          "name": "image_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/output_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ran": true
+        }
+      }
+    }
+  ]
+}

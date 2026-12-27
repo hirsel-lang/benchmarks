@@ -1,0 +1,30 @@
+fn scored(state: u64, x: u64, bias: u64) -> u64 noalloc {
+    let t = int.wrapping_add(state ^ int.wrapping_mul(x, bias), 0x517cc1b727220a95)
+    int.wrapping_mul(t ^ (t >> 27), 0x94d049bb133111eb)
+}
+
+fn plain_score(state: u64, x: u64) -> u64 {
+    scored(state, x, 0x9e3779b97f4a7c15)
+}
+
+fn other_score(state: u64, x: u64) -> u64 {
+    scored(state, x, 0xbf58476d1ce4e5b9) ^ 0x123456789abcdef0
+}
+
+fn run(n: u64, score: fn(u64, u64) -> u64) -> u64 {
+    let mut state = support.BASIS
+    for i in 0 .. n {
+        state = score(state, i + (state >> 33))
+    }
+    state
+}
+
+/// A second argument selects the other scorer.
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let score = if args.len(argv) < 2 {
+        plain_score
+    } else {
+        other_score
+    }
+    support.show(out, run(support.size(argv, 2_000_000), score))
+}

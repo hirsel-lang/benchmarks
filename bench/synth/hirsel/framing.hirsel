@@ -1,0 +1,165 @@
+pub fn batch(seed: u64, n: u64, short: bool) -> Bytes {
+    let mut b: Bytes = list.with_capacity(1 + 64 * n)
+    list.push(mut b, int.narrow(n))
+    for j in 0u64 .. n {
+        let len = 32 + (seed + j) % 32
+        list.push(mut b, int.narrow(len))
+        list.put_word_le(mut b, 17 + seed * n + j)
+        list.fill(mut b, len - 8, int.narrow((seed + j) % 256))
+    }
+    if short {
+        let _ = list.pop(mut b)
+    }
+    take b
+}
+
+pub fn parse(
+    b: Bytes,
+    mut r: bench.Run,
+    mut ids: List[u64],
+    visit: scoped fn(Bytes, mut bench.Run, mut List[u64]),
+) -> bool {
+    if list.is_empty(b) {
+        return false
+    }
+    let n: u64 = int.widen(b[0])
+    let mut at = 1u64
+    for _ in 0u64 .. n {
+        if at >= list.len(b) {
+            return false
+        }
+        let len: u64 = int.widen(b[at])
+        at += 1
+        if len < 8 || len > list.len(b) - at {
+            return false
+        }
+        visit(list.slice(b, at, at + len), mut r, mut ids)
+        at += len
+    }
+    at == list.len(b)
+}
+
+fn inspect(item: Bytes, mut r: bench.Run, mut ids: List[u64]) {
+    bench.word(mut r, list.len(item))
+    bench.word(mut r, int.widen(item[list.len(item) - 1]))
+}
+
+type Decoder {
+    buf: Bytes,
+    need: u64
+}
+
+fn poll(mut d: Decoder, part: Bytes) -> bool {
+    list.append(mut d.buf, part)
+    if d.need == 0 && list.len(d.buf) >= 2 {
+        let len: u16 = list.word_le(d.buf, 0)
+        d.need = 2 + int.widen(len)
+    }
+    d.need != 0 && list.len(d.buf) == d.need
+}
+
+fn frames(step: u64, clock: Clock, mut r: bench.Run) -> u64 waits {
+    assert(step == 47 || step == 211)
+    let mut src: Bytes = list.new()
+    list.put_word_le(mut src, 256u16)
+    for i in 0u64 .. 256u64 {
+        list.push(mut src, int.narrow(i))
+    }
+    let mut d = Decoder(buf: list.with_capacity(258), need: 0)
+    let start = host.mono_ns(clock)
+    for _ in 0u64 .. 256u64 {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        let mut at = 0u64
+        while at < 258 {
+            let end = if at + step < 258 {
+                at + step
+            } else {
+                258u64
+            }
+            let ready = poll(mut d, list.slice(src, at, end))
+            if r.check {
+                assert(
+                    list.len(d.buf) == end
+                        && d.need == 258
+                        && ready == (end == 258)
+                        && d.buf == list.slice(src, 0, end),
+                )
+            }
+            bench.word(mut r, list.len(d.buf))
+            bench.word(
+                mut r,
+                if ready {
+                    1u64
+                } else {
+                    0u64
+                },
+            )
+            at = end
+        }
+        if d.need == 258 {
+            let payload = list.slice(d.buf, 2, d.need)
+            bench.word(mut r, list.len(payload))
+            bench.word(mut r, int.widen(payload[255]))
+        } else {
+            fail("missing payload")
+        }
+        list.clear(mut d.buf)
+        d.need = 0
+        if r.check {
+            assert(list.is_empty(d.buf) && d.need == 0 && list.capacity(d.buf) >= 258)
+        }
+        bench.word(mut r, list.len(d.buf))
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    256
+}
+
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+    let (kind, size) = bench.parts(name)
+    let n = bench.number(size)
+    if kind == "poll" {
+        return frames(n, clock, mut r)
+    }
+    if string.starts_with(kind, "wide-") {
+        return wide.run(kind, n, clock, mut r)
+    }
+    let short = kind == "short"
+    assert((kind == "batch" && (n == 1 || n == 16 || n == 64)) || (short && n == 16))
+    let mut buffers: List[Bytes] = list.with_capacity(256)
+    for i in 0u64 .. 256u64 {
+        list.push(mut buffers, batch(i, n, short))
+    }
+    let mut ids: List[u64] = list.new()
+    let start = host.mono_ns(clock)
+    for b in buffers {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        let ok = parse(b, mut r, mut ids, inspect)
+        if r.check {
+            assert(ok != short)
+        }
+        bench.word(
+            mut r,
+            if ok {
+                1u64
+            } else {
+                0u64
+            },
+        )
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    256
+}

@@ -1,0 +1,136 @@
+// Every depth has at least 16 iterations, always a power of two.
+const BLOCKS: u64 = 4
+
+// No tree within the program's memory limit can have this index.
+const NIL: u32 = 4294967295
+
+type Node {
+    left: u32,
+    right: u32,
+}
+
+type Job: cross {
+    depth: u64,
+    iterations: u64,
+}
+
+fn tree_capacity(depth: u64) -> u64 {
+    (2u64 << depth) - 1
+}
+
+// Build right first so the left-first walk reads the list in reverse order.
+fn build_tree(mut nodes: List[Node], depth: u64) -> u32 {
+    let node = if depth == 1 {
+        let right: u32 = int.narrow(list.len(nodes))
+        list.push(mut nodes, Node(left: NIL, right: NIL))
+        let left: u32 = int.narrow(list.len(nodes))
+        list.push(mut nodes, Node(left: NIL, right: NIL))
+        Node(left, right)
+    } else {
+        let right = build_tree(mut nodes, depth - 1)
+        let left = build_tree(mut nodes, depth - 1)
+        Node(left, right)
+    }
+    let root: u32 = int.narrow(list.len(nodes))
+    list.push(mut nodes, node)
+    root
+}
+
+// Only descend into branches. Each leaf is read and counted by its parent.
+fn check_branch(nodes: List[Node], node: Node) -> u64 noalloc {
+    let left = nodes[int.widen(node.left)]
+    let left_count = if left.left == NIL {
+        1u64
+    } else {
+        check_branch(nodes, left)
+    }
+    let right = nodes[int.widen(node.right)]
+    let right_count = if right.left == NIL {
+        1u64
+    } else {
+        check_branch(nodes, right)
+    }
+    1 + left_count + right_count
+}
+
+fn check(nodes: List[Node], root: u32) -> u64 noalloc {
+    check_branch(nodes, nodes[int.widen(root)])
+}
+
+fn batch(take job: Job) -> u64 {
+    let mut nodes: List[Node] = list.with_capacity(tree_capacity(job.depth))
+    let mut sum: u64 = 0
+    for _ in 0 .. job.iterations {
+        let root = build_tree(mut nodes, job.depth)
+        sum += check(nodes, root)
+        // Release all nodes. Only the list capacity survives this iteration.
+        list.clear(mut nodes)
+    }
+    sum
+}
+
+fn write_tree(out: Stdout, prefix: String, depth: u64, checked: u64) waits {
+    let mut line = string.from(prefix)
+    string.push(mut line, "\(depth)")
+    string.push(mut line, "\t check: ")
+    string.push(mut line, "\(checked)")
+    string.push(mut line, "\n")
+    result.unwrap(stdout.write(out, line))
+}
+
+fn iterations_at(maximum: u64, depth: u64) -> u64 {
+    1u64 << (maximum - depth + 4)
+}
+
+fn run_depths(tasks: Tasks, out: Stdout, maximum: u64) waits {
+    let depths = maximum / 2 - 1
+    let mut jobs: List[task.Work[Job]] = list.with_capacity(depths * BLOCKS)
+    // Queue deepest first so the longest units start first.
+    for i in 0 .. depths {
+        let depth = (depths - i + 1) * 2
+        let iterations = iterations_at(maximum, depth) / BLOCKS
+        let budget = tree_capacity(depth) * 8 // Two u32 links per node.
+        for _ in 0 .. BLOCKS {
+            list.push(mut jobs, task.Work(budget, input: Job(depth, iterations)))
+        }
+    }
+    let width = list.len(jobs)
+    let mut sums = result.unwrap(task.map_ordered(tasks, width, take jobs, batch))
+    // Popping the results yields ascending depths.
+    for i in 0 .. depths {
+        let depth = (i + 2) * 2
+        let mut sum: u64 = 0
+        for _ in 0 .. BLOCKS {
+            sum += option.unwrap(list.pop(mut sums))
+        }
+        let mut prefix = string.new()
+        string.push(mut prefix, "\(iterations_at(maximum, depth))")
+        string.push(mut prefix, "\t trees of depth ")
+        write_tree(out, prefix, depth, sum)
+    }
+}
+
+pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+    let Some(number) = args.get(argv, 0) else {
+        return Error(Exit(status: 2))
+    }
+    let requested: u64 = result.unwrap(int.parse(number))
+    let maximum = if requested > 6 {
+        requested
+    } else {
+        6
+    }
+    {
+        let depth = maximum + 1
+        let mut nodes: List[Node] = list.with_capacity(tree_capacity(depth))
+        let root = build_tree(mut nodes, depth)
+        write_tree(out, "stretch tree of depth ", depth, check(nodes, root))
+    }
+    {
+        let mut nodes: List[Node] = list.with_capacity(tree_capacity(maximum))
+        let root = build_tree(mut nodes, maximum)
+        run_depths(tasks, out, maximum)
+        write_tree(out, "long lived tree of depth ", maximum, check(nodes, root))
+    }
+    Ok(())
+}

@@ -1,0 +1,441 @@
+type Point {
+    engine: String,
+    round: u64,
+    readers: u64,
+    kind: String,
+    width: u64,
+    state: String,
+    percent: u64,
+    recall: f64,
+    angular: f64,
+    qps: f64,
+    latency: f64,
+    saturated: bool,
+}
+
+fn point(row: std.json.Json, w: std.json.Json, angular: bool) -> Result[Point, String] {
+    let Some(value) = std.json.pointer(w, "/hdr/ops_by_type/all/latency_ns/p99") else {
+        return Error("missing latency")
+    }
+    let Some(latency) = std.json.as_f64(value) else {
+        return Error("invalid latency")
+    }
+    let closed = j.get(w, "closed")
+    let recall = j.num(closed, "recall_i8")
+    let exact = j.num(closed, "recall_float")
+    let qps = j.num(w, "qps")
+    let hdr = j.get(w, "hdr")
+    if recall < 0.0
+        || recall > 1.0
+        || (angular && (exact < 0.0 || exact > 1.0))
+        || qps <= 0.0
+        || latency <= 0.0
+        || (!j.yes(hdr, "saturated") && !j.no(hdr, "saturated")) {
+        return Error("invalid vector evidence")
+    }
+    Ok(Point(
+        engine: j.str(row, "engine"),
+        round: j.nat(row, "round"),
+        readers: j.nat(w, "readers"),
+        kind: j.str(w, "kind"),
+        width: j.nat(w, "width"),
+        state: j.str(w, "state"),
+        percent: j.nat(w, "percent"),
+        recall: recall,
+        angular: exact,
+        qps: qps,
+        latency: latency,
+        saturated: j.yes(hdr, "saturated"),
+    ))
+}
+
+fn width(p: Point) -> String {
+    if p.width == 0 {
+        return "exact"
+    }
+    if p.engine == "usearch" {
+        return "ef \(p.width)"
+    }
+    "probes \(p.width)"
+}
+
+fn same(a: Point, b: Point) -> bool {
+    a.engine == b.engine
+        && a.readers == b.readers
+        && a.width == b.width
+        && a.kind == b.kind
+        && a.state == b.state
+        && a.percent == b.percent
+}
+
+type Summary {
+    index: u64,
+    recall: f64,
+    qps: f64,
+    cells: String,
+}
+
+fn groups(points: List[Point], kind: String, angular: bool) -> List[Summary] {
+    let mut groups: List[Summary] = list.new()
+    for i in 0 .. list.len(points) {
+        let p = view points[i]
+        if p.kind != kind {
+            continue
+        }
+        let mut seen = false
+        for g in groups {
+            if same(points[g.index], p) {
+                seen = true;
+                break
+            }
+        }
+        if seen {
+            continue
+        }
+        let mut scores: List[f64] = list.new()
+        let mut rates: List[f64] = list.new()
+        let mut exact: List[f64] = list.new()
+        let mut lat: List[f64] = list.new()
+        let mut flags = 0u64
+        for w in points {
+            if same(p, w) {
+                list.push(mut scores, w.recall)
+                list.push(mut rates, w.qps)
+                list.push(mut lat, w.latency)
+                if angular {
+                    list.push(mut exact, w.angular)
+                }
+                if w.saturated {
+                    flags += 1
+                }
+            }
+        }
+        let recall = stats.median(mut scores)
+        let qps = stats.median(mut rates)
+        let r = stats.spread(mut scores, "recall")
+        let q = stats.spread(mut rates, "count")
+        let l = stats.spread(mut lat, "ns")
+        let sat = if flags == 0 {
+            ""
+        } else {
+            " (\(flags) saturated)"
+        }
+        let mut cells = "\(list.len(scores)) | \(r) | \(q) | \(l)\(sat) |"
+        if angular {
+            let f = stats.spread(mut exact, "recall")
+            string.push(mut cells, " \(f) |")
+        }
+        list.push(mut groups, Summary(index: i, recall: recall, qps: qps, cells: take cells))
+    }
+    take groups
+}
+
+fn table(
+    mut report: String,
+    points: List[Point],
+    kind: String,
+    title: String,
+    label: String,
+    angular: bool,
+) {
+    string.push(
+        mut report, "\n## \(title)\n\n| Engine | Readers | \(label) | Rounds | i8 recall@10 | QPS | Open p99 |",
+    )
+    if angular {
+        string.push(mut report, " Float recall@10 |")
+    }
+    string.push(mut report, "\n")
+    string.push_repeat(
+        mut report,
+        "|---",
+        if angular {
+            8u64
+        } else {
+            7u64
+        },
+    )
+    string.push(mut report, "|\n")
+    let items = groups(points, kind, angular)
+    for g in items {
+        let p = view points[g.index]
+        let mut setting = width(p)
+        if kind == "sweep" {
+            let mut frontier = true
+            for other in items {
+                let w = view points[other.index]
+                if w.engine == p.engine
+                    && w.readers == p.readers
+                    && other.recall >= g.recall
+                    && other.qps >= g.qps
+                    && (other.recall > g.recall || other.qps > g.qps) {
+                    frontier = false;
+                    break
+                }
+            }
+            if frontier {
+                string.push(mut setting, " †")
+            }
+        } else if kind == "filter" {
+            setting = "\(p.percent)% / \(width(p))"
+        } else {
+            setting = "\(p.state) / \(width(p))"
+        }
+        string.push(mut report, "| \(p.engine) | \(p.readers) | \(setting) | \(g.cells)\n")
+    }
+}
+
+fn comparable(p: Point, w: Point, target: f64) -> bool {
+    if p.readers != w.readers
+        || p.round != w.round
+        || p.kind != w.kind
+        || string.starts_with(w.engine, "hirsel-") {
+        return false
+    }
+    if p.engine == "hirsel-flat" {
+        return w.engine == "numpy-flat"
+    }
+    if p.kind == "sweep" {
+        return w.recall >= target
+    }
+    if w.percent != p.percent || w.recall < p.recall {
+        return false
+    }
+    if p.kind == "filter" {
+        return w.state == "base"
+    }
+    p.state == w.state || w.state == "updated"
+}
+
+fn compare(mut lines: String, p: Point, points: List[Point], label: String, target: f64) {
+    for latency in [false, true] {
+        if latency && p.saturated {
+            continue
+        }
+        let actual = if latency {
+            p.latency
+        } else {
+            p.qps
+        }
+        let mut best = actual
+        let mut peer = string.new()
+        for w in points {
+            if !comparable(p, w, target) || (latency && w.saturated) {
+                continue
+            }
+            if (latency && w.latency < best) || (!latency && w.qps > best) {
+                best = if latency {
+                    w.latency
+                } else {
+                    w.qps
+                }
+                peer = clone(w.engine)
+            }
+        }
+        if peer == "" {
+            continue
+        }
+        let a = if latency {
+            stats.ns(actual)
+        } else {
+            stats.grouped(actual)
+        }
+        let b = if latency {
+            stats.ns(best)
+        } else {
+            stats.grouped(best)
+        }
+        let ratio = stats.fixed(
+            if latency {
+                actual / best
+            } else {
+                best / actual
+            },
+            2,
+        )
+        let metric = if latency {
+            "open p99"
+        } else {
+            "QPS"
+        }
+        string.push(
+            mut lines, "| \(p.round) | \(p.engine) | \(p.readers) | \(label) | \(metric) | \(a) | \(peer) | \(b) | \(ratio)× |\n",
+        )
+    }
+}
+
+fn targets(mut report: String, mut losses: String, points: List[Point]) {
+    string.push(
+        mut report,
+        "\n## QPS at recall targets\n\nEach cell uses the fastest measured width that reached the target in that round.\n\n| Round | Engine | Readers | ≥ 0.90 | ≥ 0.95 | ≥ 0.99 |\n|---|---|---|---|---|---|\n",
+    )
+    let mut seen: List[(u64, String, u64)] = list.new()
+    for p in points {
+        let key = (p.round, clone(p.engine), p.readers)
+        if p.kind != "sweep" || list.contains(seen, key) {
+            continue
+        }
+        list.push(mut seen, take key)
+        string.push(mut report, "| \(p.round) | \(p.engine) | \(p.readers) |")
+        if p.engine == "hirsel-flat" {
+            compare(mut losses, p, points, "exact ordered top 10", 0.0)
+        }
+        for percent in [90u64, 95u64, 99u64] {
+            let threshold: f64 = float.from_int(percent) / 100.0
+            let mut best: Option[u64] = None
+            for i in 0 .. list.len(points) {
+                let w = view points[i]
+                if w.kind == "sweep"
+                    && w.engine == p.engine
+                    && w.round == p.round
+                    && w.readers == p.readers
+                    && w.recall >= threshold {
+                    if option.is_none(best) || points[option.unwrap(best)].qps < w.qps {
+                        best = Some(i)
+                    }
+                }
+            }
+            if let Some(i) = best {
+                let selected = view points[i]
+                string.push(mut report, " \(stats.grouped(selected.qps)) (\(width(selected))) |")
+                if p.engine != "hirsel-flat" && string.starts_with(p.engine, "hirsel-") {
+                    compare(
+                        mut losses,
+                        selected,
+                        points, "recall ≥ \(stats.fixed(threshold,2))",
+                        threshold,
+                    )
+                }
+            } else {
+                string.push(mut report, " unreached |")
+            }
+        }
+        string.push(mut report, "\n")
+    }
+}
+
+fn builds(mut report: String, host: std.json.Json, rows: std.json.Json) -> Result[(), String] {
+    string.push(
+        mut report,
+        "\n## Build and memory\n\n| Engine | Rounds | Build s | Index bytes | Peak process RSS MiB |\n|---|---|---|---|---|\n",
+    )
+    for i in 0 .. j.size(host, "engines") {
+        let Some(engine) = std.json.as_text(j.at(j.get(host, "engines"), i)) else {
+            return Error("invalid engine")
+        }
+        let mut seconds: List[f64] = list.new()
+        let mut sizes: List[f64] = list.new()
+        let mut memory: List[f64] = list.new()
+        for k in 0 .. j.len(rows) {
+            let row = j.at(rows, k)
+            if j.str(row, "engine") != engine || j.str(row, "status") != "ok" {
+                continue
+            }
+            let Some(build) = std.json.pointer(row, "/phases/0") else {
+                return Error("missing build")
+            }
+            list.push(mut seconds, j.num(build, "ns") / 1000000000.0)
+            list.push(mut sizes, j.num(build, "index_bytes"))
+            list.push(mut memory, j.num(row, "maxrss_kib") / 1024.0)
+        }
+        if list.len(seconds) > 0 {
+            let s = stats.spread(mut seconds, "seconds")
+            let n = stats.spread(mut sizes, "count")
+            let m = stats.spread(mut memory, "memory")
+            string.push(mut report, "| \(engine) | \(list.len(seconds)) | \(s) | \(n) | \(m) |\n")
+        }
+    }
+    Ok(())
+}
+
+pub fn render(host: std.json.Json, rows: std.json.Json) -> Result[String, String] {
+    let plan = j.get(host, "plan")
+    let angular = j.has(host, "scales")
+    let mut points: List[Point] = list.new()
+    let mut failures = string.new()
+    let mut noisy = false
+    let mut load: f64 = 0.0
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        if j.yes(row, "noisy") {
+            noisy = true
+        }
+        if j.num(row, "max_load") > load {
+            load = j.num(row, "max_load")
+        }
+        let status = j.str(row, "status")
+        if status != "ok" {
+            let round = j.nat(row, "round")
+            let engine = j.str(row, "engine")
+            let reason = j.str(row, "reason")
+            string.push(mut failures, "- Round \(round) \(engine) (\(status)) \(reason)\n")
+            continue
+        }
+        let Ok(windows) = std.json.array_field(row, "windows") else {
+            return Error("missing vector windows")
+        }
+        for k in 0 .. j.len(windows) {
+            list.push(mut points, point(row, j.at(windows, k), angular)?)
+        }
+    }
+    let dataset = j.str(host, "dataset")
+    let mut report = "# Tier 3b vector search on \(dataset)\n\n"
+    if noisy {
+        string.push(mut report, "**NOISY.** Sampled host load reached \(stats.fixed(load,2)).\n\n")
+    }
+    if j.yes(host, "smoke") {
+        string.push(mut report, "**SMOKE.** Short windows and diagnostic comparisons.\n\n")
+    }
+    let count = stats.grouped(j.num(plan, "rows"))
+    let dims = j.nat(plan, "dims")
+    let queries = stats.grouped(j.num(plan, "queries"))
+    let clusters = j.nat(plan, "clusters")
+    let training = stats.grouped(j.num(plan, "training_rows"))
+    let mutations = stats.grouped(j.num(plan, "mutations"))
+    let closed = stats.grouped(j.num(plan, "closed_ops"))
+    let open = stats.grouped(j.num(plan, "open_ops"))
+    let rate = j.val(host, "rate")
+    let expected = j.nat(host, "rounds") * j.size(host, "engines")
+    let agreement = stats.fixed(j.num(host, "source_ground_truth_recall"), 3)
+    string.push(
+        mut report, "\(count) rows × \(dims) dimensions. \(queries) source queries. \(clusters) IVF partitions and a common \(training)-row training prefix. \(mutations) rows overwritten.\n\n\(closed) closed-loop and \(open) open-loop queries per window. Target offered rate \(rate) queries/s. \(j.len(rows))/\(expected) engine runs recorded.\n\nHirsel's eight readers use independent Store copies. Peer readers share an index. Comparisons include driver overhead and are diagnostic.\n\nSource top-10 agreement with exact ground truth is \(agreement). Each reported window passed ID and allowed-set checks in both timings. Hirsel hits passed score and ordering checks. Exact flat windows require full ordered agreement.\n\nValues show median [min, max] across passing rounds. See raw.jsonl for open-loop recall, offered and achieved rates, service time and cgroup measurements.\n",
+    )
+    if angular {
+        let quant = j.get(host, "i8_quantization_recall_vs_float")
+        let changed = stats.fixed(j.num(host, "mutated_i8_quantization_recall_vs_float"), 3)
+        string.push(mut report, "\nExact i8 vs float cosine recall@10 by percent admitted")
+        for key in j.keys(quant) {
+            string.push(mut report, " \(key)% = \(stats.fixed(j.num(quant,key),3))")
+        }
+        string.push(mut report, ". After mutation it is \(changed).\n")
+    }
+    builds(mut report, host, rows)?
+    table(mut report, points, "sweep", "Recall and QPS sweep", "Width", angular)
+    string.push(
+        mut report,
+        "\n† Pareto point by median i8 recall and closed-loop QPS for that engine and reader count.\n",
+    )
+    let mut losses = string.new()
+    targets(mut report, mut losses, points)
+    table(mut report, points, "filter", "Integer filters", "Admitted / width", angular)
+    table(mut report, points, "mutable", "Ten percent overwritten", "State / width", angular)
+    for p in points {
+        if p.engine != "hirsel-ivf" || p.kind == "sweep" {
+            continue
+        }
+        let label = if p.kind == "filter" {
+            "\(p.percent)% admitted"
+        } else {
+            clone(p.state)
+        }
+        compare(mut losses, p, points, label, 0.0)
+    }
+    string.push(
+        mut report, "\n## Losses (FR11)\n\nCompare within each round and reader count. Open p99 excludes saturated windows. Filtered and mutable peers must match or exceed Hirsel recall. Mutable peers use corresponding tail states or synchronous updates.\n\n| Round | Hirsel | Readers | Case | Metric | Hirsel | Best peer | Peer value | Loss |\n|---|---|---|---|---|---|---|---|---|\n\(losses)\n## Failures and refusals\n\n",
+    )
+    if failures == "" {
+        string.push(mut report, "None in the \(j.len(rows)) recorded engine runs.\n")
+    } else {
+        string.push(mut report, failures)
+    }
+    Ok(take report)
+}

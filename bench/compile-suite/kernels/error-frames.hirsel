@@ -1,0 +1,35 @@
+type Fault = DivideByZero(u32) | TooLarge(u32) | OutOfRange(u64)
+
+/// Work before and after the call keeps every frame.
+fn descend(depth: u64, x: u64, broken: bool, tag: u32) -> Result[u64, Fault] {
+    if depth == 0 {
+        if !broken {
+            return Ok(int.wrapping_mul(x ^ 0x9e3779b97f4a7c15, 0xbf58476d1ce4e5b9))
+        }
+        return Error(
+            match tag % 3 {
+                0 => DivideByZero(tag),
+                1 => TooLarge(tag + 1),
+                _ => OutOfRange(x),
+            },
+        )
+    }
+    let before = int.wrapping_add(x, depth * 0x517cc1b7) ^ (x >> 13)
+    let inner = descend(depth - 1, before, broken, tag)?
+    Ok(int.wrapping_add(inner ^ before, depth * 0x100000001b3))
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let mut digest = support.BASIS
+    for i in 0 .. support.size(argv, 200_000) {
+        let x = int.wrapping_add(int.wrapping_mul(i, 0x9e3779b97f4a7c15), 17)
+        let answer = match descend(8, x, i % 50 == 0, int.narrow(i)) {
+            Ok(v) => v,
+            Error(DivideByZero(at)) => int.widen(at) ^ 0x1111,
+            Error(TooLarge(code)) => int.widen(code) ^ 0x2222,
+            Error(OutOfRange(v)) => v ^ 0x3333,
+        }
+        digest = support.chain(digest, answer)
+    }
+    support.show(out, digest)
+}

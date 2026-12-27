@@ -1,0 +1,42 @@
+// The rows and entries of one churn actor. The Hub reads them too, to name what a connection may
+// call (`child_exports`), so they live apart from the actor's own authority.
+
+pub type Handles: shareable + send {
+    rows: store.Table[u32, String],
+}
+
+pub fn schema(mut d: store.Declare) -> Result[Handles, store.Error] {
+    let mut rows = store.declare_table_with(
+        mut d,
+        "rows",
+        std.codec.key_u32(),
+        std.codec.of_string(),
+    )?
+    Ok(Handles(rows: store.finish(mut d, take rows)?))
+}
+
+pub fn put_row(
+    mut tx: store.Tx,
+    h: Handles,
+    _caller: runner.Caller,
+    take row: (u32, String),
+) -> Result[u32, Never] {
+    let (id, take value) = take row
+    result.unwrap(store.put(mut tx, h.rows, id, value))
+    Ok(id)
+}
+
+pub fn get_row(
+    tx: store.Tx,
+    h: Handles,
+    take id: u32,
+) -> Result[runner.Answer[Option[String]], Capacity] {
+    let found = result.unwrap(store.fetch(tx, h.rows, id))
+    Ok(runner.Answer(value: take found, covers: runner.covers()))
+}
+
+pub fn place(mut reg: runner.Registry[(), Handles]) -> Result[(), runner.RegisterError] {
+    runner.query(mut reg, code.describe(get_row), runner.slots(), 65536u64, runner.DEFAULT_STEPS)?
+    // The host relays a session that the Hub admits, and runs only unrecovered transactions there.
+    runner.transact_unrecovered(mut reg, code.describe(put_row), 65536u64, runner.DEFAULT_STEPS)
+}

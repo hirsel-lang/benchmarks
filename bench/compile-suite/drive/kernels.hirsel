@@ -1,0 +1,69 @@
+pub type Kernel {
+    name: String,
+    answer: String,
+}
+
+/// Every kernel with what it prints at its default size. The answers were worked out outside
+/// this repository's code: README.md says how.
+pub fn all() -> List[Kernel] {
+    let mut out: List[Kernel] = list.new()
+    for (
+        name,
+        answer,
+    ) in [
+        ("sum-words", "4345562413545316847"),
+        ("equal-buffers", "9223373140015448499"),
+        ("line-lengths", "9352197010912807835"),
+        ("format-integers", "8048202122250759841"),
+        ("parse-integers", "2382595327351457276"),
+        ("hex-encode", "6391549689468165448"),
+        ("hex-decode", "269523081"),
+        ("json-tree", "6145850015119858939"),
+        ("blake3", "5492782376953613958"),
+        ("arena-nodes", "4157623800711223101"),
+        ("intern-strings", "335537939388404528"),
+        ("bitset-and", "2502005"),
+        ("map-lookup", "13369913820321557215"),
+        ("map-strings", "12306548881492584688"),
+        ("line-diff", "8842405553188482456"),
+        ("append-text", "203624"),
+        ("count-words", "8069"),
+        ("sort-strings", "7950942634379697200"),
+        ("join-strings", "1578049624353074157"),
+        ("sort-words", "16704508262310475366"),
+        ("push-bytes", "4000128"),
+        ("fill-maps", "4199424"),
+        ("write-list", "585"),
+        ("push-pop", "7999998000000"),
+        ("push-list", "511"),
+        ("heapsort", "12501212581290341983"),
+        ("nbody", "7590811516298630182"),
+        ("particles", "3184925146738312960"),
+        ("open-addressing", "14051425449198887717"),
+        ("tree-eval", "8146892985291328775"),
+        ("closure-chain", "512388086628231246"),
+        ("error-frames", "6118373315698586992"),
+        ("chosen-callee", "1238993384745835304"),
+        ("ring-churn", "9191024116632253036"),
+        ("grouped-lists", "11007074721065753643"),
+        ("find-keywords", "2665056380124614941"),
+        ("validate-utf8", "590477235768142688"),
+        ("float-round-trip", "12830139582734319371"),
+        ("varint-records", "4667030636082247010"),
+        ("zstd-frame", "10057808380332518353"),
+        ("sha256", "43103942432057300"),
+    ] {
+        list.push(mut out, Kernel(name: string.from(name), answer: string.from(answer)))
+    }
+    out
+}
+
+/// The digest of the one line the kernel writes.
+pub fn line_digest(k: Kernel) -> String {
+    let hash = std.sha256.hash(string.as_bytes("\(k.answer)\n"))
+    "\(hash:x)"
+}
+
+pub fn manifest(name: String) -> String {
+    "pkg_v1.Package(\n    name: \"local/kernel\",\n    version: \"1.0.0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"\(name).hirsel\", \"main\"), (\"support.hirsel\", \"support\")],\n    dependencies: [(\"std\", Toolchain(package: \"std\", major: 1, authority: []))],\n    program: Some(Program(module: Some(\"main\"))),\n)\n"
+}

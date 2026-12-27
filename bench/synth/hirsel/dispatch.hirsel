@@ -1,0 +1,87 @@
+type Op: plain = Add | Subtract | Multiply | Xor | Shift | Swap | Store | Wide | Select
+
+type State {
+    a: u64,
+    b: u64,
+    cells: List[u64]
+}
+
+fn step(mut s: State, op: Op, x: u64) -> u64 {
+    match op {
+        Add => {
+            s.a = int.wrapping_add(s.a, x)
+            0
+        },
+        Subtract => {
+            s.b = int.wrapping_sub(s.b, x)
+            1
+        },
+        Multiply => {
+            s.a = int.wrapping_mul(s.a, x | 1)
+            2
+        },
+        Xor => {
+            s.a ^= s.b
+            3
+        },
+        Shift => {
+            s.b = (s.b >> 7) | (s.b << 57)
+            4
+        },
+        Swap => {
+            let prev = s.a
+            s.a = s.b
+            s.b = prev
+            5
+        },
+        Store => {
+            s.cells[x % 64] = s.a
+            6
+        },
+        Wide => {
+            let (hi, lo) = int.mul_wide(s.a, 1000000007u64)
+            let (q, rem) = option.unwrap(int.div_wide(hi, lo, 1000000009u64))
+            s.a = q ^ rem
+            7
+        },
+        Select => {
+            s.a ^= s.cells[(s.b ^ x) % 64]
+            8
+        },
+    }
+}
+
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+    let extra: Op = match name {
+        "control" => Add,
+        "wide-arith" => Wide,
+        "select" => Select,
+        _ => fail("unknown operation"),
+    }
+    let kinds: Inline[Op, 8] = [Add, Subtract, Multiply, Xor, Shift, Swap, Store, extra]
+    let mut ops: List[(Op, u64)] = list.with_capacity(4096)
+    for i in 0u64 .. 4096 {
+        let x = int.wrapping_mul(i + 1, 11400714819323198485u64)
+        list.push(mut ops, (kinds[(i + (x >> 61)) % 8], x))
+    }
+    let mut s = State(a: 17, b: 73, cells: list.new())
+    for i in 0u64 .. 64 {
+        list.push(mut s.cells, i * 31 + 1)
+    }
+    let start = host.mono_ns(clock)
+    for (op, x) in ops {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        let tag = step(mut s, op, x)
+        bench.word(mut r, tag)
+        bench.word(mut r, s.a ^ s.b)
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    4096
+}

@@ -1,0 +1,14 @@
+language: Python
+mode: Default
+version:
+  - '3.8'
+  - '3.9'
+  - '3.10'
+  - '3.11'
+  - '3.12'
+  - '3.13'
+framework: FastAPI
+framework_website: https://fastapi.tiangolo.com
+framework_flavor: Uvicorn
+framework_version:
+  - '0.108'

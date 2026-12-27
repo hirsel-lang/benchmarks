@@ -1,0 +1,75 @@
+fn placement(proc: Dir, kernel: Dir) -> String waits {
+    let mut status = string.new()
+    let mut name = string.new()
+    result.unwrap(std.file.read_string(proc, mut status, "status"))
+    result.unwrap(std.file.read_string(kernel, mut name, "hostname"))
+    let mut at = 0u64
+    while let Some((line, next)) = string.next_line(status, at) {
+        if let Some(cpus) = string.strip_prefix(line, "Cpus_allowed_list:") {
+            let cpu = bench.number(string.trim_ascii(cpus))
+            return "\(string.trim_ascii(name)) \(cpu)"
+        }
+        at = next
+    }
+    fail("missing placement")
+}
+
+fn empty(clock: Clock, mut r: bench.Run) -> u64 waits {
+    for i in 0u64 .. 256u64 {
+        let a = host.mono_ns(clock)
+        let b = host.mono_ns(clock)
+        list.push(mut r.raw, b - a)
+        bench.word(mut r, i)
+    }
+    256
+}
+
+pub fn main(
+    argv: Args,
+    out: Stdout,
+    clock: Clock,
+    proc: Dir,
+    kernel: Dir,
+) -> Result[(), Exit] waits {
+    let row = option.unwrap(args.get(argv, 0))
+    let mode = option.unwrap(args.get(argv, 1))
+    assert(mode == "check" || mode == "dry" || mode == "sample" || mode == "tails")
+    let place = placement(proc, kernel)
+    let mut r = bench.start(mode == "check", mode == "tails")
+    let (family, name) = bench.parts(row)
+    let ops = if family == "seen" {
+        seen.run(name, clock, mut r)
+    } else if family == "framing" {
+        framing.run(name, clock, mut r)
+    } else if family == "dispatch" {
+        dispatch.run(name, clock, mut r)
+    } else if family == "scale" {
+        scale.run(name, clock, mut r)
+    } else if family == "caller" {
+        caller.run(name, clock, mut r)
+    } else if row == "clock/empty" {
+        empty(clock, mut r)
+    } else {
+        fail("unknown row")
+    }
+    assert(place == placement(proc, kernel))
+    result.unwrap(stdout.write(out, "H \(place) \(row) \(ops) \(r.fold)\n"))
+    if r.check {
+        result
+            .unwrap(stdout.write(
+            out, "\(r.accepted) \(r.duplicates) \(r.math) \(r.selected) \(list.len(r.output))\n",
+        ))
+        result.unwrap(stdout.write_bytes(out, r.trace))
+        result.unwrap(stdout.write_bytes(out, r.output))
+    } else if mode == "sample" || mode == "tails" {
+        if list.is_empty(r.raw) {
+            list.push(mut r.raw, r.ns)
+        }
+        let mut lines = string.new()
+        for ns in r.raw {
+            string.push(mut lines, "\(ns)\n")
+        }
+        result.unwrap(stdout.write(out, lines))
+    }
+    Ok(())
+}

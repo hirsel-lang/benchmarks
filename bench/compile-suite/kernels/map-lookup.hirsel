@@ -1,0 +1,18 @@
+fn total(m: Map[u64, u64], n: u64) -> u64 {
+    let mut sum: u64 = 0
+    for i in 0 .. n {
+        if let Some(x) = map.get(m, i) {
+            sum = int.wrapping_add(sum, x)
+        }
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 200_000)
+    let mut m: Map[u64, u64] = map.new()
+    for i in 0 .. n {
+        map.insert(mut m, i, support.mix(i))
+    }
+    support.show(out, total(m, n))
+}

@@ -1,0 +1,71 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: Samuel Galanakis <47306720+SamGalanakis@users.noreply.github.com>
+Date: Thu, 26 Nov 2026 20:56:23 +0100
+Subject: [PATCH 8/8] Convex totals oracle: read until two consecutive passes
+ agree
+
+---
+ src/connectors/convex.ts | 46 ++++++++++++++++++++++++++++------------
+ 1 file changed, 32 insertions(+), 14 deletions(-)
+
+diff --git a/src/connectors/convex.ts b/src/connectors/convex.ts
+index 30d0a18..693f1e3 100644
+--- a/src/connectors/convex.ts
++++ b/src/connectors/convex.ts
+@@ -70,24 +70,42 @@ export default function convex(url: string): RpcConnector {
+       };
+     },
+ 
+-    // store-bench strict verify() oracle over convex/storebench.ts:totals_page.
++    // store-bench strict verify() oracle over convex/storebench.ts:totals_page. Each page is
++    // its own query, so one pass over the table is not a snapshot: calls the window timed out
++    // client-side are still in flight and their mutations keep committing, and a transfer that
++    // commits between two pages would be counted half applied. The oracle reads passes until
++    // two consecutive passes return identical balances in the same order: any commit during
++    // the first pass changes an account it already read and so differs in the second.
+     async totals(initial: bigint) {
++      const pass = async () => {
++        const balances: number[] = [];
++        let cursor: string | null = null;
++        for (;;) {
++          const page: any = await queryConvex('storebench:totals_page', { cursor });
++          balances.push(...(page.balances as number[]));
++          if (page.isDone) return balances;
++          cursor = page.continueCursor;
++        }
++      };
++      let passes = 1;
++      let last = await pass();
++      for (;;) {
++        const next = await pass();
++        passes++;
++        if (next.length === last.length && next.every((b, i) => b === last[i])) break;
++        last = next;
++      }
+       let count = 0n, sum = 0n, changed = 0n;
+       let min: bigint | null = null;
+-      let cursor: string | null = null;
+-      for (;;) {
+-        const page: any = await queryConvex('storebench:totals_page', { cursor });
+-        for (const b of page.balances as number[]) {
+-          const v = BigInt(b);
+-          count++;
+-          sum += v;
+-          if (min === null || v < min) min = v;
+-          if (v !== initial) changed++;
+-        }
+-        if (page.isDone) break;
+-        cursor = page.continueCursor;
++      for (const b of last) {
++        const v = BigInt(b);
++        count++;
++        sum += v;
++        if (min === null || v < min) min = v;
++        if (v !== initial) changed++;
+       }
+-      return { count: String(count), sum: String(sum), min: String(min ?? 0n), changed: String(changed) };
++      return { count: String(count), sum: String(sum), min: String(min ?? 0n),
++               changed: String(changed), passes: String(passes) };
+     },
+     async verify() {
+       const rawInitial = process.env.SEED_INITIAL_BALANCE;

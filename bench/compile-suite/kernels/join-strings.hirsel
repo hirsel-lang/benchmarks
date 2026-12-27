@@ -1,0 +1,18 @@
+fn digest(parts: List[String], separators: List[String], n: u64) -> u64 {
+    let mut state = support.BASIS
+    for i in 0 .. n {
+        let mut joined = string.new()
+        string.join(mut joined, parts, separators[i & 63])
+        state = support.chain(state, string.byte_len(joined) ^ i)
+        for b in string.as_bytes(joined) {
+            state = support.chain(state, int.widen(b))
+        }
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let parts = support.numbered("part", 8)
+    let separators = support.numbered(",", 64)
+    support.show(out, digest(parts, separators, support.size(argv, 200_000)))
+}

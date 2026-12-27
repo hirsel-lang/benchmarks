@@ -1,0 +1,4 @@
+language: Hirsel
+mode: LLVM
+version:
+  - '0.1'

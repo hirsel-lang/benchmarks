@@ -1,0 +1,142 @@
+pub opaque type Box {}
+
+pub opaque type Buffer {}
+
+const CALLS: u64 = 64
+
+const SAMPLES: u64 = 256
+
+type Batch: send {
+    elapsed: u64,
+    entries: u64
+}
+
+fn batch(f: Foreign[Box], clock: Clock, callback: bool, data: Bytes) -> Batch {
+    let mut total = 0u64
+    let start = host.mono_ns(clock)
+    if callback {
+        for _ in 0u64 .. CALLS {
+            let code: u64 = int.narrow(result.unwrap(native.clock(f)))
+            total += code
+        }
+    } else {
+        for _ in 0u64 .. CALLS {
+            total += result.unwrap(native.sum(f, data))
+        }
+    }
+    let elapsed = host.mono_ns(clock) - start
+    let expected = if callback {
+        52u64
+    } else {
+        16u64 * 255 * 256 / 2
+    }
+    assert(total == expected * CALLS && elapsed > 0)
+    Batch(elapsed, entries: result.unwrap(native.count(f)))
+}
+
+fn trial(take f: Foreign[Box], clock: Clock, callback: bool) -> (Batch, Batch, Batch) {
+    let mut data: Bytes = list.with_capacity(4096)
+    for i in 0u64 .. 4096u64 {
+        list.push(mut data, int.truncate(i))
+    }
+    let cold = batch(f, clock, callback, data)
+    assert(cold.entries == CALLS + 1)
+    let reused = batch(f, clock, callback, data)
+    assert(reused.entries == 2 * CALLS + 2)
+    let Error(MemoryOutOfBounds) = native.trap(f, 2) else {
+        fail("expected guest invalidation")
+    }
+    let reset = batch(f, clock, callback, data)
+    assert(reset.entries == CALLS + 1)
+    (cold, reused, reset)
+}
+
+fn report(mut text: String, label: String, calls: u64, mut times: List[u64], answer: String) {
+    let n = list.len(times)
+    let mut total = 0u64
+    for ns in times {
+        total += ns
+    }
+    list.sort_ordered(mut times)
+    let p99 = times[(99 * n - 1) / 100]
+    string.push(
+        mut text, "RESULT \(label) \(n) \(calls) \(total) \(total / (n * calls)) \(p99) \(answer)",
+    )
+    for ns in times {
+        string.push(mut text, " \(ns)")
+    }
+    string.push(mut text, "\n")
+}
+
+fn roundtrip(f: Foreign[Buffer], clock: Clock, mut text: String) {
+    let mut d = result.unwrap(reply.instantiate(f))
+    let mut times: List[u64] = list.with_capacity(4096)
+    let mut replies: Bytes = list.with_capacity(4096 * 64)
+    for i in 0u64 .. 4096 {
+        let mut request: Bytes = list.with_capacity(64)
+        for j in 0u64 .. 8 {
+            list.put_word_le(mut request, i * 8 + j)
+        }
+        let start = host.mono_ns(clock)
+        let bytes_out = reply.exchange(f, mut d, request)
+        let elapsed = host.mono_ns(clock) - start
+        let data = result.unwrap(take bytes_out)
+        request[0] = request[0] ^ 90
+        assert(data == request && elapsed > 0)
+        list.extend(mut replies, data)
+        list.push(mut times, elapsed)
+    }
+    let digest = std.sha256.hex(replies)
+    assert(digest == "4d0e16690de054ca80f949072072d145319f345878c9f98c7d48a49a541bf5c3")
+    report(mut text, "roundtrip", 1, mut times, digest)
+}
+
+fn lifecycle(f: Foreign[Box], tasks: Tasks, clock: Clock, mode: String, mut text: String) waits {
+    let mut cold: List[u64] = list.with_capacity(SAMPLES)
+    let mut reused: List[u64] = list.with_capacity(SAMPLES)
+    let mut reset: List[u64] = list.with_capacity(SAMPLES)
+    let mut entries = (0u64, 0u64, 0u64)
+    for _ in 0u64 .. SAMPLES {
+        let job = task.spawn(tasks, bytes 1048576, f, clock, mode == "callback", trial)
+        let (a, b, c) = result.unwrap(task.join(take job))
+        entries = (a.entries, b.entries, c.entries)
+        list.push(mut cold, a.elapsed)
+        list.push(mut reused, b.elapsed)
+        list.push(mut reset, c.elapsed)
+    }
+    report(mut text, "\(mode)/cold", CALLS, mut cold, "\(entries.0)")
+    report(mut text, "\(mode)/reuse", CALLS, mut reused, "\(entries.1)")
+    report(mut text, "\(mode)/reset", CALLS, mut reset, "\(entries.2)")
+}
+
+fn peak(proc: Dir) -> u64 waits {
+    let mut status = string.new()
+    result.unwrap(std.file.read_string(proc, mut status, "status"))
+    let mut at = 0u64
+    while let Some((line, next)) = string.next_line(status, at) {
+        if let Some(size) = string.strip_prefix(line, "VmHWM:") {
+            let (kb, _) = option.unwrap(string.split_once(string.trim_ascii(size), " "))
+            let n: u64 = result.unwrap(int.parse(kb))
+            return n * 1024
+        }
+        at = next
+    }
+    fail("missing peak RSS")
+}
+
+pub fn main(
+    owned: Foreign[Buffer],
+    f: Foreign[Box],
+    tasks: Tasks,
+    clock: Clock,
+    out: Stdout,
+    proc: Dir,
+) -> Result[(), Exit] waits {
+    let mut text = string.new()
+    roundtrip(owned, clock, mut text)
+    lifecycle(f, tasks, clock, "memory", mut text)
+    lifecycle(f, tasks, clock, "callback", mut text)
+    string.push(mut text, "RSS \(peak(proc))\n")
+    result.unwrap(stdout.write(out, text))
+    Ok(())
+}

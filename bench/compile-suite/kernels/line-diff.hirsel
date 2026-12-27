@@ -1,0 +1,139 @@
+/// A shortest edit script by Myers' greedy algorithm. `reach[k]` is the furthest row of `a` on
+/// diagonal `k`, and `trace` keeps the reach before each round for the walk back.
+type Script {
+    removed: List[u64],
+    added: List[u64],
+}
+
+fn lines(source: String) -> List[u64] {
+    let data = string.as_bytes(source)
+    let mut ends: List[u64] = list.new()
+    let mut at: u64 = 0
+    while let Some(end) = std.list.find_byte(data, at, list.len(data), b'\n') {
+        list.push(mut ends, end)
+        at = end + 1
+    }
+    if at < list.len(data) {
+        list.push(mut ends, list.len(data))
+    }
+    ends
+}
+
+fn line(source: Bytes, ends: List[u64], i: u64) -> View[Bytes] in source noalloc {
+    list.slice(
+        source,
+        if i == 0 {
+            0
+        } else {
+            ends[i - 1] + 1
+        },
+        ends[i],
+    )
+}
+
+/// The row diagonal `k` starts from in round `d`, and whether it came down from `k + 1`.
+fn entry(reach: List[i64], centre: i64, d: i64, k: i64) -> (i64, bool) noalloc {
+    let at = centre + k
+    if k == -d {
+        return (reach[int.narrow(at + 1)], true)
+    }
+    let left = reach[int.narrow(at - 1)]
+    if k == d {
+        return (left + 1, false)
+    }
+    let right = reach[int.narrow(at + 1)]
+    if left < right {
+        (right, true)
+    } else {
+        (left + 1, false)
+    }
+}
+
+fn script(a: Bytes, a_ends: List[u64], b: Bytes, b_ends: List[u64]) -> Script {
+    let n: i64 = int.narrow(list.len(a_ends))
+    let m: i64 = int.narrow(list.len(b_ends))
+    let centre = n + m + 1
+    let mut reach: List[i64] = std.list.filled(int.narrow(2 * centre + 1), 0i64)
+    let mut trace: List[List[i64]] = list.new()
+    let mut done = false
+    let mut d: i64 = 0
+    while !done {
+        let mut kept: List[i64] = list.new()
+        list.append(
+            mut kept,
+            list.slice(reach, int.narrow(centre - d - 1), int.narrow(centre + d + 2)),
+        )
+        list.push(mut trace, take kept)
+        let mut k = -d
+        while k <= d && !done {
+            let (start, _) = entry(reach, centre, d, k)
+            let mut x = start
+            while x < n
+                && x - k < m
+                && line(a, a_ends, int.narrow(x)) == line(b, b_ends, int.narrow(x - k)) {
+                x += 1
+            }
+            reach[int.narrow(centre + k)] = x
+            done = x >= n && x - k >= m
+            k += 2
+        }
+        d += 1
+    }
+    let mut out = Script(removed: list.new(), added: list.new())
+    let mut x = n
+    let mut y = m
+    d -= 1
+    while d > 0 {
+        let k = x - y
+        let (start, down) = entry(trace[int.narrow(d)], d + 1, d, k)
+        if down {
+            x = start
+            y = start - k - 1
+            list.push(mut out.added, int.narrow(y))
+        } else {
+            x = start - 1
+            y = start - k
+            list.push(mut out.removed, int.narrow(x))
+        }
+        d -= 1
+    }
+    out
+}
+
+fn digest(before: String, after: String) -> u64 {
+    let a = string.as_bytes(before)
+    let b = string.as_bytes(after)
+    let a_ends = lines(before)
+    let b_ends = lines(after)
+    let s = script(a, a_ends, b, b_ends)
+    let mut added: u64 = 0
+    for i in s.added {
+        added += list.len(line(b, b_ends, i)) + 1
+    }
+    let mut removed: u64 = 0
+    for i in s.removed {
+        removed += list.len(line(a, a_ends, i)) + 1
+    }
+    let counts = support.chain(list.len(s.added), list.len(s.removed))
+    support.chain(support.chain(counts, added), removed)
+}
+
+/// Every twentieth line changes and one is added at the end.
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let mut before = string.new()
+    let mut after = string.new()
+    for i in 0 .. support.size(argv, 10_000) {
+        string.push(mut before, "line \(i)\n")
+        string.push(mut after, "line \(i)")
+        string.push(
+            mut after,
+            if i % 20 == 0 {
+                " changed\n"
+            } else {
+                "\n"
+            },
+        )
+    }
+    string.push(mut after, "extra tail\n")
+    support.show(out, digest(before, after))
+}

@@ -1,0 +1,333 @@
+fn arg(a: Args, n: u64) -> String {
+    let Some(s) = args.get(a, n) else {
+        return ""
+    }
+    string.from(s)
+}
+
+fn count(a: Args, n: u64) -> Result[u64, String] {
+    let Ok(value): Result[u64, ParseError] = int.parse(arg(a, n)) else {
+        return Error("invalid count or seed")
+    }
+    Ok(value)
+}
+
+fn rate(a: Args, n: u64) -> Result[f64, String] {
+    let Ok(value) = std.float.parse64(arg(a, n)) else {
+        return Error("invalid rate")
+    }
+    if !std.float.is_finite(value) || value < 0.0 {
+        return Error("invalid rate")
+    }
+    Ok(value)
+}
+
+fn schedule(ops: u64, per_second: f64, seed: u64, arrivals: String) -> Result[Bytes, String] {
+    if per_second <= 0.0 || (arrivals != "poisson" && arrivals != "constant") {
+        return Error("expected positive rate and poisson or constant arrivals")
+    }
+    let gap = 1000000000.0 / per_second
+    let mut rng = pcg.stream(seed)
+    let widths = pcg.widths()
+    let mut t: f64 = 0.0
+    let mut data: Bytes = list.new()
+    list.reserve(mut data, ops * 8)
+    for i in 0 .. ops {
+        if arrivals == "constant" {
+            t = float.from_int(i + 1) * gap
+        } else {
+            t += pcg.exponential(mut rng, widths) * gap
+        }
+        let Ok(ns): Result[u64, FloatError] = float.to_int(float.round_even(t)) else {
+            return Error("schedule overflow")
+        }
+        list.put_word_le(mut data, ns)
+    }
+    Ok(take data)
+}
+
+// Highest equivalent value with three significant digits, in nanoseconds.
+fn highest(v: u64) -> u64 {
+    if v < 2048 {
+        return v
+    }
+    v | ((1u64 << (53 - int.widen(int.leading_zeros(v)))) - 1)
+}
+
+fn percentiles(mut values: List[u64], cohort: u64) -> String {
+    let n = list.len(values)
+    if n > cohort {
+        fail("cohort smaller than observed sample")
+    }
+    if cohort == 0 {
+        return "{}"
+    }
+    list.sort_ordered(mut values)
+    let mut fields: List[String] = list.new()
+    for (
+        name,
+        p,
+    ) in [("p50", 500u64), ("p95", 950u64), ("p99", 990u64), ("p999", 999u64), ("max", 1000u64)] {
+        let rank = (p * cohort + 999) / 1000
+        let v = if rank > n {
+            "null"
+        } else {
+            "\(highest(values[rank-1]))"
+        }
+        j.field(mut fields, name, v)
+    }
+    if cohort <= 1000000 {
+        j.field(
+            mut fields,
+            "p100",
+            if n == cohort {
+                "\(values[n-1])"
+            } else {
+                "null"
+            },
+        )
+    }
+    j.object(fields)
+}
+
+type Samples {
+    latency: List[u64],
+    service: List[u64],
+    lag: List[u64],
+}
+
+fn collect(data: Bytes, code: Option[u64]) -> Result[Samples, String] {
+    let mut s = Samples(latency: list.new(), service: list.new(), lag: list.new())
+    if list.len(data) % 32 != 0 {
+        return Error("partial latency record")
+    }
+    for i in 0 .. list.len(data) / 32 {
+        let off = i * 32
+        if let Some(op) = code {
+            let observed: u64 = list.word_le(data, off + 24)
+            if op != observed {
+                continue
+            }
+        }
+        let due: u64 = list.word_le(data, off)
+        let start: u64 = list.word_le(data, off + 8)
+        let end: u64 = list.word_le(data, off + 16)
+        if end < start {
+            return Error("an op ended before it started")
+        }
+        if start < due {
+            return Error("an op was issued before its intended time")
+        }
+        list.push(mut s.latency, end - due)
+        list.push(mut s.service, end - start)
+        list.push(mut s.lag, start - due)
+    }
+    Ok(take s)
+}
+
+fn group(take s: Samples) -> String {
+    let n = list.len(s.latency)
+    let mut fields: List[String] = list.new()
+    j.field(mut fields, "count", "\(n)")
+    j.field(mut fields, "latency_ns", percentiles(mut s.latency, n))
+    j.field(mut fields, "service_ns", percentiles(mut s.service, n))
+    j.field(mut fields, "start_lag_ns", percentiles(mut s.lag, n))
+    j.object(fields)
+}
+
+fn throughput(n: u64, last: u64) -> f64 {
+    if last == 0 {
+        return 0.0
+    }
+    float.from_int(n) / (float.from_int(last) / 1000000000.0)
+}
+
+fn report(data: Bytes, target: f64, names: List[String]) -> Result[String, String] {
+    let mut groups: List[String] = list.new()
+    j.field(mut groups, "all", group(collect(data, None)?))
+    let n = list.len(data) / 32
+    let mut codes: List[u64] = list.new()
+    let mut last = 0u64
+    let mut finished = 0u64
+    for i in 0 .. n {
+        let due: u64 = list.word_le(data, i * 32)
+        let end: u64 = list.word_le(data, i * 32 + 16)
+        let code: u64 = list.word_le(data, i * 32 + 24)
+        if due > last {
+            last = due
+        }
+        if end > finished {
+            finished = end
+        }
+        if !list.contains(codes, code) {
+            list.push(mut codes, code)
+        }
+    }
+    list.sort_ordered(mut codes)
+    for code in codes {
+        let name = if code < list.len(names) {
+            string.from(names[code])
+        } else {
+            "\(code)"
+        }
+        j.field(mut groups, name, group(collect(data, Some(code))?))
+    }
+    let achieved = throughput(n, finished)
+    let offered = throughput(n, last)
+    let saturated = achieved < 0.95 * offered
+    Ok(
+        "{\"ops\":\(n),\"target_rate\":\(j.number(target)),\"offered_rate\":\(j.number(offered)),\"achieved_rate\":\(j.number(achieved)),\"saturated\":\(saturated),\"significant_digits\":3,\"ops_by_type\":\(j.object(groups))}",
+    )
+}
+
+fn bucket(v: u64) -> u64 {
+    let edges: Inline[u64, 6] = [1000000, 10000000, 100000000, 1000000000, 5000000000, 15000000000]
+    for i in 0u64 .. 6 {
+        if v <= edges[i] {
+            return i
+        }
+    }
+    6
+}
+
+fn fixed(
+    data: Bytes,
+    offered: u64,
+    admitted: u64,
+    acked: u64,
+    samples: u64,
+    failed: u64,
+) -> Result[String, String] {
+    let mut s = collect(data, None)?
+    if list.len(s.latency) != acked
+        || samples > acked
+        || acked > admitted
+        || admitted > offered
+        || admitted - acked != failed {
+        return Error("fixed-arrival records disagree with driver counts or deadline")
+    }
+    let mut cells: Inline[u64, 36] = [0; 36]
+    let mut late = 0u64
+    let mut very_late = 0u64
+    for i in 0 .. acked {
+        let row = bucket(s.lag[i])
+        let col = bucket(s.latency[i])
+        if col == 6 {
+            return Error("fixed-arrival records disagree with driver counts or deadline")
+        }
+        cells[row * 6 + col] += 1
+        if s.lag[i] > 1000000 {
+            late += 1
+        }
+        if s.lag[i] > 5000000 {
+            very_late += 1
+        }
+    }
+    let mut rows: List[String] = list.new()
+    let mut finite = 0u64
+    for row in 0u64 .. 6 {
+        let mut cols: List[String] = list.new()
+        for col in 0u64 .. 6 {
+            let v = cells[row * 6 + col]
+            finite += v
+            list.push(mut cols, "\(v)")
+        }
+        list.push(mut rows, j.array(cols))
+    }
+    let unsent = offered - admitted
+    if finite + unsent + failed != offered {
+        return Error("joint table does not conserve offered arrivals")
+    }
+    let joint = "{\"bucket_edges_ns\":[1000000,10000000,100000000,1000000000,5000000000,15000000000],\"launch_by_completion\":\(j.array(rows))}"
+    let saturated = float.from_int(acked) < 0.95 * (float.from_int(offered) : f64)
+    let mut fields: List[String] = list.new()
+    j.field(mut fields, "offered", "\(offered)")
+    j.field(mut fields, "admitted", "\(admitted)")
+    j.field(mut fields, "acked", "\(acked)")
+    j.field(mut fields, "unsent", "\(unsent)")
+    j.field(mut fields, "admitted_without_timely_ok", "\(failed)")
+    j.field(mut fields, "acked_in_drain", "\(acked-samples)")
+    j.field(mut fields, "saturated", "\(saturated)")
+    j.field(mut fields, "late_arrivals_gt_1ms", "\(late)")
+    j.field(mut fields, "late_arrivals_gt_5ms", "\(very_late)")
+    j.field(mut fields, "latency_ns", percentiles(mut s.latency, offered))
+    j.field(mut fields, "service_ns", percentiles(mut s.service, offered))
+    j.field(mut fields, "launch_lag_ns", percentiles(mut s.lag, offered))
+    j.field(mut fields, "latency_joint", joint)
+    Ok(j.object(fields))
+}
+
+fn table(r: std.json.Json) -> String {
+    let flag = if j.yes(r, "saturated") {
+        " SATURATED"
+    } else {
+        ""
+    }
+    let mut s = "\(j.nat(r,"ops")) ops, target \(stats.fixed(j.num(r,"target_rate"),0))/s, offered \(stats.fixed(j.num(r,"offered_rate"),0))/s, achieved \(stats.fixed(j.num(r,"achieved_rate"),0))/s\(flag); latency from intended send time\n| op | n | p50 | p95 | p99 | p99.9 | max |\n|---|---|---|---|---|---|---|"
+    if let Obj(groups) = j.get(r, "ops_by_type") {
+        for m in groups {
+            let name = text.as_string(m.key)
+            let g = j.get(j.get(r, "ops_by_type"), name)
+            if j.nat(g, "count") == 0 {
+                continue
+            }
+            string.push(mut s, "\n| \(name) | \(j.nat(g,"count")) |")
+            let p = j.get(g, "latency_ns")
+            for key in ["p50", "p95", "p99", "p999", "max"] {
+                string.push(mut s, " \(stats.ns(j.num(p,key))) |")
+            }
+        }
+    }
+    take s
+}
+
+fn render(a: Args, data: Bytes) -> Result[String, String] {
+    let cmd = arg(a, 0)
+    if cmd == "fixed" && args.len(a) == 6 {
+        return fixed(data, count(a, 1)?, count(a, 2)?, count(a, 3)?, count(a, 4)?, count(a, 5)?)
+    }
+    if cmd == "ns" && args.len(a) == 2 {
+        return Ok(stats.ns(rate(a, 1)?))
+    }
+    if (cmd == "report" || cmd == "table") && args.len(a) >= 2 {
+        let mut names: List[String] = list.new()
+        for i in 2u64 .. args.len(a) {
+            list.push(mut names, arg(a, i))
+        }
+        if list.is_empty(names) {
+            names = ["read", "update", "insert", "scan", "rmw"]
+        }
+        let result = report(data, rate(a, 1)?, names)?
+        if cmd == "table" {
+            region r {
+                let Ok(doc) = std.json.parse(r, result) else {
+                    return Error("invalid report")
+                }
+                return Ok(table(doc))
+            }
+        }
+        return Ok(take result)
+    }
+    Error(
+        "expected schedule OPS RATE SEED poisson|constant, report RATE [NAMES...], table RATE or fixed OFFERED ADMITTED ACKED SAMPLES FAILED",
+    )
+}
+
+pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+    if arg(a, 0) == "schedule" && args.len(a) == 5 {
+        let data = schedule(count(a, 1)?, rate(a, 2)?, count(a, 3)?, arg(a, 4))?
+        if result.is_err(stdout.write_bytes(out, data)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    let mut data: Bytes = list.new()
+    if result.is_err(std.io.read_all(input, mut data)) {
+        return Error("stdin")
+    }
+    let rendered = render(a, data)?
+    if result.is_err(stdout.write_line(out, rendered)) {
+        return Error("stdout")
+    }
+    Ok(())
+}

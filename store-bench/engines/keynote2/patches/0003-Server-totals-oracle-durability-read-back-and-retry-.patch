@@ -1,0 +1,181 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: store-bench <store-bench@localhost>
+Date: Thu, 26 Nov 2026 19:12:32 +0100
+Subject: [PATCH 3/8] Server totals oracle, durability read-back and retry
+ counters
+
+---
+ bun/bun-server.ts                      |  7 ++++++
+ src/rpc-servers/postgres-rpc-server.ts |  7 ++++++
+ src/rpc-servers/retry.ts               | 12 ++++++++-
+ src/rpc-servers/sqlite-rpc-server.ts   | 34 +++++++++++++++++++++++++
+ src/rpc-servers/storebench_rpc.ts      | 35 ++++++++++++++++++++++++++
+ 5 files changed, 94 insertions(+), 1 deletion(-)
+ create mode 100644 src/rpc-servers/storebench_rpc.ts
+
+diff --git a/bun/bun-server.ts b/bun/bun-server.ts
+index be518b6..ef8c525 100644
+--- a/bun/bun-server.ts
++++ b/bun/bun-server.ts
+@@ -5,6 +5,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
+ import { RpcRequest, RpcResponse } from '../src/connectors/rpc/rpc_common';
+ import { getSharedRuntimeDefaults } from '../src/config.ts';
+ import { withTxnRetry } from '../src/rpc-servers/retry.ts';
++import { pgTotals, pgSettings, stats } from '../src/rpc-servers/storebench_rpc.ts';
+ 
+ const DB_URL = process.env.BUN_PG_URL ?? process.env.PG_URL;
+ if (!DB_URL) throw new Error('BUN_PG_URL or PG_URL not set');
+@@ -45,6 +46,12 @@ async function handleRpc(body: RpcRequest): Promise<RpcResponse> {
+       case 'verify':
+         return { ok: true, result: await rpcVerify() };
+ 
++      case 'totals':
++        return { ok: true, result: await pgTotals(pool, BigInt(String(args.initial))) };
++      case 'settings':
++        return { ok: true, result: await pgSettings(pool) };
++      case 'stats':
++        return { ok: true, result: stats() };
+       case 'seed':
+         await rpcSeed(args);
+         return { ok: true };
+diff --git a/src/rpc-servers/postgres-rpc-server.ts b/src/rpc-servers/postgres-rpc-server.ts
+index 1b52025..f6369b4 100644
+--- a/src/rpc-servers/postgres-rpc-server.ts
++++ b/src/rpc-servers/postgres-rpc-server.ts
+@@ -7,6 +7,7 @@ import { eq, inArray, sql } from 'drizzle-orm';
+ import { RpcRequest, RpcResponse } from '../connectors/rpc/rpc_common.ts';
+ import { getSharedRuntimeDefaults } from '../config.ts';
+ import { withTxnRetry } from './retry.ts';
++import { pgTotals, pgSettings, stats } from './storebench_rpc.ts';
+ const PG_URL = process.env.PG_URL;
+ if (!PG_URL) {
+   throw new Error('PG_URL not set');
+@@ -207,6 +208,12 @@ async function handleRpc(body: RpcRequest): Promise<RpcResponse> {
+         return { ok: true, result: await rpcGetAccount(args) };
+       case 'verify':
+         return { ok: true, result: await rpcVerify() };
++      case 'totals':
++        return { ok: true, result: await pgTotals(pool, BigInt(String(args.initial))) };
++      case 'settings':
++        return { ok: true, result: await pgSettings(pool) };
++      case 'stats':
++        return { ok: true, result: stats() };
+       case 'seed':
+         return { ok: true, result: await rpcSeed(args) };
+       default:
+diff --git a/src/rpc-servers/retry.ts b/src/rpc-servers/retry.ts
+index d048f8a..4a22fc4 100644
+--- a/src/rpc-servers/retry.ts
++++ b/src/rpc-servers/retry.ts
+@@ -8,6 +8,10 @@ export type RetryOptions = {
+   onRetry?: (attempt: number, err: unknown) => void;
+ };
+ 
++// store-bench: count what withTxnRetry absorbs, so a run reports retries and exhausted
++// transactions instead of hiding them (METHOD.md §16, FR11).
++export const retryStats = { retries: 0, exhausted: 0, byCode: {} as Record<string, number> };
++
+ export class RetryExhaustedError extends Error {
+   constructor(
+     public readonly attempts: number,
+@@ -50,7 +54,13 @@ export async function withTxnRetry<T>(
+     } catch (err) {
+       lastError = err;
+       if (!isRetryable(err)) throw err;
+-      if (attempt === maxAttempts) throw new RetryExhaustedError(attempt, err);
++      if (attempt === maxAttempts) {
++        retryStats.exhausted++;
++        throw new RetryExhaustedError(attempt, err);
++      }
++      retryStats.retries++;
++      const code = getSqlstate(err) ?? '?';
++      retryStats.byCode[code] = (retryStats.byCode[code] ?? 0) + 1;
+       options.onRetry?.(attempt, err);
+       const cap = Math.min(maxDelayMs, baseDelayMs * 2 ** attempt);
+       const delay = Math.floor(Math.random() * cap);
+diff --git a/src/rpc-servers/sqlite-rpc-server.ts b/src/rpc-servers/sqlite-rpc-server.ts
+index 6f2b5e2..aaa224b 100644
+--- a/src/rpc-servers/sqlite-rpc-server.ts
++++ b/src/rpc-servers/sqlite-rpc-server.ts
+@@ -227,6 +227,40 @@ async function handleRpc(body: RpcRequest): Promise<RpcResponse> {
+         return { ok: true, result: await rpcGetAccount(args) };
+       case 'verify':
+         return { ok: true, result: await rpcVerify() };
++      case 'totals': {
++        // store-bench strict verify() oracle (METHOD.md §16).
++        const initial = BigInt(String(args.initial));
++        const r = dbFile
++          .prepare(
++            `SELECT COUNT(*) AS count, COALESCE(SUM(balance), 0) AS sum,
++                    COALESCE(MIN(balance), 0) AS min,
++                    SUM(CASE WHEN balance <> ? THEN 1 ELSE 0 END) AS changed
++               FROM accounts`,
++          )
++          .safeIntegers(true)
++          .get(initial) as Record<string, bigint>;
++        return {
++          ok: true,
++          result: Object.fromEntries(
++            Object.entries(r).map(([k, v]) => [k, String(v ?? 0)]),
++          ),
++        };
++      }
++      case 'pragmas':
++        // store-bench: read back from the serving connection (METHOD.md §16).
++        return {
++          ok: true,
++          result: {
++            mode,
++            sqlite_version: dbFile.prepare('select sqlite_version() v').pluck().get(),
++            journal_mode: dbFile.pragma('journal_mode', { simple: true }),
++            synchronous: dbFile.pragma('synchronous', { simple: true }),
++            wal_autocheckpoint: dbFile.pragma('wal_autocheckpoint', { simple: true }),
++            locking_mode: dbFile.pragma('locking_mode', { simple: true }),
++          },
++        };
++      case 'stats':
++        return { ok: true, result: { retries: 0, exhausted: 0, byCode: {} } };
+       case 'seed':
+         return { ok: true, result: await rpcSeed(args) };
+       default:
+diff --git a/src/rpc-servers/storebench_rpc.ts b/src/rpc-servers/storebench_rpc.ts
+new file mode 100644
+index 0000000..c098434
+--- /dev/null
++++ b/src/rpc-servers/storebench_rpc.ts
+@@ -0,0 +1,35 @@
++// store-bench additions shared by the Postgres-backed RPC servers (Node and Bun):
++// `totals` is the strict verify() oracle (count, sum, min, changed) and `settings` reads the
++// durability settings back from a connection of the serving pool (METHOD.md §16).
++import type { Pool } from 'pg';
++import { retryStats } from './retry.ts';
++
++export async function pgTotals(pool: Pool, initial: bigint) {
++  const r = await pool.query(
++    `SELECT COUNT(*)::text AS count, COALESCE(SUM(balance), 0)::text AS sum,
++            COALESCE(MIN(balance), 0)::text AS min,
++            COUNT(*) FILTER (WHERE balance <> $1::bigint)::text AS changed
++       FROM accounts`,
++    [initial.toString()],
++  );
++  return r.rows[0];
++}
++
++export async function pgSettings(pool: Pool) {
++  const client = await pool.connect();
++  try {
++    const out: Record<string, string> = {};
++    for (const name of ['server_version', 'transaction_isolation', 'default_transaction_isolation',
++      'fsync', 'synchronous_commit', 'full_page_writes', 'wal_sync_method', 'wal_level']) {
++      const r = await client.query(`SHOW ${name}`);
++      out[name] = String(Object.values(r.rows[0])[0]);
++    }
++    return out;
++  } finally {
++    client.release();
++  }
++}
++
++export function stats() {
++  return { ...retryStats, byCode: { ...retryStats.byCode } };
++}

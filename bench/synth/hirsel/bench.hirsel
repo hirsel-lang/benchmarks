@@ -1,0 +1,51 @@
+pub type Run {
+    check: bool,
+    tails: bool,
+    fold: u64,
+    trace: Bytes,
+    accepted: u64,
+    duplicates: u64,
+    math: u64,
+    selected: u64,
+    output: Bytes,
+    ns: u64,
+    raw: List[u64]
+}
+
+pub fn start(check: bool, tails: bool) -> Run {
+    Run(
+        check: check,
+        tails: tails,
+        fold: 1,
+        trace: list.new(),
+        accepted: 0,
+        duplicates: 0,
+        math: 0,
+        selected: 0,
+        output: list.with_capacity(32768),
+        ns: 0,
+        raw: list.with_capacity(
+            if tails {
+                262146u64
+            } else {
+                256u64
+            },
+        ),
+    )
+}
+
+pub fn word(mut r: Run, x: u64) {
+    r.fold = int.wrapping_mul(r.fold ^ x, 1099511628211u64)
+    if r.check {
+        list.put_word_le(mut r.trace, x)
+    }
+}
+
+pub fn parts(name: String) -> (String, String) {
+    let (a, b) = option.unwrap(string.split_once(name, "/"))
+    (string.from(a), string.from(b))
+}
+
+pub fn number(s: String) -> u64 {
+    result.unwrap(int.parse(s))
+}

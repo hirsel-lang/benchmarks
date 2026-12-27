@@ -1,0 +1,19 @@
+pkg_v1.Package(
+    name: "local/synth",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("main.hirsel", "main"),
+        ("bench.hirsel", "bench"),
+        ("seen.hirsel", "seen"),
+        ("scale.hirsel", "scale"),
+        ("framing.hirsel", "framing"),
+        ("wide.hirsel", "wide"),
+        ("dispatch.hirsel", "dispatch"),
+        ("caller.hirsel", "caller"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    build: Some(Build(root_limit: Some(536870912))),
+    program: Some(Program(module: Some("main"), grants: Some([Stdout, Clock, ReadOnlyDir("/proc/self"), ReadOnlyDir("/proc/sys/kernel")]))),
+)

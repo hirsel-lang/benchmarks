@@ -1,0 +1,168 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/bigint@1", LockRow(
+            kind: Published(
+                version: "1.1.0",
+                root: "sha256:1d0f919d387c55cde03c552ce12538d1312d9253eb4af506b9a6204fb566171a",
+                source: Archive("vendor/bigint-1.1.0.hpkg"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/bitpack@1", LockRow(
+            kind: Published(
+                version: "1.1.0",
+                root: "sha256:b6d1d3d7d874d5b52da18e06d1849a47140833cc071ba9ae295b9b292e9f1eb5",
+                source: Archive("vendor/bitpack-1.1.0.hpkg"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/fasta@1", LockRow(
+            kind: Published(
+                version: "1.1.0",
+                root: "sha256:9779fb180ac11f4501e414e93e1a8a339314dab886e16c21a50687ddcf632336",
+                source: Archive("vendor/fasta-1.1.0.hpkg"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/regex@2", LockRow(
+            kind: Published(
+                version: "2.0.4",
+                root: "sha256:3ce05faff3a73e84bafa21ab0f8251a338f58e68e205035fd7db08ce81cdbc9d",
+                source: Archive("vendor/regex-2.0.4.hpkg"),
+            ),
+            edges: ["hirsel.ai/unicode@1", "std@1"],
+        )),
+        ("hirsel.ai/unicode@1", LockRow(
+            kind: Published(
+                version: "1.2.0",
+                root: "sha256:d6633a243c2e4e1f909a27902e908cdf4dc73d8e8ab1a3ba8d0a6813e933c188",
+                source: Via("hirsel.ai/regex@2"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_binarytrees@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/binarytrees",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_dispatch@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/dispatch",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_fib@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/fib",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_knucleotide@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/knucleotide",
+            ),
+            edges: ["hirsel.ai/bitpack@1", "std@1"],
+        )),
+        ("local/benchlang_mandelbrot@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/mandelbrot",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_primes@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/primes",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/benchlang_text@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "benchlang/text",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/binary_trees@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/binary-trees",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/fannkuch_redux@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/fannkuch-redux",
+            ),
+            edges: [],
+        )),
+        ("local/fasta@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/fasta",
+            ),
+            edges: ["hirsel.ai/fasta@1", "std@1"],
+        )),
+        ("local/k_nucleotide@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/k-nucleotide",
+            ),
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/fasta@1", "std@1"],
+        )),
+        ("local/mandelbrot@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/mandelbrot",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/nbody@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/nbody",
+            ),
+            edges: [],
+        )),
+        ("local/pidigits@0", LockRow(
+            kind: Member(
+                version: "0.0.0",
+                dir: "tasks/pidigits",
+            ),
+            edges: ["hirsel.ai/bigint@1", "std@1"],
+        )),
+        ("local/regex_redux@0", LockRow(
+            kind: Member(
+                version: "0.0.0",
+                dir: "tasks/regex-redux",
+            ),
+            edges: ["hirsel.ai/regex@2", "std@1"],
+        )),
+        ("local/revcomp@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/revcomp",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/spectral_norm@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "tasks/spectral-norm",
+            ),
+            edges: ["std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

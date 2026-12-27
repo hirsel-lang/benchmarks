@@ -1,0 +1,546 @@
+const PLACE_BYTES: u64 = 134217728u64
+
+const BULK_BYTES: u64 = 2097152u64
+
+type ScoreRow: codec + send {
+    league: i32,
+    name: String,
+    score: i32,
+}
+
+type ScoreRankKey: codec + key + send {
+    league: i32,
+    inv_score: i64,
+    id: u32,
+}
+
+type Tables: shareable + send {
+    scores: store.Table[u32, ScoreRow],
+    by_league_score: store.Index[ScoreRankKey, u32, ScoreRow, ScoreRow],
+}
+
+type BenchError: codec + send = Forbidden | Invalid | NotFound | Store
+
+type SeedScoreRow: codec + send {
+    id: u32,
+    league: i32,
+    name: String,
+    score: i32,
+}
+
+type SeedScoresInput: codec + send {
+    rows: List[SeedScoreRow]
+}
+
+type SetScoreInput: codec + send {
+    id: u32,
+    score: i32
+}
+
+type RenamePlayerInput: codec + send {
+    id: u32,
+    name: String
+}
+
+type TopScoresInput: codec + send {
+    league: i32,
+    limit: u32
+}
+
+type BoardRow: codec + send {
+    id: u32,
+    name: String,
+    score: i32
+}
+
+fn score_rank_key(id: u32, row: ScoreRow) -> Result[List[ScoreRankKey], Capacity] {
+    // Widen before negation so the lowest i32 score still sorts last.
+    let score: i64 = int.widen(row.score)
+    Ok([ScoreRankKey(league: row.league, inv_score: 0i64 - score, id: id)])
+}
+
+fn schema(mut declaration: store.Declare) -> Result[Tables, store.Error] {
+    let mut scores: store.TableDecl[u32, ScoreRow] = store.declare_table(mut declaration, "scores")?
+    let rank = store.covering_row(
+        mut declaration,
+        mut scores,
+        "by_league_score",
+        Many,
+        code.describe(score_rank_key),
+        std.codec.key_of(),
+    )?
+    Ok(Tables(scores: store.finish(mut declaration, take scores)?, by_league_score: take rank))
+}
+
+fn reset_scores(
+    mut tx: store.Tx,
+    tables: Tables,
+    caller: runner.Caller,
+    take _input: (),
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let mut count = 0u32
+    while let Some(_) = store.pop_first(mut tx, tables.scores) ?=> |_| Store {
+        count += 1
+    }
+    Ok(count)
+}
+
+fn seed_scores(
+    mut tx: store.Tx,
+    tables: Tables,
+    caller: runner.Caller,
+    take input: SeedScoresInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let mut count = 0u32
+    for row in input.rows {
+        store.put(
+            mut tx,
+            tables.scores,
+            row.id,
+            ScoreRow(league: row.league, name: clone(row.name), score: row.score),
+        )
+            ?=> |_| Store
+        count += 1
+    }
+    Ok(count)
+}
+
+fn set_score(
+    mut tx: store.Tx,
+    tables: Tables,
+    caller: runner.Caller,
+    take input: SetScoreInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let Some(stored) = store.fetch(tx, tables.scores, input.id) ?=> |_| Store else {
+        return Error(NotFound)
+    }
+    let mut row = take stored
+    row.score = input.score
+    store.put(mut tx, tables.scores, input.id, row) ?=> |_| Store
+    Ok(input.id)
+}
+
+fn rename_player(
+    mut tx: store.Tx,
+    tables: Tables,
+    caller: runner.Caller,
+    take input: RenamePlayerInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let Some(stored) = store.fetch(tx, tables.scores, input.id) ?=> |_| Store else {
+        return Error(NotFound)
+    }
+    let mut row = take stored
+    row.name = clone(input.name)
+    store.put(mut tx, tables.scores, input.id, row) ?=> |_| Store
+    Ok(input.id)
+}
+
+fn top_scores(
+    tx: store.Tx,
+    tables: Tables,
+    take input: TopScoresInput,
+) -> Result[runner.Answer[List[BoardRow]], Capacity] {
+    let mut out: List[BoardRow] = list.new()
+    if input.limit > 0u32 && input.limit <= 1000u32 {
+        let limit: u64 = int.widen(input.limit)
+        list.try_reserve(mut out, limit)?
+        let lo = ScoreRankKey(league: input.league, inv_score: -9223372036854775808i64, id: 0u32)
+        let hi = ScoreRankKey(
+            league: input.league,
+            inv_score: 9223372036854775807i64,
+            id: 4294967295u32,
+        )
+        let mut entries = result
+            .unwrap(store.entries(tx, tables.by_league_score, Included(lo), Included(hi)))
+        while list.len(out) < limit {
+            let Some((_, id, row)) = result.unwrap(store.next_entry(mut entries)) else {
+                break
+            }
+            list.push(mut out, BoardRow(id: id, name: clone(row.name), score: row.score))
+        }
+    }
+    Ok(runner.Answer(value: take out, covers: runner.covers()))
+}
+
+fn register(
+    mut entries: runner.Registry[jwtbind.PublicGrant, Tables],
+) -> Result[(), runner.RegisterError] {
+    // A wire trial resets 5,000 primary rows and their covering entries in one commit.
+    runner.transact_recovered(
+        mut entries,
+        code.describe(reset_scores),
+        8388608u64,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(seed_scores),
+        BULK_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(set_score),
+        65536u64,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(rename_player),
+        65536u64,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.query(
+        mut entries,
+        code.describe(top_scores),
+        runner.slots(),
+        BULK_BYTES,
+        runner.DEFAULT_STEPS,
+    )
+}
+
+fn mint(
+    seed: jwtbind.PublicGrant,
+    _tables: Tables,
+    _input: (),
+) -> Result[jwtbind.PublicGrant, Capacity] {
+    Ok(jwtbind.share_public(seed))
+}
+
+fn bind(
+    grant: jwtbind.PublicGrant,
+    credential: Bytes,
+) -> Result[runner.BindAnswer[runner.BoundCaller], runner.BindRefusal] {
+    let jwtbind.Verified(
+        caller: take caller,
+        expires_at_ms: expires_at_ms,
+        claims: _,
+    ) = jwtbind.verify_public(grant, credential)?
+    if !auth.can_edit(caller) {
+        return Error(Rejected)
+    }
+    Ok(Named(runner.BoundCaller(
+        origin: None,
+        caller: take caller,
+        expires_at_ms: Some(expires_at_ms),
+    )))
+}
+
+fn grants(
+    verifier: jwtbind.PublicVerifier,
+) -> runner.Grants[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant] {
+    let for_bind = runner.Mint(
+        seed: jwtbind.public_grant(verifier),
+        mint: mint,
+        mint_bytes: 65536u64,
+        mint_steps: runner.DEFAULT_STEPS,
+    )
+    runner.Grants(attempt: None, call: None, claim: None, bind: Some(take for_bind))
+}
+
+pub fn replay() -> runner.ReplayEntry[jwtbind.PublicGrant, Tables] {
+    runner.replay_entry(code.describe(register), code.describe(schema), PLACE_BYTES)
+}
+
+fn websocket_origin(a: Args, errors: Stderr) -> Result[std.http_origin.OriginPolicy, Exit] waits {
+    let invalid = Exit(status: 2u8)
+    let mut origins: List[String] = list.new()
+    let mut i = 0u64
+    while i < args.len(a) {
+        if option.unwrap(args.get(a, i)) == "--origin" {
+            i += 1
+            let Some(origin) = args.get(a, i) else {
+                let _ = stderr.write(
+                    errors,
+                    "hirsel dev: --origin needs a value, e.g. -- --origin http://127.0.0.1:8000",
+                )
+                return Error(invalid)
+            }
+            list.push(mut origins, string.from(origin))
+        }
+        i += 1
+    }
+    if list.len(origins) == 0 {
+        return Ok(std.http_origin.native_origin())
+    }
+    Ok(std.http_origin.origin_policy(take origins, false) ?=> |_error| invalid)
+}
+
+pub fn main(
+    directory: Dir,
+    issuer: Dir,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    launch: Args,
+    process: Process,
+    errors: Stderr,
+    trace_sink: Telemetry,
+) -> Result[(), Exit] waits {
+    let Some(
+        _,
+    ) = runner.launch_factory(
+        clock,
+        code.describe(register),
+        code.describe(schema),
+        code.describe(startup),
+        code.describe(serve),
+    )? else {
+        return Ok(())
+    }
+    // A managed dev seat selects object storage. The benchmark requires
+    // an independently provisioned Directory with its own durable journal.
+    if args.len(launch) > 0u64 && option.unwrap(args.get(launch, 0u64)) == "--kyber-directory" {
+        return runner.serve_main(
+            process,
+            errors,
+            tasks,
+            scoped fn(take stop: Receiver[()]) -> Result[runner.Ended, runner.MainError] waits {
+                let setup = configuration(
+                    runner.disk_backing(directory),
+                    net,
+                    clock,
+                    random,
+                    tasks,
+                    launch,
+                    trace_sink,
+                )?
+                let origin = websocket_origin(launch, errors) ?=> Usage
+                let config = place_service(
+                    take setup,
+                    auth.local_verifier(issuer, clock, errors) ?=> Usage,
+                    take origin,
+                )
+                    ?=> Start
+                Ok(
+                    runner.operate(
+                        take config,
+                        take stop,
+                        result.unwrap(runner.status_root()),
+                        None,
+                    )
+                        ?=> Start,
+                )
+            },
+        )
+    }
+    runner.store_place(
+        process,
+        errors,
+        tasks,
+        scoped fn() -> Result[
+            runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()],
+            runner.MainError,
+        ] {
+            configuration(
+                runner.group_store_target(directory),
+                net,
+                clock,
+                random,
+                tasks,
+                launch,
+                trace_sink,
+            )
+        },
+    )
+}
+
+fn startup() -> FrozenBytes {
+    let mut closed = runner.empty_startup(PLACE_BYTES, 128u64, Some(67108864u64))
+    closed
+        .needs = [
+        runner.ProviderNeed(
+            slot: 3u32,
+            kind: "Clock",
+            purpose: "bind_verifier",
+            operations: ["wall_ms"],
+        ),
+    ]
+    closed
+        .wire = Some(runner.GroupFact(
+        mode: "DeadlineOnly",
+        identities: [clone(code.identity(code.describe(bind)))],
+        routes: list.new(),
+        entries: list.new(),
+        limits: [("bind_bytes", jwtbind.BIND_BYTES), ("bind_steps", jwtbind.BIND_STEPS)],
+        slots: list.new(),
+    ))
+    closed
+        .bind = Some(runner.MintFact(
+        identity: clone(code.identity(code.describe(mint))),
+        mint_bytes: 65536u64,
+        mint_steps: runner.DEFAULT_STEPS,
+        slots: [3u32],
+    ))
+    runner.freeze_startup(Fixed(take closed))
+}
+
+fn provide(
+    _plan: runner.Closed,
+    take seed: jwtbind.PublicGrant,
+) -> Result[runner.StartupLive[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant, ()], Exit] {
+    Ok(runner.StartupLive(
+        wire: Some(runner.wire(code.describe(bind), jwtbind.BIND_BYTES, jwtbind.BIND_STEPS)),
+        http: None,
+        author: None,
+        members: None,
+        attempt: None,
+        bind: Some(runner.LiveMint(seed: take seed, mint: code.describe(mint))),
+        claim: None,
+        call: None,
+    ))
+}
+
+fn serve(
+    directory: Dir,
+    issuer: Dir,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    args: Args,
+    process: Process,
+    errors: Stderr,
+    trace_sink: Telemetry,
+    entry: places.ServingEntry,
+) -> Result[(), Exit] waits {
+    runner.serve_main(
+        process,
+        errors,
+        tasks,
+        scoped fn(take stop: Receiver[()]) -> Result[runner.Ended, runner.MainError] waits {
+            let mut setup = configuration(
+                runner.group_store_target(directory),
+                net,
+                clock,
+                random,
+                tasks,
+                args,
+                trace_sink,
+            )?
+            let origin = websocket_origin(args, errors) ?=> Usage
+            setup.session.socket = std.wsock.defaults(take origin)
+            let runner.PlaceSetup(
+                backing: take backing,
+                sizes: sizes,
+                selection: take selection,
+                place: _,
+                n_place: _,
+                schema: _,
+                session: take session,
+                max_sessions: _,
+                proxies: take proxies,
+                publisher_bytes: _,
+                listen: take listen,
+                net: _,
+                tasks: _,
+                clock: _,
+                random: _,
+                telemetry: _,
+                stop: stop_policy,
+                trigger_entries: _,
+                idle: _,
+                http: _,
+                members: _,
+            ) = take setup
+            let base = runner.InstalledBase(
+                backing: take backing,
+                sizes: sizes,
+                selection: take selection,
+                place: code.describe(register),
+                schema: code.describe(schema),
+                session: take session,
+                proxies: take proxies,
+                listen: take listen,
+                net: net,
+                tasks: tasks,
+                clock: clock,
+                random: random,
+                telemetry: trace_sink,
+                stop: stop_policy,
+                idle: None,
+            )
+            Ok(
+                runner.serve_installed(
+                    entry,
+                    args,
+                    take base,
+                    code.describe(startup),
+                    code.describe(provide),
+                    jwtbind.public_grant(auth.local_verifier(issuer, clock, errors) ?=> Usage),
+                    take stop,
+                    result.unwrap(runner.status_root()),
+                    errors,
+                )
+                    ?=> Start,
+            )
+        },
+    )
+}
+
+fn place_service(
+    take setup: runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()],
+    verifier: jwtbind.PublicVerifier,
+    take origin: std.http_origin.OriginPolicy,
+) -> Result[
+    runner.PlaceConfig[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant, ()],
+    runner.StartError,
+] {
+    let mut config = take setup
+    config.session.socket = std.wsock.defaults(take origin)
+    runner.place_config(
+        take config,
+        Some(runner.wire(code.describe(bind), jwtbind.BIND_BYTES, jwtbind.BIND_STEPS)),
+        Some(grants(verifier)),
+        None,
+    )
+}
+
+fn configuration(
+    take backing: runner.Backing,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    args: Args,
+    trace_sink: Telemetry,
+) -> Result[runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()], runner.MainError] {
+    let selected = runner.launch_selection(args) ?=> Usage
+    Ok(runner.PlaceSetup(
+        backing: take backing,
+        sizes: store.default_settings(),
+        selection: take selected,
+        place: code.describe(register),
+        n_place: PLACE_BYTES,
+        schema: code.describe(schema),
+        // Fund each service job for the full top_scores query.
+        session: runner.wire_defaults(BULK_BYTES, std.http_origin.native_origin()),
+        max_sessions: 128u64,
+        proxies: list.new(),
+        publisher_bytes: Some(67108864u64),
+        listen: Network(Addr(ip: V4(127, 0, 0, 1), port: 0u16)),
+        net: net,
+        tasks: tasks,
+        clock: clock,
+        random: random,
+        telemetry: trace_sink,
+        stop: runner.Stop(lag_ms: 0u64, grace_ms: 1000u64),
+        trigger_entries: runner.triggers.empty_entries(),
+        idle: None,
+        http: None,
+        members: None,
+    ))
+}

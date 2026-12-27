@@ -1,0 +1,28 @@
+/// Counts the language tokens of the Hirsel sources named on the command line, relative to the
+/// directory grant: comments, doc lines and the closing row are not counted.
+pub fn main(root: Dir, argv: Args, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+    let mut total = 0u64
+    for i in 0u64 .. args.len(argv) {
+        let Some(path) = args.get(argv, i) else {
+            break
+        }
+        let mut src: Bytes = list.new()
+        let Ok(()) = std.file.read_bounded(root, mut src, path, 16777216u64) else {
+            let _ = stderr.write_line(err, "cannot read \(path)")
+            return Error(Exit(status: 1u8))
+        }
+        let Ok(tokens) = source.lex.scan_source(src, 16777216u64) else {
+            let _ = stderr.write_line(err, "cannot scan \(path)")
+            return Error(Exit(status: 1u8))
+        }
+        for t in tokens {
+            if t.kind != source.lex.EOF
+                && t.kind != source.lex.COMMENT
+                && t.kind != source.lex.DOC {
+                total += 1
+            }
+        }
+    }
+    stdout.write_line(out, "\(total)") ?=> |_| Exit(status: 1u8)
+    Ok(())
+}

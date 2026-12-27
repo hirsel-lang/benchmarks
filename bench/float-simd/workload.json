@@ -1,0 +1,121 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "simd",
+  "title": "f64 GEMM, a radix-2 FFT stage and f32 vector scores against Clang vector code",
+  "requires": [
+    {
+      "name": "Clang",
+      "argv": [
+        "clang",
+        "--version"
+      ],
+      "expect": "clang version"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-r",
+      "{workload}/scalar",
+      "{setup}/scalar"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "build",
+      "{setup}/scalar",
+      "{toolchain}/hirsel",
+      "{setup}/hirsel"
+    ],
+    [
+      "clang",
+      "-O3",
+      "-ffp-contract=off",
+      "-march=x86-64-v3",
+      "-DPACKETS",
+      "-c",
+      "{workload}/kernels.c",
+      "-o",
+      "{setup}/kernels.o"
+    ],
+    [
+      "clang",
+      "-O2",
+      "{workload}/peer.c",
+      "{setup}/kernels.o",
+      "-o",
+      "{setup}/clang"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "kernels",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel"
+          ]
+        },
+        {
+          "engine": "clang",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/clang"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "gemm_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/gemm_ns"
+        },
+        {
+          "name": "fft_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/fft_ns"
+        },
+        {
+          "name": "dot_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/dot_ns"
+        },
+        {
+          "name": "l2_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/l2_ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": 1
+        }
+      }
+    }
+  ]
+}

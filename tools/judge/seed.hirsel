@@ -1,0 +1,109 @@
+// The actor-churn/1 schedule uses MT19937 with the version-2 string seed and
+// rejection sampling of random.Random. Changing any draw changes all peers' inputs.
+pub opaque type Stream {
+    state: Inline[u32, 624],
+    index: u64,
+}
+
+fn mix(x: u32, multiplier: u32) -> u32 {
+    int.wrapping_mul(x ^ (x >> 30), multiplier)
+}
+
+pub fn stream(label: String) -> Stream {
+    let mut data = string.into_bytes(string.from(label))
+    let hash = std.sha512.hash(data)
+    for x in hash {
+        list.push(mut data, x)
+    }
+    let mut key: List[u32] = list.new()
+    let mut end = list.len(data)
+    while end >= 4 {
+        end -= 4
+        list.push(mut key, list.word_be(data, end))
+    }
+    if end > 0 {
+        let mut last = 0u32
+        for i in 0 .. end {
+            last = (last << 8) | int.widen(data[i])
+        }
+        list.push(mut key, last)
+    }
+    initialize(key)
+}
+
+pub fn integer(n: u64) -> Stream {
+    let lo: u32 = int.narrow(n & 0xffffffff)
+    if n <= 0xffffffff {
+        return initialize([lo])
+    }
+    initialize([lo, int.narrow(n >> 32)])
+}
+
+fn initialize(key: List[u32]) -> Stream {
+    let mut state: Inline[u32, 624] = [0; 624]
+    state[0] = 19650218
+    for i in 1u64 .. 624 {
+        state[i] = int.wrapping_add(mix(state[i - 1], 1812433253), int.narrow(i))
+    }
+    let mut i = 1u64
+    for k in 0u64 .. 624 {
+        let j = k % list.len(key)
+        state[
+            i
+        ] = int.wrapping_add(
+            state[i] ^ mix(state[i - 1], 1664525),
+            int.wrapping_add(key[j], int.narrow(j)),
+        )
+        i += 1
+        if i == 624 {
+            state[0] = state[623]
+            i = 1
+        }
+    }
+    for k in 0u64 .. 623 {
+        state[i] = int.wrapping_sub(state[i] ^ mix(state[i - 1], 1566083941), int.narrow(i))
+        i += 1
+        if i == 624 {
+            state[0] = state[623]
+            i = 1
+        }
+    }
+    state[0] = 0x80000000
+    Stream(state: state, index: 624)
+}
+
+pub fn draw(mut rng: Stream) -> u32 {
+    if rng.index == 624 {
+        for i in 0u64 .. 624 {
+            let pair = (rng.state[i] & 0x80000000) | (rng.state[(i + 1) % 624] & 0x7fffffff)
+            let odd = if (pair & 1) == 1 {
+                0x9908b0dfu32
+            } else {
+                0u32
+            }
+            rng.state[i] = rng.state[(i + 397) % 624] ^ (pair >> 1) ^ odd
+        }
+        rng.index = 0
+    }
+    let mut x = rng.state[rng.index]
+    rng.index += 1
+    x = x ^ (x >> 11)
+    x = x ^ ((x << 7) & 0x9d2c5680)
+    x = x ^ ((x << 15) & 0xefc60000)
+    x ^ (x >> 18)
+}
+
+pub fn row(mut rng: Stream, rows: u32) -> u32 {
+    loop {
+        let n = draw(mut rng) >> int.leading_zeros(rows)
+        if n < rows {
+            return n
+        }
+    }
+}
+
+pub fn uniform(mut rng: Stream) -> f64 {
+    let a: u64 = int.widen(draw(mut rng) >> 5)
+    let b: u64 = int.widen(draw(mut rng) >> 6)
+    float.from_int((a << 26) | b) / 9007199254740992.0
+}

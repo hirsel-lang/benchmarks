@@ -1,0 +1,288 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "store-peers",
+  "title": "redb's own benchmark over Hirsel's Store, redb, LMDB and SQLite",
+  "requires": [
+    {
+      "name": "Rust 1.98.1",
+      "argv": [
+        "rustup",
+        "run",
+        "1.98.1",
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc 1.98.1"
+    },
+    {
+      "name": "C++ compiler",
+      "argv": [
+        "c++",
+        "--version"
+      ],
+      "expect": "("
+    },
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
+    {
+      "name": "jq",
+      "argv": [
+        "jq",
+        "--version"
+      ],
+      "expect": "jq-"
+    },
+    {
+      "name": "systemd user manager",
+      "argv": [
+        "systemctl",
+        "--user",
+        "--version"
+      ],
+      "expect": "systemd"
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "git",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/tools/portable.py",
+      "setup",
+      "{toolchain}/hirsel",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "redb",
+      "samples": 1,
+      "timeout_s": 1800,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/tools/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "hirsel"
+          ]
+        },
+        {
+          "engine": "redb",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/tools/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "redb"
+          ]
+        },
+        {
+          "engine": "lmdb",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/tools/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "lmdb"
+          ]
+        },
+        {
+          "engine": "sqlite",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/tools/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "sqlite"
+          ]
+        },
+        {
+          "engine": "sqlite-wal",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/tools/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "sqlite-wal"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "bulk_load_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/bulk_load_per_s"
+        },
+        {
+          "name": "individual_writes_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/individual_writes_per_s"
+        },
+        {
+          "name": "batch_writes_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/batch_writes_per_s"
+        },
+        {
+          "name": "random_reads_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/random_reads_per_s"
+        },
+        {
+          "name": "random_range_reads_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/random_range_reads_per_s"
+        },
+        {
+          "name": "random_reads_32_threads_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/random_reads_32_threads_per_s"
+        },
+        {
+          "name": "removals_per_s",
+          "unit": "1/s",
+          "better": "higher",
+          "from": "output",
+          "path": "/removals_per_s"
+        },
+        {
+          "name": "store_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/store_bytes"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        },
+        {
+          "name": "instructions_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/instructions_per_run"
+        },
+        {
+          "name": "cycles_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/cycles_per_run"
+        },
+        {
+          "name": "branch_misses_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/branch_misses_per_run"
+        },
+        {
+          "name": "cache_misses_per_run",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/cache_misses_per_run"
+        },
+        {
+          "name": "elapsed_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/elapsed_ns"
+        },
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        },
+        {
+          "name": "off_cpu_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/off_cpu_ns",
+          "zero": true
+        },
+        {
+          "name": "scaling_cores",
+          "unit": "count",
+          "better": "higher",
+          "from": "output",
+          "path": "/scaling_cores"
+        },
+        {
+          "name": "serial_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/serial_ns"
+        },
+        {
+          "name": "parallel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parallel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/rows",
+          "/contents_sha256"
+        ]
+      }
+    }
+  ]
+}

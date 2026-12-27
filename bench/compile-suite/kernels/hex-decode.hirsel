@@ -1,0 +1,17 @@
+fn total(text: String) -> u64 {
+    match std.hex.decode_string(text) {
+        Ok(raw) => {
+            let mut sum = list.len(raw)
+            for b in raw {
+                sum += int.widen(b)
+            }
+            sum
+        },
+        Error(_) => 0,
+    }
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let text = std.hex.encode(support.noise(support.size(argv, 2_097_152)))
+    support.show(out, total(text))
+}

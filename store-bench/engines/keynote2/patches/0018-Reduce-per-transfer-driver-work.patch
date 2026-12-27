@@ -1,0 +1,434 @@
+--- a/src/connectors/hirsel.ts
++++ b/src/connectors/hirsel.ts
+@@ -31,8 +31,9 @@
+     const parts = [m('client/live.js'), m('client/node.js'), m('main/entries.js')];
+     if (process.env.HIRSEL_STORAGE === 'matched') parts.push(m('client/memory.js'));
+     runtime = Promise.all(parts).then((loaded) => {
+-      loadedRt = Object.assign({}, ...loaded);
+-      return loadedRt;
++      const rt: Runtime = Object.assign({}, ...loaded);
++      loadedRt = rt;
++      return rt;
+     });
+   }
+   return runtime;
+@@ -182,8 +183,13 @@
+   let client: any = null;
+   let api: any = null;
+
+-  async function open() {
+-    if (client) return;
++  // All calls on this connection await the same SDK readiness and binding.
++  let ready: Promise<void> | undefined;
++  function open() {
++    return ready ??= connect();
++  }
++
++  async function connect() {
+     const rt = await load();
+     const storage = mode === 'matched'
+       ? new rt.MemoryStorage()
+@@ -210,6 +216,8 @@
+     async close() {
+       await client?.close();
+       client = null;
++      api = null;
++      ready = undefined;
+     },
+     async call(name: string, args: Record<string, any> = {}) {
+       await open();
+@@ -231,7 +239,7 @@
+       const balance = unwrap('get_account', await api.get_account(id));
+       return balance.tag === 'Some' ? { id, balance: balance.value as bigint } : null;
+     },
+-    async totals(initial: bigint) {
++    async totals(initial: bigint): Promise<Record<string, string>> {
+       await open();
+       const t = unwrap('verify', await api.verify(initial));
+       const { checksum, ...counts } = t;
+@@ -292,7 +300,8 @@
+       await open();
+       if (!overlayEntry) return rawCall(name, args);
+       if (freeSlots === null) {
+-        freeSlots = Array.from({ length: overlayEntry.depth }, (_, s) => overlayEntry.depth - 1 - s);
++        const { depth } = overlayEntry;
++        freeSlots = Array.from({ length: depth }, (_, s) => depth - 1 - s);
+       }
+       const slot = freeSlots.pop();
+       if (slot === undefined) {
+--- a/src/core/collision_tracker.ts
++++ b/src/core/collision_tracker.ts
+@@ -4,27 +4,23 @@
+   collisionRate: number; // collisions / total
+ }
+
+-export function makeCollisionTracker() {
++export function makeCollisionTracker(accounts: number) {
+   // how many workers are currently using each key
+-  const inflight = new Map<number, number>();
++  const inflight = new Uint32Array(accounts);
+
+   let total = 0;
+   let collisions = 0;
+
+   function begin(id: number) {
+     total++;
+-    const prev = inflight.get(id) ?? 0;
++    const prev = inflight[id]!;
+     if (prev > 0) collisions++;
+-    inflight.set(id, prev + 1);
++    inflight[id] = prev + 1;
+   }
+
+   function end(id: number) {
+-    const prev = inflight.get(id);
+-    if (prev === undefined) return;
+-
+-    const next = prev - 1;
+-    if (next <= 0) inflight.delete(id);
+-    else inflight.set(id, next);
++    const prev = inflight[id]!;
++    if (prev > 0) inflight[id] = prev - 1;
+   }
+
+   function stats(): CollisionStats {
+--- a/src/core/connectors.ts
++++ b/src/core/connectors.ts
+@@ -7,6 +7,8 @@
+     balance: bigint;
+   } | null>;
+   verify(): Promise<void>;
++  totals?(initial: bigint): Promise<Record<string, string>>;
++  registration?(): { activated: boolean; registered: boolean; [key: string]: unknown };
+
+   createWorker?(opts: { index: number; total: number }): Promise<BaseConnector>;
+ }
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -44,26 +44,25 @@
+   h.recordValue(Math.max(1, Math.round(Math.max(0, ms) * 1e3)));
+ }
+
+-async function withOpTimeout<T>(
+-  promise: Promise<T>,
++// Keep the per-call deadline, but settle the caller directly. Only a timeout
++// needs a formatted transfer label. A late rejection is still consumed.
++function withOpTimeout<T>(
++  call: Promise<T>,
+   label: string,
+-  defaultTimeoutMs: number,
+-  timeoutOverrideMs?: number,
++  timeoutMs: number,
++  from?: number,
++  to?: number,
+ ): Promise<T> {
+-  const timeoutMs = timeoutOverrideMs ?? defaultTimeoutMs;
+-  let timer: NodeJS.Timeout | undefined;
+-
+-  const timeoutPromise = new Promise<never>((_, reject) => {
+-    timer = setTimeout(() => {
+-      reject(new Error(`[runOne] ${label} timed out after ${timeoutMs}ms`));
++  return new Promise<T>((resolve, reject) => {
++    const timer = setTimeout(() => {
++      const op = from === undefined ? label : `${label} scenario ${from}->${to}`;
++      reject(new Error(`[runOne] ${op} timed out after ${timeoutMs}ms`));
+     }, timeoutMs);
++    call.then(
++      value => { clearTimeout(timer); resolve(value); },
++      err => { clearTimeout(timer); reject(err); },
++    );
+   });
+-
+-  try {
+-    return (await Promise.race([promise, timeoutPromise])) as T;
+-  } finally {
+-    if (timer) clearTimeout(timer);
+-  }
+ }
+
+ export async function runOne({
+@@ -82,7 +81,7 @@
+     from: number,
+     to: number,
+     amount: number,
+-  ) => Promise<void>;
++  ) => Promise<unknown>;
+   seconds: number;
+   concurrency: number;
+   accounts: number;
+@@ -105,7 +104,7 @@
+     `[${connector.name}] Running ${seconds}s with ${concurrency} workers, ${accounts} accounts, alpha=${alpha}`,
+   );
+
+-  const collisionTracker = makeCollisionTracker();
++  const collisionTracker = makeCollisionTracker(accounts);
+
+   // store-bench: upstream drops a failed operation after an optional log line. Count every
+   // failure by class so the run can report it (METHOD.md §16, FR11).
+@@ -229,9 +228,8 @@
+     }
+   }
+   const workerRegs = workers.map((w, i) => {
+-    const regFn = (w as any).registration;
+-    const info = typeof regFn === 'function'
+-      ? regFn.call(w)
++    const info = w.registration
++      ? w.registration()
+       : { connector: connector.name, activated: true, registered: true };
+     return { client_id: workerOffset + i, ...info };
+   });
+@@ -420,41 +418,14 @@
+
+     async function worker(workerIndex: number) {
+       const conn = workers[workerIndex];
+-      const pairsPerWorker = Math.max(
+-        1,
+-        Math.floor(transferPairs.count / totalWorkers),
+-      );
+-      const sliceStart = (workerOffset + workerIndex) * pairsPerWorker;
+-      const sliceEnd = Math.min(transferPairs.count, sliceStart + pairsPerWorker);
++      const sliceStart = (workerOffset + workerIndex) * pairsPerWorkerGlobal;
++      const limit = disjointStreams
++        ? Math.min(transferPairs.count, sliceStart + pairsPerWorkerGlobal)
++        : transferPairs.count;
+       let pairIndex = sliceStart;
+-
+-      const nextTransferPair = (): [number, number] => {
+-        if (disjointStreams) {
+-          if (pairIndex >= sliceEnd) {
+-            pairIndex = sliceStart;
+-          }
+-        } else if (pairIndex >= transferPairs.count) {
+-          pairIndex = 0;
+-        }
+-
+-        const from = transferPairs.from[pairIndex]!;
+-        const to = transferPairs.to[pairIndex]!;
+-        pairIndex++;
+-        return [from, to];
+-      };
+-
+-      const startSocketTrace = (call: Promise<unknown>, tDispatch: number) => {
+-        if (!trackMeasuredR4) return () => tDispatch;
+-        let socketMs: number | undefined;
+-        if (wsProbe) {
+-          wsProbe.onNextSend((t: number) => {
+-            if (socketMs === undefined) socketMs = t;
+-          });
+-        } else {
+-          socketMs = tDispatch;
+-        }
+-        void call;
+-        return () => socketMs ?? tDispatch;
++      const nextIndex = () => {
++        if (pairIndex >= limit) pairIndex = disjointStreams ? sliceStart : 0;
++        return pairIndex++;
+       };
+
+       const runOneCall = async (
+@@ -462,7 +433,9 @@
+         intendedNs: number | undefined,
+         prevReceiptMs: number | undefined,
+       ): Promise<number | undefined> => {
+-        const [from, to] = nextTransferPair();
++        const idx = nextIndex();
++        const from = transferPairs.from[idx]!;
++        const to = transferPairs.to[idx]!;
+         collisionTracker.begin(from);
+         collisionTracker.begin(to);
+         const t0 = performance.now();
+@@ -485,14 +458,12 @@
+           const seqBefore = trackMeasuredR4 && wsProbe ? wsProbe.seq() : 0;
+           let call = scenario(conn, from, to, 1);
+           const tDispatch = trackMeasuredR4 ? performance.now() : 0;
+-          let getSocketMs: () => number;
+-          if (trackMeasuredR4 && wsProbe && wsProbe.seq() > seqBefore) {
+-            const stamp = wsProbe.lastSendMs();
+-            getSocketMs = () => stamp;
+-          } else {
+-            getSocketMs = startSocketTrace(call, tDispatch);
+-          }
++          let socketMs: number | undefined;
+           if (trackMeasuredR4) {
++            if (wsProbe) {
++              if (wsProbe.seq() > seqBefore) socketMs = wsProbe.lastSendMs();
++              else wsProbe.onNextSend((t: number) => { socketMs ??= t; });
++            }
+             noteSlotDelta(1, t0);
+             slotHeld = true;
+             call = call.finally(() => {
+@@ -513,19 +484,13 @@
+               }
+             });
+           }
+-          const label = `${connector.name} scenario ${from}->${to}`;
+-          await withOpTimeout(
+-            call,
+-            label,
+-            opTimeoutMs,
+-            dynamicTimeout,
+-          );
++          await withOpTimeout(call, connector.name, dynamicTimeout, from, to);
+           const t1 = performance.now();
+           if (intendedNs !== undefined) {
+             const startNs = Math.max(intendedNs, Math.round((t0 - start) * 1e6));
+             const endNs = Math.max(startNs, Math.round((t1 - start) * 1e6));
+             if (endNs - intendedNs > ARRIVAL_DEADLINE_MS * 1e6) {
+-              throw new Error(`[runOne] ${label} timed out after ${ARRIVAL_DEADLINE_MS}ms`);
++              throw new Error(`[runOne] ${connector.name} scenario ${from}->${to} timed out after ${ARRIVAL_DEADLINE_MS}ms`);
+             }
+             if (!warmingUp) {
+               const offset = completedTotal * ARRIVAL_RECORD_BYTES;
+@@ -538,7 +503,7 @@
+           onTransfer?.(from, to);
+           completedTotal++;
+           if (trackMeasuredR4 && stageHists) {
+-            const tSocket = Math.max(tDispatch, getSocketMs());
++            const tSocket = Math.max(tDispatch, socketMs ?? tDispatch);
+             recordUs(stageHists.launch_to_dispatch, tDispatch - t0);
+             recordUs(stageHists.dispatch_to_socket, tSocket - tDispatch);
+             recordUs(stageHists.socket_to_receipt, t1 - tSocket);
+@@ -589,7 +554,9 @@
+           );
+
+           if (!trackMeasuredR4) {
+-            const [from, to] = nextTransferPair();
++            const idx = nextIndex();
++            const from = transferPairs.from[idx]!;
++            const to = transferPairs.to[idx]!;
+             collisionTracker.begin(from);
+             collisionTracker.begin(to);
+             const t0 = performance.now();
+@@ -597,9 +564,7 @@
+             try {
+               await withOpTimeout(
+                 scenario(conn, from, to, 1),
+-                `${connector.name} scenario ${from}->${to}`,
+-                opTimeoutMs,
+-                dynamicTimeout,
++                connector.name, dynamicTimeout, from, to,
+               );
+               ok = true;
+             } catch (err) {
+@@ -663,21 +628,28 @@
+       }
+
+       // pipelined (stock closed-loop and scheduled-arrival)
+-      const inflight = new Set<Promise<void>>();
+       const unlimitedInflight = !Number.isFinite(MAX_INFLIGHT_PER_WORKER);
+       let workerPrevReceiptMs: number | undefined;
+-
++      // Stock refill polls the count. Only the end-of-window drain needs a waiter.
++      let inflight = 0;
++      let drained: (() => void) | undefined;
++      const release = (receiptMs: number | undefined) => {
++        if (receiptMs !== undefined) workerPrevReceiptMs = receiptMs;
++        if (--inflight === 0) drained?.();
++      };
++      // Scenario failures are counted in runOneCall. Propagate runner errors
++      // after draining the other calls, without stranding a counted slot.
++      let fatal: { error: unknown } | undefined;
++      const abort = (error: unknown) => {
++        fatal ??= { error };
++        release(undefined);
++      };
+       const launchOp = (dynamicTimeout: number, intendedNs?: number) => {
+-        const p = runOneCall(dynamicTimeout, intendedNs, workerPrevReceiptMs).then((receiptMs) => {
+-          if (receiptMs !== undefined) workerPrevReceiptMs = receiptMs;
+-        });
+-        inflight.add(p);
+-        p.finally(() => {
+-          inflight.delete(p);
+-        });
++        inflight++;
++        runOneCall(dynamicTimeout, intendedNs, workerPrevReceiptMs).then(release, abort);
+       };
+
+-      while (true) {
++      while (!fatal) {
+         const now = performance.now();
+         if (now >= endAt) break;
+
+@@ -718,7 +690,7 @@
+           Math.min(opTimeoutMs, timeLeft + tailSlackMs),
+         );
+
+-        if (unlimitedInflight || inflight.size < MAX_INFLIGHT_PER_WORKER) {
++        if (unlimitedInflight || inflight < MAX_INFLIGHT_PER_WORKER) {
+           launchOp(dynamicTimeout);
+         } else {
+           await new Promise((resolve) => setTimeout(resolve, 0));
+@@ -728,7 +700,8 @@
+       // Signal that this worker has reached end of test window
+       signalWorkerReachedEnd();
+
+-      await Promise.all(inflight);
++      if (inflight) await new Promise<void>(resolve => { drained = resolve; });
++      if (fatal) throw fatal.error;
+     }
+
+     // Start all workers - they run in parallel
+--- a/src/scenario_recipes/reducer_single.ts
++++ b/src/scenario_recipes/reducer_single.ts
+@@ -1,14 +1,14 @@
+ import type { ReducerConnector } from '../core/connectors';
+
+-export async function reducer_single(
++export function reducer_single(
+   conn: ReducerConnector,
+   from: number,
+   to: number,
+   amount: number,
+-): Promise<void> {
+-  if (from === to || amount <= 0) return;
++): Promise<unknown> {
++  if (from === to || amount <= 0) return Promise.resolve();
+
+-  await conn.call('transfer', {
++  return conn.call('transfer', {
+     from,
+     to,
+     amount: BigInt(amount),
+--- a/src/scenario_recipes/rpc_single_call.ts
++++ b/src/scenario_recipes/rpc_single_call.ts
+@@ -1,24 +1,19 @@
+ import type { RpcConnector } from '../core/connectors';
+
+-export async function rpc_single_call(
++export function rpc_single_call(
+   conn: RpcConnector,
+   from: number,
+   to: number,
+   amount: number,
+-): Promise<void> {
+-  if (from === to || amount <= 0) return;
+-
+-  const api = conn as RpcConnector;
+-
+-  // If this env var is "1", call the sharded Convex transfer
+-  const useShardedConvex = process.env.CONVEX_USE_SHARDED_COUNTER === '1';
++): Promise<unknown> {
++  if (from === to || amount <= 0) return Promise.resolve();
+
+   const fn =
+-    api.name === 'convex'
+-      ? useShardedConvex
++    conn.name === 'convex'
++      ? process.env.CONVEX_USE_SHARDED_COUNTER === '1'
+         ? 'transfer:transfer_sharded'
+         : 'transfer:transfer'
+       : 'transfer';
+
+-  await api.call(fn, { amount, from_id: from, to_id: to });
++  return conn.call(fn, { amount, from_id: from, to_id: to });
+ }
+--- a/src/tests/types.ts
++++ b/src/tests/types.ts
+@@ -8,6 +8,6 @@
+     from: number,
+     to: number,
+     amount: number,
+-  ) => Promise<void>;
++  ) => Promise<unknown>;
+ };
+ export type TestCaseModule = { default: TestCase };

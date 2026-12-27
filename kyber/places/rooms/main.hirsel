@@ -1,0 +1,726 @@
+const PLACE_BYTES: u64 = 134217728u64
+
+const BATCH_BYTES: u64 = 4194304u64
+
+const WRITE_BYTES: u64 = 65536u64
+
+const QUERY_BYTES: u64 = 262144u64
+
+type BenchError: codec + send = Forbidden | Invalid | NotFound | Store
+
+type AuthorRow: codec + send {
+    name: String
+}
+
+type MessageKey: codec + key + send {
+    room: u32,
+    id: u32
+}
+
+type MessageRow: codec + send {
+    author: u32,
+    body: String
+}
+
+type UnwatchedItem: codec + send {
+    val: i64,
+    payload: String
+}
+
+type WatchedItemKey: codec + key + send {
+    owner: u32,
+    id: u32
+}
+
+type WatchedItem: codec + send {
+    val: i64
+}
+
+type Tables: shareable + send {
+    authors: store.Table[u32, AuthorRow],
+    messages: store.Table[MessageKey, MessageRow],
+    unwatched_items: store.Table[u32, UnwatchedItem],
+    watched_items: store.Table[WatchedItemKey, WatchedItem],
+}
+
+fn schema(mut declaration: store.Declare) -> Result[Tables, store.Error] {
+    let authors: store.TableDecl[u32, AuthorRow] = store.declare_table(mut declaration, "authors")?
+    let messages: store.TableDecl[
+        MessageKey,
+        MessageRow,
+    ] = store.declare_table(mut declaration, "messages")?
+    let unwatched: store.TableDecl[
+        u32,
+        UnwatchedItem,
+    ] = store.declare_table(mut declaration, "unwatched_items")?
+    let watched: store.TableDecl[
+        WatchedItemKey,
+        WatchedItem,
+    ] = store.declare_table(mut declaration, "watched_items")?
+    Ok(Tables(
+        authors: store.finish(mut declaration, take authors)?,
+        messages: store.finish(mut declaration, take messages)?,
+        unwatched_items: store.finish(mut declaration, take unwatched)?,
+        watched_items: store.finish(mut declaration, take watched)?,
+    ))
+}
+
+type SeedAuthorRow: codec + send {
+    id: u32,
+    name: String
+}
+
+type SeedAuthorsInput: codec + send {
+    rows: List[SeedAuthorRow]
+}
+
+type SeedMessageRow: codec + send {
+    id: u32,
+    room: u32,
+    author: u32,
+    body: String
+}
+
+type SeedMessagesInput: codec + send {
+    rows: List[SeedMessageRow]
+}
+
+type RenameAuthorInput: codec + send {
+    id: u32,
+    name: String
+}
+
+type RoomQueryInput: codec + send {
+    room: u32
+}
+
+type JoinedMessage: codec + send {
+    id: u32,
+    name: String,
+    body: String
+}
+
+fn reset_rooms(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take _input: (),
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    // The empty key prefix spans a whole table. Refuse a partial reset.
+    let messages = store.delete_prefix(mut tx, t.messages, (), std.codec.key_of(), 30000u64)
+        ?=> |_| Store
+    let authors = store.delete_prefix(mut tx, t.authors, (), std.codec.key_of(), 10001u64)
+        ?=> |_| Store
+    if !messages.complete || !authors.complete {
+        return Error(Invalid)
+    }
+    Ok(int.narrow(messages.deleted + authors.deleted))
+}
+
+fn seed_authors(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: SeedAuthorsInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    for row in input.rows {
+        store.put(mut tx, t.authors, row.id, AuthorRow(name: clone(row.name))) ?=> |_| Store
+    }
+    Ok(int.narrow(list.len(input.rows)))
+}
+
+fn seed_messages(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: SeedMessagesInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    for row in input.rows {
+        let key = MessageKey(room: row.room, id: row.id)
+        store.put(mut tx, t.messages, key, MessageRow(author: row.author, body: clone(row.body)))
+            ?=> |_| Store
+    }
+    Ok(int.narrow(list.len(input.rows)))
+}
+
+fn rename_author(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: RenameAuthorInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let Some(_) = store.fetch(tx, t.authors, input.id) ?=> |_| Store else {
+        return Error(NotFound)
+    }
+    store.put(mut tx, t.authors, input.id, AuthorRow(name: clone(input.name))) ?=> |_| Store
+    Ok(input.id)
+}
+
+// The contiguous message span orders the result. Each point lookup adds just
+// that author's key to the live read set, including any missing join partner.
+fn room_messages(
+    tx: store.Tx,
+    t: Tables,
+    take input: RoomQueryInput,
+) -> Result[runner.Answer[List[JoinedMessage]], Capacity] {
+    let lo = MessageKey(room: input.room, id: 0u32)
+    let hi = MessageKey(room: input.room, id: 4294967295u32)
+    let mut messages = result.unwrap(store.range(tx, t.messages, Included(lo), Included(hi)))
+    let mut rows: List[JoinedMessage] = list.new()
+    while let Some(
+        (key, MessageRow(author: id, body: take body)),
+    ) = result.unwrap(store.next_in(tx, mut messages)) {
+        if let Some(AuthorRow(name: take name)) = result.unwrap(store.fetch(tx, t.authors, id)) {
+            list.push(mut rows, JoinedMessage(id: key.id, name: take name, body: take body))
+        }
+    }
+    Ok(runner.Answer(value: take rows, covers: runner.covers()))
+}
+
+type SeedUnwatchedInput: codec + send {
+    count: u32
+}
+
+type UpdateUnwatchedInput: codec + send {
+    id: u32,
+    val: i64
+}
+
+fn seed_unwatched(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: SeedUnwatchedInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let row = UnwatchedItem(
+        val: 0i64,
+        payload: "xxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+    )
+    for i in 0u32 .. input.count {
+        store.put(mut tx, t.unwatched_items, i + 1u32, row) ?=> |_| Store
+    }
+    Ok(input.count)
+}
+
+fn update_unwatched(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: UpdateUnwatchedInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let Some(row) = store.fetch(tx, t.unwatched_items, input.id) ?=> |_| Store else {
+        return Error(NotFound)
+    }
+    store.put(mut tx, t.unwatched_items, input.id, take row with { val: input.val }) ?=> |_| Store
+    Ok(input.id)
+}
+
+type SeedWatchedInput: codec + send {
+    start_id: u32,
+    count: u32,
+    owners: u32
+}
+
+type BumpWatchedInput: codec + send {
+    owner: u32,
+    id: u32
+}
+
+type OwnerItemsInput: codec + send {
+    owner: u32
+}
+
+type WatchedItemRow: codec + send {
+    id: u32,
+    val: i64
+}
+
+fn seed_watched_items(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: SeedWatchedInput,
+) -> Result[u32, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    if input.owners == 0u32
+        || input.start_id == 0u32
+        || input.count > 4294967295u32 - (input.start_id - 1u32) {
+        return Error(Invalid)
+    }
+    for i in 0u32 .. input.count {
+        let id = input.start_id + i
+        let key = WatchedItemKey(owner: (id - 1u32) % input.owners, id: id)
+        store.put(mut tx, t.watched_items, key, WatchedItem(val: 0i64)) ?=> |_| Store
+    }
+    Ok(input.count)
+}
+
+fn bump_watched_item(
+    mut tx: store.Tx,
+    t: Tables,
+    caller: runner.Caller,
+    take input: BumpWatchedInput,
+) -> Result[i64, BenchError] {
+    if !auth.can_edit(caller) {
+        return Error(Forbidden)
+    }
+    let key = WatchedItemKey(owner: input.owner, id: input.id)
+    let Some(row) = store.fetch(tx, t.watched_items, key) ?=> |_| Store else {
+        return Error(NotFound)
+    }
+    if row.val == 9223372036854775807i64 {
+        return Error(Invalid)
+    }
+    let val = row.val + 1i64
+    store.put(mut tx, t.watched_items, key, WatchedItem(val: val)) ?=> |_| Store
+    Ok(val)
+}
+
+fn owner_items(
+    tx: store.Tx,
+    t: Tables,
+    take input: OwnerItemsInput,
+) -> Result[runner.Answer[List[WatchedItemRow]], Capacity] {
+    let lo = WatchedItemKey(owner: input.owner, id: 0u32)
+    let hi = WatchedItemKey(owner: input.owner, id: 4294967295u32)
+    let mut items = result.unwrap(store.range(tx, t.watched_items, Included(lo), Included(hi)))
+    let mut rows: List[WatchedItemRow] = list.new()
+    while let Some((key, item)) = result.unwrap(store.next_in(tx, mut items)) {
+        list.push(mut rows, WatchedItemRow(id: key.id, val: item.val))
+    }
+    Ok(runner.Answer(value: take rows, covers: runner.covers()))
+}
+
+fn register(
+    mut entries: runner.Registry[jwtbind.PublicGrant, Tables],
+) -> Result[(), runner.RegisterError] {
+    // Reset stages all 40,001 deletions atomically. The 4 MiB seed allowance
+    // exhausts the transaction draft before both tables have been cleared.
+    runner.transact_recovered(mut entries, code.describe(reset_rooms), 33554432u64, 100000000u64)?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(seed_authors),
+        BATCH_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(seed_messages),
+        BATCH_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(rename_author),
+        WRITE_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.query(
+        mut entries,
+        code.describe(room_messages),
+        runner.slots(),
+        QUERY_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(seed_unwatched),
+        BATCH_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(update_unwatched),
+        WRITE_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(seed_watched_items),
+        BATCH_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.transact_recovered(
+        mut entries,
+        code.describe(bump_watched_item),
+        WRITE_BYTES,
+        runner.DEFAULT_STEPS,
+    )?
+    runner.query(
+        mut entries,
+        code.describe(owner_items),
+        runner.slots(),
+        QUERY_BYTES,
+        runner.DEFAULT_STEPS,
+    )
+}
+
+fn mint(
+    seed: jwtbind.PublicGrant,
+    _tables: Tables,
+    _input: (),
+) -> Result[jwtbind.PublicGrant, Capacity] {
+    Ok(jwtbind.share_public(seed))
+}
+
+fn bind(
+    grant: jwtbind.PublicGrant,
+    credential: Bytes,
+) -> Result[runner.BindAnswer[runner.BoundCaller], runner.BindRefusal] {
+    let jwtbind.Verified(
+        caller: take caller,
+        expires_at_ms: expires_at_ms,
+        claims: _,
+    ) = jwtbind.verify_public(grant, credential)?
+    if !auth.can_edit(caller) {
+        return Error(Rejected)
+    }
+    Ok(Named(runner.BoundCaller(
+        origin: None,
+        caller: take caller,
+        expires_at_ms: Some(expires_at_ms),
+    )))
+}
+
+fn grants(
+    verifier: jwtbind.PublicVerifier,
+) -> runner.Grants[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant] {
+    let for_bind = runner.Mint(
+        seed: jwtbind.public_grant(verifier),
+        mint: mint,
+        mint_bytes: 65536u64,
+        mint_steps: runner.DEFAULT_STEPS,
+    )
+    runner.Grants(attempt: None, call: None, claim: None, bind: Some(take for_bind))
+}
+
+pub fn replay() -> runner.ReplayEntry[jwtbind.PublicGrant, Tables] {
+    runner.replay_entry(code.describe(register), code.describe(schema), PLACE_BYTES)
+}
+
+fn websocket_origin(a: Args, errors: Stderr) -> Result[std.http_origin.OriginPolicy, Exit] waits {
+    let invalid = Exit(status: 2u8)
+    let mut origins: List[String] = list.new()
+    let mut i = 0u64
+    while i < args.len(a) {
+        if option.unwrap(args.get(a, i)) == "--origin" {
+            i += 1
+            let Some(origin) = args.get(a, i) else {
+                let _ = stderr.write(
+                    errors,
+                    "hirsel dev: --origin needs a value, e.g. -- --origin http://127.0.0.1:8000",
+                )
+                return Error(invalid)
+            }
+            list.push(mut origins, string.from(origin))
+        }
+        i += 1
+    }
+    if list.len(origins) == 0 {
+        return Ok(std.http_origin.native_origin())
+    }
+    Ok(std.http_origin.origin_policy(take origins, false) ?=> |_error| invalid)
+}
+
+pub fn main(
+    directory: Dir,
+    issuer: Dir,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    launch: Args,
+    process: Process,
+    errors: Stderr,
+    trace_sink: Telemetry,
+) -> Result[(), Exit] waits {
+    let Some(
+        _,
+    ) = runner.launch_factory(
+        clock,
+        code.describe(register),
+        code.describe(schema),
+        code.describe(startup),
+        code.describe(serve),
+    )? else {
+        return Ok(())
+    }
+    // A managed dev seat selects object storage. The benchmark requires
+    // an independently provisioned Directory with its own durable journal.
+    if args.len(launch) > 0u64 && option.unwrap(args.get(launch, 0u64)) == "--kyber-directory" {
+        return runner.serve_main(
+            process,
+            errors,
+            tasks,
+            scoped fn(take stop: Receiver[()]) -> Result[runner.Ended, runner.MainError] waits {
+                let setup = configuration(
+                    runner.disk_backing(directory),
+                    net,
+                    clock,
+                    random,
+                    tasks,
+                    launch,
+                    trace_sink,
+                )?
+                let origin = websocket_origin(launch, errors) ?=> Usage
+                let config = place_service(
+                    take setup,
+                    auth.local_verifier(issuer, clock, errors) ?=> Usage,
+                    take origin,
+                )
+                    ?=> Start
+                Ok(
+                    runner.operate(
+                        take config,
+                        take stop,
+                        result.unwrap(runner.status_root()),
+                        None,
+                    )
+                        ?=> Start,
+                )
+            },
+        )
+    }
+    runner.store_place(
+        process,
+        errors,
+        tasks,
+        scoped fn() -> Result[
+            runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()],
+            runner.MainError,
+        ] {
+            configuration(
+                runner.group_store_target(directory),
+                net,
+                clock,
+                random,
+                tasks,
+                launch,
+                trace_sink,
+            )
+        },
+    )
+}
+
+fn startup() -> FrozenBytes {
+    let mut closed = runner.empty_startup(PLACE_BYTES, 128u64, Some(67108864u64))
+    closed
+        .needs = [
+        runner.ProviderNeed(
+            slot: 3u32,
+            kind: "Clock",
+            purpose: "bind_verifier",
+            operations: ["wall_ms"],
+        ),
+    ]
+    closed
+        .wire = Some(runner.GroupFact(
+        mode: "DeadlineOnly",
+        identities: [clone(code.identity(code.describe(bind)))],
+        routes: list.new(),
+        entries: list.new(),
+        limits: [("bind_bytes", jwtbind.BIND_BYTES), ("bind_steps", jwtbind.BIND_STEPS)],
+        slots: list.new(),
+    ))
+    closed
+        .bind = Some(runner.MintFact(
+        identity: clone(code.identity(code.describe(mint))),
+        mint_bytes: 65536u64,
+        mint_steps: runner.DEFAULT_STEPS,
+        slots: [3u32],
+    ))
+    runner.freeze_startup(Fixed(take closed))
+}
+
+fn provide(
+    _plan: runner.Closed,
+    take seed: jwtbind.PublicGrant,
+) -> Result[runner.StartupLive[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant, ()], Exit] {
+    Ok(runner.StartupLive(
+        wire: Some(runner.wire(code.describe(bind), jwtbind.BIND_BYTES, jwtbind.BIND_STEPS)),
+        http: None,
+        author: None,
+        members: None,
+        attempt: None,
+        bind: Some(runner.LiveMint(seed: take seed, mint: code.describe(mint))),
+        claim: None,
+        call: None,
+    ))
+}
+
+fn serve(
+    directory: Dir,
+    issuer: Dir,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    args: Args,
+    process: Process,
+    errors: Stderr,
+    trace_sink: Telemetry,
+    entry: places.ServingEntry,
+) -> Result[(), Exit] waits {
+    runner.serve_main(
+        process,
+        errors,
+        tasks,
+        scoped fn(take stop: Receiver[()]) -> Result[runner.Ended, runner.MainError] waits {
+            let mut setup = configuration(
+                runner.group_store_target(directory),
+                net,
+                clock,
+                random,
+                tasks,
+                args,
+                trace_sink,
+            )?
+            let origin = websocket_origin(args, errors) ?=> Usage
+            setup.session.socket = std.wsock.defaults(take origin)
+            let runner.PlaceSetup(
+                backing: take backing,
+                sizes: sizes,
+                selection: take selection,
+                place: _,
+                n_place: _,
+                schema: _,
+                session: take session,
+                max_sessions: _,
+                proxies: take proxies,
+                publisher_bytes: _,
+                listen: take listen,
+                net: _,
+                tasks: _,
+                clock: _,
+                random: _,
+                telemetry: _,
+                stop: stop_policy,
+                trigger_entries: _,
+                idle: _,
+                http: _,
+                members: _,
+            ) = take setup
+            let base = runner.InstalledBase(
+                backing: take backing,
+                sizes: sizes,
+                selection: take selection,
+                place: code.describe(register),
+                schema: code.describe(schema),
+                session: take session,
+                proxies: take proxies,
+                listen: take listen,
+                net: net,
+                tasks: tasks,
+                clock: clock,
+                random: random,
+                telemetry: trace_sink,
+                stop: stop_policy,
+                idle: None,
+            )
+            Ok(
+                runner.serve_installed(
+                    entry,
+                    args,
+                    take base,
+                    code.describe(startup),
+                    code.describe(provide),
+                    jwtbind.public_grant(auth.local_verifier(issuer, clock, errors) ?=> Usage),
+                    take stop,
+                    result.unwrap(runner.status_root()),
+                    errors,
+                )
+                    ?=> Start,
+            )
+        },
+    )
+}
+
+fn place_service(
+    take setup: runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()],
+    verifier: jwtbind.PublicVerifier,
+    take origin: std.http_origin.OriginPolicy,
+) -> Result[
+    runner.PlaceConfig[jwtbind.PublicGrant, Tables, jwtbind.PublicGrant, ()],
+    runner.StartError,
+] {
+    let mut config = take setup
+    config.session.socket = std.wsock.defaults(take origin)
+    runner.place_config(
+        take config,
+        Some(runner.wire(code.describe(bind), jwtbind.BIND_BYTES, jwtbind.BIND_STEPS)),
+        Some(grants(verifier)),
+        None,
+    )
+}
+
+fn configuration(
+    take backing: runner.Backing,
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    args: Args,
+    trace_sink: Telemetry,
+) -> Result[runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()], runner.MainError] {
+    let selected = runner.launch_selection(args) ?=> Usage
+    Ok(place_setup(take backing, take selected, net, tasks, clock, random, trace_sink))
+}
+
+fn place_setup(
+    take backing: runner.Backing,
+    take selection: runner.Selection,
+    net: Net,
+    tasks: Tasks,
+    clock: Clock,
+    random: Random,
+    trace_sink: Telemetry,
+) -> runner.PlaceSetup[jwtbind.PublicGrant, Tables, ()] {
+    let mut session = runner.wire_defaults(65536u64, std.http_origin.native_origin())
+    // Leave room for in-flight subscription instances when a fenced batch
+    // triggers a session Reset while 1,000 handles are being restored.
+    session.max_subs = 4096u64
+    session.budget = 8388608u64
+    runner.PlaceSetup(
+        backing: take backing,
+        sizes: store.default_settings(),
+        selection: take selection,
+        place: code.describe(register),
+        n_place: PLACE_BYTES,
+        schema: code.describe(schema),
+        session: take session,
+        max_sessions: 128u64,
+        proxies: list.new(),
+        publisher_bytes: Some(67108864u64),
+        listen: Network(Addr(ip: V4(127, 0, 0, 1), port: 0u16)),
+        net: net,
+        tasks: tasks,
+        clock: clock,
+        random: random,
+        telemetry: trace_sink,
+        stop: runner.Stop(lag_ms: 0u64, grace_ms: 1000u64),
+        trigger_entries: runner.triggers.empty_entries(),
+        idle: None,
+        http: None,
+        members: None,
+    )
+}

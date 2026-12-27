@@ -1,0 +1,54 @@
+{
+  "evidence_tier": "hosted",
+  "topology": "remote-hosted",
+  "transport": "wss",
+  "include_serial": false,
+  "seconds": 4,
+  "rounds": 5,
+  "control_rounds": 3,
+  "leaderboard": {
+    "isolated": 100,
+    "rates": [
+      60,
+      120,
+      240,
+      480,
+      960,
+      1920
+    ]
+  },
+  "multiwriter": {
+    "isolated": 20,
+    "rates": [
+      240,
+      480,
+      960,
+      1920
+    ]
+  },
+  "saturation": {
+    "isolated": 10,
+    "rates_1": [
+      480,
+      960,
+      1440,
+      1920,
+      2880,
+      3840
+    ],
+    "rates_8": [
+      480,
+      960,
+      1440,
+      1920,
+      2880,
+      3840,
+      5760,
+      7680
+    ]
+  },
+  "room_writes": 100,
+  "wire_writes": 25,
+  "overhead_isolated": 200,
+  "contention_ms": 4000
+}

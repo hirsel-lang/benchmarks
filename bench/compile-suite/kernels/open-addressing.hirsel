@@ -1,0 +1,50 @@
+const SLOTS: u64 = 1_048_576
+
+fn home(key: u64) -> u64 noalloc {
+    int.wrapping_mul(key, 11400714819323198485) >> 44
+}
+
+fn insert(mut keys: List[u64], mut values: List[u64], key: u64, value: u64) noalloc {
+    let mut at = home(key)
+    while keys[at] != 0 && keys[at] != key {
+        at = (at + 1) & (SLOTS - 1)
+    }
+    keys[at] = key
+    values[at] = value
+}
+
+/// One more than the stored value, or zero for an absent key.
+fn lookup(keys: List[u64], values: List[u64], key: u64) -> u64 noalloc {
+    let mut at = home(key)
+    while keys[at] != 0 {
+        if keys[at] == key {
+            return values[at] + 1
+        }
+        at = (at + 1) & (SLOTS - 1)
+    }
+    0
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 262_144)
+    let mut state: u64 = 3
+    let mut inputs: List[u64] = list.with_capacity(n)
+    for _ in 0 .. n {
+        list.push(mut inputs, support.next(mut state) | 1)
+    }
+    let mut keys: List[u64] = std.list.filled(SLOTS, 0u64)
+    let mut values: List[u64] = std.list.filled(SLOTS, 0u64)
+    for i in 0 .. n {
+        insert(mut keys, mut values, inputs[i], i)
+    }
+    let mut digest = support.BASIS
+    for i in 0 .. 2 * n {
+        let absent: u64 = if i % 2 == 1 {
+            2
+        } else {
+            0
+        }
+        digest = support.chain(digest, lookup(keys, values, inputs[i * 7 % n] ^ absent))
+    }
+    support.show(out, digest)
+}

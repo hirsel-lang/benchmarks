@@ -1,0 +1,132 @@
+const IDENTITY: Inline[u8, 16] = [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15]
+
+type Job: cross {
+    n: u64,
+    block: u64,
+    size: u64,
+}
+
+type Score: cross {
+    checksum: i64,
+    flips: i64,
+}
+
+fn chunk(take job: Job) -> Score {
+    let n = job.n
+    let mut perm: Simd[u8, 16] = simd.from(IDENTITY)
+    // Each mask changes just the prefix through its index.
+    let mut reverse = [perm; 16]
+    let mut rotate = [perm; 16]
+    for end in 1 .. n {
+        let mut flip = IDENTITY
+        let mut turn = IDENTITY
+        for i in 0 .. end + 1 {
+            flip[i] = IDENTITY[end - i]
+            turn[i] = IDENTITY[(i + 1) % (end + 1)]
+        }
+        reverse[end] = simd.from(flip)
+        rotate[end] = simd.from(turn)
+    }
+
+    // After reversing through a, the next prefix ends at the old lane a.
+    // Compose both reversals once. The pair index packs two four-bit lane numbers.
+    let mut pairs = [perm; 256]
+    for a in 1 .. n {
+        for b in 1 .. n {
+            pairs[a * 16 + b] = simd.swizzle(reverse[a], reverse[b])
+        }
+    }
+
+    // The top two rotation digits select one contiguous (n - 2)! block.
+    for _ in 0 .. job.block / (n - 1) {
+        perm = simd.swizzle(perm, rotate[n - 1])
+    }
+    for _ in 0 .. job.block % (n - 1) {
+        perm = simd.swizzle(perm, rotate[n - 2])
+    }
+    // Carrying through several digits still takes just one permutation.
+    // The lowest digit alternates with index parity.
+    for i in 2 .. n {
+        rotate[i] = simd.swizzle(rotate[i - 1], rotate[i])
+    }
+    let mut count = [0u64; 16]
+    let mut score = Score(checksum: 0, flips: 0)
+    let first = job.block * job.size
+    let last = first + job.size
+    let mut lanes = IDENTITY
+    for index in first .. last {
+        let mut work = perm
+        let mut flips = 0i64
+        loop {
+            // work[work[0]] is zero on both the last and the penultimate state.
+            let pair = (work << 4) | simd.swizzle(work, work)
+            inline.set_lanes(mut lanes, 0, pair)
+            let key: u64 = int.widen(lanes[0])
+            if key & 15 == 0 {
+                if key != 0 {
+                    flips += 1
+                }
+                break
+            }
+            work = simd.swizzle(work, pairs[key])
+            flips += 2
+        }
+        if flips > score.flips {
+            score.flips = flips
+        }
+        if index % 2 == 0 {
+            score.checksum += flips
+            perm = simd.swizzle(perm, rotate[1])
+        } else {
+            score.checksum -= flips
+            if index + 1 < last {
+                let mut i = 2u64
+                while count[i] == i {
+                    count[i] = 0
+                    i += 1
+                }
+                count[i] += 1
+                perm = simd.swizzle(perm, rotate[i])
+            }
+        }
+    }
+    score
+}
+
+pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+    let Some(number) = args.get(argv, 0) else {
+        return Error(Exit(status: 2))
+    }
+    let n: u64 = result.unwrap(int.parse(number))
+    if n < 2 || n > 16 {
+        return Error(Exit(status: 2))
+    }
+    let mut size = 1u64
+    for i in 1 .. n - 1 {
+        size *= i
+    }
+    let blocks = n * (n - 1)
+    let mut jobs: List[Task[Score]] = list.with_capacity(blocks)
+    for block in 0 .. blocks {
+        let job = Job(n, block, size)
+        let h = result.unwrap(task.spawn_unit(tasks, bytes 65536, job, chunk))
+        list.push(mut jobs, take h)
+    }
+    let mut score = Score(checksum: 0, flips: 0)
+    while let Some(take h) = list.pop(mut jobs) {
+        let part = result.unwrap(task.join(take h))
+        score.checksum += part.checksum
+        if part.flips > score.flips {
+            score.flips = part.flips
+        }
+    }
+    let mut line = string.new()
+    string.push(mut line, "\(score.checksum)")
+    string.push(mut line, "\nPfannkuchen(")
+    string.push(mut line, "\(n)")
+    string.push(mut line, ") = ")
+    string.push(mut line, "\(score.flips)")
+    string.push(mut line, "\n")
+    result.unwrap(stdout.write(out, line))
+    Ok(())
+}

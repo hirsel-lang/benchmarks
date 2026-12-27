@@ -1,0 +1,27 @@
+@test
+fn seeded_schedule() {
+    let mut rng = seed.stream("20261204:3:0")
+    for value in [
+        1177249435u32,
+        3023782684u32,
+        180017772u32,
+        551867796u32,
+        982610884u32,
+        4087239495u32,
+    ] {
+        assert(seed.draw(mut rng) == value)
+    }
+    let s = Schedule(
+        actors: 3,
+        seed: 20261204,
+        rows: 16,
+        duration: 480000,
+        life: 60000,
+        interval: 10000,
+        jitter: 0.2,
+    )
+    assert(
+        lifetime(s, 0, 0, 0.0)
+            == "[0,0,0.0,[[0.0,8],[10816.117,4],[19731.245,0],[31247.956,1],[42706.012,0],[53215.031,13]]]",
+    )
+}

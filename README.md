@@ -38,3 +38,27 @@ lists dependencies and explains how to select a CPU or use local builds.
 [wc](wc/) · [sort](sort/) · [fd](fd/) · [sd](sd/) · [du](du/) · [awk](awk/) · [csv](csv/) · [loc](loc/) · [bat](bat/) · [hash](hash/) · [grep](grep/) · [sed](sed/) · [fzf](fzf/) · [jq](jq/) · [diff](diff/) · [toml](toml/) · [md](md/) · [ps](ps/)
 
 Licensed under [MIT](LICENSE).
+
+## Additional suites
+
+| Suite | Measures |
+|---|---|
+| [actor-churn](actor-churn/) | Actor lifecycle, placement, recovery, and durability under load |
+| [agent-durability](agent-durability/) | Agent turn durability, storage, and compaction behavior |
+| [bench](bench/) | Compile, edit-loop, cross-build, multicore, and workload suites |
+| [cold-deploy](cold-deploy/) | Cold deployment qualification and receipt validation |
+| [compiler-generations](compiler-generations/) | Compiler generation and emitted-program timing |
+| [data-structures](data-structures/) | Data-structure workloads with peer implementations |
+| [kyber](kyber/) | Delivery, joins, contention, saturation, and bandwidth |
+| [langarena](langarena/) | Language benchmark corpus and execution harnesses |
+| [parquet-bench](parquet-bench/) | Parquet reads, projections, predicates, and writes with parity checks |
+| [per-token](per-token/) | Per-token throughput and accounting workloads |
+| [schema](schema/) | Result, receipt, and release-manifest schemas |
+| [sharkbench](sharkbench/) | Application benchmark harnesses and comparison evidence |
+| [speedtest](speedtest/) | Benchmarks Game workloads and peer implementations |
+| [stackbench](stackbench/) | Application-stack benchmark and qualification harness |
+| [store-bench](store-bench/) | Embedded-store throughput, durability, and final-state checksums |
+| [tools](tools/) | Benchmark judges, validators, fixtures, and build helpers |
+| [twins](twins/) | Paired benchmark workloads and comparison harnesses |
+
+Each suite documents its dependencies and reproduction commands. Concise result summaries are kept with the relevant suite, while transient logs, raw traces, local toolchains, and build products stay out of version control.

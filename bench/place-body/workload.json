@@ -1,0 +1,138 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "place-body",
+  "title": "Bodies above the default 1 MiB limit through a standalone Place",
+  "requires": [
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-r",
+      "{workload}/hirsel",
+      "{setup}/source"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "build",
+      "{setup}/source",
+      "{toolchain}/hirsel",
+      "{setup}/serve"
+    ],
+    [
+      "gcc",
+      "-O2",
+      "-Wall",
+      "{workload}/client.c",
+      "-o",
+      "{setup}/client"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "upload-4m",
+      "samples": 3,
+      "timeout_s": 300,
+      "server": {
+        "argv": [
+          "{setup}/serve"
+        ],
+        "ready": "listening "
+      },
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/client",
+            "{port}",
+            "/upload",
+            "4194304",
+            "100",
+            "10"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/latencies_ns",
+          "percentile": 50
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/latencies_ns",
+          "percentile": 99
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/bytes": 4194304,
+          "/replies": 100
+        }
+      }
+    },
+    {
+      "id": "echo-4m",
+      "samples": 3,
+      "timeout_s": 300,
+      "server": {
+        "argv": [
+          "{setup}/serve"
+        ],
+        "ready": "listening "
+      },
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/client",
+            "{port}",
+            "/echo",
+            "4194304",
+            "100",
+            "10"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/latencies_ns",
+          "percentile": 50
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/latencies_ns",
+          "percentile": 99
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/bytes": 4194304,
+          "/replies": 100
+        }
+      }
+    }
+  ]
+}

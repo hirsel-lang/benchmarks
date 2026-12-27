@@ -1,0 +1,445 @@
+const SUITES: Inline[
+    String,
+    7,
+] = [
+    "actor-churn",
+    "checkboxes",
+    "data-structures",
+    "kyber",
+    "ramshoot",
+    "speedtest",
+    "store-bench",
+]
+
+type Batch {
+    key: String,
+    suite: String,
+    complete: bool,
+    date: String,
+    path: String,
+    rows: List[String],
+    scores: List[String],
+    match_id: String,
+    ours: bool,
+}
+
+type Release {
+    tag: String,
+    commit: String
+}
+
+type Board {
+    selected: List[Batch],
+    pending: List[String]
+}
+
+fn accept(s: std.json.Json, release: Release) -> bool {
+    let Some(rel) = std.json.field(s, "release") else {
+        return false
+    }
+    j.str(rel, "tag") == release.tag && j.str(rel, "source_commit") == release.commit
+}
+
+fn pending(mut board: Board, suite: String, name: String, sid: String, reason: String) {
+    let mut entry = "{\"suite\":\(j.quote(suite)),\"reason\":\(j.quote(reason))"
+    if name != "" {
+        string.push(mut entry, ",\"case\":\(j.quote(name))")
+    }
+    if sid != "" {
+        string.push(mut entry, ",\"subject\":\(j.quote(sid))")
+    }
+    list.push(mut board.pending, "\(entry)}")
+}
+
+// Sort by instant even when hosts use different UTC offsets or precision.
+fn measured(doc: std.json.Json) -> String {
+    let (t, _) = result.unwrap(std.time.parse_rfc3339(j.str(doc, "measured_at")))
+    let mut stamp = string.new()
+    result.unwrap(std.time.push_rfc3339(mut stamp, t, 0, 9))
+    take stamp
+}
+
+fn choose(mut board: Board, take batch: Batch) {
+    for i in 0 .. list.len(board.selected) {
+        if board.selected[i].key != batch.key {
+            continue
+        }
+        if batch.complete != board.selected[i].complete {
+            if !batch.complete {
+                return
+            }
+        } else if batch.date < board.selected[i].date
+            || (batch.date == board.selected[i].date && batch.path <= board.selected[i].path) {
+            return
+        }
+        board.selected[i] = take batch
+        return
+    }
+    list.push(mut board.selected, take batch)
+}
+
+fn provenance(suite: String, path: String, sha: String, sid: String) -> String {
+    "\"subject\":\(j.quote(sid)),\"suite\":\(j.quote(suite)),\"receipt\":\(j.quote(path)),\"receipt_sha256\":\(j.quote(sha))"
+}
+
+fn software(s: std.json.Json) -> bool {
+    if !j.texts(s, ["name", "version"]) {
+        return false
+    }
+    for i in 0 .. j.size(s, "artifacts") {
+        let a = j.at(j.get(s, "artifacts"), i)
+        if !j.texts(a, ["url"]) || !j.hex(j.str(a, "sha256"), 64) {
+            return false
+        }
+    }
+    true
+}
+
+fn evidence(doc: std.json.Json) -> bool {
+    if !j.present(doc, ["host", "reproduce", "metrics"])
+        || result.is_err(std.json.array_field(doc, "peers")) {
+        return false
+    }
+    let host = j.get(doc, "host")
+    if !j.texts(host, ["topology"])
+        || j.size(host, "nodes") == 0
+        || !j.texts(j.get(doc, "reproduce"), ["command"]) {
+        return false
+    }
+    for i in 0 .. j.size(host, "nodes") {
+        let n = j.at(j.get(host, "nodes"), i)
+        if !j.texts(n, ["role", "cpu_model", "kernel", "storage"])
+            || j.nat(n, "cpus") == 0
+            || j.nat(n, "memory_bytes") == 0 {
+            return false
+        }
+    }
+    for i in 0 .. j.size(doc, "peers") {
+        if !software(j.at(j.get(doc, "peers"), i)) {
+            return false
+        }
+    }
+    let metrics = j.get(doc, "metrics")
+    let mut measured = false
+    for name in j.keys(metrics) {
+        let metric = j.get(metrics, name)
+        if !j.has(metric, "value") || !j.texts(metric, ["unit"]) {
+            return false
+        }
+        if j.val(metric, "value") != "null" {
+            if result.is_err(std.json.f64_field(metric, "value")) {
+                return false
+            }
+            measured = true
+        }
+    }
+    measured
+}
+
+fn receipt(
+    root: Dir,
+    mut board: Board,
+    suite: String,
+    path: String,
+    sha: String,
+    doc: std.json.Json,
+    release: Release,
+) -> Result[(), String] waits {
+    if suite != j.str(doc, "suite") {
+        return Error("\(path): suite mismatch")
+    }
+    if !j.present(doc, ["subject", "harness", "gate"]) {
+        return Error("incomplete receipt \(path)")
+    }
+    let sub = j.get(doc, "subject")
+    let sid = j.str(sub, "name")
+    let name = j.str(doc, "case")
+    let ours = sid == "hirsel"
+    if ours && !accept(sub, release) {
+        return Ok(())
+    }
+    let h = j.get(doc, "harness")
+    let gate = j.get(doc, "gate")
+    let mut ok = j.str(doc, "schema") == "hirsel-benchmarks/receipt/1"
+        && j.yes(doc, "qualified")
+        && j.val(doc, "refusals") == "[]"
+        && j.no(h, "dirty")
+        && j.hex(j.str(h, "commit"), 40)
+        && j.texts(h, ["repo"])
+        && software(sub)
+        && evidence(doc)
+        && j.size(gate, "checks") > 0
+        && j.size(sub, "artifacts") > 0
+        && j.size(doc, "raw") > 0
+        && j.texts(doc, ["case", "measured_at"])
+        && result.is_ok(std.time.parse_rfc3339(j.str(doc, "measured_at")))
+        && sid != ""
+    for i in 0 .. j.size(gate, "checks") {
+        let check = j.at(j.get(gate, "checks"), i)
+        if !j.yes(check, "pass")
+            || !j.texts(check, ["name"])
+            || !j.present(check, ["value", "limit"]) {
+            ok = false
+        }
+    }
+    if !ok {
+        if ours {
+            pending(
+                mut board,
+                suite,
+                name,
+                sid, "qualification evidence missing or refused \(j.val(doc,"refusals"))",
+            )
+        }
+        return Ok(())
+    }
+    let (parent, _) = option.unwrap(string.rsplit_once(path, "/"))
+    let mut plan = string.new()
+    for i in 0 .. j.size(doc, "raw") {
+        let f = j.at(j.get(doc, "raw"), i)
+        let file = j.str(f, "path")
+        let full = if string.contains(file, "/") {
+            string.from(file)
+        } else {
+            "\(parent)/\(file)"
+        }
+        if !j.archive(root, full, f) {
+            return Error("\(path): raw data checksum mismatch for \(full)")
+        }
+        if string.ends_with(full, "/plan.jsonl") {
+            plan = j.str(f, "sha256")
+        }
+    }
+    if suite == "actor-churn" && plan == "" {
+        return Error("missing churn plan")
+    }
+    let endpoint = if j.has(doc, "durability") {
+        j.val(j.get(doc, "durability"), "object_store_endpoint")
+    } else {
+        "null"
+    }
+    let match_id = j
+        .array([
+        j.quote(suite),
+        j.quote(name),
+        j.canon(j.get(doc, "host")),
+        j.val(h, "commit"),
+        j.quote(plan),
+        string.from(endpoint),
+    ])
+    let row = "{\"case\":\(j.quote(name)),\(provenance(suite,path,sha,sid))}"
+    choose(
+        mut board,
+        Batch(
+            key: "\(match_id)/\(sid)",
+            suite: string.from(suite),
+            complete: true,
+            date: measured(doc),
+            path: string.from(path),
+            rows: [take row],
+            scores: [],
+            match_id: take match_id,
+            ours: ours,
+        ),
+    )
+    Ok(())
+}
+
+pub fn results(root: Dir, suite: String, doc: std.json.Json) -> String waits {
+    if suite == "kyber" {
+        kyber.check(root, doc)
+    } else {
+        speed.check(doc)
+    }
+}
+
+fn file(
+    root: Dir,
+    mut board: Board,
+    suite: String,
+    path: String,
+    sha: String,
+    doc: std.json.Json,
+    release: Release,
+) waits {
+    let mut ours: List[String] = list.new()
+    if suite == "kyber" {
+        if j.has(doc, "subject") && accept(j.get(doc, "subject"), release) {
+            list.push(mut ours, "hirsel")
+        }
+    } else {
+        for i in 0 .. j.size(doc, "subjects") {
+            let s = j.at(j.get(doc, "subjects"), i)
+            if string.starts_with(j.str(s, "id"), "hirsel-") && accept(s, release) {
+                list.push(mut ours, j.str(s, "id"))
+            }
+        }
+    }
+    if list.len(ours) == 0 {
+        return
+    }
+    region r {
+        let verdict = result.unwrap(std.json.parse(r, results(root, suite, doc)))
+        for i in 0 .. j.size(verdict, "refusals") {
+            let err = j.at(j.get(verdict, "refusals"), i)
+            let name = if j.str(err, "case") != "" {
+                j.str(err, "case")
+            } else {
+                j.str(err, "group")
+            }
+            pending(
+                mut board,
+                suite,
+                name,
+                j.str(err, "subject"), "\(path): \(j.str(err,"reason"))",
+            )
+        }
+        let anomaly = suite == "speedtest" && j.size(j.get(verdict, "summary"), "warnings") > 0
+        if anomaly {
+            pending(mut board, suite, "benchlang/fib", "vx", "unresolved optimization anomaly")
+        }
+        let rows = j.get(verdict, "rows")
+        let mut groups: List[String] = list.new()
+        for i in 0 .. j.len(rows) {
+            let row = j.at(rows, i)
+            let group = j.str(row, "group")
+            if list.contains(ours, j.str(row, "subject")) && !list.contains(groups, group) {
+                list.push(mut groups, string.from(group))
+            }
+        }
+        for g in groups {
+            let mut selected: List[String] = list.new()
+            let mut scores: List[String] = list.new()
+            for i in 0 .. j.len(rows) {
+                let row = j.at(rows, i)
+                let sid = j.str(row, "subject")
+                if j.str(row, "group") != g
+                    || (string.starts_with(sid, "hirsel-") && !list.contains(ours, sid)) {
+                    continue
+                }
+                if anomaly && sid == "vx" && j.str(row, "case") == "benchlang/fib" {
+                    continue
+                }
+                list.push(
+                    mut selected, "{\"case\":\(j.val(row,"case")),\(provenance(suite,path,sha,sid))}",
+                )
+            }
+            if suite == "speedtest" && !speed.partial(doc) {
+                let report = j.get(j.get(j.get(j.get(verdict, "summary"), "groups"), g), "scores")
+                for sid in ours {
+                    if let Some(score) = std.json.field(report, sid) {
+                        let fields = j.raw(score)
+                        list.push(
+                            mut scores, "{\"group\":\(j.quote(g)),\(provenance(suite,path,sha,sid)),\(string.slice(fields,1,string.byte_len(fields)))",
+                        )
+                    }
+                }
+            }
+            choose(
+                mut board,
+                Batch(
+                    key: "\(suite)/\(g)",
+                    suite: string.from(suite),
+                    complete: !speed.partial(doc),
+                    date: measured(doc),
+                    path: string.from(path),
+                    rows: take selected,
+                    scores: take scores,
+                    match_id: "",
+                    ours: true,
+                ),
+            )
+        }
+    }
+}
+
+pub fn build(
+    root: Dir,
+    paths: List[String],
+    tag: String,
+    commit: String,
+    head: String,
+    timestamp: String,
+) -> Result[String, String] waits {
+    if !j.hex(commit, 40) || !j.hex(head, 40) || tag == "" {
+        return Error("release needs tag and full commit")
+    }
+    let release = Release(tag: string.from(tag), commit: string.from(commit))
+    let mut board = Board(selected: [], pending: [])
+    for path in paths {
+        let Some((suite, rest)) = string.split_once(path, "/") else {
+            continue
+        }
+        let mut known = false
+        for s in SUITES {
+            if suite == s {
+                known = true
+            }
+        }
+        if !known {
+            continue
+        }
+        let in_results = string.starts_with(rest, "results/")
+        let single = suite != "kyber"
+            && suite != "speedtest"
+            && in_results
+            && string.ends_with(rest, "/receipt.json")
+        let multi = (suite == "kyber" || suite == "speedtest")
+            && (rest == "results.json" || (in_results && string.ends_with(rest, "/results.json")))
+        if !single && !multi {
+            continue
+        }
+        let raw = j.read(root, path)?
+        let hash = j.digest(raw)
+        region r {
+            let Ok(doc) = std.json.parse(r, raw) else {
+                return Error("invalid receipt \(path)")
+            }
+            let mut canonical = string.new()
+            let Ok(()) = std.json.push_canonical(mut canonical, doc) else {
+                return Error("ambiguous receipt \(path)")
+            }
+            if single {
+                receipt(root, mut board, suite, path, hash, doc, release)?
+            } else {
+                file(root, mut board, suite, path, hash, doc, release)
+            }
+        }
+    }
+    let mut rows: List[String] = list.new()
+    let mut scores: List[String] = list.new()
+    let mut present: List[String] = list.new()
+    let mut matched: List[String] = list.new()
+    for batch in board.selected {
+        if batch.ours {
+            list.push(mut matched, string.from(batch.match_id))
+        }
+    }
+    for batch in board.selected {
+        if !list.contains(matched, batch.match_id) {
+            continue
+        }
+        list.push(mut present, string.from(batch.suite))
+        for row in batch.rows {
+            list.push(mut rows, string.from(row))
+        }
+        for score in batch.scores {
+            list.push(mut scores, string.from(score))
+        }
+    }
+    for s in SUITES {
+        if !list.contains(present, s) {
+            pending(mut board, s, "", "", "No qualified Hirsel receipt for \(tag)")
+        }
+    }
+    list.sort_ordered(mut rows)
+    list.sort_ordered(mut scores)
+    let mut output = "{\"schema\":\"hirsel-benchmarks/manifest/1\",\"release\":{\"tag\":\(j.quote(tag)),\"source_commit\":\(j.quote(commit))},"
+    string.push(
+        mut output, "\"generated_at\":\(j.quote(timestamp)),\"harness\":{\"repo\":\"https://github.com/hirsel-lang/benchmarks\",\"commit\":\(j.quote(head))},",
+    )
+    string.push(
+        mut output, "\"rows\":\(j.array(rows)),\"pending\":\(j.array(board.pending)),\"scores\":\(j.array(scores))}",
+    )
+    Ok(take output)
+}

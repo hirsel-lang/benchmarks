@@ -1,0 +1,467 @@
+// Generated packages. Every function a shape writes is reached from its `main`, so a build of
+// size `n` compiles work proportional to `n`.
+
+pub type File {
+    path: String,
+    text: String,
+}
+
+const GROUP: u64 = 32u64
+
+fn manifest(name: String, sources: String, dependencies: String, program: bool) -> String {
+    let entry = if program {
+        "    program: Some(Program(module: Some(\"main\"))),\n"
+    } else {
+        ""
+    }
+    "pkg_v1.Package(\n    name: \"local/\(name)\",\n    version: \"1.0.0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [\(sources)],\n    dependencies: [(\"std\", Toolchain(package: \"std\", major: 1, authority: []))\(dependencies)],\n\(entry))\n"
+}
+
+fn program(take body: String) -> List[File] {
+    [
+        File(
+            path: "hirsel.hdata",
+            text: manifest("stress", "(\"main.hirsel\", \"main\")", "", true),
+        ),
+        File(path: "main.hirsel", text: take body),
+    ]
+}
+
+const PRINT: String =
+    "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(all(args.len(a)))\\n\")\n}\n"
+
+/// `all(x)` threads `x` through `unit0 .. unit(n-1)`, in groups so that no one function grows
+/// with `n` faster than the units do.
+fn chain(mut out: String, n: u64) {
+    let groups = (n + GROUP - 1u64) / GROUP
+    for g in 0u64 .. groups {
+        string.push(mut out, "\nfn group\(g)(x: u64) -> u64 {\n    let mut s = x\n")
+        let last = std.order.min(n, (g + 1u64) * GROUP)
+        for i in g * GROUP .. last {
+            string.push(mut out, "    s = unit\(i)(unit\(i)(s))\n")
+        }
+        string.push(mut out, "    s\n}\n")
+    }
+    string.push(mut out, "\nfn all(x: u64) -> u64 {\n    let mut s = x\n")
+    for g in 0u64 .. groups {
+        string.push(mut out, "    s = group\(g)(s)\n")
+    }
+    string.push(mut out, "    s\n}\n")
+}
+
+fn hello() -> List[File] {
+    program(string.from(
+        "fn greeting() -> String {\n    \"hello\\n\"\n}\n\npub fn main(out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, greeting())\n}\n",
+    ))
+}
+
+/// `n` types, each passed through the same three generic functions.
+fn generics(n: u64) -> List[File] {
+    let mut out = string.from(
+        "fn swap[T](take p: (T, T)) -> (T, T) {\n    let (a, b) = take p\n    (take b, take a)\n}\n\nfn last[T: plain](xs: List[T], other: T) -> T {\n    let mut found = other\n    for x in xs {\n        found = x\n    }\n    found\n}\n\nfn twice[T: plain](x: T) -> List[T] {\n    let (a, b) = swap((x, x))\n    [a, b]\n}\n",
+    )
+    for i in 0u64 .. n {
+        string.push(
+            mut out, "\ntype Item\(i) {\n    key: u64,\n    tag: u32,\n}\n\nfn unit\(i)(x: u64) -> u64 {\n    let item = Item\(i)(key: x ^ \(i)u64, tag: \(i)u32)\n    let end = last(twice(item), item)\n    end.key ^ int.widen(end.tag)\n}\n",
+        )
+    }
+    chain(mut out, n)
+    string.push(mut out, PRINT)
+    program(take out)
+}
+
+/// One sum of `n` variants, built by one match and read by another.
+fn sums(n: u64) -> List[File] {
+    let mut out = string.from("type Op =\n")
+    for i in 0u64 .. n {
+        let bar = if i == 0u64 {
+            "    "
+        } else {
+            "    | "
+        }
+        let field = if i % 2u64 == 0u64 {
+            "(u64)"
+        } else {
+            ""
+        }
+        string.push(mut out, "\(bar)Op\(i)\(field)\n")
+    }
+    string.push(mut out, "\nfn decode(x: u64) -> Op {\n    match x {\n")
+    for i in 0u64 .. n - 1u64 {
+        let field = if i % 2u64 == 0u64 {
+            "(x)"
+        } else {
+            ""
+        }
+        string.push(mut out, "        \(i)u64 => Op\(i)\(field),\n")
+    }
+    let field = if (n - 1u64) % 2u64 == 0u64 {
+        "(x)"
+    } else {
+        ""
+    }
+    string.push(
+        mut out, "        _ => Op\(n - 1u64)\(field),\n    }\n}\n\nfn all(x: u64) -> u64 {\n    match decode(x) {\n",
+    )
+    for i in 0u64 .. n {
+        let arm = if i % 2u64 == 0u64 {
+            "(v) => v ^ \(i * 7u64)u64"
+        } else {
+            " => \(i * 5u64)u64"
+        }
+        string.push(mut out, "        Op\(i)\(arm),\n")
+    }
+    string.push(mut out, "    }\n}\n")
+    string.push(mut out, PRINT)
+    program(take out)
+}
+
+/// One function of `n` branches over eight values that all stay live.
+fn long_function(n: u64) -> List[File] {
+    let mut out = string.from("fn all(x: u64) -> u64 {\n")
+    for v in 0u64 .. 8u64 {
+        string.push(mut out, "    let mut v\(v) = x ^ \(v)u64\n")
+    }
+    for i in 0u64 .. n {
+        let a = i % 8u64
+        let b = (i * 3u64 + 1u64) % 8u64
+        string.push(
+            mut out, "    if v\(a) & \(i + 1u64)u64 == 0u64 {\n        v\(b) = v\(b) ^ (v\(a) >> \(i % 31u64 + 1u64)u64)\n    } else {\n        v\(a) = v\(b) ^ \(i)u64\n    }\n",
+        )
+    }
+    string.push(mut out, "    v0 ^ v1 ^ v2 ^ v3 ^ v4 ^ v5 ^ v6 ^ v7\n}\n")
+    string.push(mut out, PRINT)
+    program(take out)
+}
+
+fn small_functions(mut out: String, n: u64) {
+    for i in 0u64 .. n {
+        string.push(
+            mut out, "\nfn unit\(i)(x: u64) -> u64 {\n    if x <= \(i + 1u64)u64 {\n        return x\n    }\n    unit\(i)(x >> 1u64) ^ \(i)u64\n}\n",
+        )
+    }
+    chain(mut out, n)
+}
+
+/// `n` small functions in one module.
+fn wide(n: u64) -> List[File] {
+    let mut out = string.new()
+    small_functions(mut out, n)
+    string.push(mut out, PRINT)
+    program(take out)
+}
+
+fn library(exports: String, take text: String) -> List[File] {
+    [
+        File(
+            path: "hirsel.hdata",
+            text: "pkg_v1.Package(\n    name: \"local/stress\",\n    version: \"1.0.0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"main.hirsel\", \"main\")],\n    dependencies: [],\n    compute_exports: Some([\(exports)]),\n    compute: Some(Compute(memory_pages: 32, stack_bytes: 65536, wire_bytes: 4096)),\n)\n",
+        ),
+        File(path: "main.hirsel", text: take text),
+    ]
+}
+
+/// `n` small functions behind one exported scalar call, for a WebAssembly module.
+fn exported(n: u64) -> List[File] {
+    let mut out = string.new()
+    small_functions(mut out, n)
+    string.push(mut out, "\npub fn total(x: u64) -> u64 {\n    all(x)\n}\n")
+    library("\"main.total\"", take out)
+}
+
+/// `n` exports of arithmetic alone, which is all a native compute library takes.
+fn arithmetic(n: u64) -> List[File] {
+    let mut out = string.new()
+    let mut names = string.new()
+    for i in 0u64 .. n {
+        string.push(
+            mut out, "\npub fn unit\(i)(x: u64, y: u64) -> u64 {\n    ((x ^ \(i)u64) / \(1u64 << (i % 63u64 + 1u64))u64) ^ (y & \(i * 257u64 + 1u64)u64) ^ (x | y)\n}\n",
+        )
+        string.push(mut names, "\(if i == 0 { "" } else { ", " })\"main.unit\(i)\"")
+    }
+    library(names, take out)
+}
+
+/// Every unit reads the edited fact.
+fn fanout(n: u64) -> List[File] {
+    let mut text = string.from(
+        "const FACT: u64 = 17u64\n\nfn choose[T: plain](value: T) -> T {\n    clone(value)\n}\n",
+    )
+    for i in 0u64 .. n {
+        string.push(
+            mut text, "\nfn unit\(i)(x: u64) -> u64 {\n    (x + \(i)u64) ^ choose(FACT)\n}\n",
+        )
+    }
+    chain(mut text, n)
+    string.push(mut text, PRINT)
+    program(take text)
+}
+
+/// The edited function is independent of the large sibling module.
+fn sibling(n: u64) -> List[File] {
+    let mut big = string.new()
+    small_functions(mut big, n)
+    string.push(mut big, "\npub fn total(x: u64) -> u64 {\n    all(x)\n}\n")
+    [
+        File(
+            path: "hirsel.hdata",
+            text: manifest(
+                "stress",
+                "(\"main.hirsel\", \"main\"), (\"big.hirsel\", \"big\")",
+                "",
+                true,
+            ),
+        ),
+        File(
+            path: "main.hirsel",
+            text: string.from(
+                "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(near(big.total(args.len(a))))\\n\")\n}\n",
+            ),
+        ),
+        File(path: "big.hirsel", text: take big),
+    ]
+}
+
+/// The edited function beside `n` files of 64 functions each, which it calls and no edit touches.
+fn files(n: u64) -> List[File] {
+    let mut sources = string.from("(\"main.hirsel\", \"main\")")
+    let mut calls = string.new()
+    let mut out: List[File] = list.new()
+    for i in 0u64 .. n {
+        string.push(mut sources, ", (\"part\(i).hirsel\", \"part\(i)\")")
+        string.push(mut calls, "    s = s ^ part\(i).total(x)\n")
+        let mut text = string.new()
+        small_functions(mut text, 64u64)
+        string.push(mut text, "\npub fn total(x: u64) -> u64 {\n    all(x ^ \(i)u64)\n}\n")
+        list.push(mut out, File(path: "part\(i).hirsel", text: take text))
+    }
+    list.push(mut out, File(path: "hirsel.hdata", text: manifest("stress", sources, "", true)))
+    list.push(
+        mut out,
+        File(
+            path: "main.hirsel",
+            text: "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\nfn rest(x: u64) -> u64 {\n    let mut s = x\n\(calls)    s\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(near(rest(args.len(a))))\\n\")\n}\n",
+        ),
+    )
+    out
+}
+
+/// `n` kernels over byte and float lanes.
+fn vectors(n: u64) -> List[File] {
+    let mut out = string.new()
+    for i in 0u64 .. n {
+        string.push(
+            mut out, "\nfn unit\(i)(x: u64) -> u64 {\n    let lanes: Simd[u8, 32] = simd.splat(\(i % 251u64)u8)\n    let mask: Simd[u8, 32] = simd.splat(\(i % 15u64 + 1u64)u8)\n    let mixed = (lanes >> \(i % 7u64 + 1u64)u8) ^ (lanes & mask)\n    let wide: Simd[u32, 8] = simd.splat(\(i)u32)\n    let sums = (wide << 3u32) ^ (wide >> 2u32)\n    if simd.any(mixed) && simd.any(sums) {\n        x ^ \(i)u64\n    } else {\n        x\n    }\n}\n",
+        )
+    }
+    chain(mut out, n)
+    string.push(mut out, PRINT)
+    program(take out)
+}
+
+/// `n` functions that each hold a clock, a stream and a secret, and wait.
+fn authority(n: u64) -> List[File] {
+    let mut out = string.new()
+    for i in 0u64 .. n {
+        let next = if i + 1u64 == n {
+            string.from("Ok(())")
+        } else {
+            "step\(i + 1u64)(clock, out, key)"
+        }
+        string.push(
+            mut out, "\nfn step\(i)(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] waits {\n    if host.mono_ns(clock) == \(i)u64 {\n        stdout.write(out, \"step \(i)\\n\")?\n    }\n    \(next)\n}\n",
+        )
+    }
+    string.push(
+        mut out,
+        "\npub fn main(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] waits {\n    step0(clock, out, key)\n}\n",
+    )
+    program(take out)
+}
+
+/// `n` texts of 64 characters in one list literal, on one source line or on one line each. Only
+/// line breaks tell the two apart, so they must compile alike.
+fn literal(n: u64, broken: bool) -> List[File] {
+    let mut out = string.from(
+        "pub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    let texts: List[String] = [",
+    )
+    for i in 0u64 .. n {
+        if i > 0u64 {
+            string.push(
+                mut out,
+                if broken {
+                    ",\n"
+                } else {
+                    ", "
+                },
+            )
+        }
+        let line = "\(i) the same words fill every text of this list and no more"
+        string.push(mut out, "\"\(line)")
+        for _ in string.byte_len(line) .. 64u64 {
+            string.push(mut out, ".")
+        }
+        string.push(mut out, "\"")
+    }
+    string.push(
+        mut out,
+        "]\n    let mut size = args.len(a)\n    for t in texts {\n        size = size ^ string.byte_len(t)\n    }\n    stdout.write(out, \"\\(size)\\n\")\n}\n",
+    )
+    program(take out)
+}
+
+/// `n` handlers and a chain of `n` nested tasks beside the Place starter's own. They are added
+/// to a copy of its `main.hirsel`, which `register` and `main` must reach.
+pub fn handlers(n: u64) -> (String, String) {
+    let mut code = string.new()
+    let mut calls = string.new()
+    for i in 0u64 .. n {
+        string.push(
+            mut code, "\ntype Edit\(i): codec + send {\n    id: u32,\n    text: String,\n}\n\nfn write\(i)(\n    mut tx: store.Tx,\n    tables: Tables,\n    caller: runner.Caller,\n    take edit: Edit\(i),\n) -> Result[u32, EditError] {\n    if edit.id == \(i + 200u64)u32 {\n        return Error(Invalid)\n    }\n    put_note(mut tx, tables, caller, Edit(id: edit.id, text: clone(edit.text)))\n}\n",
+        )
+        string.push(
+            mut calls, "    runner.transact_recovered(mut entries, code.describe(write\(i)), 65536u64, runner.DEFAULT_STEPS)?\n",
+        )
+    }
+    (take code, take calls)
+}
+
+/// `n` tasks, each spawning and joining the next.
+fn tasks(n: u64) -> List[File] {
+    let mut out = string.new()
+    for i in 0u64 .. n {
+        let body = if i + 1u64 == n {
+            "    x"
+        } else {
+            "    let child = task.spawn(tasks, bytes 4096, (tasks, x ^ \(i)u64), level\(i + 1u64))\n    match task.join(take child) {\n        Ok(y) => y,\n        Error(_) => \(i)u64,\n    }"
+        }
+        string.push(
+            mut out, "\nfn level\(i)(take given: (Tasks, u64)) -> u64 waits {\n    let (tasks, x) = take given\n\(body)\n}\n",
+        )
+    }
+    string.push(
+        mut out,
+        "\npub fn main(tasks: Tasks, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(level0((tasks, 1u64)))\\n\")\n}\n",
+    )
+    program(take out)
+}
+
+/// Two tests, one of which reads the table.
+fn verdicts() -> List[File] {
+    [
+        File(
+            path: "hirsel.hdata",
+            text: string.from(
+                "pkg_v1.Package(\n    name: \"local/verdicts\",\n    version: \"1.0.0\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"table.hirsel\", \"table\")],\n    dependencies: [(\"std\", Toolchain(package: \"std\", major: 1, authority: []))],\n    tests: Some(Tests(sources: [(\"laws.hirsel\", \"laws\")], grants: [], runs: [])),\n)\n",
+            ),
+        ),
+        File(
+            path: "table.hirsel",
+            text: string.from(
+                "const WORDS: Inline[String, 2] = [\"one\", \"two\"]\n\npub fn second() -> String {\n    string.from(WORDS[1])\n}\n",
+            ),
+        ),
+        File(
+            path: "laws.hirsel",
+            text: string.from(
+                "@test\nfn reads_table() {\n    assert(table.second() == \"two\")\n}\n\n@test\nfn reads_nothing() {\n    assert(3u64 + 2u64 == 5u64)\n}\n",
+            ),
+        ),
+    ]
+}
+
+fn path_dependency(name: String) -> String {
+    ", (\"\(name)\", Path(package: \"local/\(name)\", major: 1, path: \"../\(name)\", authority: []))"
+}
+
+/// `base` under `left` and `right`, both under `app`; each with `n` functions of its own.
+/// `twin` adds a second application over the same three libraries.
+fn diamond(n: u64, twin: bool) -> List[File] {
+    let mut files: List[File] = [
+        File(
+            path: "hirsel.hdata",
+            text: string.from(
+                if twin {
+                    "pkg_v1.Workspace(\n    members: [\"app\", \"twin\", \"base\", \"left\", \"right\"],\n)\n"
+                } else {
+                    "pkg_v1.Workspace(\n    members: [\"app\", \"base\", \"left\", \"right\"],\n)\n"
+                },
+            ),
+        ),
+    ]
+    let mut packages: List[
+        (String, String),
+    ] = [("base", ""), ("left", "base"), ("right", "base"), ("app", "left right")]
+    if twin {
+        list.push(mut packages, ("twin", "left right"))
+    }
+    for (name, uses) in packages {
+        let mut dependencies = string.new()
+        if uses == "base" {
+            string.push(mut dependencies, path_dependency("base"))
+        }
+        if uses == "left right" {
+            string.push(mut dependencies, path_dependency("left"))
+            string.push(mut dependencies, path_dependency("right"))
+        }
+        let app = uses == "left right"
+        let module = if app {
+            "main"
+        } else {
+            name
+        }
+        list.push(
+            mut files,
+            File(
+                path: "\(name)/hirsel.hdata",
+                text: manifest(name, "(\"\(module).hirsel\", \"\(module)\")", dependencies, app),
+            ),
+        )
+        let mut text = string.new()
+        if name == "base" {
+            string.push(
+                mut text,
+                "pub type Mark {\n    key: u64,\n    tag: u32,\n}\n\nfn salt() -> u64 {\n    29u64\n}\n\npub fn mark(x: u64) -> Mark {\n    Mark(key: x ^ salt(), tag: 3u32)\n}\n",
+            )
+        }
+        small_functions(mut text, n)
+        match name {
+            "base" => string.push(mut text, "\npub fn total(x: u64) -> u64 {\n    all(x)\n}\n"),
+            "app"
+                | "twin" => string.push(
+                mut text,
+                "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    let x = all(args.len(a))\n    stdout.write(out, \"\\(left.total(x) ^ right.total(x))\\n\")\n}\n",
+            ),
+            _ => string.push(
+                mut text,
+                "\npub fn total(x: u64) -> u64 {\n    let m = base.mark(x)\n    all(m.key) ^ int.widen(m.tag) ^ base.total(x)\n}\n",
+            ),
+        }
+        list.push(mut files, File(path: "\(name)/\(module).hirsel", text: take text))
+    }
+    files
+}
+
+pub fn shape(name: String, n: u64) -> Option[List[File]] {
+    match name {
+        "hello" => Some(hello()),
+        "generics" => Some(generics(n)),
+        "match-enum" => Some(sums(n)),
+        "big-fn" => Some(long_function(n)),
+        "wide-mod" => Some(wide(n)),
+        "sibling" => Some(sibling(n)),
+        "files" => Some(files(n)),
+        "fanout" => Some(fanout(n)),
+        "compute" => Some(exported(n)),
+        "arithmetic" => Some(arithmetic(n)),
+        "simd-numeric" => Some(vectors(n)),
+        "secret-caps" => Some(authority(n)),
+        "literal-line" => Some(literal(n, false)),
+        "literal-broken" => Some(literal(n, true)),
+        "tasks" => Some(tasks(n)),
+        "diamond" => Some(diamond(n, false)),
+        "twins" => Some(diamond(n, true)),
+        "verdicts" => Some(verdicts()),
+        _ => None,
+    }
+}

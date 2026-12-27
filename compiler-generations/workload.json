@@ -1,0 +1,135 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "compiler-generations",
+  "title": "The compiler's cost to optimize apart from the quality of its output",
+  "requires": [
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/generations.py",
+      "setup",
+      "{toolchain}",
+      "{setup}",
+      "af714adea802a1138f56c47ae160656766b40fa027eaa88ca3a3660893b72dd5",
+      "0bea6bf1e718efda458472e51abdcd8047999e0a"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "cost-to-optimize",
+      "samples": 5,
+      "timeout_s": 900,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/generations.py",
+            "compile",
+            "{setup}",
+            "first"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "cpu_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/cpu_ns"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        },
+        {
+          "name": "output_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/output_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "self-application",
+      "samples": 5,
+      "timeout_s": 900,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/generations.py",
+            "compile",
+            "{setup}",
+            "second"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "cpu_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/cpu_ns"
+        },
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        },
+        {
+          "name": "output_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/output_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    }
+  ]
+}

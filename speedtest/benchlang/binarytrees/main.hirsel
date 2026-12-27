@@ -1,0 +1,76 @@
+const TREE_MIN_DEPTH: i32 = 4
+
+const DEFAULT_LONG_DEPTH: i32 = 20
+
+const DEFAULT_SHORT_MAX: i32 = 16
+
+type Node {
+    left: Option[Box[Node]],
+    right: Option[Box[Node]],
+    item: i64
+}
+
+fn make_tree(item: i64, depth: i32) -> Box[Node] {
+    let mut n = box.new(Node(left: None, right: None, item: item))
+    if depth > 0 {
+        n.left = Some(make_tree(2 * item + 1, depth - 1))
+        n.right = Some(make_tree(2 * item + 2, depth - 1))
+    }
+    take n
+}
+
+fn check_tree(n: Node) -> i64 noalloc {
+    match n.left {
+        Some(l) => match n.right {
+            Some(r) => n.item + check_tree(l) + check_tree(r),
+            None => n.item,
+        },
+        None => n.item,
+    }
+}
+
+fn bench_binary_trees(long_depth: i32, short_max: i32) -> i64 {
+    let mut checksum: i64 = 0
+    let long_lived = make_tree(0, long_depth)
+    let mut d: i32 = TREE_MIN_DEPTH
+    while d <= short_max {
+        let shift: i64 = int.widen(short_max - d + TREE_MIN_DEPTH)
+        let iters: i64 = 1i64 << shift
+        let mut i: i64 = 0
+        while i < iters {
+            let t = make_tree(i + 1, d)
+            checksum += check_tree(t)
+            i += 1
+        }
+        checksum += check_tree(long_lived)
+        d += 2
+    }
+    checksum
+}
+
+fn parse_i32_arg(argv: Args, idx: u64, default: i32) -> Result[i32, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[i32, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let long_depth = parse_i32_arg(argv, 0, DEFAULT_LONG_DEPTH)?
+    let short_max = parse_i32_arg(argv, 1, DEFAULT_SHORT_MAX)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_binary_trees(long_depth, short_max)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("binarytrees ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

@@ -1,0 +1,437 @@
+// All thirty coordinates stay in locals across every step, as in the C and Rust peers, so the
+// kernel prices floating-point register allocation. `packet` runs four equal systems at once.
+pub fn scalar(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
+    let dt: f64 = 0.01
+    let mut x0: f64 = p[0]
+    let mut x1: f64 = p[7]
+    let mut x2: f64 = p[14]
+    let mut x3: f64 = p[21]
+    let mut x4: f64 = p[28]
+    let mut y0: f64 = p[1]
+    let mut y1: f64 = p[8]
+    let mut y2: f64 = p[15]
+    let mut y3: f64 = p[22]
+    let mut y4: f64 = p[29]
+    let mut z0: f64 = p[2]
+    let mut z1: f64 = p[9]
+    let mut z2: f64 = p[16]
+    let mut z3: f64 = p[23]
+    let mut z4: f64 = p[30]
+    let mut vx0: f64 = p[3]
+    let mut vx1: f64 = p[10]
+    let mut vx2: f64 = p[17]
+    let mut vx3: f64 = p[24]
+    let mut vx4: f64 = p[31]
+    let mut vy0: f64 = p[4]
+    let mut vy1: f64 = p[11]
+    let mut vy2: f64 = p[18]
+    let mut vy3: f64 = p[25]
+    let mut vy4: f64 = p[32]
+    let mut vz0: f64 = p[5]
+    let mut vz1: f64 = p[12]
+    let mut vz2: f64 = p[19]
+    let mut vz3: f64 = p[26]
+    let mut vz4: f64 = p[33]
+    let m0: f64 = p[6]
+    let m1: f64 = p[13]
+    let m2: f64 = p[20]
+    let m3: f64 = p[27]
+    let m4: f64 = p[34]
+    for _ in 0u64 .. steps {
+        let x01 = x0 - x1
+        let y01 = y0 - y1
+        let z01 = z0 - z1
+        let d01 = x01 * x01 + y01 * y01 + z01 * z01
+        let g01 = dt / (d01 * float.sqrt(d01))
+        let a01 = m1 * g01
+        let b01 = m0 * g01
+        vx0 = vx0 - x01 * a01
+        vy0 = vy0 - y01 * a01
+        vz0 = vz0 - z01 * a01
+        vx1 = vx1 + x01 * b01
+        vy1 = vy1 + y01 * b01
+        vz1 = vz1 + z01 * b01
+        let x02 = x0 - x2
+        let y02 = y0 - y2
+        let z02 = z0 - z2
+        let d02 = x02 * x02 + y02 * y02 + z02 * z02
+        let g02 = dt / (d02 * float.sqrt(d02))
+        let a02 = m2 * g02
+        let b02 = m0 * g02
+        vx0 = vx0 - x02 * a02
+        vy0 = vy0 - y02 * a02
+        vz0 = vz0 - z02 * a02
+        vx2 = vx2 + x02 * b02
+        vy2 = vy2 + y02 * b02
+        vz2 = vz2 + z02 * b02
+        let x03 = x0 - x3
+        let y03 = y0 - y3
+        let z03 = z0 - z3
+        let d03 = x03 * x03 + y03 * y03 + z03 * z03
+        let g03 = dt / (d03 * float.sqrt(d03))
+        let a03 = m3 * g03
+        let b03 = m0 * g03
+        vx0 = vx0 - x03 * a03
+        vy0 = vy0 - y03 * a03
+        vz0 = vz0 - z03 * a03
+        vx3 = vx3 + x03 * b03
+        vy3 = vy3 + y03 * b03
+        vz3 = vz3 + z03 * b03
+        let x04 = x0 - x4
+        let y04 = y0 - y4
+        let z04 = z0 - z4
+        let d04 = x04 * x04 + y04 * y04 + z04 * z04
+        let g04 = dt / (d04 * float.sqrt(d04))
+        let a04 = m4 * g04
+        let b04 = m0 * g04
+        vx0 = vx0 - x04 * a04
+        vy0 = vy0 - y04 * a04
+        vz0 = vz0 - z04 * a04
+        vx4 = vx4 + x04 * b04
+        vy4 = vy4 + y04 * b04
+        vz4 = vz4 + z04 * b04
+        let x12 = x1 - x2
+        let y12 = y1 - y2
+        let z12 = z1 - z2
+        let d12 = x12 * x12 + y12 * y12 + z12 * z12
+        let g12 = dt / (d12 * float.sqrt(d12))
+        let a12 = m2 * g12
+        let b12 = m1 * g12
+        vx1 = vx1 - x12 * a12
+        vy1 = vy1 - y12 * a12
+        vz1 = vz1 - z12 * a12
+        vx2 = vx2 + x12 * b12
+        vy2 = vy2 + y12 * b12
+        vz2 = vz2 + z12 * b12
+        let x13 = x1 - x3
+        let y13 = y1 - y3
+        let z13 = z1 - z3
+        let d13 = x13 * x13 + y13 * y13 + z13 * z13
+        let g13 = dt / (d13 * float.sqrt(d13))
+        let a13 = m3 * g13
+        let b13 = m1 * g13
+        vx1 = vx1 - x13 * a13
+        vy1 = vy1 - y13 * a13
+        vz1 = vz1 - z13 * a13
+        vx3 = vx3 + x13 * b13
+        vy3 = vy3 + y13 * b13
+        vz3 = vz3 + z13 * b13
+        let x14 = x1 - x4
+        let y14 = y1 - y4
+        let z14 = z1 - z4
+        let d14 = x14 * x14 + y14 * y14 + z14 * z14
+        let g14 = dt / (d14 * float.sqrt(d14))
+        let a14 = m4 * g14
+        let b14 = m1 * g14
+        vx1 = vx1 - x14 * a14
+        vy1 = vy1 - y14 * a14
+        vz1 = vz1 - z14 * a14
+        vx4 = vx4 + x14 * b14
+        vy4 = vy4 + y14 * b14
+        vz4 = vz4 + z14 * b14
+        let x23 = x2 - x3
+        let y23 = y2 - y3
+        let z23 = z2 - z3
+        let d23 = x23 * x23 + y23 * y23 + z23 * z23
+        let g23 = dt / (d23 * float.sqrt(d23))
+        let a23 = m3 * g23
+        let b23 = m2 * g23
+        vx2 = vx2 - x23 * a23
+        vy2 = vy2 - y23 * a23
+        vz2 = vz2 - z23 * a23
+        vx3 = vx3 + x23 * b23
+        vy3 = vy3 + y23 * b23
+        vz3 = vz3 + z23 * b23
+        let x24 = x2 - x4
+        let y24 = y2 - y4
+        let z24 = z2 - z4
+        let d24 = x24 * x24 + y24 * y24 + z24 * z24
+        let g24 = dt / (d24 * float.sqrt(d24))
+        let a24 = m4 * g24
+        let b24 = m2 * g24
+        vx2 = vx2 - x24 * a24
+        vy2 = vy2 - y24 * a24
+        vz2 = vz2 - z24 * a24
+        vx4 = vx4 + x24 * b24
+        vy4 = vy4 + y24 * b24
+        vz4 = vz4 + z24 * b24
+        let x34 = x3 - x4
+        let y34 = y3 - y4
+        let z34 = z3 - z4
+        let d34 = x34 * x34 + y34 * y34 + z34 * z34
+        let g34 = dt / (d34 * float.sqrt(d34))
+        let a34 = m4 * g34
+        let b34 = m3 * g34
+        vx3 = vx3 - x34 * a34
+        vy3 = vy3 - y34 * a34
+        vz3 = vz3 - z34 * a34
+        vx4 = vx4 + x34 * b34
+        vy4 = vy4 + y34 * b34
+        vz4 = vz4 + z34 * b34
+        x0 = x0 + dt * vx0
+        y0 = y0 + dt * vy0
+        z0 = z0 + dt * vz0
+        x1 = x1 + dt * vx1
+        y1 = y1 + dt * vy1
+        z1 = z1 + dt * vz1
+        x2 = x2 + dt * vx2
+        y2 = y2 + dt * vy2
+        z2 = z2 + dt * vz2
+        x3 = x3 + dt * vx3
+        y3 = y3 + dt * vy3
+        z3 = z3 + dt * vz3
+        x4 = x4 + dt * vx4
+        y4 = y4 + dt * vy4
+        z4 = z4 + dt * vz4
+    }
+    [
+        x0,
+        y0,
+        z0,
+        vx0,
+        vy0,
+        vz0,
+        x1,
+        y1,
+        z1,
+        vx1,
+        vy1,
+        vz1,
+        x2,
+        y2,
+        z2,
+        vx2,
+        vy2,
+        vz2,
+        x3,
+        y3,
+        z3,
+        vx3,
+        vy3,
+        vz3,
+        x4,
+        y4,
+        z4,
+        vx4,
+        vy4,
+        vz4,
+    ]
+}
+
+pub fn packet(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
+    let dt: Simd[f64, 4] = simd.splat(0.01)
+    let mut x0: Simd[f64, 4] = simd.splat(p[0])
+    let mut x1: Simd[f64, 4] = simd.splat(p[7])
+    let mut x2: Simd[f64, 4] = simd.splat(p[14])
+    let mut x3: Simd[f64, 4] = simd.splat(p[21])
+    let mut x4: Simd[f64, 4] = simd.splat(p[28])
+    let mut y0: Simd[f64, 4] = simd.splat(p[1])
+    let mut y1: Simd[f64, 4] = simd.splat(p[8])
+    let mut y2: Simd[f64, 4] = simd.splat(p[15])
+    let mut y3: Simd[f64, 4] = simd.splat(p[22])
+    let mut y4: Simd[f64, 4] = simd.splat(p[29])
+    let mut z0: Simd[f64, 4] = simd.splat(p[2])
+    let mut z1: Simd[f64, 4] = simd.splat(p[9])
+    let mut z2: Simd[f64, 4] = simd.splat(p[16])
+    let mut z3: Simd[f64, 4] = simd.splat(p[23])
+    let mut z4: Simd[f64, 4] = simd.splat(p[30])
+    let mut vx0: Simd[f64, 4] = simd.splat(p[3])
+    let mut vx1: Simd[f64, 4] = simd.splat(p[10])
+    let mut vx2: Simd[f64, 4] = simd.splat(p[17])
+    let mut vx3: Simd[f64, 4] = simd.splat(p[24])
+    let mut vx4: Simd[f64, 4] = simd.splat(p[31])
+    let mut vy0: Simd[f64, 4] = simd.splat(p[4])
+    let mut vy1: Simd[f64, 4] = simd.splat(p[11])
+    let mut vy2: Simd[f64, 4] = simd.splat(p[18])
+    let mut vy3: Simd[f64, 4] = simd.splat(p[25])
+    let mut vy4: Simd[f64, 4] = simd.splat(p[32])
+    let mut vz0: Simd[f64, 4] = simd.splat(p[5])
+    let mut vz1: Simd[f64, 4] = simd.splat(p[12])
+    let mut vz2: Simd[f64, 4] = simd.splat(p[19])
+    let mut vz3: Simd[f64, 4] = simd.splat(p[26])
+    let mut vz4: Simd[f64, 4] = simd.splat(p[33])
+    let m0: Simd[f64, 4] = simd.splat(p[6])
+    let m1: Simd[f64, 4] = simd.splat(p[13])
+    let m2: Simd[f64, 4] = simd.splat(p[20])
+    let m3: Simd[f64, 4] = simd.splat(p[27])
+    let m4: Simd[f64, 4] = simd.splat(p[34])
+    for _ in 0u64 .. steps {
+        let x01 = simd.sub(x0, x1)
+        let y01 = simd.sub(y0, y1)
+        let z01 = simd.sub(z0, z1)
+        let d01 = simd.add(simd.add(simd.mul(x01, x01), simd.mul(y01, y01)), simd.mul(z01, z01))
+        let g01 = simd.div(dt, simd.mul(d01, simd.sqrt(d01)))
+        let a01 = simd.mul(m1, g01)
+        let b01 = simd.mul(m0, g01)
+        vx0 = simd.sub(vx0, simd.mul(x01, a01))
+        vy0 = simd.sub(vy0, simd.mul(y01, a01))
+        vz0 = simd.sub(vz0, simd.mul(z01, a01))
+        vx1 = simd.add(vx1, simd.mul(x01, b01))
+        vy1 = simd.add(vy1, simd.mul(y01, b01))
+        vz1 = simd.add(vz1, simd.mul(z01, b01))
+        let x02 = simd.sub(x0, x2)
+        let y02 = simd.sub(y0, y2)
+        let z02 = simd.sub(z0, z2)
+        let d02 = simd.add(simd.add(simd.mul(x02, x02), simd.mul(y02, y02)), simd.mul(z02, z02))
+        let g02 = simd.div(dt, simd.mul(d02, simd.sqrt(d02)))
+        let a02 = simd.mul(m2, g02)
+        let b02 = simd.mul(m0, g02)
+        vx0 = simd.sub(vx0, simd.mul(x02, a02))
+        vy0 = simd.sub(vy0, simd.mul(y02, a02))
+        vz0 = simd.sub(vz0, simd.mul(z02, a02))
+        vx2 = simd.add(vx2, simd.mul(x02, b02))
+        vy2 = simd.add(vy2, simd.mul(y02, b02))
+        vz2 = simd.add(vz2, simd.mul(z02, b02))
+        let x03 = simd.sub(x0, x3)
+        let y03 = simd.sub(y0, y3)
+        let z03 = simd.sub(z0, z3)
+        let d03 = simd.add(simd.add(simd.mul(x03, x03), simd.mul(y03, y03)), simd.mul(z03, z03))
+        let g03 = simd.div(dt, simd.mul(d03, simd.sqrt(d03)))
+        let a03 = simd.mul(m3, g03)
+        let b03 = simd.mul(m0, g03)
+        vx0 = simd.sub(vx0, simd.mul(x03, a03))
+        vy0 = simd.sub(vy0, simd.mul(y03, a03))
+        vz0 = simd.sub(vz0, simd.mul(z03, a03))
+        vx3 = simd.add(vx3, simd.mul(x03, b03))
+        vy3 = simd.add(vy3, simd.mul(y03, b03))
+        vz3 = simd.add(vz3, simd.mul(z03, b03))
+        let x04 = simd.sub(x0, x4)
+        let y04 = simd.sub(y0, y4)
+        let z04 = simd.sub(z0, z4)
+        let d04 = simd.add(simd.add(simd.mul(x04, x04), simd.mul(y04, y04)), simd.mul(z04, z04))
+        let g04 = simd.div(dt, simd.mul(d04, simd.sqrt(d04)))
+        let a04 = simd.mul(m4, g04)
+        let b04 = simd.mul(m0, g04)
+        vx0 = simd.sub(vx0, simd.mul(x04, a04))
+        vy0 = simd.sub(vy0, simd.mul(y04, a04))
+        vz0 = simd.sub(vz0, simd.mul(z04, a04))
+        vx4 = simd.add(vx4, simd.mul(x04, b04))
+        vy4 = simd.add(vy4, simd.mul(y04, b04))
+        vz4 = simd.add(vz4, simd.mul(z04, b04))
+        let x12 = simd.sub(x1, x2)
+        let y12 = simd.sub(y1, y2)
+        let z12 = simd.sub(z1, z2)
+        let d12 = simd.add(simd.add(simd.mul(x12, x12), simd.mul(y12, y12)), simd.mul(z12, z12))
+        let g12 = simd.div(dt, simd.mul(d12, simd.sqrt(d12)))
+        let a12 = simd.mul(m2, g12)
+        let b12 = simd.mul(m1, g12)
+        vx1 = simd.sub(vx1, simd.mul(x12, a12))
+        vy1 = simd.sub(vy1, simd.mul(y12, a12))
+        vz1 = simd.sub(vz1, simd.mul(z12, a12))
+        vx2 = simd.add(vx2, simd.mul(x12, b12))
+        vy2 = simd.add(vy2, simd.mul(y12, b12))
+        vz2 = simd.add(vz2, simd.mul(z12, b12))
+        let x13 = simd.sub(x1, x3)
+        let y13 = simd.sub(y1, y3)
+        let z13 = simd.sub(z1, z3)
+        let d13 = simd.add(simd.add(simd.mul(x13, x13), simd.mul(y13, y13)), simd.mul(z13, z13))
+        let g13 = simd.div(dt, simd.mul(d13, simd.sqrt(d13)))
+        let a13 = simd.mul(m3, g13)
+        let b13 = simd.mul(m1, g13)
+        vx1 = simd.sub(vx1, simd.mul(x13, a13))
+        vy1 = simd.sub(vy1, simd.mul(y13, a13))
+        vz1 = simd.sub(vz1, simd.mul(z13, a13))
+        vx3 = simd.add(vx3, simd.mul(x13, b13))
+        vy3 = simd.add(vy3, simd.mul(y13, b13))
+        vz3 = simd.add(vz3, simd.mul(z13, b13))
+        let x14 = simd.sub(x1, x4)
+        let y14 = simd.sub(y1, y4)
+        let z14 = simd.sub(z1, z4)
+        let d14 = simd.add(simd.add(simd.mul(x14, x14), simd.mul(y14, y14)), simd.mul(z14, z14))
+        let g14 = simd.div(dt, simd.mul(d14, simd.sqrt(d14)))
+        let a14 = simd.mul(m4, g14)
+        let b14 = simd.mul(m1, g14)
+        vx1 = simd.sub(vx1, simd.mul(x14, a14))
+        vy1 = simd.sub(vy1, simd.mul(y14, a14))
+        vz1 = simd.sub(vz1, simd.mul(z14, a14))
+        vx4 = simd.add(vx4, simd.mul(x14, b14))
+        vy4 = simd.add(vy4, simd.mul(y14, b14))
+        vz4 = simd.add(vz4, simd.mul(z14, b14))
+        let x23 = simd.sub(x2, x3)
+        let y23 = simd.sub(y2, y3)
+        let z23 = simd.sub(z2, z3)
+        let d23 = simd.add(simd.add(simd.mul(x23, x23), simd.mul(y23, y23)), simd.mul(z23, z23))
+        let g23 = simd.div(dt, simd.mul(d23, simd.sqrt(d23)))
+        let a23 = simd.mul(m3, g23)
+        let b23 = simd.mul(m2, g23)
+        vx2 = simd.sub(vx2, simd.mul(x23, a23))
+        vy2 = simd.sub(vy2, simd.mul(y23, a23))
+        vz2 = simd.sub(vz2, simd.mul(z23, a23))
+        vx3 = simd.add(vx3, simd.mul(x23, b23))
+        vy3 = simd.add(vy3, simd.mul(y23, b23))
+        vz3 = simd.add(vz3, simd.mul(z23, b23))
+        let x24 = simd.sub(x2, x4)
+        let y24 = simd.sub(y2, y4)
+        let z24 = simd.sub(z2, z4)
+        let d24 = simd.add(simd.add(simd.mul(x24, x24), simd.mul(y24, y24)), simd.mul(z24, z24))
+        let g24 = simd.div(dt, simd.mul(d24, simd.sqrt(d24)))
+        let a24 = simd.mul(m4, g24)
+        let b24 = simd.mul(m2, g24)
+        vx2 = simd.sub(vx2, simd.mul(x24, a24))
+        vy2 = simd.sub(vy2, simd.mul(y24, a24))
+        vz2 = simd.sub(vz2, simd.mul(z24, a24))
+        vx4 = simd.add(vx4, simd.mul(x24, b24))
+        vy4 = simd.add(vy4, simd.mul(y24, b24))
+        vz4 = simd.add(vz4, simd.mul(z24, b24))
+        let x34 = simd.sub(x3, x4)
+        let y34 = simd.sub(y3, y4)
+        let z34 = simd.sub(z3, z4)
+        let d34 = simd.add(simd.add(simd.mul(x34, x34), simd.mul(y34, y34)), simd.mul(z34, z34))
+        let g34 = simd.div(dt, simd.mul(d34, simd.sqrt(d34)))
+        let a34 = simd.mul(m4, g34)
+        let b34 = simd.mul(m3, g34)
+        vx3 = simd.sub(vx3, simd.mul(x34, a34))
+        vy3 = simd.sub(vy3, simd.mul(y34, a34))
+        vz3 = simd.sub(vz3, simd.mul(z34, a34))
+        vx4 = simd.add(vx4, simd.mul(x34, b34))
+        vy4 = simd.add(vy4, simd.mul(y34, b34))
+        vz4 = simd.add(vz4, simd.mul(z34, b34))
+        x0 = simd.add(x0, simd.mul(dt, vx0))
+        y0 = simd.add(y0, simd.mul(dt, vy0))
+        z0 = simd.add(z0, simd.mul(dt, vz0))
+        x1 = simd.add(x1, simd.mul(dt, vx1))
+        y1 = simd.add(y1, simd.mul(dt, vy1))
+        z1 = simd.add(z1, simd.mul(dt, vz1))
+        x2 = simd.add(x2, simd.mul(dt, vx2))
+        y2 = simd.add(y2, simd.mul(dt, vy2))
+        z2 = simd.add(z2, simd.mul(dt, vz2))
+        x3 = simd.add(x3, simd.mul(dt, vx3))
+        y3 = simd.add(y3, simd.mul(dt, vy3))
+        z3 = simd.add(z3, simd.mul(dt, vz3))
+        x4 = simd.add(x4, simd.mul(dt, vx4))
+        y4 = simd.add(y4, simd.mul(dt, vy4))
+        z4 = simd.add(z4, simd.mul(dt, vz4))
+    }
+    [
+        simd.extract(x0, 3),
+        simd.extract(y0, 3),
+        simd.extract(z0, 3),
+        simd.extract(vx0, 3),
+        simd.extract(vy0, 3),
+        simd.extract(vz0, 3),
+        simd.extract(x1, 3),
+        simd.extract(y1, 3),
+        simd.extract(z1, 3),
+        simd.extract(vx1, 3),
+        simd.extract(vy1, 3),
+        simd.extract(vz1, 3),
+        simd.extract(x2, 3),
+        simd.extract(y2, 3),
+        simd.extract(z2, 3),
+        simd.extract(vx2, 3),
+        simd.extract(vy2, 3),
+        simd.extract(vz2, 3),
+        simd.extract(x3, 3),
+        simd.extract(y3, 3),
+        simd.extract(z3, 3),
+        simd.extract(vx3, 3),
+        simd.extract(vy3, 3),
+        simd.extract(vz3, 3),
+        simd.extract(x4, 3),
+        simd.extract(y4, 3),
+        simd.extract(z4, 3),
+        simd.extract(vx4, 3),
+        simd.extract(vy4, 3),
+        simd.extract(vz4, 3),
+    ]
+}

@@ -1,0 +1,298 @@
+fn durable() -> List[String] {
+    [
+        "bulk load",
+        "individual writes",
+        "small batch writes",
+        "sorted inserts",
+        "removals",
+        "retain",
+        "extract_if",
+    ]
+}
+
+fn reads() -> List[String] {
+    [
+        "len()",
+        "random reads",
+        "random range reads",
+        "random reads (4 threads)",
+        "random reads (8 threads)",
+        "random reads (16 threads)",
+        "random reads (32 threads)",
+    ]
+}
+
+fn nondurable() -> List[String] {
+    ["nosync writes", "pop"]
+}
+
+fn sizes() -> List[String] {
+    ["uncompacted size", "compacted size"]
+}
+
+const ORDER: Inline[
+    String,
+    8,
+] = ["hirsel", "hirsel-tiered", "redb", "lmdb", "rocksdb", "fjall", "sqlite", "sqlite-wal"]
+
+fn size(n: f64) -> String {
+    if n < 0.0 {
+        return "n/a"
+    }
+    for (unit, divisor) in [("GiB", 1073741824u64), ("MiB", 1048576u64), ("KiB", 1024u64)] {
+        if n >= float.from_int(divisor) {
+            return "\(stats.fixed(n/float.from_int(divisor),1)) \(unit)"
+        }
+    }
+    "\(stats.fixed(n,0)) B"
+}
+
+type Cell {
+    display: String,
+    throughput: Option[f64],
+}
+
+fn cell(
+    rows: std.json.Json,
+    good: List[u64],
+    engine: String,
+    name: String,
+) -> Result[Cell, String] {
+    let mut values: List[f64] = list.new()
+    let mut kind = string.new()
+    let mut unit = string.new()
+    let mut reason = string.new()
+    let mut estimate = false
+    let mut refused = 0u64
+    for i in good {
+        let row = j.at(rows, i)
+        if j.str(row, "engine") != engine {
+            continue
+        }
+        for k in 0 .. j.size(row, "phases") {
+            let p = j.at(j.get(row, "phases"), k)
+            if j.str(p, "phase") != name {
+                continue
+            }
+            let mode = j.str(p, "kind")
+            if kind == "" {
+                kind = clone(mode)
+                reason = j.str(p, "reason")
+            }
+            if list.contains(["uncompacted size", "compacted size"], name) {
+                return Ok(Cell(display: size(j.num(p, "bytes")), throughput: None))
+            }
+            if mode == "throughput" {
+                let ns = j.num(p, "ns")
+                let count = j.num(p, "count")
+                if ns <= 0.0 || count < 0.0 {
+                    return Error("invalid throughput for \(engine) \(name)")
+                }
+                list.push(mut values, count / ns * 1000000000.0)
+                if unit == "" {
+                    unit = j.str(p, "unit")
+                }
+                if j.has(p, "estimated_from") && j.val(p, "estimated_from") != "null" {
+                    estimate = true
+                }
+            } else if mode == "latency" {
+                list.push(mut values, j.num(p, "ns"))
+            } else if mode == "refused" {
+                refused += 1
+            }
+        }
+    }
+    if kind == "" {
+        return Ok(Cell(display: "—", throughput: None))
+    }
+    if kind == "na" {
+        return Ok(Cell(display: "n/a", throughput: None))
+    }
+    let n = list.len(values)
+    if n == 0 {
+        return Ok(Cell(display: "refused ×\(refused): \(reason)", throughput: None))
+    }
+    list.sort(mut values, float.total_order)
+    let median = (values[(n - 1) / 2] + values[n / 2]) / 2.0
+    if kind == "latency" {
+        let text = if n % 2 == 0 {
+            stats.fixed(median, 1)
+        } else {
+            stats.fixed(median, 0)
+        }
+        return Ok(Cell(display: "\(text) ns", throughput: None))
+    }
+    let mut text = "\(stats.rate(median)) \(unit)/s"
+    if estimate {
+        string.push(mut text, " (est.)")
+    }
+    if n > 1 {
+        string.push(mut text, " [\(stats.rate(values[0]))–\(stats.rate(values[n-1]))] ×\(n)")
+    }
+    if refused > 0 {
+        string.push(mut text, ", refused ×\(refused)")
+    }
+    Ok(Cell(
+        display: take text,
+        throughput: if kind == "throughput" {
+            Some(median)
+        } else {
+            None
+        },
+    ))
+}
+
+fn table(
+    mut report: String,
+    mut losses: List[String],
+    rows: std.json.Json,
+    good: List[u64],
+    engines: List[String],
+    title: String,
+    names: List[String],
+    rank: bool,
+) -> Result[(), String] {
+    let cols = joined(engines, " | ")
+    string.push(mut report, "\n## \(title)\n\n| phase | \(cols) |\n|---|")
+    string.push_repeat(mut report, "---|", list.len(engines))
+    string.push(mut report, "\n")
+    for name in names {
+        string.push(mut report, "| \(name) |")
+        let mut own: f64 = 0.0
+        let mut best: f64 = 0.0
+        let mut peer = string.new()
+        for engine in engines {
+            let c = cell(rows, good, engine, name)?
+            string.push(mut report, " \(c.display) |")
+            if let Some(v) = c.throughput {
+                if engine == "hirsel" {
+                    own = v
+                } else if engine != "hirsel-tiered" && v > best
+                    || (engine != "hirsel-tiered" && float.eq(v, best)
+                        && order.compare(engine, peer) == Greater) {
+                    peer = clone(engine)
+                    best = v
+                }
+            }
+        }
+        string.push(mut report, "\n")
+        if rank && own > 0.0 && own < best {
+            list.push(
+                mut losses, "- \(name): Hirsel is \(stats.fixed(best/own,1))× slower than \(peer)",
+            )
+        }
+    }
+    Ok(())
+}
+
+fn resources(mut report: String, rows: std.json.Json, good: List[u64]) {
+    string.push(
+        mut report,
+        "\n## Resources\n\n| engine | round | wall | user CPU | system CPU | max RSS | cgroup memory.peak | load before→after |\n|---|---|---|---|---|---|---|---|\n",
+    )
+    for i in good {
+        let x = j.at(rows, i)
+        let engine = j.str(x, "engine")
+        let round = j.nat(x, "round")
+        let wall = stats.fixed(j.num(x, "wall_ns") / 1000000000.0, 2)
+        let user = stats.fixed(j.num(x, "user_ns") / 1000000000.0, 2)
+        let system = stats.fixed(j.num(x, "system_ns") / 1000000000.0, 2)
+        let rss = size(j.num(x, "maxrss_kib") * 1024.0)
+        let peak = size(j.num(x, "cgroup_memory_peak"))
+        let before = stats.fixed(j.num(x, "load_before"), 1)
+        let after = stats.fixed(j.num(x, "load_after"), 1)
+        string.push(
+            mut report, "| \(engine) | \(round) | \(wall) s | \(user) s | \(system) s | \(rss) | \(peak) | \(before)→\(after) |\n",
+        )
+    }
+}
+
+fn readers(mut report: String, rows: std.json.Json, good: List[u64]) {
+    let mut started = false
+    for name in reads() {
+        for i in good {
+            let row = j.at(rows, i)
+            if !string.starts_with(j.str(row, "engine"), "hirsel") {
+                continue
+            }
+            for k in 0 .. j.size(row, "phases") {
+                let p = j.at(j.get(row, "phases"), k)
+                if j.str(p, "phase") != name || j.str(p, "readers") != "units" {
+                    continue
+                }
+                if !started {
+                    string.push(
+                        mut report,
+                        "\nThe threaded read includes capture, spawn and teardown. Hirsel captures the store once and every unit reads that capture. The read window runs from go to the last unit's last read (METHOD.md §6).\n\n| phase | unit budget | capture | read window | read window rate | teardown (joins) |\n|---|---|---|---|---|---|\n",
+                    )
+                    started = true
+                }
+                if !j.has(p, "read_window_ns") {
+                    continue
+                }
+                let win = j.num(p, "read_window_ns")
+                let budget = size(j.num(p, "unit_bytes"))
+                let capture = stats.fixed(j.num(p, "capture_ns") / 1000000.0, 0)
+                let speed = stats.fixed(j.num(p, "count") / (win / 1000000000.0) / 1000000.0, 2)
+                let teardown = stats.fixed(j.num(p, "join_ns") / 1000000.0, 1)
+                string.push(
+                    mut report, "| \(name) | \(budget) | \(capture) ms | \(stats.fixed(win/1000000.0,1)) ms | \(speed)M keys/s | \(teardown) ms |\n",
+                )
+            }
+        }
+    }
+}
+
+fn commits(row: std.json.Json, name: String) -> Option[u64] {
+    if string.starts_with(j.str(row, "engine"), "hirsel") {
+        for k in 0 .. j.size(row, "phases") {
+            let p = j.at(j.get(row, "phases"), k)
+            if j.str(p, "phase") == name && j.has(p, "commits") {
+                return std.json.as_u64(j.get(p, "commits"))
+            }
+        }
+        return None
+    }
+    let scale = j.nat(row, "scale")
+    match name {
+        "individual writes" => Some(scaled(1000, scale)),
+        "small batch writes" => Some(scaled(100, scale)),
+        "nosync writes" => Some(scaled(50000, scale)),
+        "bulk load" | "removals" | "retain" | "extract_if" | "pop" | "sorted inserts" => Some(1),
+        _ => None,
+    }
+}
+
+fn diagnostic(mut report: String, rows: std.json.Json, good: List[u64]) {
+    string.push(
+        mut report,
+        "\n## Syncs and device writes per phase (diagnostic run, untimed, METHOD.md §3)\n\nPhase windows include setup and repopulation between stdout marks. File syncs count completed durable operations in the engine cgroup: explicit syncs that succeeded, and O_DSYNC writes. Sync calls combine sync-family syscalls and io_uring fsyncs.\n\n| engine | phase | commits | file syncs | file syncs/commit | sync calls | block writes | written | flush/FUA |\n|---|---|---|---|---|---|---|---|---|\n",
+    )
+    for i in good {
+        let row = j.at(rows, i)
+        let engine = j.str(row, "engine")
+        for k in 0 .. j.size(row, "io") {
+            let x = j.at(j.get(row, "io"), k)
+            let name = j.str(x, "phase")
+            if name == "after last phase" {
+                continue
+            }
+            let syncs = j.nat(x, "file_syncs")
+            let mut count = string.from("—")
+            let mut per = string.from("—")
+            if let Some(n) = commits(row, name) {
+                count = "\(n)"
+                if n > 0 {
+                    per = stats.fixed(float.from_int(syncs) / float.from_int(n), 2)
+                }
+            }
+            let calls = j.nat(x, "sync_syscalls") + j.nat(x, "uring_fsync")
+            let blocks = j.nat(x, "block_writes")
+            let written = size(j.num(x, "block_write_bytes"))
+            let flush = j.nat(x, "block_flush_fua")
+            string.push(
+                mut report, "| \(engine) | \(name) | \(count) | \(syncs) | \(per) | \(calls) | \(blocks) | \(written) | \(flush) |\n",
+            )
+        }
+    }
+}

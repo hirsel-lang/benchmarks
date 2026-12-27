@@ -1,0 +1,1405 @@
+// store-bench Tier 1a (S1): redb's benchmark() op list, run on Hirsel Store.
+//
+// The op list, the fastrand WyRand stream (seed 3), the key and value shapes and the phase
+// names follow crates/redb-bench/src/lib.rs at the commit datasets/MANIFEST.json pins. Where
+// Hirsel Store cannot do what redb does in one transaction, the deviation is written in
+// METHOD.md §6 and named in the row this program prints:
+//   - a write transaction's frame is at most FRAME_LIMIT (16 MiB), so the bulk, removal,
+//     retain, extract_if, pop, repopulate and sorted phases commit in chunks of CHUNK rows;
+//   - retain and extract_if have no store call of their own: they walk a range in the
+//     transaction and delete;
+//   - there is no sorted-insert fast path: sorted pairs are put like any others.
+//
+// Arguments, positional (the built executable takes them directly):
+//   0 scale            divides the workload constants as the Store Makefile does (1 = redb's)
+//   1 resident_limit   the Store's resident_limit override, in bytes
+//   2 digests          1 prints the FP1 digest after every phase that changes state
+//   3 gate             1 stops at the size point until a byte arrives on the FIFO `gate`
+//   4 reader_pool      bytes shared by the reader units of a multi-thread read phase (N units: pool / N each)
+//   5 tiered           1: the table is Tiered, so it may exceed resident_limit; 0: Memory
+//
+// Output: JSON lines on stdout. A `config` line, one line per timed phase, a `state` line per
+// digest, and a `final` line with the entry count and FP1 (METHOD.md §4).
+
+const KEY_SIZE: u64 = 24
+
+const VALUE_SIZE: u64 = 150
+
+const SEED: u64 = 3
+
+const GOLDEN: u64 = 11400714819323198485
+
+// A commit over a Tiered table reruns after a miss, so Store asks for a bound. This one is out
+// of reach; a Memory table takes None and keeps no step scope.
+const TIERED_STEPS: u64 = 1 << 40
+
+// gen_u64 calls per random_pair: 24 / 8 for the key, ceil(150 / 8) for the value.
+const GENS_PER_PAIR: u64 = 22
+
+const WY_ADD: u64 = 0x2d358dccaa6c78a5u64
+
+const WY_XOR: u64 = 0x8bb84b93962eacc9u64
+
+// Rows per write transaction for the phases redb runs as one transaction. 50,000 pairs of
+// 24 + 150 bytes stay well under FRAME_LIMIT; key-only chunks are larger.
+const PUT_CHUNK: u64 = 50000
+
+const KEY_CHUNK: u64 = 100000
+
+const GIB: u64 = 1073741824
+
+// redb's SLOW_POP_SAMPLE_LIMIT: a pop sample slower than this is extrapolated.
+const SLOW_POP_SAMPLE_NS: u64 = 1000000000
+
+type Rng {
+    s: u64
+}
+
+type Consts {
+    bulk: u64,
+    sorted: u64,
+    individual: u64,
+    nosync: u64,
+    batch_writes: u64,
+    batch_size: u64,
+    reads: u64,
+    scans: u64,
+    pops: u64,
+    pop_sample: u64
+}
+
+type Walk {
+    last: Bytes,
+    visited: u64,
+    removed: u64
+}
+
+// Every reader attaches its own handle to the capture for this timed phase.
+type UnitRead: cross {
+    capture: store.SharedCapture,
+    c: Clock,
+    state: u64,
+    n: u64,
+    elements: u64,
+    hello: Client[Hello]
+}
+
+// A unit's handle is ready (its attach time, and the client the writer releases it through),
+// or it was refused (1: Full, 2: any other Store error, 3: wrong row count).
+type Hello: cross = Ready(u64, Client[u64]) | NotReady(u64)
+
+// What a reader unit returns: open ns, read start and end (mono ns), and the
+// ordered fold of what it read. `full`: Store refused a read, so the fold is 0. A unit that
+// was refused or never released returns zeros.
+type UnitDone: cross {
+    open_ns: u64,
+    start: u64,
+    end: u64,
+    fold: u64,
+    full: bool
+}
+
+// How long the writer waits for every unit's capture before it fails the run.
+const READY_DEADLINE_NS: u64 = 600000000000
+
+fn scaled(x: u64, scale: u64) -> u64 {
+    order.max(1u64, x / scale)
+}
+
+fn consts(scale: u64) -> Consts {
+    Consts(
+        bulk: scaled(5000000, scale),
+        sorted: scaled(1000000, scale),
+        individual: scaled(1000, scale),
+        nosync: scaled(50000, scale),
+        batch_writes: scaled(100, scale),
+        batch_size: 1000,
+        reads: scaled(1000000, scale),
+        scans: scaled(500000, scale),
+        pops: scaled(500000, scale),
+        pop_sample: scaled(5000, scale),
+    )
+}
+
+// fastrand 2.x WyRand: s += A; t = s * (s ^ B) as u128; t.lo ^ t.hi.
+fn next_u64(mut r: Rng) -> u64 {
+    r.s = int.wrapping_add(r.s, WY_ADD)
+    let (hi, lo) = int.mul_wide(r.s, r.s ^ WY_XOR)
+    lo ^ hi
+}
+
+// fastrand fill: little-endian 8-byte words, the tail from the low bytes of one more word.
+fn fill(mut r: Rng, mut out: Bytes, n: u64) {
+    let mut done = 0u64
+    while done < n {
+        let mut w = next_u64(mut r)
+        let mut i = 0u64
+        while i < 8 && done < n {
+            list.push(mut out, int.truncate(w & 255))
+            w = w / 256
+            i += 1
+            done += 1
+        }
+    }
+}
+
+fn pair(mut r: Rng) -> (Bytes, Bytes) {
+    let mut k: Bytes = list.with_capacity(KEY_SIZE)
+    fill(mut r, mut k, KEY_SIZE)
+    let mut v: Bytes = list.with_capacity(VALUE_SIZE)
+    fill(mut r, mut v, VALUE_SIZE)
+    (take k, take v)
+}
+
+// The state after `pairs` random_pair calls: WyRand's state only ever adds WY_ADD.
+fn skip(state: u64, pairs: u64) -> u64 {
+    int.wrapping_add(state, int.wrapping_mul(int.wrapping_mul(pairs, GENS_PER_PAIR), WY_ADD))
+}
+
+fn done_of[R](take o: store.Outcome[R, store.Error], what: String) -> store.Done[R] {
+    let mut m = string.from(what)
+    match take o {
+        Committed(take d) => return take d,
+        Aborted(_) => string.push(mut m, ": aborted"),
+        Failed(_) => string.push(mut m, ": failed"),
+        Refused(cause) => string.push(mut m, ": refused, \(store.full_refusal(cause))"),
+        Stopped(_) => string.push(mut m, ": stopped"),
+    }
+    fail(take m)
+}
+
+// n random pairs from `state`, one transaction; returns the state after them.
+fn put_random(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    n: u64,
+) -> (u64, store.Ticket) waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), state, n),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            let mut r = Rng(s: e.1)
+            for _ in 0u64 .. e.2 {
+                let (take k, take v) = pair(mut r)
+                store.put(mut tx, e.0, k, v)?
+            }
+            Ok(r.s)
+        },
+    ))
+    let d = done_of(take o, "put")
+    (d.value, d.ticket)
+}
+
+// The keys of n random pairs from `state` deleted, one transaction.
+fn delete_random(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    n: u64,
+) -> (u64, store.Ticket) waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), state, n, option.is_some(steps)),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            if e.3 {
+                // A Tiered table reruns this body at each page miss, so it asks for every known
+                // key's page first, as STORE-SPEC §1.5 and §13.3 advise.
+                let mut ahead = Rng(s: e.1)
+                let mut keys: List[Bytes] = list.with_capacity(e.2)
+                for _ in 0u64 .. e.2 {
+                    let (take k, take _v) = pair(mut ahead)
+                    list.push(mut keys, take k)
+                }
+                store.prefetch_many(tx, e.0, keys)?
+            }
+            let mut r = Rng(s: e.1)
+            for _ in 0u64 .. e.2 {
+                let (take k, take _v) = pair(mut r)
+                let _ = store.delete(mut tx, e.0, k)?
+            }
+            Ok(r.s)
+        },
+    ))
+    let d = done_of(take o, "delete")
+    (d.value, d.ticket)
+}
+
+// Bulk-style load of `total` random pairs in chunks; the last ticket and the state after.
+fn put_chunked(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    total: u64,
+) -> (u64, Option[store.Ticket], u64) waits {
+    let mut s = state
+    let mut left = total
+    let mut last: Option[store.Ticket] = None
+    let mut commits = 0u64
+    while left > 0 {
+        let n = order.min(left, PUT_CHUNK)
+        let (next, ticket) = put_random(mut db, steps, t, s, n)
+        s = next
+        last = Some(ticket)
+        left -= n
+        commits += 1
+    }
+    (s, last, commits)
+}
+
+fn settle(mut db: store.Db, last: Option[store.Ticket]) waits {
+    if let Some(ticket) = last {
+        result.unwrap(store.durable(mut db, ticket))
+    }
+}
+
+fn bound_of(kind: u8, k: Bytes) -> store.Bound[Bytes] {
+    if kind == 1 {
+        Included(clone(k))
+    } else if kind == 2 {
+        Excluded(clone(k))
+    } else {
+        Unbounded
+    }
+}
+
+// One chunk of a predicate walk (retain, extract_if): at most `chunk` rows from the lower
+// bound, deleting those whose position in the whole walk (offset + i) is odd.
+fn walk_chunk(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    lo_kind: u8,
+    lo: Bytes,
+    hi: Bytes,
+    chunk: u64,
+    offset: u64,
+) -> (Walk, store.Ticket) waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), lo_kind, store.copy_env(lo), store.copy_env(hi), chunk, offset),
+        fn(mut tx, e) -> Result[Walk, store.Error] {
+            let mut doomed: List[Bytes] = list.with_capacity(e.4 / 2 + 1)
+            let mut last: Bytes = list.new()
+            let mut visited = 0u64
+            {
+                let upper = if list.len(e.3) == 0 {
+                    bound_of(0u8, e.3)
+                } else {
+                    bound_of(2u8, e.3)
+                }
+                let mut rows = store.range(tx, e.0, bound_of(e.1, e.2), upper)?
+                while visited < e.4 {
+                    let Some((take k, take _v)) = store.next_in(tx, mut rows)? else {
+                        break
+                    }
+                    if (e.5 + visited) % 2 == 1 {
+                        list.push(mut doomed, clone(k))
+                    }
+                    last = take k
+                    visited += 1
+                }
+            }
+            let removed = list.len(doomed)
+            for k in doomed {
+                let _ = store.delete(mut tx, e.0, k)?
+            }
+            Ok(Walk(last: take last, visited: visited, removed: removed))
+        },
+    ))
+    let mut d = done_of(take o, "walk")
+    let w = replace(mut d.value, Walk(last: list.new(), visited: 0, removed: 0))
+    (take w, d.ticket)
+}
+
+// A whole predicate walk over [lo, hi) (hi empty: unbounded); returns removed, commits, last ticket.
+fn walk(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    lo: Bytes,
+    hi: Bytes,
+) -> (u64, u64, Option[store.Ticket]) waits {
+    let mut lo_kind = if list.len(lo) == 0 {
+        0u8
+    } else {
+        1u8
+    }
+    let mut cursor: Bytes = clone(lo)
+    let mut offset = 0u64
+    let mut removed = 0u64
+    let mut commits = 0u64
+    let mut last: Option[store.Ticket] = None
+    loop {
+        let (take w, ticket) = walk_chunk(mut db, steps, t, lo_kind, cursor, hi, KEY_CHUNK, offset)
+        let Walk(last: take reached, visited: visited, removed: gone) = take w
+        commits += 1
+        last = Some(ticket)
+        removed += gone
+        offset += visited
+        if visited < KEY_CHUNK {
+            break
+        }
+        cursor = take reached
+        lo_kind = 2u8
+    }
+    (removed, commits, last)
+}
+
+// n pops, alternating first and last by global position offset + i; one transaction.
+fn pop_chunk(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    n: u64,
+    offset: u64,
+) -> store.Ticket waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), n, offset),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            for j in 0u64 .. e.1 {
+                let row = if (e.2 + j) % 2 == 0 {
+                    store.pop_first(mut tx, e.0)?
+                } else {
+                    store.pop_last(mut tx, e.0)?
+                }
+                if option.is_none(row) {
+                    fail("pop on an empty table")
+                }
+            }
+            Ok(e.1)
+        },
+    ))
+    done_of(take o, "pop").ticket
+}
+
+// The n first (front) or last keys deleted, KEY_CHUNK per transaction: the untimed rest of
+// a pop phase whose sample was extrapolated.
+fn delete_edge(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    n: u64,
+    front: bool,
+    last: store.Ticket,
+) -> store.Ticket waits {
+    let mut left = n
+    let mut ticket = last
+    while left > 0 {
+        let m = order.min(left, KEY_CHUNK)
+        let o = result
+            .unwrap(store.run(
+            mut db,
+            steps,
+            (store.copy_env(t), m, front),
+            fn(mut tx, e) -> Result[u64, store.Error] {
+                let mut keys: List[Bytes] = list.with_capacity(e.1)
+                {
+                    let mut rows = if e.2 {
+                        store.range(tx, e.0, Unbounded, Unbounded)?
+                    } else {
+                        store.range_reverse(tx, e.0, Unbounded, Unbounded)?
+                    }
+                    while list.len(keys) < e.1 {
+                        let Some((take k, take _v)) = store.next_in(tx, mut rows)? else {
+                            fail("edge delete on a short table")
+                        }
+                        list.push(mut keys, take k)
+                    }
+                }
+                for k in keys {
+                    let _ = store.delete(mut tx, e.0, k)?
+                }
+                Ok(e.1)
+            },
+        ))
+        ticket = done_of(take o, "edge delete").ticket
+        left -= m
+    }
+    ticket
+}
+
+// Sorted pairs start .. start + n: key [0xFF; 24] ++ be64(i), value from the stream.
+fn put_sorted(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    start: u64,
+    n: u64,
+) -> (u64, store.Ticket) waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), state, start, n),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            let mut r = Rng(s: e.1)
+            for i in e.2 .. e.2 + e.3 {
+                let mut k: Bytes = list.with_capacity(KEY_SIZE + 8)
+                list.fill(mut k, KEY_SIZE, 255u8)
+                list.put_word_be(mut k, i)
+                let mut v: Bytes = list.with_capacity(VALUE_SIZE)
+                fill(mut r, mut v, VALUE_SIZE)
+                store.put(mut tx, e.0, k, v)?
+            }
+            Ok(r.s)
+        },
+    ))
+    let d = done_of(take o, "sorted")
+    (d.value, d.ticket)
+}
+
+fn folded(sum: u64, w: u64) -> u64 {
+    int.wrapping_add(int.wrapping_mul(sum, GOLDEN), w)
+}
+
+fn random_reads(
+    r: store.Reader,
+    s: store.Snapshot,
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    n: u64,
+) -> Result[u64, store.Error] waits {
+    store.with_bound_table(
+        r,
+        s,
+        t,
+        scoped fn(bound: store.BoundTable[Bytes, Bytes]) -> Result[u64, store.Error] waits {
+            let mut fold = 0u64
+            let mut rng = Rng(s: state)
+            let mut checksum = 0u64
+            let mut expected = 0u64
+            for _ in 0u64 .. n {
+                let (take k, take v) = pair(mut rng)
+                store.visit_bound_bytes(
+                    bound,
+                    k,
+                    scoped fn(value: Option[View[Bytes]]) {
+                        let got = option.unwrap(value)
+                        let a: u64 = int.widen(got[0])
+                        let b: u64 = int.widen(v[0])
+                        checksum += a
+                        expected += b
+                        fold = folded(fold, list.word_le(got, 0))
+                    },
+                )?
+            }
+            if checksum != expected {
+                fail("random read checksum")
+            }
+            Ok(fold)
+        },
+    )
+}
+
+fn is_full(why: store.Error) -> bool {
+    if let Full(_) = why {
+        true
+    } else {
+        false
+    }
+}
+
+// A reader unit: attach to the shared capture, check it holds every element, report
+// ready, wait for the writer's release, then read its shard of the stream.
+fn read_unit(take job: UnitRead) -> UnitDone waits {
+    let UnitRead(
+        capture: take capture,
+        c: c,
+        state: state,
+        n: n,
+        elements: elements,
+        hello: take hello,
+    ) = take job
+    let none = UnitDone(open_ns: 0, start: 0, end: 0, fold: 0, full: false)
+    let t0 = host.mono_ns(c)
+    let ro = match store.shared_read_only(capture) {
+        Ok(take ro) => take ro,
+        Error(why) => {
+            let _ = conn.send(
+                hello,
+                NotReady(
+                    if is_full(why) {
+                        1
+                    } else {
+                        2
+                    },
+                ),
+            )
+            return none
+        },
+    }
+    let t = result
+        .unwrap(store.read_only_table(ro, "x", std.codec.key_bytes(), std.codec.of_bytes()))
+    // A Tiered capture refuses less; a Memory one pins nothing and ignores it.
+    let r = result.unwrap(store.read_only_reader(ro, store.READER_PIN_MIN))
+    let snap = store.read_only_snapshot(ro)
+    if result.unwrap(store.count_at(r, snap, t, Unbounded, Unbounded)) != elements {
+        let _ = conn.send(hello, NotReady(3))
+        return none
+    }
+    let open_ns = host.mono_ns(c) - t0
+    let (go, go_in): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+    result.unwrap(conn.send(hello, Ready(open_ns, go)))
+    // The writer drops every release client when another unit was refused: no window.
+    let Ok(_) = conn.receive(go_in) else {
+        return none
+    }
+    let start = host.mono_ns(c)
+    let (fold, full) = match random_reads(r, snap, t, state, n) {
+        Ok(fold) => (fold, false),
+        Error(why) => if is_full(why) {
+            (0u64, true)
+        } else {
+            fail("a reader unit's read failed")
+        },
+    }
+    UnitDone(open_ns: open_ns, start: start, end: host.mono_ns(c), fold: fold, full: full)
+}
+
+fn range_reads(
+    r: store.Reader,
+    s: store.Snapshot,
+    t: store.Table[Bytes, Bytes],
+    n: u64,
+) -> (u64, u64) waits {
+    let mut rng = Rng(s: SEED)
+    let mut sum = 0u64
+    let mut rows = 0u64
+    let mut fold = 0u64
+    for _ in 0u64 .. n {
+        let (take k, take _v) = pair(mut rng)
+        let end = rows + 10
+        let visited = store.visit_scan(
+            r,
+            s,
+            t,
+            Included(take k),
+            Unbounded,
+            scoped fn(row: store.RowView[Bytes, Bytes]) -> Result[store.Visit, store.Error] {
+                let v = store.row_bytes(row)?
+                let b: u64 = int.widen(v[0])
+                sum += b
+                fold = folded(fold, list.word_le(v, 0))
+                rows += 1
+                Ok(
+                    if rows == end {
+                        Stop
+                    } else {
+                        Continue
+                    },
+                )
+            },
+        )
+        result.unwrap(result.unwrap(visited))
+    }
+    if sum == 0 {
+        fail("range read sum")
+    }
+    (rows, fold)
+}
+
+// FP1 (METHOD.md §4): sha256 over u32le(len k) k u32le(len v) v in key order, and the count.
+fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
+    let r = result.unwrap(store.reader(db))
+    let s = store.snapshot(db)
+    let mut rows = result.unwrap(store.scan(r, s, t, Unbounded, Unbounded))
+    let mut h = std.sha256.start()
+    let mut n = 0u64
+    let mut len: Bytes = list.with_capacity(8)
+    loop {
+        let Some((take k, take v)) = result.unwrap(store.next(r, mut rows)) else {
+            break
+        }
+        list.clear(mut len)
+        let kl: u32 = int.narrow(list.len(k))
+        list.put_word_le(mut len, kl)
+        let vl: u32 = int.narrow(list.len(v))
+        list.put_word_le(mut len, vl)
+        std.sha256.add(mut h, len, 0, 4)
+        std.sha256.add(mut h, k, 0, list.len(k))
+        std.sha256.add(mut h, len, 4, 8)
+        std.sha256.add(mut h, v, 0, list.len(v))
+        n += 1
+    }
+    let digest = std.sha256.finish(h)
+    let mut raw: Bytes = list.with_capacity(32)
+    for i in 0u64 .. 32 {
+        list.push(mut raw, digest[i])
+    }
+    (n, std.hex.encode(raw))
+}
+
+fn emit(out: Stdout, take line: String) waits {
+    result.unwrap(stdout.write(out, line))
+}
+
+fn field(mut s: String, name: String, n: u64) {
+    string.push(mut s, ",\"")
+    string.push(mut s, name)
+    string.push(mut s, "\":")
+    string.push(mut s, "\(n)")
+}
+
+fn text(mut s: String, name: String, v: String) {
+    string.push(mut s, ",\"")
+    string.push(mut s, name)
+    string.push(mut s, "\":\"")
+    string.push(mut s, v)
+    string.push(mut s, "\"")
+}
+
+fn head(phase: String) -> String {
+    let mut s = string.from("{\"engine\":\"hirsel\"")
+    text(mut s, "phase", phase)
+    s
+}
+
+// A throughput row: count units in ns; commits made; durability of the window.
+fn rate(
+    out: Stdout,
+    phase: String,
+    count: u64,
+    ns: u64,
+    unit: String,
+    commits: u64,
+    durability: String,
+) waits {
+    rate_sampled(out, phase, count, ns, unit, commits, durability, 0)
+}
+
+// sampled > 0: ns is extrapolated from that many timed units, as redb does for a slow pop.
+fn rate_sampled(
+    out: Stdout,
+    phase: String,
+    count: u64,
+    ns: u64,
+    unit: String,
+    commits: u64,
+    durability: String,
+    sampled: u64,
+) waits {
+    let mut s = head(phase)
+    text(mut s, "kind", "throughput")
+    field(mut s, "count", count)
+    field(mut s, "ns", ns)
+    text(mut s, "unit", unit)
+    field(mut s, "commits", commits)
+    text(mut s, "durability", durability)
+    if sampled > 0 {
+        field(mut s, "estimated_from", sampled)
+    }
+    string.push(mut s, "}\n")
+    emit(out, take s)
+}
+
+// What each reader of a phase handed back: its rows and the ordered fold.
+fn reads_line(out: Stdout, phase: String, take seen: List[(u64, u64)]) waits {
+    let mut s = head(phase)
+    text(mut s, "kind", "reads")
+    string.push(mut s, ",\"reads\":[")
+    for i in 0u64 .. list.len(seen) {
+        if i > 0 {
+            string.push(mut s, ",")
+        }
+        let (rows, fold) = seen[i]
+        let mut be: Bytes = list.new()
+        for b in 0u64 .. 8 {
+            list.push(mut be, int.narrow((fold >> (56 - b * 8)) & 255))
+        }
+        string.push(mut s, "\"\(rows) rows, fold ")
+        string.push(mut s, std.hex.encode(be))
+        string.push(mut s, "\"")
+    }
+    string.push(mut s, "]}\n")
+    emit(out, take s)
+}
+
+fn latency(out: Stdout, phase: String, ns: u64) waits {
+    let mut s = head(phase)
+    text(mut s, "kind", "latency")
+    field(mut s, "ns", ns)
+    string.push(mut s, "}\n")
+    emit(out, take s)
+}
+
+fn digest_line(
+    out: Stdout,
+    db: store.Db,
+    t: store.Table[Bytes, Bytes],
+    phase: String,
+    affected: u64,
+    on: bool,
+) waits {
+    if !on {
+        return
+    }
+    let (n, digest) = fp1(db, t)
+    let mut s = head(phase)
+    text(mut s, "kind", "state")
+    field(mut s, "count", n)
+    field(mut s, "affected", affected)
+    text(mut s, "fp1_sha256", digest)
+    string.push(mut s, "}\n")
+    emit(out, take s)
+}
+
+fn arg(a: Args, i: u64) -> u64 {
+    let Some(v) = args.get(a, i) else {
+        fail("usage: redb-parity SCALE RESIDENT_LIMIT DIGESTS GATE READER_POOL MAX_UNITS")
+    }
+    match (int.parse(v) : Result[u64, ParseError]) {
+        Ok(n) => n,
+        Error(_) => fail("arguments are decimal integers"),
+    }
+}
+
+// bulk load: redb's one transaction, here PUT_CHUNK rows per commit, durable at the end.
+fn phase_bulk(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    s: u64,
+    k: Consts,
+    digests: bool,
+) -> u64 waits {
+    let t0 = host.mono_ns(c)
+    let (next, last, commits) = put_chunked(mut db, steps, t, s, k.bulk)
+    settle(mut db, last)
+    rate(out, "bulk load", k.bulk, host.mono_ns(c) - t0, "key", commits, "durable")
+    digest_line(out, db, t, "bulk load", k.bulk, digests)
+    next
+}
+
+// individual writes (each durable), small batch writes (each durable), nosync writes (none
+// awaited durable; the no-durability table), in redb's order.
+fn phase_writes(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    k: Consts,
+    digests: bool,
+) -> u64 waits {
+    let mut s = state
+    let t0 = host.mono_ns(c)
+    for _ in 0u64 .. k.individual {
+        let (next, ticket) = put_random(mut db, steps, t, s, 1)
+        result.unwrap(store.durable(mut db, ticket))
+        s = next
+    }
+    rate(
+        out,
+        "individual writes",
+        k.individual,
+        host.mono_ns(c) - t0,
+        "txn",
+        k.individual,
+        "durable",
+    )
+    digest_line(out, db, t, "individual writes", k.individual, digests)
+
+    let t1 = host.mono_ns(c)
+    for _ in 0u64 .. k.batch_writes {
+        let (next, ticket) = put_random(mut db, steps, t, s, k.batch_size)
+        result.unwrap(store.durable(mut db, ticket))
+        s = next
+    }
+    rate(
+        out,
+        "small batch writes",
+        k.batch_writes * k.batch_size,
+        host.mono_ns(c) - t1,
+        "key",
+        k.batch_writes,
+        "durable",
+    )
+    digest_line(out, db, t, "small batch writes", k.batch_writes * k.batch_size, digests)
+
+    let t2 = host.mono_ns(c)
+    let mut last: Option[store.Ticket] = None
+    for _ in 0u64 .. k.nosync {
+        let (next, ticket) = put_random(mut db, steps, t, s, 1)
+        last = Some(ticket)
+        s = next
+    }
+    rate(out, "nosync writes", k.nosync, host.mono_ns(c) - t2, "txn", k.nosync, "none")
+    settle(mut db, last)
+    digest_line(out, db, t, "nosync writes", k.nosync, digests)
+    s
+}
+
+fn median3(take samples: List[u64]) -> u64 {
+    let mut times = take samples
+    list.sort_stable(
+        mut times,
+        scoped fn(x: u64, y: u64) -> Order {
+            order.compare(x, y)
+        },
+    )
+    times[1]
+}
+
+// len(), random reads and random range reads on one reader and snapshot, median of three.
+fn phase_reads(
+    out: Stdout,
+    c: Clock,
+    db: store.Db,
+    t: store.Table[Bytes, Bytes],
+    k: Consts,
+    elements: u64,
+) waits {
+    let r = result.unwrap(store.reader(db))
+    let snap = store.snapshot(db)
+    let t0 = host.mono_ns(c)
+    let n = result.unwrap(store.count_at(r, snap, t, Unbounded, Unbounded))
+    latency(out, "len()", host.mono_ns(c) - t0)
+    if n != elements {
+        fail("len() differs from the elements written")
+    }
+    let mut reads: List[u64] = list.with_capacity(3)
+    let mut seen: List[(u64, u64)] = list.new()
+    for _ in 0u64 .. 3 {
+        let t1 = host.mono_ns(c)
+        let fold = result.unwrap(random_reads(r, snap, t, SEED, k.reads))
+        list.push(mut reads, host.mono_ns(c) - t1)
+        list.push(mut seen, (k.reads, fold))
+    }
+    reads_line(out, "random reads", take seen)
+    rate(out, "random reads", k.reads, median3(take reads), "key", 0, "read")
+    let mut scans: List[u64] = list.with_capacity(3)
+    let mut scanned: List[(u64, u64)] = list.new()
+    for _ in 0u64 .. 3 {
+        let t2 = host.mono_ns(c)
+        let read = range_reads(r, snap, t, k.scans)
+        list.push(mut scans, host.mono_ns(c) - t2)
+        list.push(mut scanned, read)
+    }
+    reads_line(out, "random range reads", take scanned)
+    rate(out, "random range reads", k.scans, median3(take scans), "scan", 0, "read")
+}
+
+fn spawn_reader(
+    tasks: Tasks,
+    unit_bytes: u64,
+    mut running: List[Task[UnitDone]],
+    take job: UnitRead,
+) -> bool {
+    match task.try_spawn_unit(tasks, bytes unit_bytes, take job, read_unit) {
+        Ok(take h) => {
+            list.push(mut running, take h)
+            true
+        },
+        Error(_) => false,
+    }
+}
+
+fn threads_phase(threads: u64) -> String {
+    let mut phase = string.from("random reads (")
+    string.push(mut phase, "\(threads)")
+    string.push(mut phase, " threads)")
+    phase
+}
+
+// N readers, one unit each (task.spawn_unit), every unit reading elements / N pairs of its
+// shard of the stream from one shared capture, with a budget of pool / N bytes. The row is
+// timed as redb times its threaded reads, from before the first spawn to after the last join,
+// so it includes the capture (the analogue of redb's per-thread `read_transaction`) and the
+// joins. The read window alone (release to the last unit's last read), capture and join times
+// are extra fields (METHOD.md §6). A capture that is refused, or a thread count whose units
+// cannot all be spawned, or a unit whose read is refused, prints a `refused` row.
+fn phase_threads(
+    out: Stdout,
+    c: Clock,
+    tasks: Tasks,
+    mut db: store.Db,
+    d: Dir,
+    options: store.Opening,
+    tiered: bool,
+    pool: u64,
+    elements: u64,
+) waits {
+    let mut previous: Option[store.SharedCapture] = None
+    for threads in [4u64, 8u64, 16u64, 32u64] {
+        let per = elements / threads
+        let unit_bytes = pool / threads
+        let spawn_at = host.mono_ns(c)
+        let opened = if tiered {
+            store.open_shared(d, c, options)
+        } else {
+            let branch = store.main_branch(db)
+            match view previous {
+                None => store.db_share(mut db, branch),
+                Some(prior) => store.db_share_after(mut db, branch, Some(view prior)),
+            }
+        }
+        let capture = match take opened {
+            Ok(take shared) => take shared,
+            Error(why) => {
+                let mut row = head(threads_phase(threads))
+                text(mut row, "kind", "refused")
+                field(mut row, "units", threads)
+                text(
+                    mut row,
+                    "reason",
+                    if is_full(why) {
+                        "capture: Full (the capture does not fit the resident limit)"
+                    } else {
+                        "capture: Store error"
+                    },
+                )
+                string.push(mut row, "}\n")
+                emit(out, take row)
+                continue
+            },
+        }
+        if !tiered {
+            previous = Some(store.share_capture(capture))
+        }
+        let capture_ns = host.mono_ns(c) - spawn_at
+        let (
+            hello,
+            hello_in,
+        ): (Client[Hello], Inbox[Hello]) = result.unwrap(conn.new(threads, bytes 0))
+        let mut running: List[Task[UnitDone]] = list.with_capacity(threads)
+        let mut spawned = 0u64
+        for i in 0u64 .. threads - 1 {
+            if spawn_reader(
+                tasks,
+                unit_bytes,
+                mut running,
+                UnitRead(
+                    capture: store.share_capture(capture),
+                    c: c,
+                    state: skip(SEED, i * per),
+                    n: per,
+                    elements: elements,
+                    hello: conn.client(hello),
+                ),
+            ) {
+                spawned += 1
+            }
+        }
+        // The last unit takes the writer's own client, so the inbox closes once every unit
+        // has dropped its client.
+        if spawn_reader(
+            tasks,
+            unit_bytes,
+            mut running,
+            UnitRead(
+                capture: store.share_capture(capture),
+                c: c,
+                state: skip(SEED, (threads - 1) * per),
+                n: per,
+                elements: elements,
+                hello: take hello,
+            ),
+        ) {
+            spawned += 1
+        }
+        let mut gos: List[Client[u64]] = list.with_capacity(threads)
+        let mut open_max = 0u64
+        let mut open_sum = 0u64
+        let mut refused = 0u64
+        let mut cause = 0u64
+        let mut heard = 0u64
+        let wait_from = host.mono_ns(c)
+        while heard < spawned {
+            match conn.try_receive(hello_in) {
+                Ok(Ready(open_ns, take go)) => {
+                    open_max = order.max(open_max, open_ns)
+                    open_sum += open_ns
+                    list.push(mut gos, take go)
+                    heard += 1
+                },
+                Ok(NotReady(why)) => {
+                    refused += 1
+                    cause = why
+                    heard += 1
+                },
+                Error(Empty) => {
+                    if host.mono_ns(c) - wait_from > READY_DEADLINE_NS {
+                        fail(
+                            "a reader unit neither captured the store nor refused within the deadline",
+                        )
+                    }
+                    host.sleep_until(c, host.mono_ns(c) + 1000000u64)
+                },
+                Error(Closed) => fail("a reader unit stopped before it reported its capture"),
+                Error(Capacity(_)) => fail("the reader units' hello connection failed"),
+            }
+        }
+        let mut row = head(threads_phase(threads))
+        if spawned < threads || refused > 0 {
+            list.clear(mut gos)
+            while let Some(take h) = list.pop(mut running) {
+                let _ = task.join(take h)
+            }
+            text(mut row, "kind", "refused")
+            field(mut row, "units", threads)
+            field(mut row, "unit_bytes", unit_bytes)
+            field(mut row, "spawned", spawned)
+            field(mut row, "refused_captures", refused)
+            if spawned < threads {
+                text(
+                    mut row,
+                    "reason",
+                    "spawn_unit: the unit budget does not fit the writer's remaining limit",
+                )
+            } else if cause == 1 {
+                text(
+                    mut row,
+                    "reason",
+                    "shared_read_only: Full (the handle does not fit the unit budget)",
+                )
+            } else if cause == 3 {
+                text(
+                    mut row,
+                    "reason",
+                    "shared_read_only: the capture's row count differs from the elements written",
+                )
+            } else {
+                text(mut row, "reason", "shared_read_only: Store error")
+            }
+            string.push(mut row, "}\n")
+            emit(out, take row)
+            continue
+        }
+        let t0 = host.mono_ns(c)
+        for go in gos {
+            result.unwrap(conn.send(go, 1u64))
+        }
+        let mut seen: List[(u64, u64)] = list.new()
+        let mut last_end = t0
+        let mut first_start = 18446744073709551615u64
+        let mut unit_max = 0u64
+        let mut unit_sum = 0u64
+        let mut full = 0u64
+        while let Some(take h) = list.pop(mut running) {
+            let done = result.unwrap(task.join(take h))
+            list.push(mut seen, (per, done.fold))
+            if done.full {
+                full += 1
+            }
+            last_end = order.max(last_end, done.end)
+            first_start = order.min(first_start, done.start)
+            unit_max = order.max(unit_max, done.end - done.start)
+            unit_sum += done.end - done.start
+        }
+        let joined = host.mono_ns(c)
+        if full > 0 {
+            text(mut row, "kind", "refused")
+            field(mut row, "units", threads)
+            field(mut row, "unit_bytes", unit_bytes)
+            field(mut row, "refused_reads", full)
+            text(mut row, "reason", "get: Full (a read does not fit the unit budget)")
+            string.push(mut row, "}\n")
+            emit(out, take row)
+            continue
+        }
+        text(mut row, "kind", "throughput")
+        field(mut row, "count", per * threads)
+        field(mut row, "ns", joined - spawn_at)
+        text(mut row, "unit", "key")
+        field(mut row, "commits", 0)
+        text(mut row, "durability", "read")
+        text(mut row, "readers", "units")
+        field(mut row, "units", threads)
+        field(mut row, "unit_bytes", unit_bytes)
+        field(mut row, "capture_ns", capture_ns)
+        field(mut row, "open_ns_max", open_max)
+        field(mut row, "open_ns_sum", open_sum)
+        field(mut row, "read_window_ns", last_end - t0)
+        field(mut row, "read_span_ns", last_end - first_start)
+        field(mut row, "unit_read_ns_max", unit_max)
+        field(mut row, "unit_read_ns_sum", unit_sum)
+        field(mut row, "join_ns", joined - last_end)
+        string.push(mut row, "}\n")
+        emit(out, take row)
+        reads_line(out, threads_phase(threads), take seen)
+    }
+}
+
+// removals: the keys of the first elements / 2 pairs of a fresh stream, durable at the end.
+fn phase_removals(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    elements: u64,
+    digests: bool,
+) waits {
+    let deletes = elements / 2
+    let t0 = host.mono_ns(c)
+    let mut s = SEED
+    let mut left = deletes
+    let mut last: Option[store.Ticket] = None
+    let mut commits = 0u64
+    while left > 0 {
+        let n = order.min(left, KEY_CHUNK)
+        let (next, ticket) = delete_random(mut db, steps, t, s, n)
+        s = next
+        last = Some(ticket)
+        left -= n
+        commits += 1
+    }
+    settle(mut db, last)
+    rate(out, "removals", deletes, host.mono_ns(c) - t0, "key", commits, "durable")
+    digest_line(out, db, t, "removals", deletes, digests)
+}
+
+// retain: keep even positions over the whole table; then repopulate, untimed.
+fn phase_retain(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    s: u64,
+    digests: bool,
+) -> u64 waits {
+    let t0 = host.mono_ns(c)
+    let (removed, commits, last) = walk(mut db, steps, t, list.new(), list.new())
+    settle(mut db, last)
+    rate(out, "retain", removed, host.mono_ns(c) - t0, "key", commits, "durable")
+    digest_line(out, db, t, "retain", removed, digests)
+    let (next, refill, _) = put_chunked(mut db, steps, t, s, removed)
+    settle(mut db, refill)
+    digest_line(out, db, t, "retain repopulate", removed, digests)
+    next
+}
+
+// extract_if: remove odd positions within [0x55; 24, 0xAA; 24); then repopulate, untimed.
+fn phase_extract(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    s: u64,
+    digests: bool,
+) -> u64 waits {
+    let mut lo: Bytes = list.with_capacity(KEY_SIZE)
+    list.fill(mut lo, KEY_SIZE, 0x55u8)
+    let mut hi: Bytes = list.with_capacity(KEY_SIZE)
+    list.fill(mut hi, KEY_SIZE, 0xaau8)
+    let t0 = host.mono_ns(c)
+    let (extracted, commits, last) = walk(mut db, steps, t, lo, hi)
+    settle(mut db, last)
+    rate(out, "extract_if", extracted, host.mono_ns(c) - t0, "key", commits, "durable")
+    digest_line(out, db, t, "extract_if", extracted, digests)
+    let (next, refill, _) = put_chunked(mut db, steps, t, s, extracted)
+    settle(mut db, refill)
+    digest_line(out, db, t, "extract_if repopulate", extracted, digests)
+    next
+}
+
+// pop: redb times the pops and not the commit; here the chunks' commits are inside the
+// window and only the final durable is outside it. Then repopulate, untimed.
+fn phase_pop(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    s: u64,
+    k: Consts,
+    digests: bool,
+) -> u64 waits {
+    let t0 = host.mono_ns(c)
+    let mut done = order.min(k.pop_sample, k.pops)
+    let mut last = pop_chunk(mut db, steps, t, done, 0)
+    let mut commits = 1u64
+    let sampled = host.mono_ns(c) - t0
+    if sampled > SLOW_POP_SAMPLE_NS && done < k.pops {
+        // redb's rule: the first POP_SAMPLE_REMOVALS took over a second, so the window is the
+        // sample scaled to POP_REMOVALS and the rest of the edge removals are applied untimed.
+        let estimate = int.saturating_mul(sampled, k.pops / k.pop_sample)
+        rate_sampled(out, "pop", k.pops, estimate, "key", commits, "durable-after-window", done)
+        let front = (k.pops + 1) / 2 - (done + 1) / 2
+        let back = k.pops / 2 - done / 2
+        last = delete_edge(mut db, steps, t, front, true, last)
+        last = delete_edge(mut db, steps, t, back, false, last)
+    } else {
+        while done < k.pops {
+            let n = order.min(k.pops - done, PUT_CHUNK)
+            last = pop_chunk(mut db, steps, t, n, done)
+            done += n
+            commits += 1
+        }
+        rate(out, "pop", k.pops, host.mono_ns(c) - t0, "key", commits, "durable-after-window")
+    }
+    settle(mut db, Some(last))
+    digest_line(out, db, t, "pop", k.pops, digests)
+    let (next, refill, _) = put_chunked(mut db, steps, t, s, k.pops)
+    settle(mut db, refill)
+    digest_line(out, db, t, "pop repopulate", k.pops, digests)
+    next
+}
+
+// sorted inserts: pairs generated inside the transaction (redb precomputes them), durable.
+fn phase_sorted(
+    out: Stdout,
+    c: Clock,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    state: u64,
+    k: Consts,
+    digests: bool,
+) waits {
+    let t0 = host.mono_ns(c)
+    let mut s = state
+    let mut i = 0u64
+    let mut last: Option[store.Ticket] = None
+    let mut commits = 0u64
+    while i < k.sorted {
+        let n = order.min(k.sorted - i, PUT_CHUNK)
+        let (next, ticket) = put_sorted(mut db, steps, t, s, i, n)
+        s = next
+        last = Some(ticket)
+        i += n
+        commits += 1
+    }
+    settle(mut db, last)
+    rate(out, "sorted inserts", k.sorted, host.mono_ns(c) - t0, "key", commits, "durable")
+    digest_line(out, db, t, "sorted inserts", k.sorted, digests)
+}
+
+// The Store opening at a resident_limit, and the Directory writer's share: the least share the
+// planner accepts at that resident_limit (METHOD.md §6).
+fn size_options(resident: u64, tiered: bool) -> (store.Opening, u64) {
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    if tiered {
+        // METHOD.md §6: the 64 MiB default refuses a chunk in random key order once the table grows.
+        sizes.writer_pin_bytes = Some(resident / 8 * 3)
+        sizes.cache_bytes = Some(resident / 4 * 3)
+    }
+    let need = store.directory_writer_need(clone(sizes))
+    (store.writer_opening(Directory, need, sizes), need)
+}
+
+pub fn main(
+    out: Stdout,
+    d: Dir,
+    c: Clock,
+    rnd: Random,
+    tasks: Tasks,
+    a: Args,
+) -> Result[(), Exit] waits {
+    let scale = arg(a, 0)
+    let resident = arg(a, 1)
+    let digests = arg(a, 2) == 1
+    let gate = arg(a, 3) == 1
+    let reader_pool = arg(a, 4)
+    let tiered = arg(a, 5) == 1
+    let steps = if tiered {
+        Some(TIERED_STEPS)
+    } else {
+        None
+    }
+    let k = consts(scale)
+
+    // mkdtemp writes its suffix into the name in place, so the name needs the room.
+    let mut name = string.with_capacity(64)
+    string.push(mut name, "redb-parity-")
+    let child = result.unwrap(host.mkdtemp(d, mut name))
+    let (options, need) = size_options(resident, tiered)
+    let entry = code.describe(main)
+    let mut config = head("config")
+    text(mut config, "kind", "config")
+    text(mut config, "dir", name)
+    field(mut config, "scale", scale)
+    field(mut config, "resident_limit", resident)
+    field(mut config, "share", need)
+    if tiered {
+        field(mut config, "commit_step_limit", TIERED_STEPS)
+        field(mut config, "writer_pin_bytes", resident / 8 * 3)
+        field(mut config, "cache_bytes", resident / 4 * 3)
+    }
+    field(mut config, "reader_pool", reader_pool)
+    field(
+        mut config,
+        "tiered",
+        if tiered {
+            1
+        } else {
+            0
+        },
+    )
+    field(mut config, "put_chunk", PUT_CHUNK)
+    field(mut config, "key_chunk", KEY_CHUNK)
+    match code.revision(entry) {
+        Some(rev) => text(mut config, "code_revision", std.hex.encode(clone(rev))),
+        None => text(mut config, "code_revision", "unavailable"),
+    }
+    string.push(mut config, "}\n")
+    emit(out, take config)
+
+    let mut db = result.unwrap(store.open(tasks, child, c, rnd, options))
+    let mut decl = result.unwrap(store.declare_migrate(mut db))
+    let td = result
+        .unwrap(store.declare_table_with(
+        mut decl,
+        "x",
+        std.codec.key_bytes(),
+        std.codec.of_bytes(),
+    ))
+    let t = result.unwrap(store.finish(mut decl, take td))
+    let sealed = result.unwrap(store.seal(mut db, take decl))
+    result.unwrap(store.durable(mut db, sealed))
+    if tiered {
+        result
+            .unwrap(store.set_residency(mut db, store.table_identity(t).1, Tiered(compress: false)))
+    }
+
+    let mut s = SEED
+    s = phase_bulk(out, c, mut db, steps, t, s, k, digests)
+    s = phase_writes(out, c, mut db, steps, t, s, k, digests)
+    let elements = k.bulk + k.individual + k.batch_size * k.batch_writes + k.nosync
+    phase_reads(out, c, db, t, k, elements)
+    phase_threads(out, c, tasks, mut db, child, options, tiered, reader_pool, elements)
+    phase_removals(out, c, mut db, steps, t, elements, digests)
+    s = phase_retain(out, c, mut db, steps, t, s, digests)
+    s = phase_extract(out, c, mut db, steps, t, s, digests)
+    s = phase_pop(out, c, mut db, steps, t, s, k, digests)
+    if gate {
+        emit(out, "{\"engine\":\"hirsel\",\"phase\":\"size point\",\"kind\":\"gate\"}\n")
+        let mut g = result.unwrap(host.open(d, "gate", Read))
+        let mut byte: Bytes = list.with_capacity(1)
+        if result.unwrap(host.read(mut g, mut byte)) != 1 {
+            return Error(Exit(status: 7))
+        }
+    }
+    phase_sorted(out, c, mut db, steps, t, s, k, digests)
+
+    let (n, digest) = fp1(db, t)
+    let mut fin = head("final")
+    text(mut fin, "kind", "state")
+    field(mut fin, "count", n)
+    field(mut fin, "affected", 0)
+    text(mut fin, "fp1_sha256", digest)
+    string.push(mut fin, "}\n")
+    emit(out, take fin)
+    result.unwrap(store.close(take db))
+    Ok(())
+}

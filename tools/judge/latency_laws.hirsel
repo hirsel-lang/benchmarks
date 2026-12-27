@@ -1,0 +1,79 @@
+@test
+fn arrival_stream() {
+    let mut rng = pcg.stream(0)
+    for expected in [11749869230777074271u64, 4976686463289251617u64, 755828109848996024u64] {
+        assert(pcg.next(mut rng) == expected)
+    }
+    let times = result.unwrap(schedule(100000, 1000.0, 0, "poisson"))
+    assert(
+        std.sha256.hex(times) == "f0d1b00b6d5fff88c545ff6945b347845caeb8d386554977694ab687ce2db2d1",
+    )
+    let constant = result.unwrap(schedule(3, 400000000.0, 1, "constant"))
+    assert(
+        list.word_le(constant, 0) == 2u64
+            && list.word_le(constant, 8) == 5u64
+            && list.word_le(constant, 16) == 8u64,
+    )
+    assert(result.is_err(schedule(1, 0.0, 42, "constant")))
+    assert(result.is_err(schedule(1, 1.0, 42, "unknown")))
+}
+
+@test
+fn offered_ranks() {
+    for n in [989u64, 990u64, 998u64, 999u64] {
+        let mut values: List[u64] = list.new()
+        for i in 0 .. n {
+            list.push(mut values, n - i)
+        }
+        region r {
+            let p = result.unwrap(std.json.parse(r, percentiles(mut values, 1000)))
+            assert(
+                j.val(p, "p999")
+                    == if n == 999 {
+                        "999"
+                    } else {
+                        "null"
+                    },
+            )
+            assert(
+                j.val(p, "p99")
+                    == if n >= 990 {
+                        "990"
+                    } else {
+                        "null"
+                    },
+            )
+            assert(j.val(p, "p100") == "null")
+        }
+    }
+    assert(highest(2047) == 2047 && highest(2048) == 2049 && highest(4096) == 4099)
+}
+
+@test
+fn latency_records() {
+    let mut data: Bytes = list.new()
+    for word in [10u64, 12u64, 20u64, 0u64, 50u64, 53u64, 60u64, 1u64] {
+        list.put_word_le(mut data, word)
+    }
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, result.unwrap(report(data, 1.0, ["read", "write"]))))
+        assert(j.yes(doc, "saturated") && j.nat(doc, "ops") == 2)
+        let groups = j.get(doc, "ops_by_type")
+        assert(j.nat(j.get(j.get(groups, "all"), "latency_ns"), "p99") == 10)
+        assert(j.nat(j.get(j.get(groups, "write"), "service_ns"), "p50") == 7)
+        assert(j.nat(j.get(j.get(groups, "read"), "start_lag_ns"), "max") == 2)
+    }
+    assert(result.is_err(fixed(data, 1, 1, 2, 1, 0)))
+    assert(result.is_err(fixed(data, 3, 3, 2, 1, 0)))
+    assert(result.is_err(fixed(data, 3, 3, 2, 3, 1)))
+    assert(result.is_ok(fixed(data, 3, 3, 2, 1, 1)))
+    list.set_word_le(mut data, 16, 15000000011u64)
+    assert(result.is_err(fixed(data, 3, 3, 2, 1, 1)))
+    list.set_word_le(mut data, 16, 11u64)
+    assert(result.is_err(collect(data, None)))
+    list.set_word_le(mut data, 8, 9u64)
+    assert(result.is_err(collect(data, None)))
+    list.push(mut data, 0)
+    assert(result.is_err(collect(data, None)))
+}

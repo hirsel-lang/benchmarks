@@ -1,0 +1,38 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -149,9 +149,17 @@
+   console.log(
+     `[${connector.name}] pipelined=${PIPELINED} max-inflight-per-worker=${PIPELINED ? MAX_INFLIGHT_PER_WORKER : 'n/a'} pool-max=${runtimeConfig.poolMax}`,
+   );
+-  const run = async (seconds: number) => {
++  const markProfileWindow = (event: string, start: number, endAt: number) => {
++    console.log("profile-window " + JSON.stringify({
++      event, start_unix_ms: performance.timeOrigin + start,
++      end_unix_ms: performance.timeOrigin + endAt,
++      observed_monotonic_ns: process.hrtime.bigint().toString(),
++    }));
++  };
++  const run = async (seconds: number, markWindow = process.env.SB_PROFILE_WINDOW === "1") => {
+     const start = performance.now();
+     const endAt = start + seconds * 1000;
++    if (markWindow) markProfileWindow("start", start, endAt);
+
+     let completedWithinWindow = 0;
+     let completedTotal = 0;
+@@ -377,6 +385,7 @@
+       clearInterval(intervalTimer);
+     }
+
++    if (markWindow) markProfileWindow("drained", start, endAt);
+     recordInterval(endAt);
+     return { start, completedWithinWindow, completedTotal, series };
+   };
+@@ -385,7 +394,7 @@
+   const warmupSeconds = Number(process.env.WARMUP_SECONDS ?? '0');
+   if (warmupSeconds > 0) {
+     console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
+-    const w = await run(warmupSeconds);
++    const w = await run(warmupSeconds, false);
+     console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
+     hist.reset();
+     failures = {};

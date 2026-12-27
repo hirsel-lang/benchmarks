@@ -1,0 +1,587 @@
+{
+  "schema": 1,
+  "note": "Pins for every peer source, toolchain and dataset store-bench uses. Clones and builds live outside git (/tmp/ref-*, refs/, store-bench-build). the Store Makefile refuses a clone whose HEAD, cleanliness or file sha256 differs from these.",
+  "peers": {
+    "redb": {
+      "url": "https://github.com/cberner/redb.git",
+      "path": "/tmp/ref-redb",
+      "commit": "5b78ec8227d473b9db7cc85e91befc460df82c98",
+      "commit_date": "2026-12-02T13:12:03-08:00",
+      "files": {
+        "crates/redb-bench/src/lib.rs": "e75744de0268390827f188ac51ea8cbcf7391ad1338a2ff8d63ee06ef052bf30",
+        "crates/redb-bench/Cargo.toml": "74de210a15c064090653b9d4df41397e0d9211424ac3301209fa58a32a58ba2a",
+        "crates/redb-bench-compare/benches/common/mod.rs": "12c65f82d954097aa8b66b17f91efa46d2106a490736a848b6c5475a39ae656d",
+        "crates/redb-bench-compare/benches/lmdb_benchmark.rs": "dd917b25d2b43615c095f7e80554f42fac4453a67b5d484646408a0865fa9cec",
+        "crates/redb-bench-compare/Cargo.toml": "02cb89e7b57463fbabc8a2e0cd87c034f9855bb7e2727e7bb00a3a2967aa5c39"
+      },
+      "engine_versions": "newer than redb-bench-compare/Cargo.toml: heed 0.22 (the version the harness builds against, with the same LMDB source as 0.23), rocksdb 0.25.0 (bindgen-runtime), fjall =3.1.13, rusqlite 0.44.0 bundled, resolved in engines/redb-compare/Cargo.lock",
+      "version": "5.0.1",
+      "license": "MIT OR Apache-2.0",
+      "adapted": "redb-bench and benches/common/mod.rs are built unmodified from the clone. engines/redb-compare/src/main.rs adds the final fingerprint, settings readback, one cache size for every engine and SQLite's share of it. SCALE rewrites the workload constants in a copy (judge redb-scale). engines/hirsel/redb_parity and engines/model reimplement the op list."
+    },
+    "ycsb": {
+      "url": "https://github.com/brianfrankcooper/YCSB.git",
+      "path": "/tmp/ref-ycsb",
+      "commit": "ae02b31fa7784b3892f121c06638aa0cd972fa06",
+      "commit_date": "2026-10-20",
+      "files": {
+        "core/src/main/java/site/ycsb/workloads/CoreWorkload.java": "b872f2c2e585e90d56cd9f08e050f26c18ee1d834c26f537793fa4df4258bbc1",
+        "core/src/main/java/site/ycsb/generator/ZipfianGenerator.java": "45acd1f88846e5f22b07f5facce3481003a8a3b37b463cdd3f58a7015c0f9d80",
+        "core/src/main/java/site/ycsb/generator/ScrambledZipfianGenerator.java": "d0dba50d54aaa195397ef564d33f2189aeaa6d700fa8193ace59888333811755",
+        "core/src/main/java/site/ycsb/generator/SkewedLatestGenerator.java": "0326a1d76bd0b20f56e188d6fb4cc44625b3c468e1a758153be9c760e977e719",
+        "core/src/main/java/site/ycsb/generator/AcknowledgedCounterGenerator.java": "08dd4662eeadf62df5e36ad58e5c379b4723ef6f1e86f77f24055987773ef46e",
+        "core/src/main/java/site/ycsb/generator/DiscreteGenerator.java": "9d40bddecd725c1cbfffa7c1eebafe489b213eb908e7c0d758a265c51d07ca9f",
+        "core/src/main/java/site/ycsb/Utils.java": "d559c850b74f9453b0cb60ea8cf97dcc3e139aa567a3d8cdd470ca72dccc17f7",
+        "workloads/workloada": "54b8ef52cd6056b4192377f80e557caf73ccf9eed22a471c217a3864ba26e80f",
+        "workloads/workloadb": "3211561099a1e7bf52fbe6e5899b056e6afdfecf1e83e10b71e0601eea84463a",
+        "workloads/workloadc": "c5c6019eb1e8959a5ab3cb9058b34b0a8869e47cb74718630094b69ccf3f09e1",
+        "workloads/workloadd": "c0b951b190f14ae5a669ddb0f18cd9931648ef86347e27a6a9cea30481700e9e",
+        "workloads/workloade": "0e75eea21df10bc1304f25c8daa6e16c2bfbfcb83f9b5a4d794260f470cf7dd1",
+        "workloads/workloadf": "d9c9dfcf5065b026a881c357eebb653cf40efa0098dd57d861062ab8856157df"
+      },
+      "use": "reference only: engines/ycsb/src/workload.rs ports these generators and workload files; nothing from the clone is compiled",
+      "license": "Apache-2.0",
+      "adapted": "engines/ycsb/src/workload.rs ports CoreWorkload and its Zipfian generators to Rust; the key and value encodings and the trace format are ours."
+    },
+    "postgres": {
+      "image": "postgres:18",
+      "image_id": "sha256:5bf055c7e002b432aea71501b03b09c53097f68e4456a87529efb48637fae579",
+      "server_version": "18.7 (Debian 18.7-1.pgdg13+5)",
+      "settings": [
+        "fsync=on",
+        "synchronous_commit=on",
+        "full_page_writes=on",
+        "max_wal_size=8GB",
+        "shared_buffers=--cache-bytes"
+      ],
+      "client": "rust postgres crate 0.19.15 over a Unix socket (engines/ycsb/Cargo.lock)",
+      "license": "PostgreSQL"
+    },
+    "bm25": {
+      "tantivy": {
+        "version": "0.27.0",
+        "sha256": "ad1ebacf6bc124b741ffbfb088f9835cb55e1e2ff57e182e9219e3efa1377b97"
+      },
+      "sqlite_fts5": {
+        "rusqlite": "0.41.1",
+        "libsqlite3-sys": "0.39.1",
+        "features": [
+          "bundled"
+        ]
+      },
+      "lock": "engines/bm25/Cargo.lock"
+    },
+    "vector": {
+      "python_packages": {
+        "numpy": "2.5.5",
+        "faiss-cpu": "1.14.3",
+        "usearch": "2.26.6",
+        "numkong": "7.8.7",
+        "pylance": "14.0.3",
+        "pyarrow": "26.0.1",
+        "h5py": "3.16.0"
+      },
+      "filter_reference": {
+        "url": "https://github.com/zilliztech/VectorDBBench",
+        "commit": "c8a4d10c0ec62e3cdf45cb9b657003454e2ecaa3",
+        "files": [
+          "vectordb_bench/backend/filter.py",
+          "vectordb_bench/backend/cases.py"
+        ],
+        "license": "MIT"
+      }
+    },
+    "turso_tatp": {
+      "url": "https://github.com/tursodatabase/turso.git",
+      "path": "/tmp/ref-turso",
+      "commit": "84382d49e63d437c73272800544824aba28140fe",
+      "files": {
+        "Cargo.lock": "2df51fc3f7ae767db5b9add80481064076ea596ab5e42ee99401c32e7a551986",
+        "perf/tatp/Cargo.toml": "73e52fd3140ec5c6d85b6a50886fea4463b306f0d40fcb51c9b2c9d5f4eb7b8c",
+        "perf/tatp/README.md": "4eabfb926c16ead4309baa7179220a74bf7879d7d6577d28e409d7ac3a35b49a",
+        "perf/tatp/main.rs": "c00f276042f0913c698ec792a1005d4ee522e0703a3e1239404dfdba53eb6efe",
+        "perf/tatp/workload.rs": "959d1dc8dd675d2d53672d5917dc21a57361756f183ecd58097e245b8cab6dff",
+        "perf/tatp/sqlite_engine.rs": "39d6f79717a840e603c043ff9cd39e315edf204f87acf57d9d5bc83c1231d4d2",
+        "perf/tatp/turso_engine.rs": "3941ddff7f9669a33705d26ecac51b3a3762ed86529426d2f23c00dc063c8457",
+        "perf/tatp/upstream/bin/targetDBSchema.sql": "09bc3ca0b2c8afe07c1b754ca9dbceb538b968988421e3e24df0395d326977d5",
+        "perf/tatp/upstream/bin/tr_mix_generic.sql": "5fe19c435ab5c375b0de91e68cef20695ebc8854125fb8d55422d13d945f0c8b"
+      },
+      "license": "MIT"
+    },
+    "benchbase_smallbank": {
+      "url": "https://github.com/cmu-db/benchbase.git",
+      "path": "/tmp/ref-benchbase-store",
+      "commit": "33c00473807ebd49304d114a6d769d2d2b2bbb34",
+      "files": {
+        "config/postgres/sample_smallbank_config.xml": "d2426c31e37816c3913a8ea0ee65d5dbf3ee08c04b31eac2769396a600538c81",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/SmallBankConstants.java": "1962deeea8e6de78d3be271453a5073f2948e77ed387a89a56518963b7d7c958",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/SmallBankWorker.java": "d3cbf1de4c1c65696d71e3ff81aa82f06c7b66e6d976def4350cd8799ca6c00a",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/Amalgamate.java": "a25b6522aa3791efee1a45f5b65217d2cd4bd6ea4bae6f7c5beccbcd167b8716",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/Balance.java": "fce80fbe14478c52844d68cf7bd16e3437dd5cde22cf346dc15580a417ed9217",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/DepositChecking.java": "45f14f2338043ac5e1b72207b8ff3db06d6d5796c798dbf6c166ff70984786af",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/SendPayment.java": "8f108c88be1b45585ce0060a99bdcb5bcce0cd699011fb0d93f868ae9e4ccedc",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/TransactSavings.java": "e8dc43c8fa9338bc849b62daa919cf408bb07579333fe17e91916ec303069528",
+        "src/main/java/com/oltpbenchmark/benchmarks/smallbank/procedures/WriteCheck.java": "6de54ca6c6c11ffa79b67b923ce665ae8c5c35b4719517f77bc2f6e72517c462"
+      },
+      "license": "Apache-2.0"
+    },
+    "keynote_transfer": {
+      "url": "https://github.com/clockworklabs/SpacetimeDB.git",
+      "path": "/tmp/ref-spacetimedb-full",
+      "commit": "38af221c2c71be40a1987c73d0f91a9524ccede0",
+      "files": {
+        "templates/keynote-2/README.md": "5b38f9c40879d5b3bb42ed76dcf873dcd6555022e3081750826d467b9fdf1b1e",
+        "templates/keynote-2/src/config.ts": "54edefec25c58c72b4a2a31f23691289d0cbd6be3d4fa65299b27d734049fc4a",
+        "templates/keynote-2/src/core/runner.ts": "9faae01c5ca5ae1344c5c6cb559405d549c1712ac7dd865d6dfd69b59cc6e9a2"
+      }
+    },
+    "keynote2": {
+      "url": "https://github.com/clockworklabs/SpacetimeDB.git",
+      "path": "/tmp/ref-spacetimedb-full",
+      "commit": "38af221c2c71be40a1987c73d0f91a9524ccede0",
+      "subdir": "templates/keynote-2",
+      "package_version": "2.16.3",
+      "contracts": {
+        "hirsel": [
+          "RUNNER-SPEC L61 release_after_durable: \"no client byte for commit n is sent before `durable(n)` returns\"",
+          "Hirsel directory store; L61 test passes at the pinned commit"
+        ],
+        "node-pg": [
+          "PostgreSQL 17 synchronous_commit=on: \"The local behavior of all non-off modes is to wait for local flush of WAL to disk.\"",
+          "fsync=on, SERIALIZABLE, upstream withTxnRetry"
+        ],
+        "node-sqlite-full": [
+          "SQLite synchronous=FULL: \"FULL is atomic, consistent, isolated, and durable (ACID) in WAL mode\"",
+          "WAL, one better-sqlite3 connection"
+        ],
+        "node-sqlite-default": [
+          "SQLite synchronous=NORMAL (upstream default): \"A transaction committed in WAL mode with synchronous=NORMAL might roll back following a power loss or system crash.\"",
+          "not durable on power loss; never a best peer"
+        ],
+        "spacetimedb": [
+          "confirmed reads: \"send the subscription updates only after the transaction offset they're computed from is confirmed to be durable\"; the caller's ReducerResult carries the reducer's tx offset",
+          "upstream Rust module as Wasm, commitlog group fsync with confirmed reads"
+        ],
+        "convex": [
+          "no documented contract; in code the mutation answers after its SQLite write transaction commits (committer.rs:454-474), on a rollback journal at synchronous=FULL, which SQLite documents as \"not necessarily durable across a power loss in rollback mode\"",
+          "self-hosted, SQLite persistence, no pragmas set"
+        ],
+        "bun-pg": [
+          "PostgreSQL 17 synchronous_commit=on: \"The local behavior of all non-off modes is to wait for local flush of WAL to disk.\"",
+          "fsync=on, SERIALIZABLE, upstream withTxnRetry"
+        ],
+        "hirsel-memclient": [
+          "RUNNER-SPEC L61 release_after_durable: \"no client byte for commit n is sent before `durable(n)` returns\"",
+          "diagnostic: client Storage in memory, no client fsync"
+        ],
+        "hirsel-matched": [
+          "RUNNER-SPEC L61 release_after_durable: \"no client byte for commit n is sent before `durable(n)` returns\"",
+          "Directory Store with memory-only client storage and post-round reopen"
+        ]
+      },
+      "note": "Tier 2a (METHOD.md §16). make stage-keynote2 archives templates/keynote-2 at this commit into $STORE_BENCH_BUILD/keynote2, applies engines/keynote2/patches/*.patch and runs npm ci with engines/keynote2/package-lock.json. The SpacetimeDB peer is rust_module below.",
+      "files": {
+        "templates/keynote-2/README.md": "5b38f9c40879d5b3bb42ed76dcf873dcd6555022e3081750826d467b9fdf1b1e",
+        "templates/keynote-2/.env.example": "e6e58d7cb39c8714e553ed2b75248f14bb7f294b86ca8812a30ec965bd9417f8",
+        "templates/keynote-2/package.json": "5ad4e0335af5b6c095d45e69086048ed152962243f5707be7556d9e0da7ca42b",
+        "templates/keynote-2/docker-compose.yml": "d1a648ddac94eef049523141e44e2ac9359dd05758aa973684f38b7d138b846f",
+        "templates/keynote-2/src/config.ts": "54edefec25c58c72b4a2a31f23691289d0cbd6be3d4fa65299b27d734049fc4a",
+        "templates/keynote-2/src/core/runner.ts": "9faae01c5ca5ae1344c5c6cb559405d549c1712ac7dd865d6dfd69b59cc6e9a2",
+        "templates/keynote-2/src/core/types.ts": "1b2b2a3e6ade91985a39f1f970abe44c2477c3b51ce3576002f07f8ac64b3c33",
+        "templates/keynote-2/src/core/zipf.ts": "c268219e5049cce96aad3de4c32aaa0528d33db95e9b8ebda3286ca1452c703f",
+        "templates/keynote-2/src/connectors/index.ts": "1556ad8a4aa7751dfa54374da663400eb91c62c27104ba4a42032d7b161807a6",
+        "templates/keynote-2/src/connectors/sqlite_common.ts": "f693f62078f677a1efa4681bcb560b39a0344cdfd52a94bd23cf6c1445c463b6",
+        "templates/keynote-2/src/connectors/convex.ts": "bcad8dfdcff5627e6f49d6f24ea9aee45057a72fef5abca6ac61ddc7d1065aed",
+        "templates/keynote-2/src/connectors/spacetimedb.ts": "3eb5f88ed4db3130015583bb9bc14e0f1c2a5c7ac9a0c0433e61da019b238050",
+        "templates/keynote-2/src/connectors/bun.ts": "c72a305ac1bf18f5b98cad40680a07bf0dc696dc2f55e8ce434cb26a539d5040",
+        "templates/keynote-2/src/connectors/rpc/postgres_rpc.ts": "408f9b2ae618ef556435dfa59e6373f6eb4825cbbcfcf65128b4ea6367f59011",
+        "templates/keynote-2/src/connectors/rpc/sqlite_rpc.ts": "1e9a81861adaec557fe09c44b6a48d0f78fa63694c0b109c96713b5adf24b8fc",
+        "templates/keynote-2/src/rpc-servers/retry.ts": "d4c57e115e3a4a546c54f0db7d25a29467ea35c9556e2a7e592f17872bb8a4e1",
+        "templates/keynote-2/src/rpc-servers/postgres-rpc-server.ts": "4b46a0ac5fa675687678fb77151c9c44df2998d145b2adba7f9b467ac9f9c062",
+        "templates/keynote-2/src/rpc-servers/sqlite-rpc-server.ts": "df01a2f2982f9140b0ca36fab4e2670ab7a904d9314ea386b928be1cf75d1f3c",
+        "templates/keynote-2/src/scenario_recipes/rpc_single_call.ts": "eeb045c1cd8d9969339097771fb705ce8462841c0189dc15a4d706cd92835df9",
+        "templates/keynote-2/src/scenario_recipes/reducer_single.ts": "0805a5dee9cdc759b2e50d5482599048f531a244a9cde6e1f4932b0f2fb3bc48",
+        "templates/keynote-2/bun/bun-server.ts": "a414a92bf4d0006ecf701940df3eaab02609b99d8488780747fd24d32c104c21",
+        "templates/keynote-2/convex-app/convex/transfer.ts": "df292797f36f26e58d4b6e164a31f64a1aea48f01e7b30cd83611a6bb18dc46d",
+        "templates/keynote-2/convex-app/convex/schema.ts": "c674d66553328f180f322e5e7fffff1f6d8d5d7056e0a7bb35f27d76eb836062",
+        "templates/keynote-2/convex-app/convex/seed.ts": "02226fe8f84a6ab77ae0f5b75b208f8de119fc59cf3d7ff691b41235455a8842"
+      },
+      "images": {
+        "postgres": {
+          "ref": "postgres@sha256:87c8b42f423b45d5247e6aa8fdb2e7762fec164c68a50fe3eb07e7bfcaf4dbcf",
+          "tag": "postgres:17",
+          "created": "2026-11-24T04:30:34Z",
+          "settings": [
+            "fsync=on",
+            "synchronous_commit=on",
+            "full_page_writes=on",
+            "default_transaction_isolation=serializable",
+            "shared_buffers=4GB",
+            "max_wal_size=8GB",
+            "max_connections=200"
+          ],
+          "note": "upstream docker-compose.yml runs postgres:16 with -c default_transaction_isolation=serializable; store-bench uses the Tier 1 PostgreSQL 17 image"
+        },
+        "spacetimedb": {
+          "ref": "clockworklabs/spacetime@sha256:a79288703f8a457e30c7c9c539ec24df13cc69974348ffa472d23a8698914211",
+          "tag": "clockworklabs/spacetime:v2.16.3",
+          "created": "2026-11-24T18:01:55Z",
+          "module": "rust_module: the optimized Wasm artifact, published with --bin-path"
+        },
+        "convex": {
+          "ref": "ghcr.io/convex/convex-backend@sha256:d4e012c68640830310139632481f8d1c1915bdf66de5c3a594a99799eab51679",
+          "tag": "ghcr.io/convex/convex-backend:latest",
+          "created": "2026-11-20",
+          "revision": "3d585751a2de8c9066dc3fc5ac18340c1ef48810",
+          "persistence": "SQLite (DATABASE_URL unset), crates/sqlite at the revision sets no pragmas"
+        }
+      },
+      "convex_app_lock": "engines/keynote2/convex-app-package-lock.json",
+      "rust_module": {
+        "url": "https://github.com/clockworklabs/SpacetimeDB.git",
+        "path": "refs/spacetimedb-d0413bd",
+        "commit": "d0413bd257f74ba0261e23ef2b6346d59679956f",
+        "release": "v2.16.3",
+        "subdir": "templates/keynote-2/rust_module",
+        "note": "Upstream keynote-2 Rust module, built from the complete release tree so ../../../crates/bindings resolves. Source, Cargo.toml and .cargo/config.toml are byte-equal to the template at the peers.keynote2 commit. tools/keynote2_stdb.py builds it the way `spacetime build` does for a release (crates/cli/src/tasks/rust.rs:12-24, tasks/mod.rs:36-41), with the pinned image's wasm-opt, and generates both clients' bindings from the optimized bytes. It is published with --bin-path. Host type Wasm, loaded by the native server.",
+        "files": {
+          "templates/keynote-2/rust_module/Cargo.toml": "b82c6bfe26d3358b95b509a458a3be713a930fc9940bcd264c10b65eb58987e7",
+          "templates/keynote-2/rust_module/.cargo/config.toml": "5abb95782544cad60d23cca73996f92d76b1a4cef40faa90cf358fa88be09f5a",
+          "templates/keynote-2/rust_module/src/lib.rs": "262ec6250239d6bb50f484702e3ca56b41bd8a01b9644beba45ce82980192890"
+        },
+        "lock": {
+          "path": "engines/keynote2/rust-module-Cargo.lock",
+          "sha256": "91a0dae27f22cf5d4021511d60c578de28e2c9f81e039d89b867f161f8c3313c"
+        },
+        "toolchain": {
+          "channel": "1.97.1",
+          "commit": "8bab26f4f68e0e26f0bb7960be334d5b520ea452",
+          "target": "wasm32-unknown-unknown"
+        },
+        "cargo_args": [
+          "build",
+          "--config=net.git-fetch-with-cli=true",
+          "--target=wasm32-unknown-unknown",
+          "--release",
+          "--locked"
+        ],
+        "wasm_opt": {
+          "version": "wasm-opt version 108",
+          "args": [
+            "-all",
+            "-g",
+            "-O2"
+          ],
+          "source": "/usr/bin/wasm-opt in images.spacetimedb"
+        },
+        "artifact": {
+          "raw_sha256": "a8a0045f602523facd9e46325e1567bd89da9048ce806b250cecde563aeca419",
+          "sha256": "c557fa56de60b9ff4444abdbdbae3485f1c45dd6da1b6564b2f0f0a2776b88b5",
+          "keccak256": "8299bc9d0b3ef6c9999c41ab83f5d7a0ac0f4b2c803cff70bf6d65b23917024e"
+        }
+      }
+    },
+    "tigerbeetle": {
+      "release": "0.16.33",
+      "commit": "972367f51e187d5bce7e04d868b787332c2701a5",
+      "url": "https://github.com/tigerbeetle/tigerbeetle/releases/download/0.16.33/tigerbeetle-x86_64-linux.zip",
+      "archive_sha256": "fb9e05af416f6fc63a746c7ce379f9b9b8156345f63cfe4240e2abc97dd1489a",
+      "sha256": "438b34641c5cda18b3ebbe63c49aa657ef0c854308190e9e0345b97e0788f83d",
+      "batch_sizes": [
+        1,
+        8190
+      ],
+      "zipfian_exponent": 0.99,
+      "license": "Apache-2.0"
+    },
+    "crates": {
+      "heed": "MIT",
+      "lmdb": "OLDAP-2.8",
+      "rocksdb": "Apache-2.0",
+      "fjall": "MIT OR Apache-2.0",
+      "rusqlite": "MIT",
+      "sqlite": "blessing (public domain)",
+      "postgres": "MIT OR Apache-2.0"
+    }
+  },
+  "hirsel": {
+    "repo": "hirsel",
+    "commit": "1be15a7cc1eb6136cef0f494fa2fa95e89e880e3",
+    "build": "git clone --shared hirsel store-bench-build/hirsel; git checkout --detach <commit>; add \"store_tool\" to HOST_IMAGES in tools/compiler_cycle/cache.py so `hirsel store verify` has its tool; HIRSEL_BIN=<seed>/hirsel HIRSEL=<seed>/hirsel HIRSEL_CACHE_DIR=<new empty dir> HIRSEL_OFFLINE=1 HIRSEL_REMOTE=0 tools/compiler-cycle kit store-bench-build/hirsel-toolchain",
+    "toolchain": "store-bench-build/hirsel-toolchain/hirsel"
+  },
+  "hirsel_s4": {
+    "repo": "hirsel",
+    "commit": "cfb031d17b3a062ee781ee9a50e41e259f21af54",
+    "why": "Tier 2a uses the origin/main Place, toolchain and shipped SDK from the same revision (hirsel.13, the pinned rebaseline).",
+    "build": "git clone --shared hirsel store-bench-build/s4/hirsellang; git checkout --detach <commit>; python3 tools/buck2/prepare.py; .buck2/bin/buck2 build //:hirsel-toolchain --target-platforms //tools/buck2:release --show-output; cp -a \"$(readlink -f <shown output>)\" to the toolchain path below",
+    "toolchain": "store-bench-build/s4/hirsel-toolchain-cfb031d1/hirsel",
+    "client_commit": "cfb031d17b3a062ee781ee9a50e41e259f21af54",
+    "client": "crates/hirsel-sdk/client (@hirsel/client) as `hirsel sdk ts` emits it beside the Place bindings (keynote2-sdk/client and keynote2-sdk/main)."
+  },
+  "workloads": {
+    "redb-1a": {
+      "source": "redb crates/redb-bench/src/lib.rs at the pinned commit, function benchmark()",
+      "key_bytes": 24,
+      "value_bytes": 150,
+      "rng": "fastrand 2.x WyRand, seed 3",
+      "bulk_elements": 5000000,
+      "individual_writes": 1000,
+      "batch_writes": 100,
+      "batch_size": 1000,
+      "nosync_writes": 50000,
+      "num_reads": 1000000,
+      "read_iterations": 3,
+      "num_scans": 500000,
+      "scan_len": 10,
+      "scan_iterations": 3,
+      "pop_removals": 500000,
+      "sorted_elements": 1000000,
+      "read_threads": [
+        4,
+        8,
+        16,
+        32
+      ],
+      "cache_size_bytes": 4294967296,
+      "expected_final_count": 3575500,
+      "fp1": "sha256 over u32le(len k) k u32le(len v) v for every entry in ascending key order (METHOD.md)"
+    },
+    "ycsb": {
+      "source": "YCSB CoreWorkload and workloads/workload{a..f} at the pinned commit, ported in engines/ycsb/src/workload.rs",
+      "recordcount": 1000000,
+      "operationcount_closed": 1000000,
+      "operationcount_open": 100000,
+      "key": "\"user\" + fnvhash64(keynum) (insertorder=hashed), 24 bytes at most",
+      "value_bytes": 1000,
+      "value": "125 splitmix64 words from the op's value seed (one field of 1000 bytes, not YCSB's 10 x 100)",
+      "request_distribution": "zipfian 0.99 (scrambled, YCSB's ZIPFIAN_CONSTANT); workload D latest; E scan length uniform 1..100",
+      "rng": "splitmix64 seeded per stage (load: seed; workload i of a..f: seed + 1 + i), replacing ThreadLocalRandom",
+      "seed": 20261126,
+      "order": [
+        "load",
+        "a",
+        "b",
+        "c",
+        "f",
+        "d",
+        "reload",
+        "e"
+      ],
+      "open_loop_rates": {
+        "a": 1000,
+        "b": 2000,
+        "c": 5000,
+        "d": 2000,
+        "e": 500,
+        "f": 1000
+      },
+      "schedule": "target/latency schedule, Poisson arrivals, numpy PCG64(seed + 100 + workload index)"
+    },
+    "bm25": {
+      "seed": 20261126,
+      "k": 10,
+      "k1": 1.2,
+      "b": 0.75,
+      "query_threads": [
+        1,
+        8
+      ],
+      "msmarco_prefix_rows": 1000000,
+      "msmarco_prefix_sha256": "b9cfda6b1b9fc2df736ce3160a18038ba24020e77a28684bf89ee5c6e4bdb08e",
+      "tail_depths": [
+        0,
+        100,
+        1000,
+        10000
+      ],
+      "ingest_docs_per_second": 1000
+    },
+    "vector": {
+      "seed": 20261126,
+      "k": 10,
+      "training_rows_per_cluster": 32,
+      "filter_selectivity_percent": [
+        1,
+        50,
+        90,
+        99
+      ],
+      "readers": [
+        1,
+        8
+      ],
+      "mutation_percent": 10,
+      "filter_probes": 8,
+      "mutation_probes": 8,
+      "clusters": {
+        "siftsmall": 16,
+        "sift1m": 64,
+        "glove-100-i8": 64
+      },
+      "ivf_probes": [
+        1,
+        2,
+        4,
+        8,
+        16,
+        32,
+        64
+      ],
+      "hnsw_ef": [
+        16,
+        32,
+        64,
+        128,
+        256,
+        512
+      ],
+      "hnsw_filter_ef": 128,
+      "hnsw_mutation_ef": 128
+    },
+    "oltp": {
+      "closed_operations": 1000000,
+      "open_operations": 100000,
+      "load_rows_per_commit": 2000,
+      "transfer_accounts": 100000,
+      "transfer_zipf_exponents": [
+        0,
+        1.5
+      ],
+      "transfer_amount": 1,
+      "smallbank_accounts": 1000000,
+      "financial_clients": [
+        1,
+        8,
+        64
+      ],
+      "tatp_subscribers": [
+        10000,
+        100000,
+        1000000
+      ],
+      "tatp_clients": [
+        1,
+        4,
+        16
+      ],
+      "open_rate": 1000,
+      "seed": 20261126
+    }
+  },
+  "datasets": {
+    "scifact": {
+      "scifact-corpus-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/scifact/resolve/b3b5335604bf5ee3c4447671af975ea25143d4f5/corpus/corpus-00000-of-00001.parquet",
+        "sha256": "243324b35f03d82bd6d98a5f575966876e86cad7ce16e5333a35b1b793dc4f45",
+        "role": "corpus"
+      },
+      "scifact-queries-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/scifact/resolve/b3b5335604bf5ee3c4447671af975ea25143d4f5/queries/queries-00000-of-00001.parquet",
+        "sha256": "1c37956c5dc8b810b60302323c24d1a9e79e26411ba8f5ad9d0888642e2a9034",
+        "role": "queries"
+      },
+      "scifact-test.tsv": {
+        "url": "https://huggingface.co/datasets/BeIR/scifact-qrels/resolve/2938d17dc3b09882fdb8c12bbbe2e2dc0e75a029/test.tsv",
+        "sha256": "0864bb985e0ca2367ba217977e72004d549054b2b06666ed9d4825ac7c21284c",
+        "role": "qrels"
+      }
+    },
+    "nfcorpus": {
+      "nfcorpus-corpus-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/nfcorpus/resolve/b5026a0e96e8a7ac4f95f482a596389289d46269/corpus/corpus-00000-of-00001.parquet",
+        "sha256": "f2a1c0b570a5efdf23cfa36f5e573d062cc113c6e7251e22c69b323a33ea895e",
+        "role": "corpus"
+      },
+      "nfcorpus-queries-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/nfcorpus/resolve/b5026a0e96e8a7ac4f95f482a596389289d46269/queries/queries-00000-of-00001.parquet",
+        "sha256": "edd2b878b8130fb3b5e3c4b9428ddc1e67fbd6eedf8ae099fca3b87838ba6b29",
+        "role": "queries"
+      },
+      "nfcorpus-test.tsv": {
+        "url": "https://huggingface.co/datasets/BeIR/nfcorpus-qrels/resolve/a451b3b26d3ae1358f259c1a3a4dd61fcea35a65/test.tsv",
+        "sha256": "f8fba6ef3d4dd9c3a242a8ba4ae38276fc3622fce7dcbae764766d564542fd2a",
+        "role": "qrels"
+      }
+    },
+    "fiqa": {
+      "fiqa-corpus-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/fiqa/resolve/979c07a7cb5ccc6ca009792241fa1250b98055dd/corpus/corpus-00000-of-00001.parquet",
+        "sha256": "b36bb07dab3bfad488190818828e749a52faf5ba391c1d51dac8b06064576f99",
+        "role": "corpus"
+      },
+      "fiqa-queries-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/fiqa/resolve/979c07a7cb5ccc6ca009792241fa1250b98055dd/queries/queries-00000-of-00001.parquet",
+        "sha256": "e9b3863724ffd538d8efff19684ef8ae495bdbddd96b35e81bdc39e3e22860d6",
+        "role": "queries"
+      },
+      "fiqa-test.tsv": {
+        "url": "https://huggingface.co/datasets/BeIR/fiqa-qrels/resolve/252958f2d646e22cab6d0c72dd3f0d5de6d0655a/test.tsv",
+        "sha256": "6adc2a640dcdd22bb8b3858f89107adef2a7c3db20a63550dfa7a0f71e379e44",
+        "role": "qrels"
+      }
+    },
+    "trec-covid": {
+      "trec-covid-corpus-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/trec-covid/resolve/7e16fde3016c639c7f856e803f4bab92645562c4/corpus/corpus-00000-of-00001.parquet",
+        "sha256": "d76cea1b2304dbe67a1a54f7376a61de294976682a1d7d58d82de27141f3ba4a",
+        "role": "corpus"
+      },
+      "trec-covid-queries-00000-of-00001.parquet": {
+        "url": "https://huggingface.co/datasets/BeIR/trec-covid/resolve/7e16fde3016c639c7f856e803f4bab92645562c4/queries/queries-00000-of-00001.parquet",
+        "sha256": "80bd564b1218a519ef0a396fa7b874941b7188d8240933e8d6fa867d7db59d6f",
+        "role": "queries"
+      },
+      "trec-covid-test.tsv": {
+        "url": "https://huggingface.co/datasets/BeIR/trec-covid-qrels/resolve/532ac68ee6756ac22c9346eebf65bd3c6a042e10/test.tsv",
+        "sha256": "10669ab7d526cb04f52079139fd88c3d467a0776441b046567f540582798982b",
+        "role": "qrels"
+      }
+    },
+    "msmarco-1m": {
+      "collection.tar.gz": {
+        "url": "https://msmarco.z22.web.core.windows.net/msmarcoranking/collection.tar.gz",
+        "sha256": "70667529e474322327d6441c8f7b621f2a805a7f6220897d9f80e5a8294bd62e",
+        "role": "corpus"
+      },
+      "queries.tar.gz": {
+        "url": "https://msmarco.z22.web.core.windows.net/msmarcoranking/queries.tar.gz",
+        "sha256": "05e4c62c9c8520cd695725340d4c990627fd1a92eb8a71b88e3c746031ba6de8",
+        "role": "queries"
+      },
+      "qrels.dev.small.tsv": {
+        "url": "https://msmarco.z22.web.core.windows.net/msmarcoranking/qrels.dev.small.tsv",
+        "sha256": "ddc607dbe7b748d7168e8675a242f0811d47febaa2e69d3af09d7ab249c68d7e",
+        "role": "qrels"
+      }
+    }
+  },
+  "vector_datasets": {
+    "siftsmall": {
+      "siftsmall.tar.gz": {
+        "url": "https://corpus-texmex.irisa.fr/siftsmall.tar.gz",
+        "local_source": "/tmp/ref-siftsmall/siftsmall.tar.gz",
+        "sha256": "b8f1e59b20319ac44279d5251706909dd3a5b8ca5ce2a11ddb1e73902252770e",
+        "mirror": {
+          "url": "https://huggingface.co/datasets/vecdata/siftsmall/resolve/3106e1b83049c44713b1ce06942d0ab474bbdfb6/siftsmall.tar.gz",
+          "sha256": "987b526d24e749082ba27ee8068003836eb17a61b34f09b4db865750f8a43487"
+        },
+        "role": "vectors"
+      }
+    },
+    "sift1m": {
+      "sift-128-euclidean.hdf5": {
+        "url": "https://ann-benchmarks.com/sift-128-euclidean.hdf5",
+        "sha256": "dd6f0a6ed6b7ebb8934680f861a33ed01ff33991eaee4fd60914d854a0ca5984",
+        "role": "vectors"
+      }
+    },
+    "glove-100-i8": {
+      "glove-100-angular.hdf5": {
+        "url": "https://ann-benchmarks.com/glove-100-angular.hdf5",
+        "sha256": "544af1d5e84e112cd4749571dcfd8ca109818a572f850af75a3a09e093a953c4",
+        "role": "vectors"
+      }
+    }
+  }
+}

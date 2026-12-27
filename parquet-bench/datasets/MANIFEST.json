@@ -1,0 +1,2326 @@
+{
+ "prepare_with": {
+  "pyarrow": "26.0.1",
+  "duckdb": "2.0.1"
+ },
+ "datasets": [
+  {
+   "name": "taxi",
+   "title": "NYC TLC Yellow Taxi trip records, January 2024",
+   "source": {
+    "url": "https://d37ci6vzurychx.cloudfront.net/trip-data/yellow_tripdata_2024-01.parquet",
+    "file": "yellow_tripdata_2024-01.parquet",
+    "sha256": "c4d59da7bbc8abaeeeb1727947ee93d9891a71acb42854bd80db1571b2030510",
+    "bytes": 49961641
+   },
+   "transform": "columns renamed to snake_case (VendorID->vendor_id, RatecodeID->ratecode_id, PULocationID->pu_location_id, DOLocationID->do_location_id, Airport_fee->airport_fee); timestamps re-tagged UTC (same microsecond values); source row order kept",
+   "rows": 2964624,
+   "group_rows": 131072,
+   "cells": {
+    "full": {
+     "columns": "*"
+    },
+    "proj": {
+     "columns": [
+      "tpep_pickup_datetime",
+      "trip_distance",
+      "fare_amount",
+      "total_amount"
+     ]
+    },
+    "pred": {
+     "columns": "*",
+     "filter": [
+      [
+       "tpep_pickup_datetime",
+       ">=",
+       1706140800000000
+      ]
+     ]
+    }
+   },
+   "prepared": {
+    "zstd": {
+     "sha256": "b7c761b26607a19edd891f94ce66522d80ec9ce5cbdc819dc26910256a4e44c4",
+     "bytes": 48937122
+    },
+    "plain": {
+     "sha256": "fe0083bde86eab5a877ca9d1e8df8dc120da6326e579e3d72e867d2656500330",
+     "bytes": 70782699
+    }
+   },
+   "columns": [
+    {
+     "name": "vendor_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "tpep_pickup_datetime",
+     "kind": "micros",
+     "nullable": true
+    },
+    {
+     "name": "tpep_dropoff_datetime",
+     "kind": "micros",
+     "nullable": true
+    },
+    {
+     "name": "passenger_count",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "trip_distance",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "ratecode_id",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "store_and_fwd_flag",
+     "kind": "text",
+     "nullable": true
+    },
+    {
+     "name": "pu_location_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "do_location_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "payment_type",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "fare_amount",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "extra",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "mta_tax",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "tip_amount",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "tolls_amount",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "improvement_surcharge",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "total_amount",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "congestion_surcharge",
+     "kind": "f64",
+     "nullable": true
+    },
+    {
+     "name": "airport_fee",
+     "kind": "f64",
+     "nullable": true
+    }
+   ],
+   "oracle": {
+    "full": {
+     "rows": 2964624,
+     "cols": {
+      "vendor_id": [
+       2964624,
+       5200556,
+       0
+      ],
+      "tpep_pickup_datetime": [
+       2964624,
+       1617229120716857216,
+       0
+      ],
+      "tpep_dropoff_datetime": [
+       2964624,
+       1620006312403857216,
+       0
+      ],
+      "passenger_count": [
+       2824462,
+       3782748,
+       0
+      ],
+      "trip_distance": [
+       2964624,
+       3118110515325905,
+       5817767020460255
+      ],
+      "ratecode_id": [
+       2824462,
+       5844827,
+       0
+      ],
+      "store_and_fwd_flag": [
+       2824462,
+       2824462,
+       220432732
+      ],
+      "pu_location_id": [
+       2964624,
+       492180602,
+       0
+      ],
+      "do_location_id": [
+       2964624,
+       489508968,
+       0
+      ],
+      "payment_type": [
+       2964624,
+       3442731,
+       0
+      ],
+      "fare_amount": [
+       2964624,
+       3271315942946612,
+       4823642036050824
+      ],
+      "extra": [
+       2964624,
+       1835343531013537,
+       144139102471
+      ],
+      "mta_tax": [
+       2964624,
+       3219134639872408,
+       6871947674
+      ],
+      "tip_amount": [
+       2964624,
+       2422505855466765,
+       3511476441304927
+      ],
+      "tolls_amount": [
+       2964624,
+       231129072318910,
+       328465698587571
+      ],
+      "improvement_surcharge": [
+       2964624,
+       3255472108024512,
+       494780232384
+      ],
+      "total_amount": [
+       2964624,
+       3269728814289649,
+       5385912181973608
+      ],
+      "congestion_surcharge": [
+       2824462,
+       2861383839121408,
+       0
+      ],
+      "airport_fee": [
+       2824462,
+       265704903016448,
+       0
+      ]
+     }
+    },
+    "proj": {
+     "rows": 2964624,
+     "cols": {
+      "tpep_pickup_datetime": [
+       2964624,
+       1617229120716857216,
+       0
+      ],
+      "trip_distance": [
+       2964624,
+       3118110515325905,
+       5817767020460255
+      ],
+      "fare_amount": [
+       2964624,
+       3271315942946612,
+       4823642036050824
+      ],
+      "total_amount": [
+       2964624,
+       3269728814289649,
+       5385912181973608
+      ]
+     }
+    },
+    "pred": {
+     "rows": 707377,
+     "cols": {
+      "vendor_id": [
+       707377,
+       1238744,
+       0
+      ],
+      "tpep_pickup_datetime": [
+       707377,
+       8061934632035144960,
+       0
+      ],
+      "tpep_dropoff_datetime": [
+       707377,
+       8062602912550144960,
+       0
+      ],
+      "passenger_count": [
+       676374,
+       886257,
+       0
+      ],
+      "trip_distance": [
+       707377,
+       745446323419930,
+       1391678667874431
+      ],
+      "ratecode_id": [
+       676374,
+       1404385,
+       0
+      ],
+      "store_and_fwd_flag": [
+       676374,
+       676374,
+       52785376
+      ],
+      "pu_location_id": [
+       707377,
+       117950646,
+       0
+      ],
+      "do_location_id": [
+       707377,
+       117227202,
+       0
+      ],
+      "payment_type": [
+       707377,
+       814625,
+       0
+      ],
+      "fare_amount": [
+       707377,
+       780456140142248,
+       1158339623040186
+      ],
+      "extra": [
+       707377,
+       450031369952945,
+       31439160610
+      ],
+      "mta_tax": [
+       707377,
+       768518904610816,
+       0
+      ],
+      "tip_amount": [
+       707377,
+       589750660538969,
+       854158185022364
+      ],
+      "tolls_amount": [
+       707377,
+       50480892165476,
+       72534094908841
+      ],
+      "improvement_surcharge": [
+       707377,
+       776451953105290,
+       67001489802
+      ],
+      "total_amount": [
+       707377,
+       779832149425380,
+       1283426250551117
+      ],
+      "congestion_surcharge": [
+       676374,
+       690905313705984,
+       0
+      ],
+      "airport_fee": [
+       676374,
+       54961674911744,
+       0
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "hits",
+   "title": "ClickBench hits, partition 0 of the official 100-way split (first 1,000,000 rows of hits.parquet)",
+   "source": {
+    "url": "https://datasets.clickhouse.com/hits_compatible/athena_partitioned/hits_0.parquet",
+    "file": "hits_0.parquet",
+    "sha256": "fa134fe101e68324e0de851146fda69624f5cbb707d387141d1c2a88a219a16d",
+    "bytes": 122446530
+   },
+   "transform": "columns renamed CamelCase -> snake_case; types, nulls and row order kept (strings stay binary as in the source)",
+   "rows": 1000000,
+   "group_rows": 65536,
+   "cells": {
+    "full": {
+     "columns": "*"
+    },
+    "proj": {
+     "columns": [
+      "counter_id",
+      "event_date",
+      "url",
+      "search_phrase"
+     ]
+    },
+    "pred": {
+     "columns": "*",
+     "filter": [
+      [
+       "counter_id",
+       "==",
+       62
+      ]
+     ]
+    }
+   },
+   "prepared": {
+    "zstd": {
+     "sha256": "2ea7967666596d2fb3e8e3c910f4cd0f97bf17fd389ccbe513989d52d8b9c265",
+     "bytes": 82365838
+    },
+    "plain": {
+     "sha256": "39b72f55b61b06196f1f88af185066a7ee06b85d4b99ad0148d6ab9f53a42285",
+     "bytes": 284312049
+    }
+   },
+   "columns": [
+    {
+     "name": "watch_id",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "java_enable",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "title",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "good_event",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "event_time",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "event_date",
+     "kind": "uint16",
+     "nullable": true
+    },
+    {
+     "name": "counter_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "client_ip",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "region_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "user_id",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "counter_class",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "os",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "user_agent",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "url",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "referer",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "is_refresh",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "referer_category_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "referer_region_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "url_category_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "url_region_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "resolution_width",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "resolution_height",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "resolution_depth",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "flash_major",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "flash_minor",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "flash_minor2",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "net_major",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "net_minor",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "user_agent_major",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "user_agent_minor",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "cookie_enable",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "javascript_enable",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_mobile",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "mobile_phone",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "mobile_phone_model",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "params",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "ip_network_id",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "trafic_source_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "search_engine_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "search_phrase",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "adv_engine_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_artifical",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "window_client_width",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "window_client_height",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "client_time_zone",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "client_event_time",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "silverlight_version1",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "silverlight_version2",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "silverlight_version3",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "silverlight_version4",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "page_charset",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "code_version",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "is_link",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_download",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_not_bounce",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "f_uniq_id",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "original_url",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "hid",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "is_old_counter",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_event",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "is_parameter",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "dont_count_hits",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "with_hash",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "hit_color",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "local_event_time",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "age",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "sex",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "income",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "interests",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "robotness",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "remote_ip",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "window_name",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "opener_name",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "history_length",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "browser_language",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "browser_country",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "social_network",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "social_action",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "http_error",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "send_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "dns_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "connect_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "response_start_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "response_end_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "fetch_timing",
+     "kind": "int32",
+     "nullable": true
+    },
+    {
+     "name": "social_source_network_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "social_source_page",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "param_price",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "param_order_id",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "param_currency",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "param_currency_id",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "openstat_service_name",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "openstat_campaign_id",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "openstat_ad_id",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "openstat_source_id",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "utm_source",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "utm_medium",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "utm_campaign",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "utm_content",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "utm_term",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "from_tag",
+     "kind": "blob",
+     "nullable": true
+    },
+    {
+     "name": "has_gclid",
+     "kind": "int16",
+     "nullable": true
+    },
+    {
+     "name": "referer_hash",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "url_hash",
+     "kind": "int64",
+     "nullable": true
+    },
+    {
+     "name": "clid",
+     "kind": "int32",
+     "nullable": true
+    }
+   ],
+   "oracle": {
+    "full": {
+     "rows": 1000000,
+     "cols": {
+      "watch_id": [
+       1000000,
+       13961986956906291925,
+       0
+      ],
+      "java_enable": [
+       1000000,
+       747620,
+       0
+      ],
+      "title": [
+       1000000,
+       138409995,
+       159089734
+      ],
+      "good_event": [
+       1000000,
+       1000000,
+       0
+      ],
+      "event_time": [
+       1000000,
+       1373874677499994,
+       0
+      ],
+      "event_date": [
+       1000000,
+       15901000000,
+       0
+      ],
+      "counter_id": [
+       1000000,
+       49573571,
+       0
+      ],
+      "client_ip": [
+       1000000,
+       604896532349861,
+       0
+      ],
+      "region_id": [
+       1000000,
+       1568171021,
+       0
+      ],
+      "user_id": [
+       1000000,
+       15789526380105892698,
+       0
+      ],
+      "counter_class": [
+       1000000,
+       0,
+       0
+      ],
+      "os": [
+       1000000,
+       36396199,
+       0
+      ],
+      "user_agent": [
+       1000000,
+       10367454,
+       0
+      ],
+      "url": [
+       1000000,
+       88562192,
+       103972440
+      ],
+      "referer": [
+       1000000,
+       79583339,
+       95807400
+      ],
+      "is_refresh": [
+       1000000,
+       256201,
+       0
+      ],
+      "referer_category_id": [
+       1000000,
+       10113083154,
+       0
+      ],
+      "referer_region_id": [
+       1000000,
+       865587363,
+       0
+      ],
+      "url_category_id": [
+       1000000,
+       12311628389,
+       0
+      ],
+      "url_region_id": [
+       1000000,
+       510419186,
+       0
+      ],
+      "resolution_width": [
+       1000000,
+       1604089590,
+       0
+      ],
+      "resolution_height": [
+       1000000,
+       1079147223,
+       0
+      ],
+      "resolution_depth": [
+       1000000,
+       32618740,
+       0
+      ],
+      "flash_major": [
+       1000000,
+       13816510,
+       0
+      ],
+      "flash_minor": [
+       1000000,
+       7600534,
+       0
+      ],
+      "flash_minor2": [
+       1000000,
+       3354477,
+       51108693
+      ],
+      "net_major": [
+       1000000,
+       131633,
+       0
+      ],
+      "net_minor": [
+       1000000,
+       396827,
+       0
+      ],
+      "user_agent_major": [
+       1000000,
+       19267077,
+       0
+      ],
+      "user_agent_minor": [
+       1000000,
+       3767530,
+       72239487
+      ],
+      "cookie_enable": [
+       1000000,
+       999146,
+       0
+      ],
+      "javascript_enable": [
+       1000000,
+       999138,
+       0
+      ],
+      "is_mobile": [
+       1000000,
+       35239,
+       0
+      ],
+      "mobile_phone": [
+       1000000,
+       139880,
+       0
+      ],
+      "mobile_phone_model": [
+       1000000,
+       81583,
+       2047746
+      ],
+      "params": [
+       1000000,
+       0,
+       0
+      ],
+      "ip_network_id": [
+       1000000,
+       2366132598637,
+       0
+      ],
+      "trafic_source_id": [
+       1000000,
+       18446744073709301842,
+       0
+      ],
+      "search_engine_id": [
+       1000000,
+       341151,
+       0
+      ],
+      "search_phrase": [
+       1000000,
+       3528017,
+       13857053
+      ],
+      "adv_engine_id": [
+       1000000,
+       80778,
+       0
+      ],
+      "is_artifical": [
+       1000000,
+       283968,
+       0
+      ],
+      "window_client_width": [
+       1000000,
+       1363113959,
+       0
+      ],
+      "window_client_height": [
+       1000000,
+       733942957,
+       0
+      ],
+      "client_time_zone": [
+       1000000,
+       174453636,
+       0
+      ],
+      "client_event_time": [
+       1000000,
+       1372318062347585,
+       0
+      ],
+      "silverlight_version1": [
+       1000000,
+       1939922,
+       0
+      ],
+      "silverlight_version2": [
+       1000000,
+       363228,
+       0
+      ],
+      "silverlight_version3": [
+       1000000,
+       12895265363,
+       0
+      ],
+      "silverlight_version4": [
+       1000000,
+       264,
+       0
+      ],
+      "page_charset": [
+       1000000,
+       13587860,
+       118890388
+      ],
+      "code_version": [
+       1000000,
+       1599584252,
+       0
+      ],
+      "is_link": [
+       1000000,
+       31048,
+       0
+      ],
+      "is_download": [
+       1000000,
+       1472,
+       0
+      ],
+      "is_not_bounce": [
+       1000000,
+       20829,
+       0
+      ],
+      "f_uniq_id": [
+       1000000,
+       2693395480249425544,
+       0
+      ],
+      "original_url": [
+       1000000,
+       27797671,
+       15503904
+      ],
+      "hid": [
+       1000000,
+       535872388361040,
+       0
+      ],
+      "is_old_counter": [
+       1000000,
+       0,
+       0
+      ],
+      "is_event": [
+       1000000,
+       0,
+       0
+      ],
+      "is_parameter": [
+       1000000,
+       0,
+       0
+      ],
+      "dont_count_hits": [
+       1000000,
+       62927,
+       0
+      ],
+      "with_hash": [
+       1000000,
+       0,
+       0
+      ],
+      "hit_color": [
+       1000000,
+       1000000,
+       54392540
+      ],
+      "local_event_time": [
+       1000000,
+       1373875010686631,
+       0
+      ],
+      "age": [
+       1000000,
+       27031338,
+       0
+      ],
+      "sex": [
+       1000000,
+       987929,
+       0
+      ],
+      "income": [
+       1000000,
+       1874001,
+       0
+      ],
+      "interests": [
+       1000000,
+       1967770604,
+       0
+      ],
+      "robotness": [
+       1000000,
+       20294834,
+       0
+      ],
+      "remote_ip": [
+       1000000,
+       946954497817560,
+       0
+      ],
+      "window_name": [
+       1000000,
+       1746599264,
+       0
+      ],
+      "opener_name": [
+       1000000,
+       18446744073708551616,
+       0
+      ],
+      "history_length": [
+       1000000,
+       18446744073709313479,
+       0
+      ],
+      "browser_language": [
+       1000000,
+       2001192,
+       82832338
+      ],
+      "browser_country": [
+       1000000,
+       3325142,
+       193170091
+      ],
+      "social_network": [
+       1000000,
+       0,
+       0
+      ],
+      "social_action": [
+       1000000,
+       0,
+       0
+      ],
+      "http_error": [
+       1000000,
+       0,
+       0
+      ],
+      "send_timing": [
+       1000000,
+       9106203,
+       0
+      ],
+      "dns_timing": [
+       1000000,
+       5261343,
+       0
+      ],
+      "connect_timing": [
+       1000000,
+       24991314,
+       0
+      ],
+      "response_start_timing": [
+       1000000,
+       865364303,
+       0
+      ],
+      "response_end_timing": [
+       1000000,
+       165967537,
+       0
+      ],
+      "fetch_timing": [
+       1000000,
+       133371298,
+       0
+      ],
+      "social_source_network_id": [
+       1000000,
+       1046,
+       0
+      ],
+      "social_source_page": [
+       1000000,
+       1024,
+       8880
+      ],
+      "param_price": [
+       1000000,
+       0,
+       0
+      ],
+      "param_order_id": [
+       1000000,
+       0,
+       0
+      ],
+      "param_currency": [
+       1000000,
+       3000000,
+       78000000
+      ],
+      "param_currency_id": [
+       1000000,
+       0,
+       0
+      ],
+      "openstat_service_name": [
+       1000000,
+       58030,
+       446700
+      ],
+      "openstat_campaign_id": [
+       1000000,
+       22051,
+       272253
+      ],
+      "openstat_ad_id": [
+       1000000,
+       25445,
+       192525
+      ],
+      "openstat_source_id": [
+       1000000,
+       48191,
+       286896
+      ],
+      "utm_source": [
+       1000000,
+       49433,
+       404937
+      ],
+      "utm_medium": [
+       1000000,
+       16873,
+       393718
+      ],
+      "utm_campaign": [
+       1000000,
+       91870,
+       444669
+      ],
+      "utm_content": [
+       1000000,
+       13001,
+       114903
+      ],
+      "utm_term": [
+       1000000,
+       28101,
+       320685
+      ],
+      "from_tag": [
+       1000000,
+       45607,
+       769682
+      ],
+      "has_gclid": [
+       1000000,
+       8841,
+       0
+      ],
+      "referer_hash": [
+       1000000,
+       12927239895711206657,
+       0
+      ],
+      "url_hash": [
+       1000000,
+       9284035570942396817,
+       0
+      ],
+      "clid": [
+       1000000,
+       118940,
+       0
+      ]
+     }
+    },
+    "proj": {
+     "rows": 1000000,
+     "cols": {
+      "counter_id": [
+       1000000,
+       49573571,
+       0
+      ],
+      "event_date": [
+       1000000,
+       15901000000,
+       0
+      ],
+      "url": [
+       1000000,
+       88562192,
+       103972440
+      ],
+      "search_phrase": [
+       1000000,
+       3528017,
+       13857053
+      ]
+     }
+    },
+    "pred": {
+     "rows": 413825,
+     "cols": {
+      "watch_id": [
+       413825,
+       17194834767353921567,
+       0
+      ],
+      "java_enable": [
+       413825,
+       317815,
+       0
+      ],
+      "title": [
+       413825,
+       23634519,
+       79261303
+      ],
+      "good_event": [
+       413825,
+       413825,
+       0
+      ],
+      "event_time": [
+       413825,
+       568544059316813,
+       0
+      ],
+      "event_date": [
+       413825,
+       6580231325,
+       0
+      ],
+      "counter_id": [
+       413825,
+       25657150,
+       0
+      ],
+      "client_ip": [
+       413825,
+       253264063256239,
+       0
+      ],
+      "region_id": [
+       413825,
+       740820204,
+       0
+      ],
+      "user_id": [
+       413825,
+       261371079383016838,
+       0
+      ],
+      "counter_class": [
+       413825,
+       0,
+       0
+      ],
+      "os": [
+       413825,
+       16550169,
+       0
+      ],
+      "user_agent": [
+       413825,
+       3784390,
+       0
+      ],
+      "url": [
+       413825,
+       38918914,
+       43036448
+      ],
+      "referer": [
+       413825,
+       35088627,
+       38986480
+      ],
+      "is_refresh": [
+       413825,
+       7762,
+       0
+      ],
+      "referer_category_id": [
+       413825,
+       4110981587,
+       0
+      ],
+      "referer_region_id": [
+       413825,
+       348177860,
+       0
+      ],
+      "url_category_id": [
+       413825,
+       3939244740,
+       0
+      ],
+      "url_region_id": [
+       413825,
+       212639320,
+       0
+      ],
+      "resolution_width": [
+       413825,
+       665267412,
+       0
+      ],
+      "resolution_height": [
+       413825,
+       453824294,
+       0
+      ],
+      "resolution_depth": [
+       413825,
+       13210357,
+       0
+      ],
+      "flash_major": [
+       413825,
+       5911775,
+       0
+      ],
+      "flash_minor": [
+       413825,
+       3547585,
+       0
+      ],
+      "flash_minor2": [
+       413825,
+       1266197,
+       21782354
+      ],
+      "net_major": [
+       413825,
+       11094,
+       0
+      ],
+      "net_minor": [
+       413825,
+       33045,
+       0
+      ],
+      "user_agent_major": [
+       413825,
+       8944802,
+       0
+      ],
+      "user_agent_minor": [
+       413825,
+       1580510,
+       29462634
+      ],
+      "cookie_enable": [
+       413825,
+       413739,
+       0
+      ],
+      "javascript_enable": [
+       413825,
+       413659,
+       0
+      ],
+      "is_mobile": [
+       413825,
+       9740,
+       0
+      ],
+      "mobile_phone": [
+       413825,
+       36288,
+       0
+      ],
+      "mobile_phone_model": [
+       413825,
+       25698,
+       647019
+      ],
+      "params": [
+       413825,
+       0,
+       0
+      ],
+      "ip_network_id": [
+       413825,
+       970171337667,
+       0
+      ],
+      "trafic_source_id": [
+       413825,
+       18446744073709427902,
+       0
+      ],
+      "search_engine_id": [
+       413825,
+       35787,
+       0
+      ],
+      "search_phrase": [
+       413825,
+       165939,
+       921460
+      ],
+      "adv_engine_id": [
+       413825,
+       3187,
+       0
+      ],
+      "is_artifical": [
+       413825,
+       768,
+       0
+      ],
+      "window_client_width": [
+       413825,
+       594705190,
+       0
+      ],
+      "window_client_height": [
+       413825,
+       323648619,
+       0
+      ],
+      "client_time_zone": [
+       413825,
+       76987158,
+       0
+      ],
+      "client_event_time": [
+       413825,
+       568231942612644,
+       0
+      ],
+      "silverlight_version1": [
+       413825,
+       808614,
+       0
+      ],
+      "silverlight_version2": [
+       413825,
+       155838,
+       0
+      ],
+      "silverlight_version3": [
+       413825,
+       5327752598,
+       0
+      ],
+      "silverlight_version4": [
+       413825,
+       24,
+       0
+      ],
+      "page_charset": [
+       413825,
+       2895194,
+       49220410
+      ],
+      "code_version": [
+       413825,
+       662232944,
+       0
+      ],
+      "is_link": [
+       413825,
+       28390,
+       0
+      ],
+      "is_download": [
+       413825,
+       1472,
+       0
+      ],
+      "is_not_bounce": [
+       413825,
+       138,
+       0
+      ],
+      "f_uniq_id": [
+       413825,
+       11072377892616769074,
+       0
+      ],
+      "original_url": [
+       413825,
+       15426855,
+       7816640
+      ],
+      "hid": [
+       413825,
+       221564560056603,
+       0
+      ],
+      "is_old_counter": [
+       413825,
+       0,
+       0
+      ],
+      "is_event": [
+       413825,
+       0,
+       0
+      ],
+      "is_parameter": [
+       413825,
+       0,
+       0
+      ],
+      "dont_count_hits": [
+       413825,
+       29158,
+       0
+      ],
+      "with_hash": [
+       413825,
+       0,
+       0
+      ],
+      "hit_color": [
+       413825,
+       413825,
+       22165341
+      ],
+      "local_event_time": [
+       413825,
+       568543800620297,
+       0
+      ],
+      "age": [
+       413825,
+       10021500,
+       0
+      ],
+      "sex": [
+       413825,
+       347814,
+       0
+      ],
+      "income": [
+       413825,
+       752207,
+       0
+      ],
+      "interests": [
+       413825,
+       661256965,
+       0
+      ],
+      "robotness": [
+       413825,
+       10522915,
+       0
+      ],
+      "remote_ip": [
+       413825,
+       594863210725279,
+       0
+      ],
+      "window_name": [
+       413825,
+       11061851,
+       0
+      ],
+      "opener_name": [
+       413825,
+       18446744073709137791,
+       0
+      ],
+      "history_length": [
+       413825,
+       18446744073709139543,
+       0
+      ],
+      "browser_language": [
+       413825,
+       827948,
+       34237130
+      ],
+      "browser_country": [
+       413825,
+       1381176,
+       80247577
+      ],
+      "social_network": [
+       413825,
+       0,
+       0
+      ],
+      "social_action": [
+       413825,
+       0,
+       0
+      ],
+      "http_error": [
+       413825,
+       0,
+       0
+      ],
+      "send_timing": [
+       413825,
+       67570,
+       0
+      ],
+      "dns_timing": [
+       413825,
+       2073052,
+       0
+      ],
+      "connect_timing": [
+       413825,
+       18674243,
+       0
+      ],
+      "response_start_timing": [
+       413825,
+       730920337,
+       0
+      ],
+      "response_end_timing": [
+       413825,
+       120280458,
+       0
+      ],
+      "fetch_timing": [
+       413825,
+       93915440,
+       0
+      ],
+      "social_source_network_id": [
+       413825,
+       337,
+       0
+      ],
+      "social_source_page": [
+       413825,
+       180,
+       1896
+      ],
+      "param_price": [
+       413825,
+       0,
+       0
+      ],
+      "param_order_id": [
+       413825,
+       0,
+       0
+      ],
+      "param_currency": [
+       413825,
+       1241475,
+       32278350
+      ],
+      "param_currency_id": [
+       413825,
+       0,
+       0
+      ],
+      "openstat_service_name": [
+       413825,
+       18654,
+       200600
+      ],
+      "openstat_campaign_id": [
+       413825,
+       3527,
+       73258
+      ],
+      "openstat_ad_id": [
+       413825,
+       3106,
+       65774
+      ],
+      "openstat_source_id": [
+       413825,
+       20,
+       107
+      ],
+      "utm_source": [
+       413825,
+       8519,
+       93495
+      ],
+      "utm_medium": [
+       413825,
+       4307,
+       90436
+      ],
+      "utm_campaign": [
+       413825,
+       17744,
+       93783
+      ],
+      "utm_content": [
+       413825,
+       4957,
+       40987
+      ],
+      "utm_term": [
+       413825,
+       6733,
+       43725
+      ],
+      "from_tag": [
+       413825,
+       44966,
+       751323
+      ],
+      "has_gclid": [
+       413825,
+       0,
+       0
+      ],
+      "referer_hash": [
+       413825,
+       9928731766271441551,
+       0
+      ],
+      "url_hash": [
+       413825,
+       8434636869373031660,
+       0
+      ],
+      "clid": [
+       413825,
+       117688,
+       0
+      ]
+     }
+    }
+   }
+  },
+  {
+   "name": "lineitem",
+   "title": "TPC-H lineitem, scale factor 1 (DuckDB tpch dbgen)",
+   "source": {
+    "dbgen_sf": 1,
+    "generator": "duckdb tpch extension v2.0.1, CALL dbgen(sf=1), threads=1"
+   },
+   "transform": "DECIMAL(15,2) columns as BIGINT hundredths; DATE columns as INTEGER days since 1970-01-01; ORDER BY l_orderkey, l_linenumber; every column required",
+   "rows": 6001215,
+   "group_rows": 131072,
+   "cells": {
+    "full": {
+     "columns": "*"
+    },
+    "proj": {
+     "columns": [
+      "l_shipdate",
+      "l_discount",
+      "l_quantity",
+      "l_extendedprice"
+     ]
+    },
+    "pred": {
+     "columns": [
+      "l_shipdate",
+      "l_discount",
+      "l_quantity",
+      "l_extendedprice"
+     ],
+     "filter": [
+      [
+       "l_shipdate",
+       ">=",
+       8766
+      ],
+      [
+       "l_shipdate",
+       "<",
+       9131
+      ],
+      [
+       "l_discount",
+       ">=",
+       5
+      ],
+      [
+       "l_discount",
+       "<=",
+       7
+      ],
+      [
+       "l_quantity",
+       "<",
+       2400
+      ]
+     ]
+    }
+   },
+   "prepared": {
+    "zstd": {
+     "sha256": "6f443657a79b666e329c5d70f2bb634c47ad0fc9cdd3d24e7ead9a5684a284e2",
+     "bytes": 176997815
+    },
+    "plain": {
+     "sha256": "fb171cc0c0e36a75312ab57000e03bc1764680d3efd101948536b56eab16a73c",
+     "bytes": 374908767
+    }
+   },
+   "columns": [
+    {
+     "name": "l_orderkey",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_partkey",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_suppkey",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_linenumber",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_quantity",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_extendedprice",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_discount",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_tax",
+     "kind": "int64",
+     "nullable": false
+    },
+    {
+     "name": "l_returnflag",
+     "kind": "text",
+     "nullable": false
+    },
+    {
+     "name": "l_linestatus",
+     "kind": "text",
+     "nullable": false
+    },
+    {
+     "name": "l_shipdate",
+     "kind": "int32",
+     "nullable": false
+    },
+    {
+     "name": "l_commitdate",
+     "kind": "int32",
+     "nullable": false
+    },
+    {
+     "name": "l_receiptdate",
+     "kind": "int32",
+     "nullable": false
+    },
+    {
+     "name": "l_shipinstruct",
+     "kind": "text",
+     "nullable": false
+    },
+    {
+     "name": "l_shipmode",
+     "kind": "text",
+     "nullable": false
+    },
+    {
+     "name": "l_comment",
+     "kind": "text",
+     "nullable": false
+    }
+   ],
+   "oracle": {
+    "full": {
+     "rows": 6001215,
+     "cols": {
+      "l_orderkey": [
+       6001215,
+       18005322964949,
+       0
+      ],
+      "l_partkey": [
+       6001215,
+       600229457837,
+       0
+      ],
+      "l_suppkey": [
+       6001215,
+       30009691369,
+       0
+      ],
+      "l_linenumber": [
+       6001215,
+       18007100,
+       0
+      ],
+      "l_quantity": [
+       6001215,
+       15307879500,
+       0
+      ],
+      "l_extendedprice": [
+       6001215,
+       22957731090120,
+       0
+      ],
+      "l_discount": [
+       6001215,
+       30005733,
+       0
+      ],
+      "l_tax": [
+       6001215,
+       24012967,
+       0
+      ],
+      "l_returnflag": [
+       6001215,
+       6001215,
+       454789841
+      ],
+      "l_linestatus": [
+       6001215,
+       6001215,
+       447130032
+      ],
+      "l_shipdate": [
+       6001215,
+       55810723358,
+       0
+      ],
+      "l_commitdate": [
+       6001215,
+       55804804694,
+       0
+      ],
+      "l_receiptdate": [
+       6001215,
+       55903729171,
+       0
+      ],
+      "l_shipinstruct": [
+       6001215,
+       72006409,
+       445586821
+      ],
+      "l_shipmode": [
+       6001215,
+       25717034,
+       465509001
+      ],
+      "l_comment": [
+       6001215,
+       158997209,
+       580216460
+      ]
+     }
+    },
+    "proj": {
+     "rows": 6001215,
+     "cols": {
+      "l_shipdate": [
+       6001215,
+       55810723358,
+       0
+      ],
+      "l_discount": [
+       6001215,
+       30005733,
+       0
+      ],
+      "l_quantity": [
+       6001215,
+       15307879500,
+       0
+      ],
+      "l_extendedprice": [
+       6001215,
+       22957731090120,
+       0
+      ]
+     }
+    },
+    "pred": {
+     "rows": 114160,
+     "cols": {
+      "l_shipdate": [
+       114160,
+       1021541755,
+       0
+      ],
+      "l_discount": [
+       114160,
+       684952,
+       0
+      ],
+      "l_quantity": [
+       114160,
+       137007800,
+       0
+      ],
+      "l_extendedprice": [
+       114160,
+       205319448088,
+       0
+      ]
+     }
+    }
+   }
+  }
+ ]
+}

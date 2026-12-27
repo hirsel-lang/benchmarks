@@ -1,0 +1,55 @@
+/// The kernel's size: its first argument, or `default`.
+pub fn size(argv: Args, default: u64) -> u64 {
+    match args.get(argv, 0) {
+        Some(text) => match (int.parse(text) : Result[u64, ParseError]) {
+            Ok(n) => n,
+            Error(_) => fail("the size is not a number"),
+        },
+        None => default,
+    }
+}
+
+pub fn show(out: Stdout, answer: u64) -> Result[(), WriteError] waits {
+    stdout.write(out, "\(answer)\n")
+}
+
+/// The finalizer of SplitMix64.
+pub fn mix(x: u64) -> u64 noalloc {
+    let a = int.wrapping_mul(x ^ (x >> 30), 0xbf58476d1ce4e5b9)
+    let b = int.wrapping_mul(a ^ (a >> 27), 0x94d049bb133111eb)
+    b ^ (b >> 31)
+}
+
+/// One FNV-1a step over a word.
+pub fn chain(state: u64, x: u64) -> u64 noalloc {
+    int.wrapping_mul(state ^ x, 0x100000001b3)
+}
+
+pub fn chain_mixed(state: u64, x: u64) -> u64 noalloc {
+    mix(chain(state, x))
+}
+
+/// The offset basis of 64-bit FNV-1a.
+pub const BASIS: u64 = 0xcbf29ce484222325
+
+/// One step of the MMIX linear congruential generator.
+pub fn next(mut state: u64) -> u64 noalloc {
+    state = int.wrapping_add(int.wrapping_mul(state, 6364136223846793005), 1442695040888963407)
+    state
+}
+
+pub fn noise(n: u64) -> Bytes {
+    let mut out: Bytes = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut out, int.truncate(mix(i)))
+    }
+    out
+}
+
+pub fn numbered(prefix: String, n: u64) -> List[String] {
+    let mut out: List[String] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut out, "\(prefix)\(i)")
+    }
+    out
+}

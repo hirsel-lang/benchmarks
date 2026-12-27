@@ -1,0 +1,230 @@
+type Node =
+    Number(i64)
+    | Flag(bool)
+    | Byte(u8)
+    | Name(u32)
+    | Neg(u32)
+    | Not(u32)
+    | Flip(u32)
+    | Abs(u32)
+    | Add(u32, u32)
+    | Sub(u32, u32)
+    | Mul(u32, u32)
+    | Xor(u32, u32)
+    | And(u32, u32)
+    | Or(u32, u32)
+    | Shl(u32, u8)
+    | Shr(u32, u8)
+    | Equal(u32, u32)
+    | Less(u32, u32)
+    | Choose(test: u32, yes: u32, no: u32)
+    | Let(name: u32, value: u32, body: u32, mutable: bool)
+
+fn leaf(r: u64) -> Node {
+    match r & 3 {
+        0 => Number(((int.narrow(r) - 1_073_741_824) & 65535) - 32768),
+        1 => Flag((r >> 2) & 1 != 0),
+        2 => Byte(int.truncate(r >> 3)),
+        _ => Name(int.truncate((r >> 4) & 63)),
+    }
+}
+
+fn unary(kind: u64, x: u32, shift: u64) -> Node {
+    let by: u8 = int.truncate(shift & 7)
+    match kind {
+        0 => Neg(x),
+        1 => Not(x),
+        2 => Flip(x),
+        3 => Abs(x),
+        4 => Shl(x, by),
+        _ => Shr(x, by),
+    }
+}
+
+fn binary(kind: u64, x: u32, y: u32) -> Node {
+    match kind {
+        0 => Add(x, y),
+        1 => Sub(x, y),
+        2 => Mul(x, y),
+        3 => Xor(x, y),
+        4 => And(x, y),
+        5 => Or(x, y),
+        6 => Equal(x, y),
+        _ => Less(x, y),
+    }
+}
+
+/// Adds a random tree of exactly `size` nodes, children first, and returns its root.
+fn grow(mut nodes: List[Node], mut state: u64, size: u64) -> u32 {
+    let r = support.next(mut state) >> 32
+    let node = if size == 1 {
+        leaf(r)
+    } else if size == 2 {
+        unary(r % 6, grow(mut nodes, mut state, 1), r >> 4)
+    } else if size == 3 {
+        let x = grow(mut nodes, mut state, 1)
+        let y = grow(mut nodes, mut state, 1)
+        binary(r & 7, x, y)
+    } else {
+        let rest = size - 1
+        let kind = r % 16
+        if kind < 6 {
+            unary(kind, grow(mut nodes, mut state, rest), r >> 5)
+        } else if kind < 14 {
+            let first = 1 + (support.next(mut state) >> 32) % (rest - 1)
+            let x = grow(mut nodes, mut state, first)
+            let y = grow(mut nodes, mut state, rest - first)
+            binary(kind - 6, x, y)
+        } else {
+            let first = 1 + (support.next(mut state) >> 32) % (rest - 2)
+            let second = 1 + (support.next(mut state) >> 32) % (rest - first - 1)
+            let x = grow(mut nodes, mut state, first)
+            let y = grow(mut nodes, mut state, second)
+            let z = grow(mut nodes, mut state, rest - first - second)
+            if kind == 14 {
+                Choose(test: x, yes: y, no: z)
+            } else {
+                Let(
+                    name: int.truncate((r >> 6) & 63),
+                    value: x,
+                    body: y,
+                    mutable: (r >> 12) & 1 != 0,
+                )
+            }
+        }
+    }
+    list.push(mut nodes, node)
+    int.narrow(list.len(nodes) - 1)
+}
+
+fn signed(x: u64) -> i64 noalloc {
+    int.truncate(x)
+}
+
+fn unsigned(x: i64) -> u64 noalloc {
+    int.truncate(x)
+}
+
+fn bit(b: bool) -> u64 noalloc {
+    if b {
+        1
+    } else {
+        0
+    }
+}
+
+fn eval(nodes: List[Node], at: u32, env: u64) -> u64 {
+    match nodes[int.widen(at)] {
+        Number(v) => unsigned(v),
+        Flag(b) => bit(b),
+        Byte(b) => int.widen(b),
+        Name(id) => (env ^ int.wrapping_mul(int.widen(id), 0x9e3779b97f4a7c15)) & 0xffffffff,
+        Neg(x) => int.wrapping_neg(eval(nodes, x, env)),
+        Not(x) => bit(eval(nodes, x, env) == 0),
+        Flip(x) => eval(nodes, x, env) ^ 0xffffffffffffffff,
+        Abs(x) => unsigned(int.wrapping_abs(signed(eval(nodes, x, env)))),
+        Add(x, y) => int.wrapping_add(eval(nodes, x, env), eval(nodes, y, env)),
+        Sub(x, y) => int.wrapping_sub(eval(nodes, x, env), eval(nodes, y, env)),
+        Mul(x, y) => int.wrapping_mul(eval(nodes, x, env), eval(nodes, y, env) | 1),
+        Xor(x, y) => eval(nodes, x, env) ^ eval(nodes, y, env),
+        And(x, y) => eval(nodes, x, env) & eval(nodes, y, env),
+        Or(x, y) => eval(nodes, x, env) | eval(nodes, y, env),
+        Shl(x, by) => int.wrapping_shl(eval(nodes, x, env), int.widen(by)),
+        Shr(x, by) => eval(nodes, x, env) >> int.widen(by),
+        Equal(x, y) => bit(eval(nodes, x, env) == eval(nodes, y, env)),
+        Less(x, y) => bit(signed(eval(nodes, x, env)) < signed(eval(nodes, y, env))),
+        Choose(test: test, yes: yes, no: no) => {
+            eval(
+                nodes,
+                if eval(nodes, test, env) & 1 != 0 {
+                    yes
+                } else {
+                    no
+                },
+                env,
+            )
+        },
+        Let(name: name, value: value, body: body, mutable: mutable) => {
+            let salt: u64 = int.widen(name)
+                + (
+                    if mutable {
+                        17
+                    } else {
+                        3
+                    }
+                )
+            eval(nodes, body, env ^ int.wrapping_add(eval(nodes, value, env), salt))
+        },
+    }
+}
+
+fn number(nodes: List[Node], at: u32) -> Option[i64] noalloc {
+    match nodes[int.widen(at)] {
+        Number(v) => Some(v),
+        _ => None,
+    }
+}
+
+fn folded(nodes: List[Node], x: u32, y: u32, kind: u64) -> u64 noalloc {
+    match (number(nodes, x), number(nodes, y)) {
+        (Some(a), Some(b)) => match kind {
+            0 => unsigned(a + b) ^ 1,
+            1 => unsigned(a - b) ^ 2,
+            _ => unsigned(a * b) ^ 3,
+        },
+        _ => 0,
+    }
+}
+
+/// What a constant folder would find at every node.
+fn constants(nodes: List[Node]) -> u64 {
+    let mut sum: u64 = 0
+    for node in nodes {
+        let found: u64 = match node {
+            Add(x, y) => folded(nodes, x, y, 0),
+            Sub(x, y) => folded(nodes, x, y, 1),
+            Mul(x, y) => folded(nodes, x, y, 2),
+            Neg(x) => match number(nodes, x) {
+                Some(v) => unsigned(-v) ^ 4,
+                None => 0,
+            },
+            Not(x) => match nodes[int.widen(x)] {
+                Flag(b) => if b {
+                    7
+                } else {
+                    8
+                },
+                _ => 0,
+            },
+            Choose(test: test, yes: yes, no: no) => match nodes[int.widen(test)] {
+                Flag(b) => if b {
+                    int.widen(yes) + 5
+                } else {
+                    int.widen(no) + 6
+                },
+                _ => 0,
+            },
+            _ => 0,
+        }
+        sum = int.wrapping_add(sum, found)
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let rounds = support.size(argv, 4)
+    let mut state: u64 = 0x123456789abcdef0
+    let mut nodes: List[Node] = list.with_capacity(100_000)
+    let mut roots: List[u32] = list.with_capacity(1000)
+    for _ in 0u64 .. 1000u64 {
+        list.push(mut roots, grow(mut nodes, mut state, 100))
+    }
+    let mut digest = support.BASIS
+    for round in 0 .. rounds {
+        let env = support.mix(round + 1)
+        for root in roots {
+            digest = support.chain(digest, eval(nodes, root, env))
+        }
+    }
+    support.show(out, support.chain(digest, constants(nodes)))
+}

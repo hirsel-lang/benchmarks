@@ -1,0 +1,153 @@
+#!/usr/bin/env python3
+"""Build the supplied Hirsel solution and check every five-peer fingerprint."""
+from __future__ import annotations
+
+import argparse
+from collections import Counter
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+ROOT = HERE.parents[3]
+DS = HERE.parents[1].name
+PEERS = {"c", "cpp", "rust", "zig", "go"}
+CHECKS = 150
+FIELDS = {"case", "n", "rep", "warmup", "ops", "ns", "checksum", "verify"}
+
+
+def hirsel_binary() -> str:
+    if configured := os.environ.get("HIRSEL"):
+        return shutil.which(configured) or str(Path(configured).expanduser().resolve())
+    if installed := shutil.which("hirsel"):
+        return installed
+    raise ValueError("cannot locate Hirsel. Set HIRSEL to the toolchain binary")
+
+
+def fingerprints(output: str, source: str, size: int | None = None) -> dict:
+    rows = {}
+    for number, line in enumerate(output.splitlines(), 1):
+        row = json.loads(line)
+        if (
+            not isinstance(row, dict)
+            or row.keys() != FIELDS
+            or not isinstance(row["case"], str)
+            or type(row["n"]) is not int
+            or row["n"] < 1
+            or (size is not None and row["n"] != size)
+            or type(row["rep"]) is not int
+            or row["rep"] != 0
+            or row["warmup"] is not False
+            or any(type(row[key]) is not int or row[key] < 0 for key in ("ops", "ns"))
+            or any(
+                not isinstance(row[key], str) or not row[key].isascii() or not row[key].isdecimal()
+                for key in ("checksum", "verify")
+            )
+        ):
+            raise ValueError(f"{source} line {number} has an invalid result: {line[:250]}")
+        key = (row["case"], row["n"], row["rep"])
+        if key in rows:
+            raise ValueError(f"{source} repeated result {key}")
+        rows[key] = (row["ops"], row["checksum"], row["verify"])
+    return rows
+
+
+def load_oracle() -> tuple[list[int], dict]:
+    results = ROOT / "test-results"
+    summary = json.loads((results / "correctness-results.json").read_text())
+    sizes = summary["sizes"][DS]
+    reports = [report for report in summary["results"] if report["ds"] == DS]
+    if (
+        len(reports) != len(PEERS)
+        or {report["lang"] for report in reports} != PEERS
+        or any(
+            report["ok"] is not True
+            or report["lines"] != CHECKS
+            or report["expected_lines"] != CHECKS
+            for report in reports
+        )
+        or summary["comparisons"][DS]["status"] != "match"
+        or len(sizes) * 10 != CHECKS
+        or len(set(sizes)) != len(sizes)
+    ):
+        raise ValueError(f"correctness-results.json does not record all five {DS} peers passing")
+
+    oracle = None
+    for peer in sorted(PEERS):
+        path = results / "raw" / DS / f"{peer}.jsonl"
+        rows = fingerprints(path.read_text(), str(path))
+        cases = {key[0] for key in rows}
+        if len(cases) != 10 or Counter(key[1] for key in rows) != {n: 10 for n in sizes}:
+            raise ValueError(f"{path} does not cover the full {DS} matrix")
+        if oracle is None:
+            oracle = rows
+        elif rows != oracle:
+            raise ValueError(f"{path} disagrees with the five-peer oracle")
+    return sizes, oracle
+
+
+def build_driver(solution: Path, release: bool, work: Path) -> Path:
+    for name in ("hirsel.hdata", "hirsel.lock"):
+        shutil.copy2(HERE / name, work)
+    shutil.copy2(HERE / "driver.hirsel", work)
+    shutil.copy2(solution, work / f"{DS}.hirsel")
+    exe = work / "driver"
+    result = subprocess.run(
+        [
+            hirsel_binary(), "build", ".", "--frozen", *(["--release"] if release else []), "-o", "driver",
+        ],
+        cwd=work, capture_output=True, text=True,
+    )
+    if result.returncode:
+        raise ValueError(f"Hirsel build exited {result.returncode}\n{result.stdout}{result.stderr}")
+    return exe
+
+
+def run_matrix(exe: Path, sizes: list[int], oracle: dict, timeout: int) -> None:
+    for n in sizes:
+        try:
+            result = subprocess.run(
+                [str(exe), "all", str(n), "1", "0"],
+                cwd=exe.parent, capture_output=True, text=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired as exc:
+            raise ValueError(f"driver timed out after {timeout}s at n={n}") from exc
+        if result.returncode:
+            raise ValueError(f"driver exited {result.returncode} at n={n}\n{result.stderr}")
+        actual = fingerprints(result.stdout, f"driver at n={n}", n)
+        expected = {key: value for key, value in oracle.items() if key[1] == n}
+        if actual.keys() != expected.keys():
+            missing = sorted(expected.keys() - actual.keys())
+            extra = sorted(actual.keys() - expected.keys())
+            raise ValueError(f"wrong cases at n={n}, missing={missing}, extra={extra}")
+        for key, want in expected.items():
+            if actual[key] != want:
+                raise ValueError(f"{key[0]} at n={n}: expected (ops, checksum, verify) {want}, got {actual[key]}")
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(description=f"test a Hirsel {DS} solution against the five-peer oracle")
+    parser.add_argument("solution", type=Path, nargs="?", default=Path(f"{DS}.hirsel"))
+    parser.add_argument("--release", action="store_true", help="build the release profile")
+    parser.add_argument("--timeout", type=int, default=120, help="per-size timeout in seconds (default 120)")
+    args = parser.parse_args()
+
+    started = time.monotonic()
+    try:
+        sizes, oracle = load_oracle()
+        solution = args.solution.expanduser().resolve(strict=True)
+        with tempfile.TemporaryDirectory(prefix=f"hirsel-{DS}-test-") as tmp:
+            exe = build_driver(solution, args.release, Path(tmp))
+            run_matrix(exe, sizes, oracle, args.timeout)
+    except (OSError, ValueError, KeyError) as exc:
+        sys.exit(f"error: {exc}")
+    print(f"ALL TESTS PASSED ({CHECKS} checks, {time.monotonic() - started:.2f}s)")
+
+
+if __name__ == "__main__":
+    main()

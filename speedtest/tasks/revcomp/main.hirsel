@@ -1,0 +1,222 @@
+const BLOCK: u64 = 4194304
+
+const WIDTH: u64 = 60
+
+// The two shuffle tables cover uppercase ASCII letters. Zero means leave
+// the input alone, including non-IUPAC bytes. Both cases map to uppercase.
+const LOW: Inline[
+    u8,
+    16,
+] = [0, b'T', b'V', b'G', b'H', 0, 0, b'C', b'D', 0, 0, b'M', 0, b'K', b'N', 0]
+
+const HIGH: Inline[u8, 16] = [0, 0, b'Y', b'S', b'A', b'A', b'B', b'W', 0, b'R', 0, 0, 0, 0, 0, 0]
+
+const TABLE: Inline[u8, 256] = complements()
+
+fn complements() -> Inline[u8, 256] noalloc {
+    let mut table: Inline[u8, 256] = [0; 256]
+    for i in 0 .. 256u64 {
+        let c: u8 = int.narrow(i)
+        let upper = c & 223
+        let mapped = if upper >> 4 == 4 {
+            LOW[c & 15]
+        } else if upper >> 4 == 5 {
+            HIGH[c & 15]
+        } else {
+            0u8
+        }
+        table[i] = if mapped == 0 {
+            c
+        } else {
+            mapped
+        }
+    }
+    table
+}
+
+// The first index of byte at or after start, or the end of src.
+fn find(src: Bytes, start: u64, byte: u8) -> u64 noalloc {
+    match list.find_byte(src, start, list.len(src), byte) {
+        Some(at) => at,
+        None => list.len(src),
+    }
+}
+
+fn next_header(src: Bytes, start: u64, line_start: bool) -> u64 noalloc {
+    let mut at = start
+    loop {
+        let i = find(src, at, b'>')
+        if i == list.len(src) || (i == 0 && line_start) || (i > 0 && src[i - 1] == b'\n') {
+            return i
+        }
+        at = i + 1
+    }
+}
+
+fn reverse16(src: Bytes, at: u64) -> Simd[u8, 16] noalloc {
+    let x: Simd[u8, 16] = list.lanes(src, at)
+    let upper = x & simd.splat(223)
+    let lo = simd.swizzle(simd.from(LOW), simd.wrapping_sub(upper, simd.splat(64)))
+    let hi = simd.swizzle(simd.from(HIGH), simd.wrapping_sub(upper, simd.splat(80)))
+    let mapped = lo | hi
+    let y = mapped | (x & simd.eq(mapped, simd.splat(0)))
+    simd.shuffle(y, y, [15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0])
+}
+
+type Chunk: cross {
+    data: Shared[Bytes],
+    start: u64,
+    end: u64
+}
+
+type Packed: shareable + cross {
+    data: Bytes,
+    start: u64
+}
+
+// Walk source lines forward, filling the result from the back. A final
+// overlapping vector handles a 60-column line without a scalar tail.
+fn reverse(take chunk: Chunk) -> Shared[Packed] {
+    let src = list.slice(chunk.data, chunk.start, chunk.end)
+    let n = list.len(src)
+    let mut dst: Bytes = list.with_capacity(n)
+    list.fill(mut dst, n, 0)
+    let mut pos = n
+    let mut at = 0u64
+    while at < n {
+        let lf = find(src, at, b'\n')
+        let end = if lf > at && src[lf - 1] == b'\r' {
+            lf - 1
+        } else {
+            lf
+        }
+        pos -= end - at
+        if end - at >= 16 {
+            let mut j = end
+            while j - at > 16 {
+                j -= 16
+                list.set_lanes(mut dst, pos + (end - j - 16), reverse16(src, j))
+            }
+            list.set_lanes(mut dst, pos + (end - at - 16), reverse16(src, at))
+        } else {
+            for j in at .. end {
+                dst[pos + (end - 1 - j)] = TABLE[src[j]]
+            }
+        }
+        at = lf + 1
+    }
+    shared.new(Packed(data: take dst, start: pos))
+}
+
+// Sequence output is wrapped locally: hirsel.ai/fasta@1.1 write still makes
+// two find_byte passes and a stride check over each block before copying,
+// which costs about 90 ms (15%) on the 100M input.
+fn wrap(mut column: u64, mut dst: Bytes, data: Bytes) {
+    let mut at = 0u64
+    while at < list.len(data) {
+        let room = WIDTH - column
+        let left = list.len(data) - at
+        let count = if left < room {
+            left
+        } else {
+            room
+        }
+        list.append(mut dst, list.slice(data, at, at + count))
+        at += count
+        column += count
+        if column == WIDTH {
+            list.push(mut dst, b'\n')
+            column = 0
+        }
+    }
+}
+
+fn end_line(mut column: u64, mut dst: Bytes) {
+    if column > 0 {
+        list.push(mut dst, b'\n')
+        column = 0
+    }
+}
+
+fn begin(mut column: u64, mut dst: Bytes, mut header: Bytes) {
+    end_line(mut column, mut dst)
+    let n = list.len(header)
+    if n > 0 && header[n - 1] == b'\r' {
+        list.truncate(mut header, n - 1)
+    }
+    list.push(mut dst, b'>')
+    list.append(mut dst, header)
+    list.push(mut dst, b'\n')
+    list.clear(mut header)
+}
+
+// Chunks are submitted in stream order. Joining from the back reverses
+// the record and lets one column carry across chunk boundaries.
+fn emit(out: Stdout, mut jobs: List[Task[Shared[Packed]]], mut column: u64, mut dst: Bytes) waits {
+    while let Some(take h) = list.pop(mut jobs) {
+        let block = result.unwrap(task.join(take h))
+        wrap(mut column, mut dst, list.slice(block.data, block.start, list.len(block.data)))
+        result.unwrap(stdout.write_bytes(out, dst))
+        list.clear(mut dst)
+    }
+    end_line(mut column, mut dst)
+    if !list.is_empty(dst) {
+        result.unwrap(stdout.write_bytes(out, dst))
+        list.clear(mut dst)
+    }
+}
+
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+    let mut column = 0u64
+    let mut jobs: List[Task[Shared[Packed]]] = list.new()
+    let mut dst: Bytes = list.with_capacity(BLOCK + BLOCK / WIDTH + 4096)
+    let mut header: Bytes = list.new()
+    let mut in_header = false
+    let mut line_start = true
+    loop {
+        let mut buf: Bytes = list.with_capacity(BLOCK)
+        while list.len(buf) < BLOCK {
+            if result.unwrap(stdin.read(input, mut buf, Never)) == 0 {
+                break
+            }
+        }
+        let n = list.len(buf)
+        if n == 0 {
+            break
+        }
+        let data = shared.new(take buf)
+        let mut at = 0u64
+        while at < n {
+            if in_header {
+                let lf = find(data, at, b'\n')
+                list.append(mut header, list.slice(data, at, lf))
+                if lf == n {
+                    break
+                }
+                begin(mut column, mut dst, mut header)
+                in_header = false
+                at = lf + 1
+            } else {
+                let end = next_header(data, at, line_start)
+                if end > at {
+                    let chunk = Chunk(data: shared.share(data), start: at, end: end)
+                    let budget = end - at + 65536
+                    let h = result.unwrap(task.spawn_unit(tasks, bytes budget, take chunk, reverse))
+                    list.push(mut jobs, take h)
+                }
+                if end == n {
+                    break
+                }
+                emit(out, mut jobs, mut column, mut dst)
+                in_header = true
+                at = end + 1
+            }
+        }
+        line_start = data[n - 1] == b'\n'
+    }
+    if in_header {
+        begin(mut column, mut dst, mut header)
+    }
+    emit(out, mut jobs, mut column, mut dst)
+    Ok(())
+}

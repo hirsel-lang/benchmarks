@@ -1,0 +1,51 @@
+pkg_v1.Package(
+    name: "local/formats",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "archive",
+            Published(
+                package: "hirsel.ai/archive",
+                major: 1,
+                root: "sha256:a7137369d2039d2c915a31e10cf9dfd778876a41dc64b59bc1bb5363d4bb1a91",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/archive",
+                    rev: "ff94f2c07afde06951c63bfebd7328eded1074ed",
+                ),
+                authority: [],
+            ),
+        ),
+        (
+            "bitpack",
+            Published(
+                package: "hirsel.ai/bitpack",
+                major: 1,
+                root: "sha256:e6b28211153315640fa2714d25e006781507a5a3558fdad70bd1ad792d6a1ef4",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/bitpack",
+                    rev: "4760eda4d1883975e9f27656ea6904efa2302205",
+                ),
+                authority: [],
+            ),
+        ),
+        (
+            "scale",
+            Published(
+                package: "hirsel.ai/scale",
+                major: 1,
+                root: "sha256:01a850b48928c4db7070986ad0ae8cd5b907069c86a2d6569c9da9a28b77f5dd",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/scale",
+                    rev: "e5fb58dffc8b5552ae49b3af9497fb2d4228e847",
+                ),
+                authority: [],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("main"))),
+    build: Some(Build(root_limit: Some(4294967296))),
+)

@@ -1,0 +1,692 @@
+// Tier 1c single-owner Store driver. Client tasks queue transactions in-process.
+
+fn read_file(d: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    result.unwrap(std.file.read(d, mut raw, path))
+    take raw
+}
+
+fn done_of[R](take o: store.Outcome[R, store.Error], what: String) -> store.Done[R] {
+    let mut m = string.from(what)
+    match take o {
+        Committed(take d) => return take d,
+        Aborted(_) => string.push(mut m, ": aborted"),
+        Failed(_) => string.push(mut m, ": failed"),
+        Refused(cause) => string.push(mut m, ": refused, \(store.full_refusal(cause))"),
+        Stopped(_) => string.push(mut m, ": stopped"),
+    }
+    fail(take m)
+}
+
+fn wait_until(c: Clock, deadline: u64) waits {
+    loop {
+        let now = host.mono_ns(c)
+        if now >= deadline {
+            return
+        }
+        if deadline - now > 200000 {
+            host.sleep_until(c, deadline - 100000)
+        }
+    }
+}
+
+fn size_options(resident: u64) -> (store.Opening, u64) {
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    let need = store.directory_writer_need(clone(sizes))
+    (store.writer_opening(Directory, need, sizes), need)
+}
+
+fn open_store(
+    tasks: Tasks,
+    parent: Dir,
+    c: Clock,
+    rnd: Random,
+    options: store.Opening,
+) -> (store.Db, store.Table[Bytes, Bytes]) waits {
+    // mkdtemp writes its suffix into the name in place, so the name needs the room.
+    let mut name = string.with_capacity(64)
+    string.push(mut name, "oltp-")
+    let child = result.unwrap(host.mkdtemp(parent, mut name))
+    let mut db = result.unwrap(store.open(tasks, child, c, rnd, options))
+    let mut decl = result.unwrap(store.declare_migrate(mut db))
+    let td = result
+        .unwrap(store.declare_table_with(
+        mut decl,
+        "records",
+        std.codec.key_bytes(),
+        std.codec.of_bytes(),
+    ))
+    let t = result.unwrap(store.finish(mut decl, take td))
+    let sealed = result.unwrap(store.seal(mut db, take decl))
+    result.unwrap(store.durable(mut db, sealed))
+    (take db, t)
+}
+
+fn arg(a: Args, i: u64) -> u64 {
+    let Some(v) = args.get(a, i) else {
+        fail("usage: ycsb RUN RESIDENT_LIMIT DURABLE")
+    }
+    match (int.parse(v) : Result[u64, ParseError]) {
+        Ok(n) => n,
+        Error(_) => fail("expected a decimal integer"),
+    }
+}
+
+const BIAS: u64 = 1125899906842624
+
+const CHUNK: u64 = 2000
+
+type Op: cross {
+    kind: u64,
+    a: u64,
+    b: u64,
+    amount: u64
+}
+
+type Reply: cross {
+    sequence: u64,
+    committed: u64,
+    observed: u64,
+    writes: u64
+}
+
+type Request: cross = Execute(Op, Client[Reply]) | Done
+
+type WorkerInput: cross {
+    from: u64,
+    end: u64,
+    index: u64,
+    clients: u64,
+    clock: Clock,
+    work: Dir,
+    request: Client[Request],
+    ready: Client[Client[u64]],
+    ops: Bytes,
+    dues: Bytes,
+    open: bool,
+    duration: u64
+}
+
+fn key(id: u64) -> Bytes {
+    let mut k: Bytes = list.with_capacity(8)
+    list.put_word_be(mut k, id)
+    k
+}
+
+fn value(c: u64, s: u64) -> Bytes {
+    let mut v: Bytes = list.with_capacity(16)
+    list.put_word_le(mut v, c)
+    list.put_word_le(mut v, s)
+    v
+}
+
+fn slice(raw: Bytes, at: u64, n: u64) -> Bytes {
+    let mut v: Bytes = list.with_capacity(n)
+    for i in at .. at + n {
+        list.push(mut v, raw[i])
+    }
+    v
+}
+
+fn populate(mut db: store.Db, t: store.Table[Bytes, Bytes], raw: Bytes, row_size: u64) waits {
+    let count = list.len(raw) / row_size
+    for chunk in 0u64 .. (count + CHUNK - 1) / CHUNK {
+        let from = chunk * CHUNK
+        let end = order.min(count, from + CHUNK)
+        let batch = slice(raw, from * row_size, (end - from) * row_size)
+        let outcome = result
+            .unwrap(store.run(
+            mut db,
+            None,
+            (store.copy_env(t), store.copy_env(batch), row_size),
+            fn(mut tx, e) -> Result[u64, store.Error] {
+                for i in 0u64 .. list.len(e.1) / e.2 {
+                    let at = i * e.2
+                    store.put(mut tx, e.0, slice(e.1, at, 8), slice(e.1, at + 8, e.2 - 8))?
+                }
+                Ok(0u64)
+            },
+        ))
+        result.unwrap(store.durable(mut db, done_of(take outcome, "populate").ticket))
+    }
+}
+
+fn account(
+    tx: store.Tx,
+    table: store.Table[Bytes, Bytes],
+    id: u64,
+) -> Result[(u64, u64), store.Error] {
+    let Some(v) = store.fetch(tx, table, key(id))? else {
+        fail("missing account")
+    }
+    Ok((list.word_le(v, 0), list.word_le(v, 8)))
+}
+
+fn apply(
+    mut tx: store.Tx,
+    table: store.Table[Bytes, Bytes],
+    op: Op,
+    smallbank: bool,
+) -> Result[(u64, u64, u64), store.Error] {
+    let (c, s) = account(tx, table, op.a)?
+    if !smallbank || op.kind == 3 {
+        let amount = if smallbank {
+            500u64
+        } else {
+            op.amount
+        }
+        let (dest, other) = account(tx, table, op.b)?
+        if c < BIAS + amount {
+            return Ok((0u64, c + BIAS, 0u64))
+        }
+        store.put(mut tx, table, key(op.a), value(c - amount, s))?
+        store.put(mut tx, table, key(op.b), value(dest + amount, other))?
+        return Ok((1u64, c + BIAS, 2u64))
+    }
+    if op.kind == 0 {
+        let (dest, other) = account(tx, table, op.b)?
+        let mut writes = 0u64
+        if c != BIAS || s != BIAS {
+            store.put(mut tx, table, key(op.a), value(BIAS, BIAS))?
+            writes += 1
+        }
+        if c + s != 2 * BIAS {
+            store.put(mut tx, table, key(op.b), value(dest + c + s - 2 * BIAS, other))?
+            writes += 1
+        }
+        return Ok((1u64, c + s, writes))
+    }
+    if op.kind == 1 {
+        return Ok((1u64, c + s, 0u64))
+    }
+    if op.kind == 2 {
+        store.put(mut tx, table, key(op.a), value(c + 130, s))?
+        return Ok((1u64, c + BIAS, 1u64))
+    }
+    if op.kind == 4 {
+        if s < BIAS + 2020 {
+            return Ok((0u64, s + BIAS, 0u64))
+        }
+        store.put(mut tx, table, key(op.a), value(c, s - 2020))?
+        return Ok((1u64, s + BIAS, 1u64))
+    }
+    let charge = if c + s >= 2 * BIAS + 500 {
+        500u64
+    } else {
+        600u64
+    }
+    store.put(mut tx, table, key(op.a), value(c - charge, s))?
+    Ok((1u64, c + s, 1u64))
+}
+
+fn tatp_key(id: u64, tag: u64) -> Bytes {
+    key((id << 8) | tag)
+}
+
+fn tatp_digest(seed: u64, v: Bytes, offset: u64, end: u64) -> u64 {
+    let mut acc = seed
+    for i in offset .. end {
+        acc = int.wrapping_add(int.wrapping_mul(acc, 131u64), int.widen(v[i]))
+    }
+    acc
+}
+
+fn subscriber_number(mut v: Bytes, id: u64) {
+    let mut remaining = id
+    for i in 0u64 .. 15 {
+        let digit: u8 = int.narrow(remaining % 10)
+        v[15 - i] = 48u8 + digit
+        remaining = remaining / 10
+    }
+}
+
+fn tatp(
+    mut tx: store.Tx,
+    t: store.Table[Bytes, Bytes],
+    op: Op,
+) -> Result[(u64, u64, u64), store.Error] {
+    let mut id = op.a
+    let ty = op.b & 255
+    let start = (op.b >> 8) & 255
+    let end = op.b >> 16
+    if op.kind >= 4 {
+        let Some(index) = store.fetch(tx, t, tatp_key(id, 21))? else {
+            fail("missing subscriber number index")
+        }
+        id = list.word_le(index, 0)
+    }
+    if op.kind == 0 {
+        let Some(subscriber) = store.fetch(tx, t, tatp_key(id, 0))? else {
+            fail("missing subscriber")
+        }
+        return Ok((1u64, tatp_digest(1, subscriber, 0, 53), 0u64))
+    }
+    if op.kind == 1 {
+        let mut digest = 0u64
+        if let Some(facility) = store.fetch(tx, t, tatp_key(id, ty + 4))? {
+            if facility[0] == 1 {
+                for slot in 0u64 .. 3 {
+                    if slot * 8 <= start {
+                        if let Some(
+                            cf,
+                        ) = store.fetch(tx, t, tatp_key(id, 9 + (ty - 1) * 3 + slot))? {
+                            if end < int.widen(cf[0]) {
+                                digest = tatp_digest(int.wrapping_add(digest, 1u64), cf, 1, 16)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        return Ok((1u64, digest, 0u64))
+    }
+    if op.kind == 2 {
+        let digest = match store.fetch(tx, t, tatp_key(id, ty))? {
+            Some(access) => tatp_digest(1, access, 0, 10),
+            None => 0u64,
+        }
+        return Ok((1u64, digest, 0u64))
+    }
+    if op.kind == 3 || op.kind == 4 {
+        let primary = tatp_key(id, 0)
+        let Some(take subscriber) = store.fetch(tx, t, clone(primary))? else {
+            fail("missing subscriber")
+        }
+        let mut sub = take subscriber
+        let mut writes = 0u64
+        if op.kind == 4 {
+            let current: u32 = list.word_le(sub, 49)
+            let current_wide: u64 = int.widen(current)
+            let target = op.amount
+            if current_wide != target {
+                for i in 0u64 .. 4 {
+                    sub[49 + i] = int.truncate(target >> (8 * i))
+                }
+                store.put(mut tx, t, clone(primary), sub)?
+                writes += 1
+            }
+            return Ok((1u64, 1u64, writes))
+        }
+        let bit: u8 = int.truncate(op.amount)
+        if sub[15] != bit {
+            sub[15] = bit
+            store.put(mut tx, t, clone(primary), sub)?
+            writes += 1
+        }
+        let secondary = tatp_key(id, ty + 4)
+        if let Some(take old) = store.fetch(tx, t, clone(secondary))? {
+            let mut facility = take old
+            let data_a: u8 = int.truncate(op.amount >> 8)
+            if facility[2] != data_a {
+                facility[2] = data_a
+                store.put(mut tx, t, clone(secondary), facility)?
+                writes += 1
+            }
+            return Ok((1u64, 1u64, writes))
+        }
+        return Ok((1u64, 0u64, writes))
+    }
+    let cf_key = tatp_key(id, 9 + (ty - 1) * 3 + start / 8)
+    if op.kind == 5 {
+        let mut exists = false
+        for n in 1u64 .. 5 {
+            if let Some(_) = store.fetch(tx, t, tatp_key(id, n + 4))? {
+                exists = exists || n == ty
+            }
+        }
+        if !exists {
+            return Ok((0u64, 0u64, 0u64))
+        }
+        if let Some(_) = store.fetch(tx, t, clone(cf_key))? {
+            return Ok((0u64, 0u64, 0u64))
+        }
+        let mut v: Bytes = list.with_capacity(64)
+        list.push(mut v, int.narrow(end))
+        for _ in 1u64 .. 64 {
+            list.push(mut v, 0u8)
+        }
+        subscriber_number(mut v, op.amount)
+        store.put(mut tx, t, clone(cf_key), v)?
+        return Ok((1u64, 1u64, 1u64))
+    }
+    let deleted = store.delete(mut tx, t, clone(cf_key))?
+    let found = if deleted {
+        1u64
+    } else {
+        0u64
+    }
+    Ok((1u64, found, found))
+}
+
+fn record_name(prefix: String, worker: u64, suffix: String) -> String {
+    let mut name = string.from(prefix)
+    string.push(mut name, "-")
+    string.push(mut name, "\(worker)")
+    string.push(mut name, suffix)
+    take name
+}
+
+fn client(take input: WorkerInput) -> u64 waits {
+    let prefix = if input.open {
+        "open"
+    } else {
+        "closed"
+    }
+    let (to, rx): (Client[Reply], Inbox[Reply]) = result.unwrap(conn.new(1, bytes 0))
+    let (start_tx, start_rx): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
+    let capacity = (input.end - input.from + input.clients - 1) / input.clients
+    let mut lat: Bytes = list.with_capacity(capacity * 32)
+    let mut receipts: Bytes = list.with_capacity(capacity * 48)
+    result.unwrap(conn.send(input.ready, take start_tx))
+    let origin = result.unwrap(conn.receive(start_rx))
+    let mut i = input.from + input.index
+    let mut last = 0u64
+    let mut at = 0u64
+    let mut offset = 0u64
+    while i < input.end {
+        let issued = host.mono_ns(input.clock) - origin
+        if input.duration > 0 && issued >= input.duration {
+            break
+        }
+        let op = Op(
+            kind: list.word_le(input.ops, at),
+            a: list.word_le(input.ops, at + 8),
+            b: list.word_le(input.ops, at + 16),
+            amount: list.word_le(input.ops, at + 24),
+        )
+        let due = if input.open {
+            let when: u64 = list.word_le(input.dues, offset)
+            wait_until(input.clock, origin + when)
+            when
+        } else {
+            issued
+        }
+        let start = host.mono_ns(input.clock) - origin
+        result.unwrap(conn.send(input.request, Execute(op, conn.client(to))))
+        let reply = result.unwrap(conn.receive(rx))
+        last = host.mono_ns(input.clock) - origin
+        list.put_word_le(mut lat, due)
+        list.put_word_le(mut lat, start)
+        list.put_word_le(mut lat, last)
+        list.put_word_le(mut lat, op.kind)
+        list.put_word_le(mut receipts, i)
+        list.put_word_le(mut receipts, reply.sequence)
+        list.put_word_le(mut receipts, reply.committed)
+        list.put_word_le(mut receipts, reply.observed)
+        list.put_word_le(mut receipts, reply.writes)
+        list.put_word_le(mut receipts, 0u64)
+        i += input.clients
+        at += 32
+        offset += 8
+    }
+    result.unwrap(conn.send(input.request, Done))
+    if input.duration > 0 && host.mono_ns(input.clock) - origin < input.duration {
+        fail("TATP reference exhausted its generated transaction stream")
+    }
+    result.unwrap(std.file.write(input.work, record_name(prefix, input.index, ".lat"), lat))
+    result
+        .unwrap(std.file.write(input.work, record_name(prefix, input.index, ".receipt"), receipts))
+    last
+}
+
+fn window(
+    out: Stdout,
+    tasks: Tasks,
+    c: Clock,
+    work: Dir,
+    mut db: store.Db,
+    t: store.Table[Bytes, Bytes],
+    mode: u64,
+    clients: u64,
+    from: u64,
+    end: u64,
+    open: bool,
+    duration: u64,
+) -> (u64, u64) waits {
+    let (to, rx): (Client[Request], Inbox[Request]) = result.unwrap(conn.new(clients, bytes 0))
+    let (
+        ready,
+        ready_rx,
+    ): (Client[Client[u64]], Inbox[Client[u64]]) = result.unwrap(conn.new(clients, bytes 0))
+    let mut children: List[Task[u64]] = list.new()
+    let mut starts: List[Client[u64]] = list.new()
+    let raw = read_file(work, "ops.bin")
+    let sched = read_file(work, "open.sched")
+    let capacity = (end - from + clients - 1) / clients
+    for i in 0u64 .. clients {
+        let mut ops: Bytes = list.with_capacity(capacity * 32)
+        let mut dues: Bytes = list.with_capacity(
+            if open {
+                capacity * 8
+            } else {
+                0u64
+            },
+        )
+        let mut index = from + i
+        while index < end {
+            for off in 0u64 .. 32 {
+                list.push(mut ops, raw[index * 32 + off])
+            }
+            if open {
+                let due: u64 = list.word_le(sched, (index - from) * 8)
+                list.put_word_le(mut dues, due)
+            }
+            index += clients
+        }
+        let input = WorkerInput(
+            from: from,
+            end: end,
+            index: i,
+            clients: clients,
+            clock: c,
+            work: work,
+            request: conn.client(to),
+            ready: conn.client(ready),
+            ops: take ops,
+            dues: take dues,
+            open: open,
+            duration: duration,
+        )
+        let handle = result
+            .unwrap(task.spawn_unit(tasks, bytes (8388608 + capacity * 160), take input, client))
+        list.push(mut children, take handle)
+    }
+    for _ in 0u64 .. clients {
+        list.push(mut starts, result.unwrap(conn.receive(ready_rx)))
+    }
+    let phase = if open {
+        "open"
+    } else {
+        "closed"
+    }
+    trace_mark(out, phase, "begin")
+    let origin = host.mono_ns(c)
+    for starter in starts {
+        result.unwrap(conn.send(starter, origin))
+    }
+    let mut seq = from + 1
+    let mut ended = 0u64
+    while ended < clients {
+        let msg = result.unwrap(conn.receive(rx))
+        let Execute(op, take reply) = take msg else {
+            ended += 1
+            continue
+        }
+        let outcome = result
+            .unwrap(store.run(
+            mut db,
+            None,
+            (store.copy_env(t), store.copy_env(op), mode),
+            fn(mut tx, env) -> Result[(u64, u64, u64), store.Error] {
+                if env.2 == 2 {
+                    tatp(mut tx, env.0, env.1)
+                } else {
+                    apply(mut tx, env.0, env.1, env.2 == 1)
+                }
+            },
+        ))
+        let done = done_of(take outcome, "transaction")
+        let (committed, observed, writes) = done.value
+        if writes > 0 {
+            result.unwrap(store.durable(mut db, done.ticket))
+        }
+        result
+            .unwrap(conn.send(
+            reply,
+            Reply(sequence: seq, committed: committed, observed: observed, writes: writes),
+        ))
+        seq += 1
+    }
+    let mut last = 0u64
+    while let Some(take child) = list.pop(mut children) {
+        last = order.max(last, result.unwrap(task.join(take child)))
+    }
+    trace_mark(out, phase, "end")
+    (origin, origin + last)
+}
+
+fn field(mut row: String, name: String, n: u64) {
+    string.push(mut row, ",\"")
+    string.push(mut row, name)
+    string.push(mut row, "\":")
+    string.push(mut row, "\(n)")
+}
+
+fn emit(out: Stdout, take row: String) waits {
+    result.unwrap(stdout.write(out, row))
+}
+
+fn trace_mark(out: Stdout, phase: String, edge: String) waits {
+    let mut row = string.from("@oltp ")
+    string.push(mut row, phase)
+    string.push(mut row, " ")
+    string.push(mut row, edge)
+    string.push(mut row, "\n")
+    emit(out, take row)
+}
+
+fn interval(out: Stdout, name: String, from: u64, to: u64) waits {
+    let mut row = string.from("{\"kind\":\"")
+    string.push(mut row, name)
+    string.push(mut row, "\"")
+    field(mut row, "start", from)
+    field(mut row, "end", to)
+    field(mut row, "ns", to - from)
+    string.push(mut row, "}\n")
+    emit(out, take row)
+}
+
+fn state(out: Stdout, db: store.Db, table: store.Table[Bytes, Bytes], mode: u64) waits {
+    let r = result.unwrap(store.reader(db))
+    let snapshot = store.snapshot(db)
+    let mut rows = result.unwrap(store.scan(r, snapshot, table, Unbounded, Unbounded))
+    let mut h = std.sha256.start()
+    let mut n = 0u64
+    let mut len: Bytes = list.with_capacity(8)
+    list.put_word_le(mut len, 8u32)
+    list.put_word_le(
+        mut len,
+        if mode == 2 {
+            64u32
+        } else {
+            16u32
+        },
+    )
+    let mut adds = 0u64
+    let mut subtracts = 0u64
+    let mut min = 2 * BIAS
+    while let Some((take k, take v)) = result.unwrap(store.next(r, mut rows)) {
+        std.sha256.add(mut h, len, 0, 4)
+        std.sha256.add(mut h, k, 0, list.len(k))
+        std.sha256.add(mut h, len, 4, 8)
+        std.sha256.add(mut h, v, 0, list.len(v))
+        if mode != 2 {
+            let c: u64 = list.word_le(v, 0)
+            let s: u64 = list.word_le(v, 8)
+            if c + s >= 2 * BIAS {
+                adds += c + s - 2 * BIAS
+            } else {
+                subtracts += 2 * BIAS - c - s
+            }
+            min = order.min(min, c)
+        }
+        n += 1
+    }
+    let digest = std.sha256.finish(h)
+    let mut raw: Bytes = list.with_capacity(32)
+    for i in 0u64 .. 32 {
+        list.push(mut raw, digest[i])
+    }
+    let mut row = string.from("{\"kind\":\"state\",\"fp1\":\"")
+    string.push(mut row, std.hex.encode(raw))
+    string.push(mut row, "\"")
+    field(mut row, "count", n)
+    field(mut row, "balance", adds - subtracts)
+    field(mut row, "min_biased", min)
+    string.push(mut row, "}\n")
+    emit(out, take row)
+}
+
+pub fn main(
+    out: Stdout,
+    d: Dir,
+    c: Clock,
+    rnd: Random,
+    tasks: Tasks,
+    a: Args,
+) -> Result[(), Exit] waits {
+    let Some(path) = args.get(a, 0) else {
+        fail("usage: OLTP WORKDIR RESIDENT_LIMIT WORKLOAD_KIND CLIENTS CLOSED_OPS")
+    }
+    let work = result.unwrap(host.open_dir(d, clone(path)))
+    let (opt, share) = size_options(arg(a, 1))
+    let mode = arg(a, 2)
+    let clients = arg(a, 3)
+    let closed = arg(a, 4)
+    let duration = if let Some(_) = args.get(a, 5) {
+        arg(a, 5)
+    } else {
+        0u64
+    }
+    let raw = read_file(work, "load.bin")
+    let schedule = read_file(work, "open.sched")
+    let count = list.len(schedule) / 8 + closed
+    let (opened, table) = open_store(tasks, work, c, rnd, opt)
+    let mut db = take opened
+    let mut config = string.from("{\"kind\":\"config\",\"durability\":\"store.durable per write\"")
+    field(mut config, "writer_share", share)
+    field(mut config, "clients", clients)
+    string.push(mut config, "}\n")
+    emit(out, take config)
+    trace_mark(out, "load", "begin")
+    let begin = host.mono_ns(c)
+    populate(
+        mut db,
+        table,
+        raw,
+        if mode == 2 {
+            72u64
+        } else {
+            24u64
+        },
+    )
+    let populated = host.mono_ns(c)
+    trace_mark(out, "load", "end")
+    interval(out, "load", begin, populated)
+    let (
+        from,
+        to,
+    ) = window(out, tasks, c, work, mut db, table, mode, clients, 0, closed, false, duration)
+    interval(out, "closed", from, to)
+    if duration == 0 {
+        let (
+            open_from,
+            open_to,
+        ) = window(out, tasks, c, work, mut db, table, mode, clients, closed, count, true, 0)
+        interval(out, "open", open_from, open_to)
+    }
+    state(out, db, table, mode)
+    result.unwrap(store.close(take db))
+    Ok(())
+}

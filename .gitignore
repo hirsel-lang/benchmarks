@@ -1,1 +1,38 @@
 target/
+# Python cache files
+__pycache__/
+*.py[cod]
+
+# Local toolchains and generated build output
+data-structures/.toolchains/
+data-structures/build/
+sharkbench/target/
+# Linux perf captures and local system noise
+perf.data
+perf.data.*
+.DS_Store
+# actor-churn peer installs and run output
+actor-churn/apps/*/node_modules/
+actor-churn/runs/
+# Local Terraform state and provider downloads
+.terraform/
+*.tfstate
+*.tfstate.*
+# parquet-bench datasets (tools/fetch.py), venv and engine build output
+parquet-bench/data/
+parquet-bench/.venv/
+parquet-bench/engines/rust/target/
+# Local clones that serve pinned upstream sources offline
+speedtest/.upstream
+per-token/.clone
+langarena/.upstream
+# Go programs portable.py peers builds
+bench/http/bin/
+compiler-generations/bin/
+compiler-generations/seed/
+# Generated benchmark output
+actor-churn/results/
+cold-deploy/results/
+store-bench/results/
+agent-durability/results.jsonl
+stackbench/runs/

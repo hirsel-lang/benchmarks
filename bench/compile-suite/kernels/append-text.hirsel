@@ -1,0 +1,16 @@
+fn digest(n: u64) -> u64 {
+    let mut text = string.new()
+    let mut sum: u64 = 0
+    for i in 0 .. n {
+        string.push(mut text, "abcdefgh")
+        if string.byte_len(text) == 4096 {
+            sum += int.widen(string.as_bytes(text)[i & 4095])
+            string.clear(mut text)
+        }
+    }
+    sum ^ string.byte_len(text)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    support.show(out, digest(support.size(argv, 1_000_000)))
+}

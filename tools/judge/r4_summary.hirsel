@@ -1,0 +1,358 @@
+fn heading(section: u64) -> String {
+    match section {
+        0 =>
+            "# Keynote2 R4 Diagnostic Summary (`r4-diagnostic`)\n\n> **DIAGNOSTIC ONLY (`r4-diagnostic`)** — strictly separate from official one-Node (`5645`/`5684`) and native Rust (`5653`) scores.\n\n",
+        1 =>
+            "## 1 / 2 / 4 Node Process Split & Refill Controls\n\n| Arm | Procs | Clients | Inflight | Refill | TPS | p50 ms | p99 ms | p99.9 ms | Slot Util % | Server CPU % | Client CPU % | Node Main Max % | Failed | Reg | Reopen |\n|---|---:|---:|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|---|\n",
+        2 =>
+            "## Idle-Connected Baselines\n\n| Arm | Procs | Clients | Seconds | Server CPU % | Client CPU % | Node Main Max % | WS Conns | Reg | Reopen |\n|---|---:|---:|---:|---:|---:|---:|---:|---|---|\n",
+        3 =>
+            "## Scheduled-Arrival Rate Ladder\n\n| Arm | Procs | Target/s | % Ref | Achieved/s | Offered | Admitted | Acked | Unsent | Drain Acks | Drain Debt | Late >1ms | Max Backlog | p50 ms | p99 ms | p99.9 ms | Sustainable |\n|---|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+        4 =>
+            "## Six-Stage Lifecycle Timing (p50 / p99 ms)\n\n| Cell | planned→launch | launch→dispatch | dispatch→socket | socket→receipt | receipt→next_launch | service |\n|---|---|---|---|---|---|---|\n",
+        5 =>
+            "## WebSocket Frame/Byte Telemetry (Network 4725 Overlay Hook)\n\n| Cell | Frames Sent | Bytes Sent | Mean Send B | Frames Recv | Bytes Recv | Mean Recv B |\n|---|---:|---:|---:|---:|---:|---:|\n",
+        6 =>
+            "## 4725d Client Transport Overlay & Counters (Opt-In Diagnostic Twin)\n\n| Cell | Identity | Call Mean W | Batch Mean W | Round Present | Credit Frames | Post-Credit Flushes | Head Wait after_small_call (n / mean µs) | Head Wait other (n / mean µs) | Phases mean (staged / in_flight / replied / unattr) |\n|---|---|---:|---:|---:|---:|---:|---|---|---|\n",
+        _ => fail("unknown report section"),
+    }
+}
+
+type Row {
+    section: u64,
+    arm: String,
+    inflight: String,
+    refill: String,
+    procs: u64,
+    rate: f64,
+    line: String,
+}
+
+fn earlier(a: Row, b: Row) -> Order {
+    if a.section != b.section {
+        return order.compare(a.section, b.section)
+    }
+    if a.section >= 4 {
+        return Equal
+    }
+    return std.order.then(
+        order.compare(a.arm, b.arm),
+        std.order.then(
+            order.compare(a.inflight, b.inflight),
+            std.order.then(
+                order.compare(a.refill, b.refill),
+                std.order.then(order.compare(a.procs, b.procs), float.total_order(a.rate, b.rate)),
+            ),
+        ),
+    )
+}
+
+fn show(d: std.json.Json, k: String, digits: u64) -> String {
+    stats.decimal(j.num(d, k), digits)
+}
+
+fn number(d: std.json.Json, k: String) -> String {
+    stats.grouped(float.from_int(j.nat(d, k)))
+}
+
+fn nested(d: std.json.Json, k: String, field: String) -> f64 {
+    let Some(obj) = std.json.field(d, k) else {
+        return -1.0
+    }
+    j.num(obj, field)
+}
+
+fn checked(d: std.json.Json, k: String, field: String, missing: String) -> String {
+    if let Some(obj) = std.json.field(d, k) {
+        if j.yes(obj, field) {
+            return "PASS"
+        }
+    }
+    string.from(missing)
+}
+
+fn largest(d: std.json.Json, digits: u64) -> String {
+    let Some(values) = std.json.field(d, "driver_main_cpu_percent") else {
+        return "—"
+    }
+    let mut peak: f64 = -1.0
+    for i in 0 .. j.len(values) {
+        let v = option.unwrap_or(std.json.as_f64(j.at(values, i)), -1.0)
+        if v > peak {
+            peak = v
+        }
+    }
+    stats.decimal(peak, digits)
+}
+
+fn connections(d: std.json.Json) -> u64 {
+    let Some(reg) = std.json.field(d, "registration") else {
+        return 0
+    }
+    let Some(procs) = std.json.field(reg, "per_process") else {
+        return 0
+    }
+    let mut total = 0u64
+    for i in 0 .. j.len(procs) {
+        total += j.nat(j.at(procs, i), "ws_connections")
+    }
+    total
+}
+
+fn label(d: std.json.Json, key: String, default_value: String) -> String {
+    if !j.has(d, key) {
+        return string.from(default_value)
+    }
+    let text = j.str(d, key)
+    if text != "" {
+        return take text
+    }
+    j.val(d, key)
+}
+
+fn present(d: std.json.Json, key: String) -> bool {
+    if let Some(v) = std.json.field(d, key) {
+        return !list.is_empty(j.keys(v))
+    }
+    false
+}
+
+fn add(mut rows: List[Row], section: u64, d: std.json.Json, line: String) {
+    let rate = if section == 3 {
+        nested(d, "scheduled", "target_rate")
+    } else {
+        0.0f64
+    }
+    let inflight = if section == 1 {
+        label(d, "inflight", "")
+    } else {
+        string.new()
+    }
+    let refill = if section == 1 {
+        label(d, "refill_mode", "stock")
+    } else {
+        string.new()
+    }
+    list.push(
+        mut rows,
+        Row(
+            section: section,
+            arm: j.str(d, "arm"),
+            inflight: take inflight,
+            refill: take refill,
+            procs: j.nat(d, "processes"),
+            rate: rate,
+            line: string.from(line),
+        ),
+    )
+}
+
+fn overlay_row(overlay: std.json.Json, name: String) -> String {
+    let s = j.get(overlay, "summary")
+    let hw = j.get(s, "head_wait_us")
+    let cr = j.get(s, "credit_refills")
+    let ph = j.get(s, "slots_phases")
+    let identity = if j.yes(overlay, "identity") {
+        "on"
+    } else {
+        "off"
+    }
+    let mut line = "| \(name) | \(identity) | \(show(s,"call_width_mean",2)) | \(show(s,"batch_width_mean",2)) | \(number(s,"round_present")) | \(number(cr,"credit_frames")) | \(number(cr,"post_credit_refill_flushes")) |"
+    for key in ["after_small_call", "other"] {
+        let part = j.get(hw, key)
+        string.push(mut line, " \(number(part,"count")) / \(show(part,"mean_us",1)) |")
+    }
+    let mut phases: List[String] = list.new()
+    for key in ["staged", "in_flight", "replied", "unattributed"] {
+        list.push(mut phases, stats.decimal(nested(ph, key, "mean"), 2))
+    }
+    string.push(mut line, " ")
+    string.join(mut line, phases, " / ")
+    string.push(mut line, " |")
+    take line
+}
+
+fn scheduled(d: std.json.Json, prefix: String) -> String {
+    let s = j.get(d, "scheduled")
+    let raw = nested(d, "drain", "debt_remaining")
+    let debt = if raw < 0.0 {
+        0.0f64
+    } else {
+        raw
+    }
+    let mut line = "\(prefix) \(number(s,"target_rate")) | \(show(d,"rate_pct",1)) | \(show(s,"achieved_rate_tps",1)) |"
+    for key in ["offered", "admitted", "acked", "unsent", "acked_in_drain"] {
+        string.push(mut line, " \(number(s,key)) |")
+    }
+    string.push(
+        mut line, " \(stats.grouped(debt)) | \(number(s,"late_arrivals_gt_1ms")) | \(label(s,"max_backlog","—")) |",
+    )
+    for key in ["p50", "p99", "p999"] {
+        let v = nested(s, "latency_ns", key)
+        let ms = if v < 0.0 {
+            string.from("—")
+        } else {
+            stats.fixed(v / 1000000.0, 3)
+        }
+        string.push(mut line, " \(ms) |")
+    }
+    let verdict = if j.yes(s, "sustainable") {
+        "YES"
+    } else {
+        "NO"
+    }
+    string.push(mut line, " \(verdict) |")
+    take line
+}
+
+fn append(mut rows: List[Row], d: std.json.Json, origin: String) -> Result[(), String] {
+    if j.str(d, "diagnostic_label") != "r4-diagnostic" {
+        return Error("refusing to mix non-r4-diagnostic cell")
+    }
+    let arm = j.str(d, "arm")
+    let procs = j.nat(d, "processes")
+    if arm == "" || procs == 0 {
+        return Error("missing R4 arm or process count")
+    }
+    let clients = j.nat(d, "clients")
+    let inflight = label(d, "inflight", "")
+    let prefix = "| \(arm) | \(procs) |"
+    let reg = checked(d, "registration", "verified", "FAIL")
+    let reopen = checked(d, "reopen", "ok", "—")
+    let name = label(d, "cell_label", origin)
+    if j.yes(d, "idle_baseline") {
+        add(
+            mut rows,
+            2,
+            d, "\(prefix) \(clients) | \(j.nat(d,"seconds")) | \(show(d,"place_cpu_percent",2)) | \(show(d,"driver_cpu_total_percent",2)) | \(largest(d,2)) | \(connections(d)) | \(reg) | \(reopen) |",
+        )
+    }
+    if present(d, "scheduled") {
+        let s = j.get(d, "scheduled")
+        if !j.present(
+            s,
+            ["target_rate", "offered", "admitted", "acked", "unsent", "acked_in_drain"],
+        ) {
+            return Error("incomplete scheduled cell")
+        }
+        add(mut rows, 3, d, scheduled(d, prefix))
+    } else if !j.yes(d, "idle_baseline") {
+        let occ = nested(d, "slot_occupancy", "utilization") * 100.0
+        let refill = label(d, "refill_mode", "stock")
+        add(
+            mut rows,
+            1,
+            d, "\(prefix) \(clients) | \(inflight) | \(refill) | \(show(d,"tps",1)) | \(show(d,"p50_ms",3)) | \(show(d,"p99_ms",3)) | \(show(d,"p999_ms",3)) | \(stats.decimal(occ,1)) | \(show(d,"place_cpu_percent",1)) | \(show(d,"driver_cpu_total_percent",1)) | \(largest(d,1)) | \(j.nat(d,"failed")) | \(reg) | \(reopen) |",
+        )
+    }
+    if present(d, "stages") {
+        let st = j.get(d, "stages")
+        let mut line = "| \(name) |"
+        for k in [
+            "planned_to_launch",
+            "launch_to_dispatch",
+            "dispatch_to_socket",
+            "socket_to_receipt",
+            "receipt_to_next_launch",
+            "service",
+        ] {
+            if nested(st, k, "samples") > 0.0 {
+                let part = j.get(st, k)
+                string.push(
+                    mut line, " \(stats.fixed(j.num(part,"p50_ms"),3)) / \(stats.fixed(j.num(part,"p99_ms"),3)) |",
+                )
+            } else {
+                string.push(mut line, " — |")
+            }
+        }
+        add(mut rows, 4, d, line)
+    }
+    if present(d, "ws_stats") {
+        let w = j.get(d, "ws_stats")
+        add(
+            mut rows,
+            5,
+            d, "| \(name) | \(number(w,"frames_sent")) | \(number(w,"bytes_sent")) | \(show(w,"mean_send_frame_bytes",1)) | \(number(w,"frames_recv")) | \(number(w,"bytes_recv")) | \(show(w,"mean_recv_frame_bytes",1)) |",
+        )
+    }
+    if let Some(ov) = std.json.field(d, "transport_overlay") {
+        if present(ov, "summary") {
+            add(mut rows, 6, d, overlay_row(ov, name))
+        }
+    }
+    Ok(())
+}
+
+fn render(mut rows: List[Row]) -> String {
+    list.sort_stable(mut rows, earlier)
+    let mut current = 0u64
+    let mut text = heading(0)
+    for row in rows {
+        if current != row.section {
+            if current != 0 {
+                string.push(mut text, "\n")
+            }
+            current = row.section
+            string.push(mut text, heading(current))
+        }
+        string.push(mut text, "\(row.line)\n")
+    }
+    string.push(mut text, "\n")
+    take text
+}
+
+fn summarize(d: Dir, a: Args) -> Result[String, String] waits {
+    let mut rows: List[Row] = list.new()
+    let mut out = string.new()
+    let mut index = 1u64
+    while index < args.len(a) {
+        let path = option.unwrap(args.get(a, index))
+        index += 1
+        if path == "--out" {
+            if out != "" {
+                return Error("duplicate --out")
+            }
+            let Some(v) = args.get(a, index) else {
+                return Error("expected output path")
+            }
+            out = string.from(v)
+            index += 1
+            continue
+        }
+        let file = if result.is_ok(host.open_dir(d, path)) {
+            "\(path)/cell.json"
+        } else {
+            string.from(path)
+        }
+        let source = j.read(d, file)?
+        region r {
+            let Ok(cell) = std.json.parse(r, source) else {
+                return Error("invalid cell: \(file)")
+            }
+            let origin = if let Some(parent) = std.path.parent(file) {
+                string.from(std.path.name(parent))
+            } else {
+                string.new()
+            }
+            append(mut rows, cell, origin)?
+        }
+    }
+    if list.is_empty(rows) || out == "" {
+        return Error("expected cells and --out PATH under working directory")
+    }
+    if out == "." {
+        out = string.from("SUMMARY.md")
+    }
+    if !string.ends_with(out, ".md") && !string.ends_with(out, ".MD") {
+        string.push(mut out, "/SUMMARY.md")
+    }
+    let contents = render(mut rows)
+    let dir = if let Some(parent) = std.path.parent(out) {
+        std.dir.create_dir_all(d, parent) ?=> |_| "cannot create report directory"
+    } else {
+        d
+    }
+    std.file.replace(dir, std.path.name(out), string.as_bytes(contents))
+        ?=> |_| "cannot write summary"
+    Ok(take out)
+}

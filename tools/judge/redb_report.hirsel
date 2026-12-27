@@ -1,0 +1,352 @@
+fn identity(host: std.json.Json) -> Result[String, String] {
+    if j.no(host, "build_verified") {
+        return Error("unfinished run or build changed during timing")
+    }
+    let mut fields: List[String] = list.new()
+    for key in j.keys(host) {
+        if !list.contains(
+            ["stamp", "kind", "load_before", "load_after", "host_probe", "rounds"],
+            key,
+        ) {
+            j.field(mut fields, key, j.canon(j.get(host, key)))
+        }
+    }
+    Ok(j.object(fields))
+}
+
+pub fn matched(hosts: std.json.Json) -> Result[String, String] {
+    let mut stamps: List[String] = list.new()
+    let mut first = string.new()
+    if j.len(hosts) == 0 {
+        return Error("missing run directory")
+    }
+    for i in 0 .. j.len(hosts) {
+        let host = j.at(hosts, i)
+        let id = identity(host)?
+        if j.len(hosts) > 1 {
+            if j.str(host, "hostname") == ""
+                || j.str(host, "cpu") == ""
+                || j.str(host, "store_bench_commit") == ""
+                || !j.no(host, "store_bench_dirty")
+                || !j.has(host, "binary_sha256") {
+                return Error("pooling requires a clean identified host and hashed engine builds")
+            }
+            let hashes = j.get(host, "binary_sha256")
+            let keys = j.keys(hashes)
+            if list.len(keys) == 0 {
+                return Error("missing build hashes")
+            }
+            for key in keys {
+                if !j.hex(j.str(hashes, key), 64) {
+                    return Error("invalid build hash")
+                }
+            }
+            if i == 0 {
+                first = clone(id)
+            } else if id != first {
+                return Error("cannot pool different hosts, builds or workload settings")
+            }
+        }
+        list.push(mut stamps, j.str(host, "stamp"))
+    }
+    Ok(joined(stamps, ", "))
+}
+
+fn probe(mut report: String, host: std.json.Json) {
+    let Some(p) = std.json.field(host, "host_probe") else {
+        return
+    }
+    if j.size(p, "rows") == 0 {
+        return
+    }
+    let stamp = j.str(host, "stamp")
+    let iterations = j.nat(p, "iterations")
+    let fs = j.get(host, "data_fs")
+    let model = j.str(fs, "model")
+    let cache = j.str(fs, "write_cache")
+    string.push(
+        mut report, "\n## Host baseline for \(stamp), 4 KiB write + sync on the data file system\n\ntools/fdatasync_probe.c ran \(iterations) iterations per mode in the engines' cpuset. Drive \(model), volatile write cache \(cache).\n\n| mode | IOPS | p50 | p99 | p99.9 | max |\n|---|---|---|---|---|---|\n",
+    )
+    for i in 0 .. j.size(p, "rows") {
+        let row = j.at(j.get(p, "rows"), i)
+        let mode = j.str(row, "mode")
+        let iops = stats.fixed(j.num(row, "iops"), 0)
+        string.push(mut report, "| \(mode) | \(iops) |")
+        for key in ["p50_ns", "p99_ns", "p999_ns", "max_ns"] {
+            string.push(mut report, " \(stats.fixed(j.num(row,key)/1000.0,1)) µs |")
+        }
+        string.push(mut report, "\n")
+    }
+}
+
+fn pins(mut report: String, hosts: std.json.Json) {
+    let host = j.at(hosts, 0)
+    string.push(mut report, "\n## Identity and pins (F10)\n\n")
+    for key in [
+        "hostname",
+        "kernel",
+        "cpu",
+        "logical_cpus",
+        "memory",
+        "governor",
+        "cpuset",
+        "memory_max",
+        "data_dir",
+        "rustc",
+        "store_bench_commit",
+        "store_bench_dirty",
+        "hirsel_commit_pinned",
+        "hirsel_toolchain_source_head",
+        "redb_commit_pinned",
+        "redb_clone_head",
+        "binary_sha256",
+        "load_before",
+        "load_after",
+        "data_fs",
+        "hirsel_version",
+        "peer_crates",
+    ] {
+        let mut v = j.val(host, key)
+        if j.len(hosts) > 1 && (key == "load_before" || key == "load_after") {
+            let mut readings: List[String] = list.new()
+            for i in 0 .. j.len(hosts) {
+                list.push(mut readings, j.val(j.at(hosts, i), key))
+            }
+            v = j.array(readings)
+        } else if let Some(value) = std.json.field(host, key) {
+            if let Some(text) = std.json.as_text(value) {
+                v = string.from(text)
+            }
+        }
+        string.push(mut report, "- \(key) \x60\(v)\x60\n")
+    }
+}
+
+fn configuration(mut report: String, engine: String, c: std.json.Json) {
+    if report == "" {
+        string.push(mut report, "\n## Hirsel configuration (FR14)\n\n")
+    }
+    string.push(mut report, "- **\(engine)**")
+    for key in ["resident_limit", "share"] {
+        string.push(mut report, " \(key) \(j.val(c,key)) B (\(size(j.num(c,key))));")
+    }
+    // Only a Tiered table takes a step limit; no other engine has the setting.
+    for key in ["commit_step_limit", "writer_pin_bytes", "cache_bytes", "put_chunk", "key_chunk", "code_revision"] {
+        if j.has(c, key) {
+            string.push(mut report, " \(key) \x60\(j.val(c,key))\x60;")
+        }
+    }
+    string.push(mut report, "\n")
+}
+
+fn render(hosts: std.json.Json, rows: std.json.Json) -> Result[String, String] {
+    let stamp = matched(hosts)?
+    let host = j.at(hosts, 0)
+    let scale = j.nat(host, "scale")
+    let problems = check(rows)?
+    let mut timed: List[u64] = list.new()
+    let mut diag: List[u64] = list.new()
+    let mut engines: List[String] = list.new()
+    let mut noisy: List[String] = list.new()
+    let mut failed: List[String] = list.new()
+    let mut oracle = string.new()
+    let mut verification = string.new()
+    let mut config = string.new()
+    let mut configured: List[String] = list.new()
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let engine = j.str(row, "engine")
+        let round = j.nat(row, "round")
+        let diagnostic = j.yes(row, "diag")
+        let label = if diagnostic {
+            " (diag)"
+        } else {
+            ""
+        }
+        let status = if problems[i] == "" {
+            "PASS"
+        } else {
+            "FAIL"
+        }
+        let detail = if problems[i] == "" {
+            ""
+        } else {
+            " — \(problems[i])"
+        }
+        string.push(
+            mut oracle, "- \(status) \x60\(engine)\x60 round \(round)\(label), count \(final_count(row)), FP1 \x60\(short_hash(row))…\x60\(detail)\n",
+        )
+        if problems[i] != "" {
+            list.push(mut failed, "- \x60\(engine)\x60 round \(round) — \(problems[i])")
+            continue
+        }
+        if engine == "model" {
+            continue
+        }
+        if string.starts_with(engine, "hirsel") {
+            let v = j.get(row, "verify")
+            let scrub = j.str(j.get(v, "scrub"), "stdout")
+            let release = j.str(j.get(v, "release"), "stdout")
+            let count = j.nat(v, "stats_rows")
+            string.push(
+                mut verification, "- \(engine) round \(round)\(label), store verify \x60\(scrub)\x60, --release \x60\(release)\x60, store stats rows \(count)\n",
+            )
+            if !list.contains(configured, engine) && j.has(row, "config") {
+                list.push(mut configured, clone(engine))
+                configuration(mut config, clone(engine), j.get(row, "config"))
+            }
+        }
+        if diagnostic {
+            list.push(mut diag, i)
+        } else {
+            list.push(mut timed, i)
+            if j.yes(row, "noisy") && !list.contains(noisy, engine) {
+                list.push(mut noisy, clone(engine))
+            }
+        }
+    }
+    for engine in ORDER {
+        for i in timed {
+            let row = j.at(rows, i)
+            if j.str(row, "engine") == engine && j.size(row, "phases") > 0 {
+                list.push(mut engines, string.from(engine));
+                break
+            }
+        }
+    }
+    let mut report = "# store-bench Tier 1a (redb parity) — \(stamp)\n\n"
+    if scale != 1 {
+        string.push(
+            mut report, "> **SMOKE, NOT A RESULT.** Scale [\(scale)]. These reduced workloads only check the pipeline. Do not publish or quote them.\n\n",
+        )
+    }
+    if list.len(timed) == 0 {
+        string.push(
+            mut report,
+            "> **DIAGNOSTIC RUN, UNTIMED.** No passing timed rows are available.\n\n",
+        )
+    }
+    if list.len(noisy) > 0 {
+        list.sort_ordered(mut noisy)
+        let names = joined(noisy, ", ")
+        let limit = j.val(host, "noisy_load")
+        string.push(
+            mut report, "> **NOISY.** The 1-minute load exceeded \(limit) during \(names) (F9). These rows cannot be published.\n\n",
+        )
+    }
+    string.push(mut report, "## Oracle (FR13)\n\n\(oracle)\(verification)\(config)")
+    let mut losses: List[String] = list.new()
+    if list.len(timed) > 0 {
+        string.push(
+            mut report,
+            "\nDurable phases use redb Immediate, LMDB without MDB_NOSYNC, RocksDB sync with WAL, fjall SyncAll, SQLite FULL and Hirsel durable on the commit ticket. Cells show the median [min–max] and pass count (F9).\n",
+        )
+        table(mut report, mut losses, rows, timed, engines, "Durable writes", durable(), true)?
+        table(mut report, mut losses, rows, timed, engines, "Reads", reads(), true)?
+        readers(mut report, rows, timed)
+        table(mut report, mut losses, rows, timed, engines, "Sizes", sizes(), false)?
+        string.push(mut report, "\n## Losses (F11)\n\n")
+        if list.len(losses) == 0 {
+            string.push(mut report, "None among the durable and read phases.\n")
+        }
+        for loss in losses {
+            string.push(mut report, "\(loss)\n")
+        }
+        resources(mut report, rows, timed)
+    }
+    if list.len(diag) > 0 {
+        diagnostic(mut report, rows, diag)
+    }
+    if list.len(timed) > 0 {
+        table(
+            mut report,
+            mut losses,
+            rows,
+            timed,
+            engines,
+            "Not durable (separate by rule)",
+            nondurable(),
+            false,
+        )?
+        string.push(
+            mut report,
+            "\nThese phases use redb None, LMDB MDB_NOSYNC, RocksDB sync=false, fjall Buffer, SQLite OFF and Hirsel without awaiting durable in the window. Pop stops before the final durable commit. Hirsel may commit chunks inside the window. Estimates extrapolate the redb 1% sample.\n",
+        )
+    }
+    for i in 0 .. j.len(hosts) {
+        probe(mut report, j.at(hosts, i))
+    }
+    pins(mut report, hosts)
+    if list.len(failed) > 0 {
+        string.push(mut report, "\n## Rows the oracle refused\n\n")
+        for row in failed {
+            string.push(mut report, "\(row)\n")
+        }
+    }
+    Ok(take report)
+}
+
+pub fn summary(root: Dir, a: Args) -> Result[String, String] waits {
+    let mut hosts: List[String] = list.new()
+    let mut timed: List[String] = list.new()
+    let mut diag: List[String] = list.new()
+    for i in 0 .. order.max(1u64, args.len(a) - 1) {
+        let name = if let Some(value) = args.get(a, i + 1) {
+            string.from(value)
+        } else {
+            "."
+        }
+        let dir = if name == "." {
+            root
+        } else {
+            let Ok(d) = std.dir.narrow(root, name) else {
+                return Error("cannot open \(name)")
+            }
+            d
+        }
+        let host_data = j.read(dir, "host.json")?
+        let raw = j.read(dir, "raw.jsonl")?
+        let mut records: List[String] = list.new()
+        j.lines(mut records, raw)
+        region r {
+            let Ok(host) = std.json.parse(r, host_data) else {
+                return Error("invalid host.json")
+            }
+            if j.str(host, "suite") == "ycsb" {
+                return Error("use the YCSB report command for YCSB data")
+            }
+            let kind = j.str(host, "kind")
+            if kind != "diag" && kind != "timed" {
+                return Error("invalid run kind")
+            }
+            for data in records {
+                let Ok(row) = std.json.parse(r, data) else {
+                    return Error("invalid raw.jsonl")
+                }
+                if (kind == "diag" && !j.yes(row, "diag"))
+                    || (kind == "timed" && !j.no(row, "diag"))
+                    || j.nat(row, "scale") != j.nat(host, "scale") {
+                    return Error("row kind or scale differs from host.json")
+                }
+                if kind == "diag" {
+                    list.push(mut diag, clone(data))
+                } else {
+                    list.push(mut timed, clone(data))
+                }
+            }
+        }
+        list.push(mut hosts, take host_data)
+    }
+    for record in diag {
+        list.push(mut timed, clone(record))
+    }
+    region r {
+        let Ok(all_hosts) = std.json.parse(r, j.array(hosts)) else {
+            return Error("invalid hosts")
+        }
+        let Ok(rows) = std.json.parse(r, j.array(timed)) else {
+            return Error("invalid raw rows")
+        }
+        return render(all_hosts, rows)
+    }
+}

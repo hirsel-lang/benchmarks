@@ -1,0 +1,23 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: store-bench <store-bench@localhost>
+Date: Thu, 26 Nov 2026 19:12:32 +0100
+Subject: [PATCH 1/8] Depend on the npm spacetimedb 2.16.3 release instead of
+ the pnpm workspace package
+
+---
+ package.json | 2 +-
+ 1 file changed, 1 insertion(+), 1 deletion(-)
+
+diff --git a/package.json b/package.json
+index 8f1bdf0..4864495 100644
+--- a/package.json
++++ b/package.json
+@@ -37,7 +37,7 @@
+     "drizzle-orm": "^0.45.4",
+     "express": "^5.1.0",
+     "hdr-histogram-js": "^3.0.1",
+-    "spacetimedb": "workspace:^",
++    "spacetimedb": "2.16.3",
+     "sql.js": "^1.13.0",
+     "undici": "^6.29.1"
+   },

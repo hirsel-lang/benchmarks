@@ -1,0 +1,278 @@
+// Diagnostic traces can interleave events from several CPUs. Attribute by the
+// monotonic timestamp, keeping only the phase boundaries and their counters.
+type Counts {
+    files: u64,
+    syscalls: u64,
+    fsync: u64,
+    submits: u64,
+    writes: u64,
+    size: u64,
+    flush: u64,
+}
+
+fn empty() -> Counts {
+    Counts(files: 0, syscalls: 0, fsync: 0, submits: 0, writes: 0, size: 0, flush: 0)
+}
+
+type Window {
+    phase: String,
+    start: u64,
+    end: u64,
+    counts: Counts
+}
+
+fn counts(c: Counts) -> String {
+    "\"file_syncs\":\(c.files),\"sync_syscalls\":\(c.syscalls),\"uring_fsync\":\(c.fsync),\"uring_submits\":\(c.submits),\"block_writes\":\(c.writes),\"block_write_bytes\":\(c.size),\"block_flush_fua\":\(c.flush)"
+}
+
+fn next(line: String, mut at: u64) -> View[String] in line {
+    let b = string.as_bytes(line)
+    while at < list.len(b) && b[at] <= 32 {
+        at += 1
+    }
+    let start = at
+    while at < list.len(b) && b[at] > 32 {
+        at += 1
+    }
+    string.slice(line, start, at)
+}
+
+fn number(text: String) -> Result[u64, String] {
+    let Ok(n): Result[u64, ParseError] = int.parse(text) else {
+        return Error("invalid trace number \(text)")
+    }
+    Ok(n)
+}
+
+fn add(mut c: Counts, kind: String, detail: String, size: u64) {
+    if kind == "D" {
+        c.files += 1
+    }
+    if kind == "S" {
+        c.syscalls += 1
+    }
+    if kind == "U" {
+        c.submits += 1
+        if size == 3 {
+            c.fsync += 1
+        }
+    }
+    if kind == "B" {
+        if string.contains(detail, "W") {
+            c.writes += 1;
+            c.size += size
+        }
+        if string.contains(detail, "F") {
+            c.flush += 1
+        }
+    }
+}
+
+fn event(
+    line: String,
+    mut windows: List[Window],
+    mut after: Counts,
+    mut total: Counts,
+    oltp: bool,
+) -> Result[(), String] {
+    let mut at = 0u64
+    let kind = next(line, mut at)
+    if kind != "S" && kind != "D" && kind != "B" && kind != "U" {
+        return Ok(())
+    }
+    let time = next(line, mut at)
+    let detail = next(line, mut at)
+    let amount = next(line, mut at)
+    if time == ""
+        || (kind == "D") != (detail == "")
+        || (kind == "B") != (amount != "")
+        || next(line, mut at) != "" {
+        return Ok(())
+    }
+    let ns = number(time)?
+    let size = if kind == "B" {
+        number(amount)?
+    } else if kind == "U" {
+        number(detail)?
+    } else {
+        0u64
+    }
+    if !oltp {
+        add(mut total, kind, detail, size)
+    }
+    for i in 0 .. list.len(windows) {
+        if ns > windows[i].end {
+            continue
+        }
+        // Store phase marks are exclusive at the start. OLTP supplies
+        // independent begin/end pairs, both inclusive.
+        if ns > windows[i].start || (oltp && ns == windows[i].start) {
+            add(mut windows[i].counts, kind, detail, size)
+        }
+        if !oltp {
+            return Ok(())
+        }
+    }
+    if !oltp {
+        add(mut after, kind, detail, size)
+    }
+    Ok(())
+}
+
+fn trace(root: Dir, path: String) -> Result[std.io.Lines, String] waits {
+    let Ok(take f) = host.open(root, path, Read) else {
+        return Error("cannot open \(path)")
+    }
+    Ok(std.io.lines(File(take f), 65536))
+}
+
+fn markers(root: Dir, path: String) -> Result[Map[String, u64], String] waits {
+    let mut input = trace(root, path)?
+    let mut marks: Map[String, u64] = map.new()
+    let mut line = string.new()
+    loop {
+        let Ok(more) = std.io.read_line(mut input, mut line) else {
+            return Error("cannot read markers")
+        }
+        if !more {
+            break
+        }
+        if !string.starts_with(line, "M ") {
+            continue
+        }
+        let mut at = 2u64
+        let ns = next(line, mut at)
+        if next(line, mut at) != "@oltp" {
+            continue
+        }
+        let phase = next(line, mut at)
+        let edge = next(line, mut at)
+        let key = "\(phase) \(edge)"
+        if map.contains(marks, key) {
+            return Error("duplicate trace marker \(key)")
+        }
+        map.insert(mut marks, take key, number(ns)?)
+    }
+    Ok(take marks)
+}
+
+fn phases(data: String) -> Result[List[Window], String] {
+    let mut windows: List[Window] = list.new()
+    let mut start = 0u64
+    region r {
+        let Ok(lines) = std.json.parse(r, data) else {
+            return Error("invalid stamped output")
+        }
+        for i in 0 .. j.len(lines) {
+            let item = j.at(lines, i)
+            let phase = j.str(item, "phase")
+            if phase == "" {
+                continue
+            }
+            let Ok(end) = std.json.u64_field(item, "mono_ns") else {
+                return Error("missing mono_ns")
+            }
+            if end < start {
+                return Error("decreasing phase marks")
+            }
+            list.push(
+                mut windows,
+                Window(phase: take phase, start: start, end: end, counts: empty()),
+            )
+            start = end
+        }
+    }
+    Ok(take windows)
+}
+
+fn intervals(root: Dir, path: String, data: String) -> Result[List[Window], String] waits {
+    let mut bounds: Map[String, u64] = map.new()
+    if data == "" {
+        bounds = markers(root, path)?
+    } else {
+        region r {
+            let Ok(m) = std.json.parse(r, data) else {
+                return Error("invalid OLTP markers")
+            }
+            for phase in ["load", "closed", "open"] {
+                let Some(row) = std.json.field(m, phase) else {
+                    return Error("missing \(phase)")
+                }
+                let Ok(start) = std.json.u64_field(row, "start") else {
+                    return Error("missing start")
+                }
+                let Ok(end) = std.json.u64_field(row, "end") else {
+                    return Error("missing end")
+                }
+                map.insert(mut bounds, "\(phase) begin", start)
+                map.insert(mut bounds, "\(phase) end", end)
+            }
+        }
+    }
+    let mut windows: List[Window] = list.new()
+    for phase in ["load", "closed", "open"] {
+        let Some(start) = map.get(bounds, "\(phase) begin") else {
+            return Error("missing \(phase) begin")
+        }
+        let Some(end) = map.get(bounds, "\(phase) end") else {
+            return Error("missing \(phase) end")
+        }
+        if end < start {
+            return Error("reversed \(phase) bounds")
+        }
+        list.push(
+            mut windows,
+            Window(phase: string.from(phase), start: start, end: end, counts: empty()),
+        )
+    }
+    Ok(take windows)
+}
+
+fn emit(windows: List[Window], after: Counts, total: Counts, oltp: bool) -> String {
+    let mut fields: List[String] = list.new()
+    let mut output = string.new()
+    for w in windows {
+        if oltp {
+            j.field(mut fields, w.phase, "{\(counts(w.counts))}")
+        } else {
+            let elapsed = if w.start == 0 {
+                string.from("null")
+            } else {
+                "\(w.end-w.start)"
+            }
+            string.push(
+                mut output, "{\"phase\":\(j.quote(w.phase)),\"window_ns\":\(elapsed),\(counts(w.counts))}\n",
+            )
+        }
+    }
+    if oltp {
+        return j.object(fields)
+    }
+    string.push(
+        mut output, "{\"phase\":\"after last phase\",\"window_ns\":null,\(counts(after))}\n",
+    )
+    string.push(mut output, "{\"phase\":\"total\",\"window_ns\":null,\(counts(total))}\n")
+    take output
+}
+
+pub fn replay(root: Dir, path: String, data: String, oltp: bool) -> Result[String, String] waits {
+    let mut windows = if oltp {
+        intervals(root, path, data)?
+    } else {
+        phases(data)?
+    }
+    let mut after = empty()
+    let mut total = empty()
+    let mut input = trace(root, path)?
+    let mut line = string.new()
+    loop {
+        let Ok(more) = std.io.read_line(mut input, mut line) else {
+            return Error("cannot read trace")
+        }
+        if !more {
+            break
+        }
+        event(line, mut windows, mut after, mut total, oltp)?
+    }
+    Ok(emit(windows, after, total, oltp))
+}

@@ -1,0 +1,30 @@
+fn digest(names: List[String]) -> u64 {
+    let mut m: Map[String, u64] = map.new()
+    map.reserve(mut m, list.len(names))
+    for i in 0 .. list.len(names) {
+        map.insert(mut m, clone(names[i]), i)
+    }
+    let mut state = support.chain(map.len(m), string.byte_len(names[0]))
+    for (name, value) in m {
+        for b in string.as_bytes(name) {
+            state = support.chain(state, int.widen(b))
+        }
+        state = support.chain_mixed(state, string.byte_len(name))
+        state = support.chain_mixed(state, value)
+    }
+    let mut i: u64 = 0
+    while i < list.len(names) {
+        let value = match map.get(m, names[i]) {
+            Some(x) => x,
+            None => 0xffffffffffffffff,
+        }
+        state = support.chain_mixed(state, value ^ i)
+        i += 8
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let names = support.numbered("k", support.size(argv, 100_000))
+    support.show(out, digest(names))
+}

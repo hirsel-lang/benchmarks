@@ -1,0 +1,23 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("local/awfy@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "hirsel",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/awfy_pool_ports@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "pool-ports/hirsel",
+            ),
+            edges: ["local/awfy@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

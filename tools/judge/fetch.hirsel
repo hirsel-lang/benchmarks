@@ -1,0 +1,83 @@
+fn token(s: String) -> bool {
+    if string.is_empty(s) {
+        return false
+    }
+    for b in string.as_bytes(s) {
+        if b <= 32 || b == 127 {
+            return false
+        }
+    }
+    true
+}
+
+fn pin(root: Dir, name: String, entry: std.json.Json) -> Result[String, String] waits {
+    let role = j.str(entry, "role")
+    let digest = j.str(entry, "sha256")
+    let mirror = if j.has(entry, "mirror") {
+        j.get(entry, "mirror")
+    } else {
+        entry
+    }
+    let remote = j.str(mirror, "sha256")
+    let url = j.str(mirror, "url")
+    let local = if j.has(entry, "local_source") {
+        j.str(entry, "local_source")
+    } else {
+        "-"
+    }
+    if !token(name)
+        || result.is_err(host.component(string.into_bytes(string.from(name))))
+        || !token(role)
+        || !token(local)
+        || !token(url)
+        || !string.starts_with(url, "https://")
+        || !j.hex(digest, 64)
+        || !j.hex(remote, 64) {
+        return Error("invalid dataset pin: \(name)")
+    }
+    let cached = if let Ok((take found, _)) = j.file_digest(root, name) {
+        found == digest || found == remote
+    } else {
+        false
+    }
+    let state = if cached {
+        "cached"
+    } else {
+        "fetch"
+    }
+    Ok("\(role) \(name) \(state) \(local) \(digest) \(url) \(remote)\n")
+}
+
+pub fn plan(
+    root: Dir,
+    manifest: String,
+    section: String,
+    dataset: String,
+) -> Result[String, String] waits {
+    if section != "datasets" && section != "vector_datasets" {
+        return Error("unknown section")
+    }
+    region r {
+        let Ok(doc) = std.json.parse(r, manifest) else {
+            return Error("invalid manifest")
+        }
+        let Some(group) = std.json.field(doc, section) else {
+            return Error("missing section")
+        }
+        let Some(entries) = std.json.field(group, dataset) else {
+            return Error("dataset not pinned")
+        }
+        let Obj(files) = entries else {
+            return Error("invalid dataset")
+        }
+        let mut lines = string.new()
+        for m in files {
+            let name = text.as_string(m.key)
+            string.push(mut lines, pin(root, name, j.get(entries, name))?)
+        }
+        if string.is_empty(lines) {
+            return Error("empty dataset")
+        }
+        return Ok(take lines)
+    }
+}

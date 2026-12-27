@@ -1,0 +1,47 @@
+import 'dart:convert';
+import 'dart:io';
+
+import 'package:pharaoh/pharaoh.dart';
+
+const port = 5001;
+
+void main() async {
+  final elementUrl = Uri.http('127.0.0.1:5002', '/element.json');
+  final shellsUrl = Uri.http('127.0.0.1:5002', '/shells.json');
+  final httpClient = HttpClient();
+
+  final app = Pharaoh();
+
+  app.get('/api/v1/periodic-table/element', (
+    Request request,
+    Response response,
+  ) async {
+    final symbol = request.query['symbol'] as String;
+
+    final tmpReq = await httpClient.getUrl(elementUrl);
+    final tmpRes = await tmpReq.close();
+    final json = jsonDecode(await tmpRes.transform(utf8.decoder).join())
+        as Map<String, dynamic>;
+    final entry = json[symbol] as Map<String, dynamic>;
+
+    return response.json(entry);
+  });
+
+  app.get('/api/v1/periodic-table/shells', (
+    Request request,
+    Response response,
+  ) async {
+    final symbol = request.query['symbol'] as String;
+
+    final tmpReq = await httpClient.getUrl(shellsUrl);
+    final tmpRes = await tmpReq.close();
+    final json = jsonDecode(await tmpRes.transform(utf8.decoder).join())
+        as Map<String, dynamic>;
+
+    return response.json({'shells': json[symbol]});
+  });
+
+  await app.listen(port: port);
+
+  print('Running on port $port');
+}

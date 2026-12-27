@@ -1,0 +1,7 @@
+language,mode,version,framework,framework_stdlib,framework_website,framework_flavor,framework_version,concurrency,path,rps_median,rps_p99,latency_median,latency_p99,memory_median,memory_p99,errors,build_time
+Hirsel,LLVM,0.1,std.http,true,https://github.com/SamGalanakis/hirsel-lang,Default,0.1,32,hirsel/std-http-0.1-llvm-0.1,13415,12053,2222,3723,6467616,9035579,0,22214
+Rust,Default,1.98.1,Hyper,false,https://hyper.rs,Default,1,32,rust/hyper-1-rust-1.98.1,16836,13463,1801,3501,8891924,10436476,0,18144
+Rust,Default,1.98.1,Axum,false,https://github.com/tokio-rs/axum,Default,0.8.9,32,rust/axum-0.8.9-rust-1.98.1,12229,11034,2451,4191,6824132,8351907,0,21091
+Go,Default,1.24,FastHTTP,false,https://github.com/valyala/fasthttp,Default,1,32,go/fasthttp-1-go-1.20,3224,3095,812,92654,19901972,24956108,0,21483
+Go,Default,1.24,Echo,false,https://echo.labstack.com/,Default,4,32,go/echo-4-go-1.20,2637,2562,1117,93372,21044920,26193428,0,27954
+Go,Default,1.24,Gin,false,https://gin-gonic.com,Default,1,32,go/gin-1-go-1.20,2006,1899,1430,95091,24253562,33460060,0,28177

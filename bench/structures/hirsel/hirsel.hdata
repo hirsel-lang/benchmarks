@@ -1,0 +1,17 @@
+pkg_v1.Package(
+    name: "local/bench_structures",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("b_tree.hirsel", "b_tree"),
+        ("binary_heap.hirsel", "binary_heap"),
+        ("hash_map.hirsel", "hash_map"),
+        ("main.hirsel", "main"),
+        ("radix_tree.hirsel", "radix_tree"),
+        ("support.hirsel", "support"),
+        ("union_find.hirsel", "union_find"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    program: Some(Program(module: Some("main"))),
+)

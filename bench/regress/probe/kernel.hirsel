@@ -1,0 +1,139 @@
+// Direct kernel probes. Each brackets its measured window with `begin NAME` and `end NAME` on
+// stderr, so a syscall trace of the run can be cut to the window.
+
+fn rank(sorted: List[u64], pct: u64) -> u64 {
+    let at = (pct * list.len(sorted) + 99) / 100
+    sorted[
+        if at == 0 {
+            0
+        } else {
+            at - 1
+        }
+    ]
+}
+
+fn spread(take xs: List[u64]) -> String {
+    let mut s = take xs
+    list.sort_ordered(mut s)
+    "\(rank(s, 50)) \(rank(s, 99)) \(s[list.len(s) - 1])"
+}
+
+fn mark(err: Stderr, word: String, name: String) waits {
+    result.unwrap(stderr.write(err, "\(word) \(name)\n"))
+}
+
+/// `clock SHELL N`: N back-to-back monotonic reads; p50, p99 and max of the gaps in ns.
+pub fn clock(shell: String, n: u64, clock: Clock, err: Stderr) -> String waits {
+    let mut gaps: List[u64] = list.with_capacity(n)
+    for _ in 0u64 .. 256u64 {
+        let _ = host.mono_ns(clock)
+    }
+    mark(err, "begin", "clock")
+    let mut last = host.mono_ns(clock)
+    for _ in 0u64 .. n {
+        let now = host.mono_ns(clock)
+        list.push(mut gaps, now - last)
+        last = now
+    }
+    mark(err, "end", "clock")
+    "clock \(shell) \(n) \(spread(take gaps))"
+}
+
+fn nest(d: u64) -> u64 {
+    let sum = bound bytes 1024 * (d + 1) {
+        let xs: List[u64] = [d + 1]
+        xs[0]
+            + if d == 0 {
+                0
+            } else {
+                nest(d - 1)
+            }
+    }
+    match sum {
+        Ok(v) => v,
+        Error(_) => fail("limit refused"),
+    }
+}
+
+/// `limit ROUNDS DEPTH`: nested byte limits; ns per round p50, p99 and max.
+pub fn limit(rounds: u64, depth: u64, clock: Clock, err: Stderr) -> String waits {
+    let want = (depth + 1) * (depth + 2) / 2
+    assert(nest(depth) == want)
+    let mut ns: List[u64] = list.with_capacity(rounds)
+    mark(err, "begin", "limit")
+    for _ in 0u64 .. rounds {
+        let t0 = host.mono_ns(clock)
+        assert(nest(depth) == want)
+        list.push(mut ns, host.mono_ns(clock) - t0)
+    }
+    mark(err, "end", "limit")
+    "limit \(rounds) \(depth) \(spread(take ns))"
+}
+
+type Waiter: send {
+    tx: Sender[u64],
+    clock: Clock
+}
+
+fn park(take w: Waiter) -> u64 waits {
+    let Waiter(tx: take tx, clock) = take w
+    match channel.send(tx, 1u64) {
+        Ok(()) => host.mono_ns(clock),
+        Error(_) => 0u64,
+    }
+}
+
+/// `waiters ROUNDS W`: W senders park on a full channel; one receive wakes the first, then the
+/// other W-1 are cancelled and joined. Wake ns, then sweep ns per cancelled waiter.
+pub fn waiters(rounds: u64, w: u64, tasks: Tasks, clock: Clock, err: Stderr) -> String waits {
+    assert(w > 0)
+    let mut wake: List[u64] = list.with_capacity(rounds)
+    let mut sweep: List[u64] = list.with_capacity(rounds)
+    mark(err, "begin", "waiters")
+    for _ in 0u64 .. rounds {
+        let (tx, rx): (Sender[u64], Receiver[u64]) = channel.new(1)
+        result.unwrap(channel.try_send(tx, 0u64))
+        let mut held: List[Task[u64]] = list.with_capacity(w)
+        for _ in 0u64 .. w {
+            list.push(
+                mut held,
+                task.spawn(tasks, bytes 65536, Waiter(tx: channel.sender(tx), clock: clock), park),
+            )
+        }
+        host.sleep_until(clock, host.mono_ns(clock) + 20000000u64)
+        assert(channel.depth(rx) == 1)
+        let t0 = host.mono_ns(clock)
+        assert(result.unwrap(channel.receive(rx)) == 0u64)
+        let woke = result.unwrap(channel.receive(rx))
+        assert(woke == 1u64)
+        let t1 = host.mono_ns(clock)
+        let mut first = 0u64
+        let mut cancelled = 0u64
+        while let Some(h) = list.pop(mut held) {
+            match std.task.cancel_join(take h) {
+                Ok(at) => {
+                    if at != 0u64 && (first == 0u64 || at < first) {
+                        first = at
+                    }
+                },
+                Error(_) => {
+                    cancelled += 1
+                },
+            }
+        }
+        let t2 = host.mono_ns(clock)
+        assert(first >= t0)
+        list.push(mut wake, first - t0)
+        list.push(
+            mut sweep,
+            (t2 - t1)
+                / if cancelled == 0 {
+                    1
+                } else {
+                    cancelled
+                },
+        )
+    }
+    mark(err, "end", "waiters")
+    "waiters \(rounds) \(w) \(spread(take wake)) \(spread(take sweep))"
+}

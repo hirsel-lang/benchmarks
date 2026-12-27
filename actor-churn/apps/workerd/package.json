@@ -1,0 +1,8 @@
+{
+  "name": "actor-churn-workerd",
+  "private": true,
+  "type": "module",
+  "dependencies": {
+    "workerd": "1.20261223.1"
+  }
+}

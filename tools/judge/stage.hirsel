@@ -1,0 +1,149 @@
+pub fn peer(
+    root: Dir,
+    manifest: String,
+    name: String,
+    commit: String,
+) -> Result[String, String] waits {
+    region r {
+        let Ok(doc) = std.json.parse(r, manifest) else {
+            return Error("invalid manifest")
+        }
+        let Some(peer) = std.json.field(j.get(doc, "peers"), name) else {
+            return Error("unknown peer")
+        }
+        if !j.hex(commit, 40) || j.str(peer, "commit") != commit {
+            return Error("\(name): unexpected HEAD \(commit)")
+        }
+        let files = j.get(peer, "files")
+        for file in j.keys(files) {
+            let (take digest, _) = j.file_digest(root, file)?
+            if digest != j.str(files, file) {
+                return Error("\(name): \(file) differs from its pin")
+            }
+        }
+        return Ok(string.from(commit))
+    }
+}
+
+fn rewrite(
+    line: String,
+    names: List[String],
+    scale: u64,
+    mut seen: List[String],
+) -> Result[String, String] {
+    let Some((decl, body)) = string.split_once(line, ": usize = ") else {
+        return Ok(string.from(line))
+    }
+    let Some(name) = string.strip_prefix(decl, "const ") else {
+        return Ok(string.from(line))
+    }
+    if !list.contains(names, name) {
+        return Ok(string.from(line))
+    }
+    if list.contains(seen, name) {
+        return Error("duplicate \(name)")
+    }
+    let Some((literal, tail)) = string.split_once(body, ";") else {
+        return Error("invalid \(name)")
+    }
+    let mut digits = string.new()
+    string.push_replaced(mut digits, literal, "_", "")
+    let Ok(value): Result[u64, ParseError] = int.parse(digits) else {
+        return Error("invalid \(name)")
+    }
+    let scaled = if value < scale {
+        1u64
+    } else {
+        value / scale
+    }
+    list.push(mut seen, string.from(name))
+    Ok("\(decl): usize = \(scaled);\(tail)")
+}
+
+pub fn scaled(source: String, factor: String) -> Result[String, String] {
+    let Ok(scale): Result[u64, ParseError] = int.parse(factor) else {
+        return Error("invalid scale")
+    }
+    if scale == 0 {
+        return Error("expected positive scale")
+    }
+    let names: List[
+        String,
+    ] = [
+        "BULK_ELEMENTS",
+        "SORTED_ELEMENTS",
+        "INDIVIDUAL_WRITES",
+        "NOSYNC_WRITES",
+        "BATCH_WRITES",
+        "NUM_READS",
+        "NUM_SCANS",
+        "POP_REMOVALS",
+        "POP_SAMPLE_REMOVALS",
+    ]
+    let mut seen: List[String] = list.new()
+    let mut at = 0u64
+    let mut text = string.new()
+    while let Some((line, next)) = string.next_line(source, at) {
+        string.push(mut text, rewrite(line, names, scale, mut seen)?)
+        if string.as_bytes(source)[next - 1] == 10 {
+            string.push(mut text, "\n")
+        }
+        at = next
+    }
+    if list.len(seen) != list.len(names) {
+        return Error("missing redb-bench constant")
+    }
+    Ok(take text)
+}
+
+pub fn image_digest(data: Bytes) -> String {
+    let mut prefix: Bytes = list.new()
+    list.put_word_le(mut prefix, 14u64)
+    list.extend(mut prefix, string.as_bytes("hirsel.text.v1"))
+    list.put_word_le(mut prefix, list.len(data))
+    let mut h = std.sha256.start()
+    std.sha256.add(mut h, prefix, 0, list.len(prefix))
+    std.sha256.add(mut h, data, 0, list.len(data))
+    std.sha256.hex_of(std.sha256.finish(h))
+}
+
+pub fn tree_digest(root: Dir) -> Result[String, String] waits {
+    let mut walk = std.dir.walk(root, None)
+    let mut h = std.sha256.start()
+    loop {
+        let Ok(take item) = std.dir.next(mut walk) else {
+            return Error("cannot enumerate bindings")
+        }
+        let Some(take e) = take item else {
+            break
+        }
+        if let Directory = e.kind {
+            continue
+        }
+        if let File = e.kind {
+            let (take digest, _) = j.file_digest(root, e.name)?
+            let line = "\(e.name)\x00\(digest)\n"
+            std.sha256.add(mut h, string.as_bytes(line), 0, string.byte_len(line))
+        } else {
+            return Error("unexpected entry in bindings")
+        }
+    }
+    Ok(std.sha256.hex_of(std.sha256.finish(h)))
+}
+
+pub fn registration(source: String, arm: String) -> Result[String, String] {
+    if arm != "fair" && arm != "send-once" {
+        return Error("expected fair or send-once")
+    }
+    let needle = "runner.transact_recovered(mut registry, code.describe(transfer),"
+    let Some((before, after)) = string.split_once(source, needle) else {
+        return Error("missing recovered transfer registration")
+    }
+    if string.contains(after, needle) {
+        return Error("ambiguous transfer registration")
+    }
+    if arm == "fair" {
+        return Ok(string.from(source))
+    }
+    Ok("\(before)runner.transact_unrecovered(mut registry, code.describe(transfer),\(after)")
+}

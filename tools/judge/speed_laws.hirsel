@@ -1,0 +1,367 @@
+const LLVM: String = "hirsel-llvm"
+
+const CL: String = "hirsel-cranelift"
+
+fn results(doc: std.json.Json, ops: List[String]) -> String {
+    region r {
+        let input = result.unwrap(std.json.parse(r, apply(doc, ops)))
+        speed.check(input)
+    }
+}
+
+fn rows(v: std.json.Json, group: String, sid: String, id: String) -> u64 {
+    let xs = j.get(v, "rows")
+    let mut n = 0u64
+    for i in 0 .. j.len(xs) {
+        let x = j.at(xs, i)
+        if (group == "" || j.str(x, "group") == group)
+            && (sid == "" || j.str(x, "subject") == sid)
+            && (id == "" || j.str(x, "task") == id) {
+            n += 1
+        }
+    }
+    n
+}
+
+fn summary(v: std.json.Json, group: String) -> View[std.json.Json] in v {
+    j.get(j.get(j.get(v, "summary"), "groups"), group)
+}
+
+fn scores(v: std.json.Json, group: String) -> View[std.json.Json] in v {
+    j.get(summary(v, group), "scores")
+}
+
+fn withheld(doc: std.json.Json, ops: List[String], group: String, sid: String, n: u64) {
+    region r {
+        let v = result.unwrap(std.json.parse(r, results(doc, ops)))
+        if j.yes(v, "green") || rows(v, group, sid, "") != n {
+            fail("unexpected verdict for \(j.array(ops))")
+        }
+    }
+}
+
+fn no_speed(doc: std.json.Json, ops: List[String]) {
+    region r {
+        let v = result.unwrap(std.json.parse(r, results(doc, ops)))
+        rejected(v)
+    }
+}
+
+@test
+fn speed_gate(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
+        for bad in ["null", "{}", "{\"schema\":\"hirsel-benchmarks/receipt/1\"}"] {
+            let other = result.unwrap(std.json.parse(r, bad))
+            no_speed(other, [])
+        }
+        let v = result.unwrap(std.json.parse(r, speed.check(doc)))
+        assert(j.str(j.get(doc, "host"), "hostname") == "kiln-perf-07")
+        assert(
+            j.yes(v, "green")
+                && rows(v, pins.GAME, "", "") == 40
+                && rows(v, pins.BENCH, "", "") == 28,
+        )
+        let mut found = 0u64
+        for i in 0 .. j.size(v, "rows") {
+            let row = j.at(j.get(v, "rows"), i)
+            if j.str(row, "subject") != LLVM {
+                continue
+            }
+            if j.str(row, "case") == "benchmarks_game/binarytrees" {
+                assert(float.eq(j.num(row, "median_ms"), 100.0))
+                assert(
+                    close(j.num(row, "ratio_vs_rust"), 100.0 / 105.0)
+                        && close(j.num(row, "ratio_vs_vx"), 100.0 / 98.0),
+                )
+                found += 1
+            }
+            if j.str(row, "case") == "benchmarks_game/mandelbrot" {
+                assert(
+                    j.nat(row, "bytes_different_from_c") == 12
+                        && j.str(row, "rounding_caveat") != "",
+                )
+                found += 1
+            }
+        }
+        assert(found == 2)
+        for group in [pins.GAME, pins.BENCH] {
+            let score = j.get(scores(v, group), LLVM)
+            assert(close(j.num(score, "geomean_ratio_vs_rust"), 100.0 / 105.0))
+            assert(close(j.num(score, "geomean_ratio_vs_vx"), 100.0 / 98.0))
+        }
+        let v_quiet = result
+            .unwrap(std.json.parse(r, results(doc, [edit("/host/load1_before", "0.24")])))
+        assert(j.yes(v_quiet, "green"))
+        for (
+            path,
+            value,
+        ) in [
+            ("/rounds/measured", "2"),
+            ("/profile", "\"oracle\""),
+            ("/upstream/commit", "\"96a697738e793694b85867f3689177c75a909494\""),
+            ("/host/load1_before", ""),
+            ("/host/load1_before", "-1"),
+            ("/host/load1_before", "0.25"),
+            ("/host/load1_before", "11.67"),
+            ("/host/pinned_cpus", "{\"benchmarks_game\":[8,9,10,99],\"benchlang\":[12]}"),
+            ("/subjects/2/hostname", "\"kiln-perf-08\""),
+            ("/subjects/0/hostname", ""),
+            ("/subjects/2", ""),
+            ("/harness/dirty", "true"),
+        ] {
+            no_speed(doc, [edit(path, value)])
+        }
+        for hostname in ["\"bazelbox-03\"", "\"bb03\"", "\"turbo2-sam\"", "null"] {
+            let mut ops: List[String] = [edit("/host/hostname", hostname)]
+            for i in 0 .. j.size(doc, "subjects") {
+                list.push(mut ops, edit("/subjects/\(i)/hostname", hostname))
+            }
+            no_speed(doc, ops)
+        }
+    }
+    Ok(())
+}
+
+@test
+fn speed_withholding(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
+        let missing = result.unwrap(std.json.parse(r, results(doc, [edit("/tasks/16", "")])))
+        assert(
+            j.no(missing, "green")
+                && rows(missing, pins.BENCH, "", "") == 24
+                && rows(missing, pins.GAME, "", "") == 40,
+        )
+        assert(!j.has(scores(missing, pins.BENCH), LLVM) && j.has(scores(missing, pins.GAME), LLVM))
+        let base = result
+            .unwrap(std.json.parse(r, results(doc, [edit("/tasks/2/results/rust/samples/2", "")])))
+        assert(
+            j.no(base, "green")
+                && rows(base, pins.GAME, "", "fasta") == 0
+                && rows(base, pins.GAME, "", "") == 36,
+        )
+        assert(j.raw(scores(base, pins.GAME)) == "{}")
+        let cl = result
+            .unwrap(std.json.parse(
+            r,
+            results(doc, [edit("/tasks/6/results/hirsel-cranelift", "")]),
+        ))
+        assert(
+            j.no(cl, "green")
+                && rows(cl, pins.GAME, CL, "") == 9
+                && rows(cl, pins.GAME, LLVM, "") == 10,
+        )
+        assert(!j.has(scores(cl, pins.GAME), CL) && j.has(scores(cl, pins.GAME), LLVM))
+        assert(
+            j.val(summary(cl, pins.GAME), "incomplete") == "{\"hirsel-cranelift\":[\"pidigits\"]}",
+        )
+        let unverified = result
+            .unwrap(std.json.parse(
+            r,
+            results(doc, [edit("/tasks/5/results/hirsel-llvm/output_verified", "false")]),
+        ))
+        assert(
+            j.no(unverified, "green")
+                && rows(unverified, pins.GAME, LLVM, "") == 9
+                && rows(unverified, pins.GAME, CL, "") == 10,
+        )
+        let unavailable = result
+            .unwrap(std.json.parse(
+            r,
+            results(
+                doc,
+                [
+                    edit("/subjects/1/available", "false"),
+                    edit("/subjects/1/missing_reason", "\"cranelift backend not built\""),
+                ],
+            ),
+        ))
+        assert(
+            j.no(unavailable, "green")
+                && rows(unavailable, "", CL, "") == 0
+                && rows(unavailable, "", LLVM, "") == 17,
+        )
+        withheld(
+            doc,
+            [
+                edit(
+                    "/subjects/0/release/source_commit",
+                    "\"3333333333333333333333333333333333333333\"",
+                ),
+            ],
+            "",
+            LLVM,
+            0,
+        )
+        withheld(
+            doc,
+            [edit("/tasks/5/results/hirsel-cranelift/status", "\"measured\"")],
+            pins.GAME,
+            CL,
+            9,
+        )
+        withheld(doc, [edit("/tasks/5/results/hirsel-llvm/median_ms", "1.0")], pins.GAME, LLVM, 9)
+        withheld(
+            doc,
+            [edit("/tasks/11/results/hirsel-llvm/ratio_vs_rust", "0.5")],
+            pins.BENCH,
+            LLVM,
+            6,
+        )
+        withheld(doc, [edit("/tasks/2/results/vx/samples/0/seq", "11")], pins.GAME, "", 0)
+        let mut repeated: List[String] = list.new()
+        for i in 0u64 .. 10 {
+            let table = j.get(j.at(j.get(doc, "tasks"), i), "results")
+            for sid in j.keys(table) {
+                let seq = j.nat(j.at(j.get(j.get(table, sid), "samples"), 0), "seq")
+                list.push(
+                    mut repeated,
+                    edit("/tasks/\(i)/results/\(sid)/samples/1/seq", "\(40+seq)"),
+                )
+            }
+        }
+        withheld(doc, repeated, pins.GAME, "", 0)
+    }
+    Ok(())
+}
+
+@test
+fn speed_mandelbrot(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
+        let path = "/tasks/4/results/hirsel-llvm"
+        for (
+            k,
+            v,
+        ) in [
+            ("pbm_header", "\"P4\\n200 200\\n\""),
+            ("output_bytes", "32000014"),
+            ("bytes_different_from_c", "null"),
+            ("output_sha256", "null"),
+            ("bytes_different_from_c", "0"),
+            ("bytes_different_from_c", "32001"),
+        ] {
+            let mut ops: List[String] = [edit("\(path)/\(k)", v)]
+            for i in 0u64 .. 3 {
+                let sample = option.unwrap(std.json.pointer(doc, "\(path)/samples/\(i)"))
+                if j.has(sample, k) {
+                    list.push(mut ops, edit("\(path)/samples/\(i)/\(k)", v))
+                }
+            }
+            withheld(doc, ops, pins.GAME, LLVM, 9)
+        }
+        withheld(doc, [edit("\(path)/samples/1/bytes_different_from_c", "13")], pins.GAME, LLVM, 9)
+        withheld(
+            doc,
+            [
+                edit(
+                    "\(path)/small_output_sha256",
+                    "\"0000000000000000000000000000000000000000000000000000000000000000\"",
+                ),
+            ],
+            pins.GAME,
+            LLVM,
+            9,
+        )
+        for (
+            k,
+            val,
+        ) in [
+            ("rounding_caveat", "\"\""),
+            ("small_check", ""),
+            ("input_spec", "{\"args\":[\"200\"],\"stdin\":null}"),
+        ] {
+            let v = result.unwrap(std.json.parse(r, results(doc, [edit("/tasks/4/\(k)", val)])))
+            assert(
+                j.no(v, "green")
+                    && rows(v, pins.GAME, "", "mandelbrot") == 0
+                    && rows(v, pins.GAME, "", "") == 36,
+            )
+        }
+    }
+    Ok(())
+}
+
+@test
+fn speed_missing_peer(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
+        let mut ops = missing_vx()
+        for key in ["version", "commit", "binary_sha256"] {
+            list.push(mut ops, edit("/subjects/3/\(key)", "null"))
+        }
+        for i in 0 .. j.size(doc, "tasks") {
+            list.push(
+                mut ops,
+                edit(
+                    "/tasks/\(i)/results/vx",
+                    "{\"status\":\"missing_toolchain\",\"refusal_reason\":\"vxc\",\"samples\":[]}",
+                ),
+            )
+            for sid in [LLVM, CL, "rust", "vx"] {
+                list.push(mut ops, edit("/tasks/\(i)/results/\(sid)/ratio_vs_vx", "null"))
+            }
+        }
+        let v = result.unwrap(std.json.parse(r, results(doc, ops)))
+        assert(
+            j.no(v, "green")
+                && rows(v, pins.GAME, "", "") == 30
+                && rows(v, pins.BENCH, "", "") == 21
+                && rows(v, "", "vx", "") == 0,
+        )
+        for i in 0 .. j.size(v, "rows") {
+            assert(j.raw(j.get(j.at(j.get(v, "rows"), i), "ratio_vs_vx")) == "null")
+        }
+        let vx = j.get(j.get(j.get(v, "summary"), "peers"), "vx")
+        assert(j.canon(vx) == "{\"available\":false,\"missing_reason\":\"vxc not installed\"}")
+        let score = j.get(scores(v, pins.GAME), LLVM)
+        assert(
+            close(j.num(score, "geomean_ratio_vs_rust"), 100.0 / 105.0)
+                && j.raw(j.get(score, "geomean_ratio_vs_vx")) == "null",
+        )
+        let wrong = result
+            .unwrap(std.json.parse(
+            r,
+            results(
+                doc,
+                [
+                    edit("/subjects/3/available", "false"),
+                    edit("/subjects/3/missing_reason", "\"vxc not installed\""),
+                    edit("/tasks/5/results/hirsel-llvm/ratio_vs_vx", "0.8"),
+                ],
+            ),
+        ))
+        assert(rows(wrong, pins.GAME, LLVM, "nbody") == 0 && rows(wrong, "", LLVM, "") == 16)
+        let mut failed: List[String] = [edit("/tasks/14/results/vx/samples/2/checksum", "1")]
+        for sid in [LLVM, CL, "rust", "vx"] {
+            list.push(mut failed, edit("/tasks/14/results/\(sid)/ratio_vs_vx", "null"))
+        }
+        let one = result.unwrap(std.json.parse(r, results(doc, failed)))
+        assert(j.no(one, "green") && rows(one, pins.BENCH, "", "knucleotide") == 3)
+        for sid in [LLVM, CL, "rust"] {
+            assert(rows(one, pins.BENCH, sid, "knucleotide") == 1)
+        }
+        for i in 0 .. j.size(one, "rows") {
+            let item = j.at(j.get(one, "rows"), i)
+            if j.str(item, "case") == "benchlang/knucleotide" {
+                assert(j.raw(j.get(item, "ratio_vs_vx")) == "null")
+            }
+        }
+        let kept = j.get(scores(one, pins.BENCH), LLVM)
+        assert(
+            j.num(kept, "geomean_ratio_vs_rust") > 0.0
+                && j.raw(j.get(kept, "geomean_ratio_vs_vx")) == "null",
+        )
+        let absent = result.unwrap(std.json.parse(r, results(doc, [edit("/subjects/3", "")])))
+        assert(
+            j.no(absent, "green")
+                && string.contains(j.val(absent, "refusals"), "\"subject\":\"vx\""),
+        )
+    }
+    Ok(())
+}

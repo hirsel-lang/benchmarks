@@ -1,0 +1,51 @@
+fn float_of(sign: u64, exponent: u64, fraction: u64) -> f64 {
+    float.from_bits64((sign << 63) | (exponent << 52) | fraction)
+}
+
+/// Whole numbers, short decimals, small magnitudes and large ones, in turn.
+fn values(n: u64) -> List[f64] {
+    let mut out: List[f64] = list.with_capacity(n)
+    for i in 0 .. n {
+        let h = support.mix(int.wrapping_add(i, 0x9e3779b97f4a7c15))
+        let sign = h >> 63
+        let fraction = h & 0xfffffffffffff
+        let x: f64 = match i % 4 {
+            0 => float.from_int(h % 1_000_001),
+            1 => {
+                let scales: Inline[f64, 4] = [10.0, 100.0, 1000.0, 10000.0]
+                (float.from_int(h % 100_000_000) : f64) / scales[(h >> 28) & 3]
+            },
+            2 => float_of(sign, 980 + (h >> 52) % 41, fraction),
+            _ => float_of(sign, 1040 + (h >> 52) % 51, fraction),
+        }
+        list.push(
+            mut out,
+            if i % 4 < 2 && sign == 1 {
+                -x
+            } else {
+                x
+            },
+        )
+    }
+    out
+}
+
+fn digest(xs: List[f64]) -> u64 {
+    let mut state = support.BASIS
+    let mut text = string.new()
+    for x in xs {
+        string.clear(mut text)
+        std.float.push_f64(mut text, x)
+        let back = match std.float.parse64(text) {
+            Ok(y) => y,
+            Error(_) => 0.0,
+        }
+        state = support.chain(state, float.to_bits64(back))
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let xs = values(support.size(argv, 100_000))
+    support.show(out, digest(xs))
+}

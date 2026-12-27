@@ -1,0 +1,26 @@
+fn count(words: List[String], n: u64) -> Map[String, u64] {
+    let mut counts: Map[String, u64] = map.new()
+    for i in 0 .. n {
+        let word = view words[(i * 7) & 255]
+        let known = map.update(
+            mut counts,
+            word,
+            fn(mut c: u64) {
+                c += 1
+            },
+        )
+        if option.is_none(known) {
+            map.insert(mut counts, clone(word), 1)
+        }
+    }
+    counts
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let mut words: List[String] = list.new()
+    for i in 100u64 .. 356u64 {
+        list.push(mut words, "word\(i)")
+    }
+    let counts = count(words, support.size(argv, 2_000_000))
+    support.show(out, map.len(counts) ^ std.map.get_or(counts, words[3], 0))
+}

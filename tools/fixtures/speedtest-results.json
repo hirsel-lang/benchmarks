@@ -1,0 +1,2812 @@
+{
+ "schema": "hirsel-speedtest/results/1",
+ "upstream": {
+  "repo": "https://github.com/vx-lang/SpeedTest",
+  "commit": "4daebb56d36606e16f4969b088f144f420bd98e6"
+ },
+ "timing_boundary": "process_launch", "profile": "full",
+ "harness": {
+  "repo": "https://github.com/hirsel-lang/benchmarks",
+  "commit": "2222222222222222222222222222222222222222",
+  "dirty": false
+ },
+ "host": {
+  "hostname": "kiln-perf-07",
+  "cpu_model": "AMD EPYC (fixture)",
+  "cpus": 32,
+  "memory_bytes": 137438953472,
+  "kernel": "6.8.0",
+  "arch": "x86_64",
+  "load1_before": 0.12,
+  "pinned_cpus": {
+   "benchmarks_game": [
+    8,
+    9,
+    10,
+    11
+   ],
+   "benchlang": [
+    12
+   ]
+  }
+ },
+ "subjects": [
+  {
+   "id": "hirsel-llvm",
+   "available": true,
+   "version": "hirsel 0.9.0",
+   "commit": "1111111111111111111111111111111111111111",
+   "binary_sha256": "1111111111111111111111111111111111111111111111111111111111111111",
+   "flags": [
+    "-O3"
+   ],
+   "missing_reason": null,
+   "release": {
+    "tag": "v0.9.0",
+    "source_commit": "1111111111111111111111111111111111111111"
+   },
+   "hostname": "kiln-perf-07"
+  },
+  {
+   "id": "hirsel-cranelift",
+   "available": true,
+   "version": "hirsel 0.9.0",
+   "commit": "1111111111111111111111111111111111111111",
+   "binary_sha256": "2222222222222222222222222222222222222222222222222222222222222222",
+   "flags": [
+    "-O3"
+   ],
+   "missing_reason": null,
+   "release": {
+    "tag": "v0.9.0",
+    "source_commit": "1111111111111111111111111111111111111111"
+   },
+   "hostname": "kiln-perf-07"
+  },
+  {
+   "id": "rust",
+   "available": true,
+   "version": "rustc 1.98.1",
+   "commit": "1.98.1",
+   "binary_sha256": "3333333333333333333333333333333333333333333333333333333333333333",
+   "flags": [
+    "-O3"
+   ],
+   "missing_reason": null,
+   "hostname": "kiln-perf-07"
+  },
+  {
+   "id": "vx",
+   "available": true,
+   "version": "vxc 2c531c738",
+   "commit": "2c531c738ff78fdc25aecb9cb3b75216b1b75d99",
+   "binary_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+   "flags": [
+    "-O3"
+   ],
+   "missing_reason": null,
+   "hostname": "kiln-perf-07"
+  }
+ ],
+ "rounds": {
+  "warmup": 1,
+  "measured": 3,
+  "order": "alternating",
+  "seed": 0
+ },
+ "tasks": [
+  {
+   "id": "binarytrees",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "21"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 1,
+       "ms": 100.0,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 2,
+       "seq": 80,
+       "ms": 101.5,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 3,
+       "seq": 81,
+       "ms": 99.25,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      }
+     ],
+     "median_ms": 100.0,
+     "min_ms": 99.25,
+     "max_ms": 101.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 2,
+       "ms": 130.0,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 2,
+       "seq": 79,
+       "ms": 131.5,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 3,
+       "seq": 82,
+       "ms": 129.25,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      }
+     ],
+     "median_ms": 130.0,
+     "min_ms": 129.25,
+     "max_ms": 131.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 3,
+       "ms": 105.0,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 2,
+       "seq": 78,
+       "ms": 106.5,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 3,
+       "seq": 83,
+       "ms": 104.25,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      }
+     ],
+     "median_ms": 105.0,
+     "min_ms": 104.25,
+     "max_ms": 106.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 4,
+       "ms": 98.0,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 2,
+       "seq": 77,
+       "ms": 99.5,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      },
+      {
+       "round": 3,
+       "seq": 84,
+       "ms": 97.25,
+       "output_sha256": "341de11a51feab3d8122b4b5d6a68b038a2d14434aa9bc2372f39300bf5f48e1"
+      }
+     ],
+     "median_ms": 98.0,
+     "min_ms": 97.25,
+     "max_ms": 99.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "fannkuchredux",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "12"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 5,
+       "ms": 110.0,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 2,
+       "seq": 76,
+       "ms": 111.5,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 3,
+       "seq": 85,
+       "ms": 109.25,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      }
+     ],
+     "median_ms": 110.0,
+     "min_ms": 109.25,
+     "max_ms": 111.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 6,
+       "ms": 143.0,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 2,
+       "seq": 75,
+       "ms": 144.5,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 3,
+       "seq": 86,
+       "ms": 142.25,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      }
+     ],
+     "median_ms": 143.0,
+     "min_ms": 142.25,
+     "max_ms": 144.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 7,
+       "ms": 115.5,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 2,
+       "seq": 74,
+       "ms": 117.0,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 3,
+       "seq": 87,
+       "ms": 114.75,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      }
+     ],
+     "median_ms": 115.5,
+     "min_ms": 114.75,
+     "max_ms": 117.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 8,
+       "ms": 107.8,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 2,
+       "seq": 73,
+       "ms": 109.3,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      },
+      {
+       "round": 3,
+       "seq": 88,
+       "ms": 107.05,
+       "output_sha256": "4265a65135c506a68d90d6474003fb9030b7ee244a06c046bd89b3932a28ce20"
+      }
+     ],
+     "median_ms": 107.8,
+     "min_ms": 107.05,
+     "max_ms": 109.3,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "fasta",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "25000000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 9,
+       "ms": 120.0,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 2,
+       "seq": 72,
+       "ms": 121.5,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 3,
+       "seq": 89,
+       "ms": 119.25,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      }
+     ],
+     "median_ms": 120.0,
+     "min_ms": 119.25,
+     "max_ms": 121.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 10,
+       "ms": 156.0,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 2,
+       "seq": 71,
+       "ms": 157.5,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 3,
+       "seq": 90,
+       "ms": 155.25,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      }
+     ],
+     "median_ms": 156.0,
+     "min_ms": 155.25,
+     "max_ms": 157.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 11,
+       "ms": 126.0,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 2,
+       "seq": 70,
+       "ms": 127.5,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 3,
+       "seq": 91,
+       "ms": 125.25,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      }
+     ],
+     "median_ms": 126.0,
+     "min_ms": 125.25,
+     "max_ms": 127.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 12,
+       "ms": 117.6,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 2,
+       "seq": 69,
+       "ms": 119.1,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      },
+      {
+       "round": 3,
+       "seq": 92,
+       "ms": 116.85,
+       "output_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa"
+      }
+     ],
+     "median_ms": 117.6,
+     "min_ms": 116.85,
+     "max_ms": 119.1,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "knucleotide",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "0"
+    ],
+    "stdin": "fasta 25000000"
+   },
+   "input_sha256": "3fcf4f78104c8a65ef210fe1d469f4e473456c791225f2f1f9114f4986aa09fa",
+   "validation_mode": "sha256",
+   "expected_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 13,
+       "ms": 130.0,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 2,
+       "seq": 68,
+       "ms": 131.5,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 3,
+       "seq": 93,
+       "ms": 129.25,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      }
+     ],
+     "median_ms": 130.0,
+     "min_ms": 129.25,
+     "max_ms": 131.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 14,
+       "ms": 169.0,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 2,
+       "seq": 67,
+       "ms": 170.5,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 3,
+       "seq": 94,
+       "ms": 168.25,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      }
+     ],
+     "median_ms": 169.0,
+     "min_ms": 168.25,
+     "max_ms": 170.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 15,
+       "ms": 136.5,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 2,
+       "seq": 66,
+       "ms": 138.0,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 3,
+       "seq": 95,
+       "ms": 135.75,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      }
+     ],
+     "median_ms": 136.5,
+     "min_ms": 135.75,
+     "max_ms": 138.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 16,
+       "ms": 127.4,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 2,
+       "seq": 65,
+       "ms": 128.9,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      },
+      {
+       "round": 3,
+       "seq": 96,
+       "ms": 126.65,
+       "output_sha256": "f8c042fe770dda8f870b967605ea40ca2e353f2bdf92e89a327209dd31d445c7"
+      }
+     ],
+     "median_ms": 127.4,
+     "min_ms": 126.65,
+     "max_ms": 128.9,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "mandelbrot",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "16000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "pbm",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "737d4e30fa6e575145206f1db4e6ee533d130883c449ce98958696ecceb4b948",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 17,
+       "ms": 140.0,
+       "output_sha256": "737d4e30fa6e575145206f1db4e6ee533d130883c449ce98958696ecceb4b948",
+       "bytes_different_from_c": 12
+      },
+      {
+       "round": 2,
+       "seq": 64,
+       "ms": 141.5,
+       "output_sha256": "737d4e30fa6e575145206f1db4e6ee533d130883c449ce98958696ecceb4b948",
+       "bytes_different_from_c": 12
+      },
+      {
+       "round": 3,
+       "seq": 97,
+       "ms": 139.25,
+       "output_sha256": "737d4e30fa6e575145206f1db4e6ee533d130883c449ce98958696ecceb4b948",
+       "bytes_different_from_c": 12
+      }
+     ],
+     "median_ms": 140.0,
+     "min_ms": 139.25,
+     "max_ms": 141.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null,
+     "small_output_sha256": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5",
+     "pbm_header": "P4\n16000 16000\n",
+     "output_bytes": 32000015,
+     "bytes_different_from_c": 12
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 18,
+       "ms": 182.0,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      },
+      {
+       "round": 2,
+       "seq": 63,
+       "ms": 183.5,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      },
+      {
+       "round": 3,
+       "seq": 98,
+       "ms": 181.25,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      }
+     ],
+     "median_ms": 182.0,
+     "min_ms": 181.25,
+     "max_ms": 183.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null,
+     "small_output_sha256": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5",
+     "pbm_header": "P4\n16000 16000\n",
+     "output_bytes": 32000015,
+     "bytes_different_from_c": 0
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 19,
+       "ms": 147.0,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      },
+      {
+       "round": 2,
+       "seq": 62,
+       "ms": 148.5,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      },
+      {
+       "round": 3,
+       "seq": 99,
+       "ms": 146.25,
+       "output_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+       "bytes_different_from_c": 0
+      }
+     ],
+     "median_ms": 147.0,
+     "min_ms": 146.25,
+     "max_ms": 148.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null,
+     "small_output_sha256": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5",
+     "pbm_header": "P4\n16000 16000\n",
+     "output_bytes": 32000015,
+     "bytes_different_from_c": 0
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "587d1967256ca05e82cdaed756a6d558fdd1a3c45cbb693112f87e18bec940fd",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 20,
+       "ms": 137.2,
+       "output_sha256": "587d1967256ca05e82cdaed756a6d558fdd1a3c45cbb693112f87e18bec940fd",
+       "bytes_different_from_c": 40
+      },
+      {
+       "round": 2,
+       "seq": 61,
+       "ms": 138.7,
+       "output_sha256": "587d1967256ca05e82cdaed756a6d558fdd1a3c45cbb693112f87e18bec940fd",
+       "bytes_different_from_c": 40
+      },
+      {
+       "round": 3,
+       "seq": 100,
+       "ms": 136.45,
+       "output_sha256": "587d1967256ca05e82cdaed756a6d558fdd1a3c45cbb693112f87e18bec940fd",
+       "bytes_different_from_c": 40
+      }
+     ],
+     "median_ms": 137.2,
+     "min_ms": 136.45,
+     "max_ms": 138.7,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null,
+     "small_output_sha256": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5",
+     "pbm_header": "P4\n16000 16000\n",
+     "output_bytes": 32000015,
+     "bytes_different_from_c": 40
+    }
+   },
+   "reference": "c",
+   "reference_sha256": "609262469ee6a0262ccd03932e557f745c9e7b997ad17835a02a0232a64807be",
+   "small_check": {
+    "args": [
+     "200"
+    ],
+    "stdin": null,
+    "expected_sha256": "97610473750700638fc63d13cfa49d339b67c18e7f26b3f9c9acb61e746472d5"
+   },
+   "pbm_header": "P4\n16000 16000\n",
+   "output_bytes": 32000015,
+   "rounding_caveat": "upstream expected.json marks mandelbrot exact=false: at n=16000 correct programs differ from the C gcc-6 output in pixels where rounding decides; only n=200 is checked exactly"
+  },
+  {
+   "id": "nbody",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "50000000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 21,
+       "ms": 150.0,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 2,
+       "seq": 60,
+       "ms": 151.5,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 3,
+       "seq": 101,
+       "ms": 149.25,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      }
+     ],
+     "median_ms": 150.0,
+     "min_ms": 149.25,
+     "max_ms": 151.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 22,
+       "ms": 195.0,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 2,
+       "seq": 59,
+       "ms": 196.5,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 3,
+       "seq": 102,
+       "ms": 194.25,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      }
+     ],
+     "median_ms": 195.0,
+     "min_ms": 194.25,
+     "max_ms": 196.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 23,
+       "ms": 157.5,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 2,
+       "seq": 58,
+       "ms": 159.0,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 3,
+       "seq": 103,
+       "ms": 156.75,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      }
+     ],
+     "median_ms": 157.5,
+     "min_ms": 156.75,
+     "max_ms": 159.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 24,
+       "ms": 147.0,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 2,
+       "seq": 57,
+       "ms": 148.5,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      },
+      {
+       "round": 3,
+       "seq": 104,
+       "ms": 146.25,
+       "output_sha256": "3e6c9ef9d26cfe312a4cd8e1b81b3f671b88fbce84de543e8c23c206a942504d"
+      }
+     ],
+     "median_ms": 147.0,
+     "min_ms": 146.25,
+     "max_ms": 148.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "pidigits",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "10000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 25,
+       "ms": 160.0,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 2,
+       "seq": 56,
+       "ms": 161.5,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 3,
+       "seq": 105,
+       "ms": 159.25,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      }
+     ],
+     "median_ms": 160.0,
+     "min_ms": 159.25,
+     "max_ms": 161.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 26,
+       "ms": 208.0,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 2,
+       "seq": 55,
+       "ms": 209.5,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 3,
+       "seq": 106,
+       "ms": 207.25,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      }
+     ],
+     "median_ms": 208.0,
+     "min_ms": 207.25,
+     "max_ms": 209.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 27,
+       "ms": 168.0,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 2,
+       "seq": 54,
+       "ms": 169.5,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 3,
+       "seq": 107,
+       "ms": 167.25,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      }
+     ],
+     "median_ms": 168.0,
+     "min_ms": 167.25,
+     "max_ms": 169.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 28,
+       "ms": 156.8,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 2,
+       "seq": 53,
+       "ms": 158.3,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      },
+      {
+       "round": 3,
+       "seq": 108,
+       "ms": 156.05,
+       "output_sha256": "bdfa7b6c756d96492f472f97aee9cc139bee954d271eacedfd7ace5d2875f06c"
+      }
+     ],
+     "median_ms": 156.8,
+     "min_ms": 156.05,
+     "max_ms": 158.3,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "regexredux",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "0"
+    ],
+    "stdin": "fasta 5000000"
+   },
+   "input_sha256": "97197f5957a12f8a859ba7edff6d97994daa18afacd77db21fa68c6f2e447e38",
+   "validation_mode": "sha256",
+   "expected_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 29,
+       "ms": 170.0,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 2,
+       "seq": 52,
+       "ms": 171.5,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 3,
+       "seq": 109,
+       "ms": 169.25,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      }
+     ],
+     "median_ms": 170.0,
+     "min_ms": 169.25,
+     "max_ms": 171.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 30,
+       "ms": 221.0,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 2,
+       "seq": 51,
+       "ms": 222.5,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 3,
+       "seq": 110,
+       "ms": 220.25,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      }
+     ],
+     "median_ms": 221.0,
+     "min_ms": 220.25,
+     "max_ms": 222.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 31,
+       "ms": 178.5,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 2,
+       "seq": 50,
+       "ms": 180.0,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 3,
+       "seq": 111,
+       "ms": 177.75,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      }
+     ],
+     "median_ms": 178.5,
+     "min_ms": 177.75,
+     "max_ms": 180.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 32,
+       "ms": 166.6,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 2,
+       "seq": 49,
+       "ms": 168.1,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      },
+      {
+       "round": 3,
+       "seq": 112,
+       "ms": 165.85,
+       "output_sha256": "a37e6da1d43b332d5c0f4fc25b76090e9095d4c97c25f1a7186385e87706e4af"
+      }
+     ],
+     "median_ms": 166.6,
+     "min_ms": 165.85,
+     "max_ms": 168.1,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "revcomp",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "0"
+    ],
+    "stdin": "fasta 100000001"
+   },
+   "input_sha256": "6ff5be01f1b609244a9b4ff7b266e20841b7dd24cfe70a99f5ca515a6a5c199b",
+   "validation_mode": "sha256",
+   "expected_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 33,
+       "ms": 180.0,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 2,
+       "seq": 48,
+       "ms": 181.5,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 3,
+       "seq": 113,
+       "ms": 179.25,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      }
+     ],
+     "median_ms": 180.0,
+     "min_ms": 179.25,
+     "max_ms": 181.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 34,
+       "ms": 234.0,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 2,
+       "seq": 47,
+       "ms": 235.5,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 3,
+       "seq": 114,
+       "ms": 233.25,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      }
+     ],
+     "median_ms": 234.0,
+     "min_ms": 233.25,
+     "max_ms": 235.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 35,
+       "ms": 189.0,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 2,
+       "seq": 46,
+       "ms": 190.5,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 3,
+       "seq": 115,
+       "ms": 188.25,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      }
+     ],
+     "median_ms": 189.0,
+     "min_ms": 188.25,
+     "max_ms": 190.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 36,
+       "ms": 176.4,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 2,
+       "seq": 45,
+       "ms": 177.9,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      },
+      {
+       "round": 3,
+       "seq": 116,
+       "ms": 175.65,
+       "output_sha256": "015394eb6cf5459ffa64ba22e0211e342be1e0a3d46166212329736a96eca51f"
+      }
+     ],
+     "median_ms": 176.4,
+     "min_ms": 175.65,
+     "max_ms": 177.9,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "spectralnorm",
+   "group": "benchmarks_game",
+   "input_spec": {
+    "args": [
+     "5500"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "sha256",
+   "expected_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 37,
+       "ms": 190.0,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 2,
+       "seq": 44,
+       "ms": 191.5,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 3,
+       "seq": 117,
+       "ms": 189.25,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      }
+     ],
+     "median_ms": 190.0,
+     "min_ms": 189.25,
+     "max_ms": 191.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 38,
+       "ms": 247.0,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 2,
+       "seq": 43,
+       "ms": 248.5,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 3,
+       "seq": 118,
+       "ms": 246.25,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      }
+     ],
+     "median_ms": 247.0,
+     "min_ms": 246.25,
+     "max_ms": 248.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 39,
+       "ms": 199.5,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 2,
+       "seq": 42,
+       "ms": 201.0,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 3,
+       "seq": 119,
+       "ms": 198.75,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      }
+     ],
+     "median_ms": 199.5,
+     "min_ms": 198.75,
+     "max_ms": 201.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb",
+     "samples": [
+      {
+       "round": 1,
+       "seq": 40,
+       "ms": 186.2,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 2,
+       "seq": 41,
+       "ms": 187.7,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      },
+      {
+       "round": 3,
+       "seq": 120,
+       "ms": 185.45,
+       "output_sha256": "f9d5b5e3eb7657cf1bbba4cc856651864df9cd9fd9a6be9b9bc5fcbb67150deb"
+      }
+     ],
+     "median_ms": 186.2,
+     "min_ms": 185.45,
+     "max_ms": 187.7,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "primes",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "8000000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 539777,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 539777,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 121,
+       "ms": 100.0,
+       "checksum": 539777
+      },
+      {
+       "round": 2,
+       "seq": 152,
+       "ms": 101.5,
+       "checksum": 539777
+      },
+      {
+       "round": 3,
+       "seq": 153,
+       "ms": 99.25,
+       "checksum": 539777
+      }
+     ],
+     "median_ms": 100.0,
+     "min_ms": 99.25,
+     "max_ms": 101.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 539777,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 128,
+       "ms": 130.0,
+       "checksum": 539777
+      },
+      {
+       "round": 2,
+       "seq": 145,
+       "ms": 131.5,
+       "checksum": 539777
+      },
+      {
+       "round": 3,
+       "seq": 160,
+       "ms": 129.25,
+       "checksum": 539777
+      }
+     ],
+     "median_ms": 130.0,
+     "min_ms": 129.25,
+     "max_ms": 131.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 539777,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 105.0,
+       "checksum": 539777
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 106.5,
+       "checksum": 539777
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 104.25,
+       "checksum": 539777
+      }
+     ],
+     "median_ms": 105.0,
+     "min_ms": 104.25,
+     "max_ms": 106.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 539777,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 98.0,
+       "checksum": 539777
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 99.5,
+       "checksum": 539777
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 97.25,
+       "checksum": 539777
+      }
+     ],
+     "median_ms": 98.0,
+     "min_ms": 97.25,
+     "max_ms": 99.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "fib",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "43"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 433494437,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 433494437,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 122,
+       "ms": 110.0,
+       "checksum": 433494437
+      },
+      {
+       "round": 2,
+       "seq": 151,
+       "ms": 111.5,
+       "checksum": 433494437
+      },
+      {
+       "round": 3,
+       "seq": 154,
+       "ms": 109.25,
+       "checksum": 433494437
+      }
+     ],
+     "median_ms": 110.0,
+     "min_ms": 109.25,
+     "max_ms": 111.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 433494437,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 129,
+       "ms": 143.0,
+       "checksum": 433494437
+      },
+      {
+       "round": 2,
+       "seq": 144,
+       "ms": 144.5,
+       "checksum": 433494437
+      },
+      {
+       "round": 3,
+       "seq": 161,
+       "ms": 142.25,
+       "checksum": 433494437
+      }
+     ],
+     "median_ms": 143.0,
+     "min_ms": 142.25,
+     "max_ms": 144.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 433494437,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 115.5,
+       "checksum": 433494437
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 117.0,
+       "checksum": 433494437
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 114.75,
+       "checksum": 433494437
+      }
+     ],
+     "median_ms": 115.5,
+     "min_ms": 114.75,
+     "max_ms": 117.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 433494437,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 107.8,
+       "checksum": 433494437
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 109.3,
+       "checksum": 433494437
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 107.05,
+       "checksum": 433494437
+      }
+     ],
+     "median_ms": 107.8,
+     "min_ms": 107.05,
+     "max_ms": 109.3,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "mandelbrot",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "2048"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 199372603,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 199372603,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 123,
+       "ms": 120.0,
+       "checksum": 199372603
+      },
+      {
+       "round": 2,
+       "seq": 150,
+       "ms": 121.5,
+       "checksum": 199372603
+      },
+      {
+       "round": 3,
+       "seq": 155,
+       "ms": 119.25,
+       "checksum": 199372603
+      }
+     ],
+     "median_ms": 120.0,
+     "min_ms": 119.25,
+     "max_ms": 121.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 199372603,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 130,
+       "ms": 156.0,
+       "checksum": 199372603
+      },
+      {
+       "round": 2,
+       "seq": 143,
+       "ms": 157.5,
+       "checksum": 199372603
+      },
+      {
+       "round": 3,
+       "seq": 162,
+       "ms": 155.25,
+       "checksum": 199372603
+      }
+     ],
+     "median_ms": 156.0,
+     "min_ms": 155.25,
+     "max_ms": 157.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 199372603,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 126.0,
+       "checksum": 199372603
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 127.5,
+       "checksum": 199372603
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 125.25,
+       "checksum": 199372603
+      }
+     ],
+     "median_ms": 126.0,
+     "min_ms": 125.25,
+     "max_ms": 127.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 199372603,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 117.6,
+       "checksum": 199372603
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 119.1,
+       "checksum": 199372603
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 116.85,
+       "checksum": 199372603
+      }
+     ],
+     "median_ms": 117.6,
+     "min_ms": 116.85,
+     "max_ms": 119.1,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "binarytrees",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "20",
+     "16"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 20767730538911,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 20767730538911,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 124,
+       "ms": 130.0,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 2,
+       "seq": 149,
+       "ms": 131.5,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 3,
+       "seq": 156,
+       "ms": 129.25,
+       "checksum": 20767730538911
+      }
+     ],
+     "median_ms": 130.0,
+     "min_ms": 129.25,
+     "max_ms": 131.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 20767730538911,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 131,
+       "ms": 169.0,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 2,
+       "seq": 142,
+       "ms": 170.5,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 3,
+       "seq": 163,
+       "ms": 168.25,
+       "checksum": 20767730538911
+      }
+     ],
+     "median_ms": 169.0,
+     "min_ms": 168.25,
+     "max_ms": 170.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 20767730538911,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 136.5,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 138.0,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 135.75,
+       "checksum": 20767730538911
+      }
+     ],
+     "median_ms": 136.5,
+     "min_ms": 135.75,
+     "max_ms": 138.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 20767730538911,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 127.4,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 128.9,
+       "checksum": 20767730538911
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 126.65,
+       "checksum": 20767730538911
+      }
+     ],
+     "median_ms": 127.4,
+     "min_ms": 126.65,
+     "max_ms": 128.9,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "knucleotide",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "3000000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 3705544958542,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 3705544958542,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 125,
+       "ms": 140.0,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 2,
+       "seq": 148,
+       "ms": 141.5,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 3,
+       "seq": 157,
+       "ms": 139.25,
+       "checksum": 3705544958542
+      }
+     ],
+     "median_ms": 140.0,
+     "min_ms": 139.25,
+     "max_ms": 141.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 3705544958542,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 132,
+       "ms": 182.0,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 2,
+       "seq": 141,
+       "ms": 183.5,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 3,
+       "seq": 164,
+       "ms": 181.25,
+       "checksum": 3705544958542
+      }
+     ],
+     "median_ms": 182.0,
+     "min_ms": 181.25,
+     "max_ms": 183.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 3705544958542,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 147.0,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 148.5,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 146.25,
+       "checksum": 3705544958542
+      }
+     ],
+     "median_ms": 147.0,
+     "min_ms": 146.25,
+     "max_ms": 148.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 3705544958542,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 137.2,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 138.7,
+       "checksum": 3705544958542
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 136.45,
+       "checksum": 3705544958542
+      }
+     ],
+     "median_ms": 137.2,
+     "min_ms": 136.45,
+     "max_ms": 138.7,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "text",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "2000",
+     "4096"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 79249098331,
+   "tolerance": null,
+   "known_exception": null,
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 79249098331,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 126,
+       "ms": 150.0,
+       "checksum": 79249098331
+      },
+      {
+       "round": 2,
+       "seq": 147,
+       "ms": 151.5,
+       "checksum": 79249098331
+      },
+      {
+       "round": 3,
+       "seq": 158,
+       "ms": 149.25,
+       "checksum": 79249098331
+      }
+     ],
+     "median_ms": 150.0,
+     "min_ms": 149.25,
+     "max_ms": 151.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 79249098331,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 133,
+       "ms": 195.0,
+       "checksum": 79249098331
+      },
+      {
+       "round": 2,
+       "seq": 140,
+       "ms": 196.5,
+       "checksum": 79249098331
+      },
+      {
+       "round": 3,
+       "seq": 165,
+       "ms": 194.25,
+       "checksum": 79249098331
+      }
+     ],
+     "median_ms": 195.0,
+     "min_ms": 194.25,
+     "max_ms": 196.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 79249098331,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 157.5,
+       "checksum": 79249098331
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 159.0,
+       "checksum": 79249098331
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 156.75,
+       "checksum": 79249098331
+      }
+     ],
+     "median_ms": 157.5,
+     "min_ms": 156.75,
+     "max_ms": 159.0,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 79249098331,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 147.0,
+       "checksum": 79249098331
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 148.5,
+       "checksum": 79249098331
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 146.25,
+       "checksum": 79249098331
+      }
+     ],
+     "median_ms": 147.0,
+     "min_ms": 146.25,
+     "max_ms": 148.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  },
+  {
+   "id": "dispatch",
+   "group": "benchlang",
+   "input_spec": {
+    "args": [
+     "64000000"
+    ],
+    "stdin": null
+   },
+   "input_sha256": null,
+   "validation_mode": "checksum",
+   "expected_checksum": 11139141693,
+   "tolerance": null,
+   "known_exception": "Vx has no trait objects; dispatch uses an enum and match",
+   "results": {
+    "hirsel-llvm": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 11139141693,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 127,
+       "ms": 160.0,
+       "checksum": 11139141693
+      },
+      {
+       "round": 2,
+       "seq": 146,
+       "ms": 161.5,
+       "checksum": 11139141693
+      },
+      {
+       "round": 3,
+       "seq": 159,
+       "ms": 159.25,
+       "checksum": 11139141693
+      }
+     ],
+     "median_ms": 160.0,
+     "min_ms": 159.25,
+     "max_ms": 161.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "hirsel-cranelift": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 11139141693,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 134,
+       "ms": 208.0,
+       "checksum": 11139141693
+      },
+      {
+       "round": 2,
+       "seq": 139,
+       "ms": 209.5,
+       "checksum": 11139141693
+      },
+      {
+       "round": 3,
+       "seq": 166,
+       "ms": 207.25,
+       "checksum": 11139141693
+      }
+     ],
+     "median_ms": 208.0,
+     "min_ms": 207.25,
+     "max_ms": 209.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "rust": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 11139141693,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 135,
+       "ms": 168.0,
+       "checksum": 11139141693
+      },
+      {
+       "round": 2,
+       "seq": 138,
+       "ms": 169.5,
+       "checksum": 11139141693
+      },
+      {
+       "round": 3,
+       "seq": 167,
+       "ms": 167.25,
+       "checksum": 11139141693
+      }
+     ],
+     "median_ms": 168.0,
+     "min_ms": 167.25,
+     "max_ms": 169.5,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    },
+    "vx": {
+     "status": "pass",
+     "output_verified": true,
+     "checksum": 11139141693,
+     "samples": [
+      {
+       "round": 1,
+       "seq": 136,
+       "ms": 156.8,
+       "checksum": 11139141693
+      },
+      {
+       "round": 2,
+       "seq": 137,
+       "ms": 158.3,
+       "checksum": 11139141693
+      },
+      {
+       "round": 3,
+       "seq": 168,
+       "ms": 156.05,
+       "checksum": 11139141693
+      }
+     ],
+     "median_ms": 156.8,
+     "min_ms": 156.05,
+     "max_ms": 158.3,
+     "iqr_ms": null,
+     "max_rss_kb": 2048,
+     "binary_bytes": 100000,
+     "binary_sha256": "abababababababababababababababababababababababababababababababab",
+     "ratio_vs_rust": null,
+     "ratio_vs_vx": null,
+     "refusal_reason": null
+    }
+   }
+  }
+ ],
+ "qualified": true,
+ "refusals": [],
+ "measured_at": "2026-12-16T12:00:00Z"
+}

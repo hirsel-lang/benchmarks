@@ -1,0 +1,342 @@
+type Body {
+    x: f64,
+    y: f64,
+    z: f64,
+    vx: f64,
+    vy: f64,
+    vz: f64,
+    mass: f64
+}
+
+fn body(x: f64, y: f64, z: f64, vx: f64, vy: f64, vz: f64, mass: f64) -> Body {
+    let pi = 3.141592653589793f64
+    let year = 365.24f64
+    Body(
+        x: x,
+        y: y,
+        z: z,
+        vx: vx * year,
+        vy: vy * year,
+        vz: vz * year,
+        mass: mass * (4.0 * pi * pi),
+    )
+}
+
+fn solar_system() -> Inline[Body, 5] {
+    let mut system = [
+        body(0.0, 0.0, 0.0, 0.0, 0.0, 0.0, 1.0),
+        body(
+            4.84143144246472090,
+            -1.16032004402742839,
+            -1.03622044471123109e-1,
+            1.66007664274403694e-3,
+            7.69901118419740425e-3,
+            -6.90460016972063023e-5,
+            9.54791938424326609e-4,
+        ),
+        body(
+            8.34336671824457987,
+            4.12479856412430479,
+            -4.03523417114321381e-1,
+            -2.76742510726862411e-3,
+            4.99852801234917238e-3,
+            2.30417297573763929e-5,
+            2.85885980666130812e-4,
+        ),
+        body(
+            1.28943695621391310e1,
+            -1.51111514016986312e1,
+            -2.23307578892655734e-1,
+            2.96460137564761618e-3,
+            2.37847173959480950e-3,
+            -2.96589568540237556e-5,
+            4.36624404335156298e-5,
+        ),
+        body(
+            1.53796971148509165e1,
+            -2.59193146099879641e1,
+            1.79258772950371181e-1,
+            2.68067772490389322e-3,
+            1.62824170038242295e-3,
+            -9.51592254519715870e-5,
+            5.15138902046611451e-5,
+        ),
+    ]
+    let mut px = 0.0f64
+    let mut py = 0.0f64
+    let mut pz = 0.0f64
+    for b in system {
+        px += b.mass * b.vx
+        py += b.mass * b.vy
+        pz += b.mass * b.vz
+    }
+    let sun = system[0].mass
+    system[0].vx = -px / sun
+    system[0].vy = -py / sun
+    system[0].vz = -pz / sun
+    system
+}
+
+// Keep the five positions and velocities in locals across all time steps.
+// Subscripts follow solar_system. For pair ij, aij scales the impulse
+// on i and bij scales the opposite impulse on j. Batch two distances at
+// a time to limit register pressure. The order 01/02, 03/12, 04/13,
+// 14/23, 24/34 visits partners in ascending order for every body.
+// Drift a body as soon as its final pair has consumed its old position.
+fn advance(mut system: Inline[Body, 5], steps: u64) {
+    let dt = 0.01f64
+    let mass0 = system[0].mass
+    let mass1 = system[1].mass
+    let mass2 = system[2].mass
+    let mass3 = system[3].mass
+    let mass4 = system[4].mass
+    let mut x0 = system[0].x
+    let mut x1 = system[1].x
+    let mut x2 = system[2].x
+    let mut x3 = system[3].x
+    let mut x4 = system[4].x
+    let mut y0 = system[0].y
+    let mut y1 = system[1].y
+    let mut y2 = system[2].y
+    let mut y3 = system[3].y
+    let mut y4 = system[4].y
+    let mut z0 = system[0].z
+    let mut z1 = system[1].z
+    let mut z2 = system[2].z
+    let mut z3 = system[3].z
+    let mut z4 = system[4].z
+    let mut vx0 = system[0].vx
+    let mut vx1 = system[1].vx
+    let mut vx2 = system[2].vx
+    let mut vx3 = system[3].vx
+    let mut vx4 = system[4].vx
+    let mut vy0 = system[0].vy
+    let mut vy1 = system[1].vy
+    let mut vy2 = system[2].vy
+    let mut vy3 = system[3].vy
+    let mut vy4 = system[4].vy
+    let mut vz0 = system[0].vz
+    let mut vz1 = system[1].vz
+    let mut vz2 = system[2].vz
+    let mut vz3 = system[3].vz
+    let mut vz4 = system[4].vz
+
+    for _ in 0 .. steps {
+        let x01 = x0 - x1
+        let y01 = y0 - y1
+        let z01 = z0 - z1
+        let r2_01 = x01 * x01 + y01 * y01 + z01 * z01
+        let s01 = dt / (r2_01 * float.sqrt(r2_01))
+        let x02 = x0 - x2
+        let y02 = y0 - y2
+        let z02 = z0 - z2
+        let r2_02 = x02 * x02 + y02 * y02 + z02 * z02
+        let s02 = dt / (r2_02 * float.sqrt(r2_02))
+        let a01 = mass1 * s01
+        let b01 = mass0 * s01
+        vx0 -= x01 * a01
+        vy0 -= y01 * a01
+        vz0 -= z01 * a01
+        vx1 += x01 * b01
+        vy1 += y01 * b01
+        vz1 += z01 * b01
+        let a02 = mass2 * s02
+        let b02 = mass0 * s02
+        vx0 -= x02 * a02
+        vy0 -= y02 * a02
+        vz0 -= z02 * a02
+        vx2 += x02 * b02
+        vy2 += y02 * b02
+        vz2 += z02 * b02
+
+        let x03 = x0 - x3
+        let y03 = y0 - y3
+        let z03 = z0 - z3
+        let r2_03 = x03 * x03 + y03 * y03 + z03 * z03
+        let s03 = dt / (r2_03 * float.sqrt(r2_03))
+        let x12 = x1 - x2
+        let y12 = y1 - y2
+        let z12 = z1 - z2
+        let r2_12 = x12 * x12 + y12 * y12 + z12 * z12
+        let s12 = dt / (r2_12 * float.sqrt(r2_12))
+        let a03 = mass3 * s03
+        let b03 = mass0 * s03
+        vx0 -= x03 * a03
+        vy0 -= y03 * a03
+        vz0 -= z03 * a03
+        vx3 += x03 * b03
+        vy3 += y03 * b03
+        vz3 += z03 * b03
+        let a12 = mass2 * s12
+        let b12 = mass1 * s12
+        vx1 -= x12 * a12
+        vy1 -= y12 * a12
+        vz1 -= z12 * a12
+        vx2 += x12 * b12
+        vy2 += y12 * b12
+        vz2 += z12 * b12
+
+        let x04 = x0 - x4
+        let y04 = y0 - y4
+        let z04 = z0 - z4
+        let r2_04 = x04 * x04 + y04 * y04 + z04 * z04
+        let s04 = dt / (r2_04 * float.sqrt(r2_04))
+        let x13 = x1 - x3
+        let y13 = y1 - y3
+        let z13 = z1 - z3
+        let r2_13 = x13 * x13 + y13 * y13 + z13 * z13
+        let s13 = dt / (r2_13 * float.sqrt(r2_13))
+        let a04 = mass4 * s04
+        let b04 = mass0 * s04
+        vx0 -= x04 * a04
+        vy0 -= y04 * a04
+        vz0 -= z04 * a04
+        vx4 += x04 * b04
+        vy4 += y04 * b04
+        vz4 += z04 * b04
+        x0 += dt * vx0
+        y0 += dt * vy0
+        z0 += dt * vz0
+        let a13 = mass3 * s13
+        let b13 = mass1 * s13
+        vx1 -= x13 * a13
+        vy1 -= y13 * a13
+        vz1 -= z13 * a13
+        vx3 += x13 * b13
+        vy3 += y13 * b13
+        vz3 += z13 * b13
+
+        let x14 = x1 - x4
+        let y14 = y1 - y4
+        let z14 = z1 - z4
+        let r2_14 = x14 * x14 + y14 * y14 + z14 * z14
+        let s14 = dt / (r2_14 * float.sqrt(r2_14))
+        let x23 = x2 - x3
+        let y23 = y2 - y3
+        let z23 = z2 - z3
+        let r2_23 = x23 * x23 + y23 * y23 + z23 * z23
+        let s23 = dt / (r2_23 * float.sqrt(r2_23))
+        let a14 = mass4 * s14
+        let b14 = mass1 * s14
+        vx1 -= x14 * a14
+        vy1 -= y14 * a14
+        vz1 -= z14 * a14
+        vx4 += x14 * b14
+        vy4 += y14 * b14
+        vz4 += z14 * b14
+        x1 += dt * vx1
+        y1 += dt * vy1
+        z1 += dt * vz1
+        let a23 = mass3 * s23
+        let b23 = mass2 * s23
+        vx2 -= x23 * a23
+        vy2 -= y23 * a23
+        vz2 -= z23 * a23
+        vx3 += x23 * b23
+        vy3 += y23 * b23
+        vz3 += z23 * b23
+
+        let x24 = x2 - x4
+        let y24 = y2 - y4
+        let z24 = z2 - z4
+        let r2_24 = x24 * x24 + y24 * y24 + z24 * z24
+        let s24 = dt / (r2_24 * float.sqrt(r2_24))
+        let x34 = x3 - x4
+        let y34 = y3 - y4
+        let z34 = z3 - z4
+        let r2_34 = x34 * x34 + y34 * y34 + z34 * z34
+        let s34 = dt / (r2_34 * float.sqrt(r2_34))
+
+        let a24 = mass4 * s24
+        let b24 = mass2 * s24
+        vx2 -= x24 * a24
+        vy2 -= y24 * a24
+        vz2 -= z24 * a24
+        vx4 += x24 * b24
+        vy4 += y24 * b24
+        vz4 += z24 * b24
+        x2 += dt * vx2
+        y2 += dt * vy2
+        z2 += dt * vz2
+        let a34 = mass4 * s34
+        let b34 = mass3 * s34
+        vx3 -= x34 * a34
+        vy3 -= y34 * a34
+        vz3 -= z34 * a34
+        vx4 += x34 * b34
+        vy4 += y34 * b34
+        vz4 += z34 * b34
+        x4 += dt * vx4
+        y4 += dt * vy4
+        z4 += dt * vz4
+        x3 += dt * vx3
+        y3 += dt * vy3
+        z3 += dt * vz3
+
+    }
+    system[0].x = x0
+    system[1].x = x1
+    system[2].x = x2
+    system[3].x = x3
+    system[4].x = x4
+    system[0].y = y0
+    system[1].y = y1
+    system[2].y = y2
+    system[3].y = y3
+    system[4].y = y4
+    system[0].z = z0
+    system[1].z = z1
+    system[2].z = z2
+    system[3].z = z3
+    system[4].z = z4
+    system[0].vx = vx0
+    system[1].vx = vx1
+    system[2].vx = vx2
+    system[3].vx = vx3
+    system[4].vx = vx4
+    system[0].vy = vy0
+    system[1].vy = vy1
+    system[2].vy = vy2
+    system[3].vy = vy3
+    system[4].vy = vy4
+    system[0].vz = vz0
+    system[1].vz = vz1
+    system[2].vz = vz2
+    system[3].vz = vz3
+    system[4].vz = vz4
+}
+
+fn energy(system: Inline[Body, 5]) -> f64 {
+    let mut sum = 0.0f64
+    for i in 0u64 .. 5 {
+        let a = system[i]
+        sum += 0.5 * a.mass * (a.vx * a.vx + a.vy * a.vy + a.vz * a.vz)
+        for j in i + 1 .. 5 {
+            let b = system[j]
+            let dx = a.x - b.x
+            let dy = a.y - b.y
+            let dz = a.z - b.z
+            sum -= a.mass * b.mass / float.sqrt(dx * dx + dy * dy + dz * dz)
+        }
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] {
+    let steps = match args.get(argv, 0) {
+        None => 50000000u64,
+        Some(arg) => match (int.parse(arg) : Result[u64, ParseError]) {
+            Ok(n) => n,
+            Error(_) => return Error(Exit(status: 2)),
+        },
+    }
+    let mut system = solar_system()
+    let mut output = string.new()
+    core_decimal.push_fixed64(mut output, energy(system), 9)
+    string.push(mut output, "\n")
+    advance(mut system, steps)
+    core_decimal.push_fixed64(mut output, energy(system), 9)
+    string.push(mut output, "\n")
+    result.unwrap(stdout.write(out, output))
+    Ok(())
+}

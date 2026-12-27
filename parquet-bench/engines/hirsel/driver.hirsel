@@ -1,0 +1,2008 @@
+// parquet-bench Hirsel peer: warm in-process cells over hirsel-parquet's
+// columnar API. One binary serves every dataset: the cell's columns and
+// filter come from `mode.txt`, each column's kind from the file's footer.
+//
+// mode.txt:
+//   line 1   <op> <comp> <w> <warm> <iters> <file> <group_rows>
+//   line 2   cols * | cols <name> <name> ...
+//   line 3+  filter <name> <Eq|Lt|Le|Gt|Ge> <S|U> <integer>   (terms are ANDed)
+//
+// Reads of <file> (persistent FoldPool + multi-unit IoReaderPool; morsel-driven decode & filter):
+//   read   footer opened through read_at, then wave-prefetched parallel read_at
+//          via pool_fold_morsels_batch_io_parallel across OS-thread reader units
+//   rmem   the whole file preloaded into a Shared[Bytes] before the timer
+//          (phase split: no I/O) via pool_fold_morsels_shared_parallel
+//   fetch  read_at of the plan's column ranges only (phase split: I/O only)
+// Writes of out.parquet (persistent ParquetPool + dedicated AsyncWriter unit; comp zstd | plain):
+//   ramwrite     aligned column batches or a concatenated table shared before the
+//                timer, then pool_write_columns_stream_parallel -> AsyncWriter
+//   wmem         the same write into memory only (phase split: no I/O)
+//   streamwrite  footer opened through read_at, then pool_transcode_batch_io_stream_parallel
+//                overlaps multi-unit read_at, direct ColBuf transcode, and AsyncWriter write_all
+//
+// Output: one `warm_ns=` / `ns=` line per iteration, then the last
+// iteration's result: `rows=R <col>=n,a,b ...` (METHOD.md §4) for reads,
+// `wrote=BYTES` or `fetched=BYTES` otherwise.
+
+fn fail_exit(code: u8) -> Exit {
+    Exit(status: code)
+}
+
+fn note_fault(d: Dir, code: u8, f: parquet.Fault) -> Exit waits {
+    let text = match f {
+        Truncated => "Truncated",
+        Corrupt(m) => "Corrupt \(m)",
+        Unsupported(m) => "Unsupported \(m)",
+        Over(m) => "Over \(m)",
+        Shape(m) => "Shape \(m)",
+        MissingRange(a, b) => "MissingRange \(a) \(b)",
+        Decode => "Decode",
+        Rejected(_) => "Rejected",
+        Partial(m) => "Partial \(m)",
+        parquet.NotParquet
+            | parquet.NoColumn(..)
+            | parquet.MissingColumn(..)
+            | parquet.Incompatible(..)
+            | parquet.Nullability(..)
+            | parquet.Narrowing(..)
+            | parquet.UnexpectedNull(..)
+            | parquet.OutOfRange(..)
+            | parquet.Predicate(..) => "other",
+    }
+    let _ = std.file.write(d, "fault.txt", string.into_bytes("\(code) \(text)"))
+    fail_exit(code)
+}
+
+fn lim() -> parquet.Limits {
+    let mut l = parquet.limits()
+    l.file_bytes = 1 << 36
+    l
+}
+
+// ---------------------------------------------------------------- mode
+
+type Mode {
+    op: String,
+    comp: parquet.Compression,
+    w: u64,
+    warm: u64,
+    iters: u64,
+    name: String,
+    group_rows: u64,
+    cols: Option[List[String]],
+    filter: Option[parquet.Pred],
+}
+
+fn words_of(line: String) -> List[String] {
+    let mut out: List[String] = list.new()
+    let mut at = 0u64
+    while let Some((wd, next)) = string.next_split(line, at, " ") {
+        if string.byte_len(wd) > 0 {
+            list.push(mut out, clone(wd))
+        }
+        at = next
+    }
+    out
+}
+
+fn term_of(ws: List[String]) -> Result[parquet.Pred, Exit] {
+    if list.len(ws) != 5 {
+        return Error(fail_exit(3))
+    }
+    let v: parquet.Cell = if ws[3] == "U" {
+        Unsigned(int.parse::[u64](ws[4]) ?=> |_| fail_exit(4))
+    } else {
+        Signed(int.parse::[i64](ws[4]) ?=> |_| fail_exit(4))
+    }
+    let n = clone(ws[1])
+    if ws[2] == "Eq" {
+        return Ok(Eq(take n, take v))
+    }
+    if ws[2] == "Lt" {
+        return Ok(Lt(take n, take v))
+    }
+    if ws[2] == "Le" {
+        return Ok(Le(take n, take v))
+    }
+    if ws[2] == "Gt" {
+        return Ok(Gt(take n, take v))
+    }
+    if ws[2] == "Ge" {
+        return Ok(Ge(take n, take v))
+    }
+    Error(fail_exit(3))
+}
+
+fn parse_mode(text: String) -> Result[Mode, Exit] {
+    let mut lines: List[List[String]] = list.new()
+    let mut at = 0u64
+    while let Some((ln, next)) = string.next_split(text, at, "\n") {
+        let ws = words_of(clone(ln))
+        if list.len(ws) > 0 {
+            list.push(mut lines, take ws)
+        }
+        at = next
+    }
+    if list.len(lines) < 2 || list.len(lines[0]) != 7 || lines[1][0] != "cols" {
+        return Error(fail_exit(3))
+    }
+    let head = lines[0]
+    let mut cols: Option[List[String]] = None
+    if !(list.len(lines[1]) == 2 && lines[1][1] == "*") {
+        let mut names: List[String] = list.new()
+        for i in 1u64 .. list.len(lines[1]) {
+            list.push(mut names, clone(lines[1][i]))
+        }
+        cols = Some(take names)
+    }
+    let mut terms: List[parquet.Pred] = list.new()
+    for i in 2u64 .. list.len(lines) {
+        list.push(mut terms, term_of(lines[i])?)
+    }
+    let filter: Option[parquet.Pred] = if list.len(terms) == 0 {
+        None
+    } else if list.len(terms) == 1 {
+        Some(option.unwrap(list.pop(mut terms)))
+    } else {
+        Some(And(take terms))
+    }
+    Ok(Mode(
+        op: clone(head[0]),
+        comp: if head[1] == "plain" {
+            Uncompressed
+        } else {
+            Zstd(3)
+        },
+        w: int.parse::[u64](head[2]) ?=> |_| fail_exit(4),
+        warm: int.parse::[u64](head[3]) ?=> |_| fail_exit(4),
+        iters: int.parse::[u64](head[4]) ?=> |_| fail_exit(4),
+        name: clone(head[5]),
+        group_rows: int.parse::[u64](head[6]) ?=> |_| fail_exit(4),
+        cols: take cols,
+        filter: take filter,
+    ))
+}
+
+fn query_of(m: Mode) -> parquet.Query {
+    parquet.Query(columns: clone(m.cols), groups: None, filter: clone(m.filter))
+}
+
+// ---------------------------------------------------------------- file access
+
+// The file's [at, at + length). read_at fills the buffer's whole capacity, so each range
+// gets its own buffer, cut to length.
+fn load(mut fh: HostFile, at: u64, length: u64) -> Result[Bytes, Exit] waits {
+    let mut buf: Bytes = list.with_capacity(length)
+    while list.len(buf) < length {
+        let n = std.file.read_at(mut fh, at + list.len(buf), mut buf) ?=> |_| fail_exit(20)
+        if n == 0 {
+            return Error(fail_exit(21))
+        }
+    }
+    list.truncate(mut buf, length)
+    Ok(take buf)
+}
+
+// Reads `spans` back to back, the layout parquet's staged calls take. One span is read in
+// place; several are copied together.
+fn load_spans(mut fh: HostFile, spans: parquet.Spans) -> Result[Bytes, Exit] waits {
+    if list.len(spans) == 1 {
+        let (at, length) = spans[0]
+        return load(mut fh, at, length)
+    }
+    let mut total = 0u64
+    for (_, length) in spans {
+        total += length
+    }
+    let mut out: Bytes = list.with_capacity(total)
+    for (at, length) in spans {
+        list.append(mut out, load(mut fh, at, length)?)
+    }
+    Ok(take out)
+}
+
+// Opens the footer through read_at, loading exactly the ranges `open_staged` asks for.
+// Returns the file and the bytes read.
+fn open_ranges(d: Dir, mut fh: HostFile, size: u64) -> Result[(parquet.File, u64), Exit] waits {
+    let mut spans: parquet.Spans = list.new()
+    let mut data: Bytes = list.new()
+    let mut fetched = 0u64
+    loop {
+        match parquet.open_staged(size, data, spans, lim()) {
+            Ok(Ready(take f)) => return Ok((take f, fetched)),
+            Ok(Need(take need)) => {
+                let got = load_spans(mut fh, need)?
+                fetched += list.len(got)
+                list.append(mut data, got)
+                list.append(mut spans, need)
+            },
+            Error(f) => return Error(note_fault(d, 22, f)),
+        }
+    }
+}
+
+fn file_size(d: Dir, name: String) -> Result[u64, Exit] waits {
+    let mut fh = std.file.open(d, name, Read) ?=> |_| fail_exit(5)
+    let st = std.file.stat(mut fh) ?=> |_| fail_exit(5)
+    Ok(st.size)
+}
+
+fn load_all(d: Dir, name: String, size: u64) -> Result[Bytes, Exit] waits {
+    let mut fh = std.file.open(d, name, Read) ?=> |_| fail_exit(60)
+    let mut buf: Bytes = list.with_capacity(size)
+    while list.len(buf) < size {
+        let n = std.file.read_at(mut fh, list.len(buf), mut buf) ?=> |_| fail_exit(61)
+        if n == 0 {
+            return Error(fail_exit(62))
+        }
+    }
+    Ok(take buf)
+}
+
+fn probe_avail_bytes() -> u64 {
+    let probe: u64 = 0x7fffffffffu64
+    match conn.new::[u8](1, bytes probe) {
+        Ok(_) => probe,
+        Error(c) => c.available,
+    }
+}
+
+// Persistent multi-unit parallel file reader pool for wave-prefetched read_at.
+type IoReq: cross = IoOpen(String) | IoRead(u64, parquet.Spans) | IoClose
+
+type IoRes: cross = IoReady(u64, Client[IoReq]) | IoReadOk(u64, Shared[Bytes]) | IoReadErr(u64)
+
+type IoUnitInit: cross {
+    worker_id: u64,
+    d: Dir,
+    res_tx: Client[IoRes],
+}
+
+type IoReaderPool {
+    workers: u64,
+    req_txs: List[Option[Client[IoReq]]],
+    res_rx: Option[Inbox[IoRes]],
+    handles: List[Task[()]],
+    broken: bool,
+}
+
+fn empty_io_reader_pool() -> IoReaderPool {
+    IoReaderPool(
+        workers: 0u64,
+        req_txs: list.new(),
+        res_rx: None,
+        handles: list.new(),
+        broken: false,
+    )
+}
+
+fn io_reader_unit(take init: IoUnitInit) waits {
+    let IoUnitInit(worker_id, d, res_tx) = take init
+    let Ok((take wtx, take rx)) = conn.new::[IoReq](64, bytes 262144) else {
+        return
+    }
+    if let Error(_) = conn.send(res_tx, IoReady(worker_id, take wtx)) {
+        return
+    }
+    let mut fh_opt: Option[HostFile] = None
+    while let Ok(take req) = conn.receive(rx) {
+        match take req {
+            IoOpen(take name) => {
+                fh_opt = None
+                if let Ok(take fh) = std.file.open(d, name, Read) {
+                    fh_opt = Some(take fh)
+                }
+            },
+            IoClose => {
+                fh_opt = None
+            },
+            IoRead(idx, take spans) => {
+                match replace(mut fh_opt, None) {
+                    Some(take fh0) => {
+                        let mut fh = take fh0
+                        let res = load_spans(mut fh, spans)
+                        fh_opt = Some(take fh)
+                        match res {
+                            Ok(take buf) => {
+                                if let Error(
+                                    _,
+                                ) = conn.send(res_tx, IoReadOk(idx, shared.new(take buf))) {
+                                    break
+                                }
+                            },
+                            Error(_) => {
+                                if let Error(_) = conn.send(res_tx, IoReadErr(idx)) {
+                                    break
+                                }
+                            },
+                        }
+                    },
+                    None => {
+                        if let Error(_) = conn.send(res_tx, IoReadErr(idx)) {
+                            break
+                        }
+                    },
+                }
+            },
+        }
+    }
+}
+
+fn open_io_reader_pool(tasks: Tasks, d: Dir, workers: u64) -> IoReaderPool waits {
+    if workers <= 1 {
+        return empty_io_reader_pool()
+    }
+    let k = order.min(workers, 8u64)
+    let avail = probe_avail_bytes()
+    let per_unit = order.min(536870912u64, avail / (k * 4))
+    if per_unit < 33554432u64 {
+        return empty_io_reader_pool()
+    }
+    let Ok((take res_tx, take res_rx)) = conn.new::[IoRes](k * 16 + 16, bytes 262144) else {
+        return empty_io_reader_pool()
+    }
+    let mut handles: List[Task[()]] = list.with_capacity(k)
+    {
+        let rtx = take res_tx
+        for w in 0u64 .. k {
+            let init = IoUnitInit(worker_id: w, d, res_tx: conn.client(rtx))
+            match task.try_spawn_unit(tasks, bytes per_unit, take init, io_reader_unit) {
+                Ok(take h) => list.push(mut handles, take h),
+                Error(_) => break,
+            }
+        }
+    }
+    let spawned = list.len(handles)
+    if spawned == 0 {
+        let _ = take res_rx
+        return empty_io_reader_pool()
+    }
+    let mut req_txs: List[Option[Client[IoReq]]] = list.with_capacity(spawned)
+    for _ in 0u64 .. spawned {
+        list.push(mut req_txs, None)
+    }
+    let mut ready = 0u64
+    while ready < spawned {
+        match conn.receive(res_rx) {
+            Ok(IoReady(w, take wtx)) => {
+                if w < spawned && option.is_none(req_txs[w]) {
+                    req_txs[w] = Some(take wtx)
+                    ready += 1
+                }
+            },
+            Ok(IoReadOk(..) | IoReadErr(..)) => (),
+            Error(_) => break,
+        }
+    }
+    if ready < spawned {
+        list.clear(mut req_txs)
+        let _ = take res_rx
+        for take h in take handles {
+            let _ = task.join(take h)
+        }
+        return empty_io_reader_pool()
+    }
+    IoReaderPool(
+        workers: spawned,
+        req_txs: take req_txs,
+        res_rx: Some(take res_rx),
+        handles: take handles,
+        broken: false,
+    )
+}
+
+fn close_io_reader_pool(take iop: IoReaderPool) waits {
+    let mut p = take iop
+    list.clear(mut p.req_txs)
+    p.res_rx = None
+    let hs = replace(mut p.handles, list.new())
+    for take h in take hs {
+        let _ = task.join(take h)
+    }
+}
+
+fn io_pool_send(txs: List[Option[Client[IoReq]]], w: u64, take req: IoReq) -> bool waits {
+    match txs[w] {
+        Some(tx) => match conn.send(tx, take req) {
+            Ok(()) => true,
+            Error(_) => false,
+        },
+        None => false,
+    }
+}
+
+fn io_pool_bind(mut iop: IoReaderPool, name: String) -> Result[(), Exit] waits {
+    if iop.workers == 0 || iop.broken {
+        return Ok(())
+    }
+    for w in 0u64 .. iop.workers {
+        if !io_pool_send(iop.req_txs, w, IoOpen(clone(name))) {
+            iop.broken = true
+            return Error(fail_exit(50))
+        }
+    }
+    Ok(())
+}
+
+fn io_pool_unbind(iop: IoReaderPool) waits {
+    if iop.workers == 0 || iop.broken {
+        return
+    }
+    for w in 0u64 .. iop.workers {
+        let _ = io_pool_send(iop.req_txs, w, IoClose)
+    }
+}
+
+fn io_pool_read_batch(
+    mut iop: IoReaderPool,
+    mut fh: HostFile,
+    batches: List[parquet.Spans],
+) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+    let n = list.len(batches)
+    if n == 0 {
+        return Ok(list.new())
+    }
+    let mut item_bytes: List[u64] = list.with_capacity(n)
+    let mut total_bytes = 0u64
+    for i in 0u64 .. n {
+        let mut bi = 0u64
+        for (_, ln) in batches[i] {
+            bi += ln
+        }
+        list.push(mut item_bytes, bi)
+        total_bytes += bi
+    }
+    if n == 1 || total_bytes < 65536u64 || iop.workers == 0 || iop.broken {
+        let mut out: List[Shared[Bytes]] = list.with_capacity(n)
+        for sp in batches {
+            let raw = load_spans(mut fh, sp) ?=> |_| parquet.Shape("read")
+            list.push(mut out, shared.new(take raw))
+        }
+        return Ok(take out)
+    }
+    let Some(take rx) = replace(mut iop.res_rx, None) else {
+        iop.broken = true
+        return Error(parquet.Shape("io pool closed"))
+    }
+    // Longest-processing-time-first dispatch across IO units so large shards start first.
+    let mut order_idx: List[u64] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        list.push(mut order_idx, i)
+    }
+    for i in 1u64 .. n {
+        let key = order_idx[i]
+        let kb = item_bytes[key]
+        let mut j = i
+        while j > 0 && item_bytes[order_idx[j - 1]] < kb {
+            order_idx[j] = order_idx[j - 1]
+            j -= 1
+        }
+        order_idx[j] = key
+    }
+    let k = iop.workers
+    let mut loads: List[u64] = list.with_capacity(k)
+    for _ in 0u64 .. k {
+        list.push(mut loads, 0u64)
+    }
+    let mut total_sent = 0u64
+    let mut read_err = false
+    for oi in 0u64 .. n {
+        let idx = order_idx[oi]
+        let mut best_w = 0u64
+        let mut best_load = loads[0]
+        for w in 1u64 .. k {
+            if loads[w] < best_load {
+                best_load = loads[w]
+                best_w = w
+            }
+        }
+        if !io_pool_send(iop.req_txs, best_w, IoRead(idx, clone(batches[idx]))) {
+            iop.broken = true
+            read_err = true
+            break
+        }
+        loads[best_w] += order.max(1u64, item_bytes[idx])
+        total_sent += 1
+    }
+    let mut out_opt: List[Option[Shared[Bytes]]] = list.with_capacity(n)
+    for _ in 0u64 .. n {
+        list.push(mut out_opt, None)
+    }
+    for _ in 0u64 .. total_sent {
+        match conn.receive(rx) {
+            Ok(IoReadOk(idx, take sh)) => {
+                if idx < n {
+                    out_opt[idx] = Some(take sh)
+                }
+            },
+            Ok(IoReadErr(_)) => {
+                read_err = true
+            },
+            Ok(IoReady(_, _)) => (),
+            Error(_) => {
+                iop.broken = true
+                read_err = true
+                break
+            },
+        }
+    }
+    iop.res_rx = Some(take rx)
+    if read_err {
+        return Error(parquet.Shape("read"))
+    }
+    let mut out: List[Shared[Bytes]] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        let Some(take sh) = replace(mut out_opt[i], None) else {
+            return Error(parquet.Shape("read"))
+        }
+        list.push(mut out, take sh)
+    }
+    Ok(take out)
+}
+
+// Persistent dedicated writer unit so std.file.write_all overlaps on its own OS thread.
+type WrReq: cross = WrOpen(String) | WrChunk(Shared[Bytes]) | WrClose
+
+type WrRes: cross = WrReady(Client[WrReq]) | WrOk(u64) | WrErr(u8)
+
+type WrUnitInit: cross {
+    d: Dir,
+    res_tx: Client[WrRes],
+}
+
+type AsyncWriter {
+    active: bool,
+    req_tx: Option[Client[WrReq]],
+    res_rx: Option[Inbox[WrRes]],
+    handle: Option[Task[()]],
+}
+
+fn empty_async_writer() -> AsyncWriter {
+    AsyncWriter(active: false, req_tx: None, res_rx: None, handle: None)
+}
+
+fn async_writer_unit(take init: WrUnitInit) waits {
+    let WrUnitInit(d, res_tx) = take init
+    let Ok((take wtx, take rx)) = conn.new::[WrReq](64, bytes 131072) else {
+        return
+    }
+    if let Error(_) = conn.send(res_tx, WrReady(take wtx)) {
+        return
+    }
+    let mut fh_opt: Option[HostFile] = None
+    let mut written = 0u64
+    let mut err_code = 0u8
+    while let Ok(take req) = conn.receive(rx) {
+        match take req {
+            WrOpen(take name) => {
+                fh_opt = None
+                written = 0u64
+                err_code = 0u8
+                match std.file.open(d, name, Write) {
+                    Ok(take fh) => {
+                        fh_opt = Some(take fh)
+                    },
+                    Error(_) => {
+                        err_code = 10u8
+                    },
+                }
+            },
+            WrChunk(take chunk) => {
+                if err_code == 0u8 {
+                    match replace(mut fh_opt, None) {
+                        Some(take fh0) => {
+                            let mut fh = take fh0
+                            written += list.len(chunk)
+                            match std.file.write_all(mut fh, chunk) {
+                                Ok(()) => {
+                                    fh_opt = Some(take fh)
+                                },
+                                Error(_) => {
+                                    err_code = 11u8
+                                },
+                            }
+                        },
+                        None => {
+                            err_code = 11u8
+                        },
+                    }
+                }
+            },
+            WrClose => {
+                let close_err = match replace(mut fh_opt, None) {
+                    Some(take fh) => match std.file.close(take fh) {
+                        Ok(()) => 0u8,
+                        Error(_) => 14u8,
+                    },
+                    None => 0u8,
+                }
+                let final_err = if err_code != 0u8 {
+                    err_code
+                } else {
+                    close_err
+                }
+                let msg = if final_err != 0u8 {
+                    WrErr(final_err)
+                } else {
+                    WrOk(written)
+                }
+                if let Error(_) = conn.send(res_tx, take msg) {
+                    break
+                }
+            },
+        }
+    }
+}
+
+fn open_async_writer(tasks: Tasks, d: Dir, workers: u64) -> AsyncWriter waits {
+    if workers <= 1 {
+        return empty_async_writer()
+    }
+    let avail = probe_avail_bytes()
+    let wbudget = order.min(268435456u64, avail / 16)
+    if wbudget < 16777216u64 {
+        return empty_async_writer()
+    }
+    let Ok((take res_tx, take res_rx)) = conn.new::[WrRes](4, bytes 16384) else {
+        return empty_async_writer()
+    }
+    let h_opt: Option[Task[()]] = {
+        let rtx = take res_tx
+        let init = WrUnitInit(d, res_tx: conn.client(rtx))
+        match task.try_spawn_unit(tasks, bytes wbudget, take init, async_writer_unit) {
+            Ok(take h) => Some(take h),
+            Error(_) => None,
+        }
+    }
+    let Some(take h) = take h_opt else {
+        let _ = take res_rx
+        return empty_async_writer()
+    }
+    match conn.receive(res_rx) {
+        Ok(
+            WrReady(take wtx),
+        ) => AsyncWriter(
+            active: true,
+            req_tx: Some(take wtx),
+            res_rx: Some(take res_rx),
+            handle: Some(take h),
+        ),
+        Ok(WrReady(..) | WrOk(..) | WrErr(..)) | Error(..) => {
+            let _ = take res_rx
+            let _ = task.join(take h)
+            empty_async_writer()
+        },
+    }
+}
+
+fn close_async_writer(take aw: AsyncWriter) waits {
+    let mut w = take aw
+    w.req_tx = None
+    w.res_rx = None
+    if let Some(take h) = replace(mut w.handle, None) {
+        let _ = task.join(take h)
+    }
+}
+
+fn async_writer_send(aw: AsyncWriter, take req: WrReq) -> bool waits {
+    match aw.req_tx {
+        Some(tx) => match conn.send(tx, take req) {
+            Ok(()) => true,
+            Error(_) => false,
+        },
+        None => false,
+    }
+}
+
+fn async_writer_finish(mut aw: AsyncWriter) -> Result[u64, Exit] waits {
+    if !async_writer_send(aw, WrClose) {
+        aw.active = false
+        return Error(fail_exit(12))
+    }
+    let Some(take rx) = replace(mut aw.res_rx, None) else {
+        aw.active = false
+        return Error(fail_exit(12))
+    }
+    let res = match conn.receive(rx) {
+        Ok(WrOk(written)) => Ok(written),
+        Ok(WrErr(code)) => Error(fail_exit(code)),
+        Ok(WrReady(_)) => Error(fail_exit(12)),
+        Error(_) => {
+            aw.active = false
+            Error(fail_exit(12))
+        },
+    }
+    aw.res_rx = Some(take rx)
+    res
+}
+
+// ---------------------------------------------------------------- checksum fold
+
+// Per projected column in this morsel: slot index `cols[j]`, count `n[j]`,
+// and checksums `a[j]`, `b[j]` as METHOD.md §4 defines them.
+type Sums: cross {
+    rows: u64,
+    cols: List[u64],
+    n: List[u64],
+    a: List[u64],
+    b: List[u64],
+}
+
+fn fold_group(g: parquet.ColumnGroup, _c: u64) -> Sums {
+    let rows = parquet.group_rows(g)
+    let all = parquet.group_all_pass(g)
+    let mask = parquet.group_row_mask(g)
+    let nc = parquet.group_column_count(g)
+    let col_idx = parquet.group_col_indices(g)
+    let fields = parquet.group_fields(g)
+    let kept_rows = if parquet.group_is_first_morsel(g) {
+        parquet.group_surviving_rows(g)
+    } else {
+        0u64
+    }
+    let mut s = Sums(
+        rows: kept_rows,
+        cols: list.with_capacity(nc),
+        n: list.with_capacity(nc),
+        a: list.with_capacity(nc),
+        b: list.with_capacity(nc),
+    )
+    for k in 0u64 .. nc {
+        list.push(mut s.cols, col_idx[k])
+        let mut n = 0u64
+        let mut a = 0u64
+        let mut b = 0u64
+        match parquet.col_layout(g, k) {
+            Fixed32Layout | Dict32Layout => {
+                let signed = match fields[k].kind {
+                    Some(Int(_)) => true,
+                    None
+                        | Some(
+                            parquet.Bool
+                                | parquet.Int(..)
+                                | parquet.Uint(..)
+                                | parquet.Float
+                                | parquet.Double
+                                | parquet.Text
+                                | parquet.Blob
+                                | parquet.Micros,
+                        ) => false,
+                }
+                if signed {
+                    let agg = parquet.col_agg_i64(g, k)
+                    n = agg.count
+                    a = int.truncate(agg.sum)
+                } else {
+                    let agg = parquet.col_agg_u64(g, k)
+                    n = agg.count
+                    a = agg.sum
+                }
+            },
+            Fixed64Layout => {
+                let real = match fields[k].kind {
+                    Some(Double) => true,
+                    None
+                        | Some(
+                            parquet.Bool
+                                | parquet.Int(..)
+                                | parquet.Uint(..)
+                                | parquet.Float
+                                | parquet.Double
+                                | parquet.Text
+                                | parquet.Blob
+                                | parquet.Micros,
+                        ) => false,
+                }
+                if real {
+                    let raw = parquet.col_raw_bytes(g, k)
+                    let valid = parquet.col_valid(g, k)
+                    let hv = list.len(valid) > 0
+                    if all && !hv {
+                        n = rows
+                        for r in 0u64 .. rows {
+                            let w: u64 = list.word_le(raw, r * 8)
+                            a += w >> 32
+                            b += w & 0xffffffff
+                        }
+                    } else if all {
+                        for r in 0u64 .. rows {
+                            if valid[r] != 0u8 {
+                                n += 1
+                                let w: u64 = list.word_le(raw, r * 8)
+                                a += w >> 32
+                                b += w & 0xffffffff
+                            }
+                        }
+                    } else {
+                        let mut r = 0u64
+                        while r + 8 <= rows {
+                            let mw: u64 = list.word_le(mask, r)
+                            if mw == 0u64 {
+                                r += 8
+                                continue
+                            }
+                            for j in 0u64 .. 8 {
+                                let rr = r + j
+                                if mask[rr] != 0u8 && (!hv || valid[rr] != 0u8) {
+                                    n += 1
+                                    let w: u64 = list.word_le(raw, rr * 8)
+                                    a += w >> 32
+                                    b += w & 0xffffffff
+                                }
+                            }
+                            r += 8
+                        }
+                        while r < rows {
+                            if mask[r] != 0u8 && (!hv || valid[r] != 0u8) {
+                                n += 1
+                                let w: u64 = list.word_le(raw, r * 8)
+                                a += w >> 32
+                                b += w & 0xffffffff
+                            }
+                            r += 1
+                        }
+                    }
+                } else {
+                    let agg = parquet.col_agg_u64(g, k)
+                    n = agg.count
+                    a = agg.sum
+                }
+            },
+            Dict64Layout => {
+                let real = match fields[k].kind {
+                    Some(Double) => true,
+                    None
+                        | Some(
+                            parquet.Bool
+                                | parquet.Int(..)
+                                | parquet.Uint(..)
+                                | parquet.Float
+                                | parquet.Double
+                                | parquet.Text
+                                | parquet.Blob
+                                | parquet.Micros,
+                        ) => false,
+                }
+                if real {
+                    let dict = parquet.col_dict_u64(g, k)
+                    let dlen = list.len(dict)
+                    if dlen <= 8192 && dlen * 4 <= rows {
+                        let mut counts: List[u64] = list.with_capacity(dlen)
+                        let _ = parquet.col_dict_counts(g, k, mut counts)
+                        for id in 0u64 .. dlen {
+                            let c = counts[id]
+                            if c > 0 {
+                                n += c
+                                let w = dict[id]
+                                a += (w >> 32) * c
+                                b += (w & 0xffffffff) * c
+                            }
+                        }
+                    } else {
+                        let ids = parquet.col_dict_ids(g, k)
+                        if all {
+                            for r in 0u64 .. rows {
+                                let id = ids[r]
+                                if id != 0xffffffffu32 {
+                                    n += 1
+                                    let w = dict[int.widen(id)]
+                                    a += w >> 32
+                                    b += w & 0xffffffff
+                                }
+                            }
+                        } else {
+                            let mut r = 0u64
+                            while r + 8 <= rows {
+                                let mw: u64 = list.word_le(mask, r)
+                                if mw == 0u64 {
+                                    r += 8
+                                    continue
+                                }
+                                for j in 0u64 .. 8 {
+                                    let rr = r + j
+                                    if mask[rr] != 0u8 {
+                                        let id = ids[rr]
+                                        if id != 0xffffffffu32 {
+                                            n += 1
+                                            let w = dict[int.widen(id)]
+                                            a += w >> 32
+                                            b += w & 0xffffffff
+                                        }
+                                    }
+                                }
+                                r += 8
+                            }
+                            while r < rows {
+                                if mask[r] != 0u8 {
+                                    let id = ids[r]
+                                    if id != 0xffffffffu32 {
+                                        n += 1
+                                        let w = dict[int.widen(id)]
+                                        a += w >> 32
+                                        b += w & 0xffffffff
+                                    }
+                                }
+                                r += 1
+                            }
+                        }
+                    }
+                } else {
+                    let agg = parquet.col_agg_u64(g, k)
+                    n = agg.count
+                    a = agg.sum
+                }
+            },
+            VarLayout => {
+                let valid = parquet.col_valid(g, k)
+                let hv = list.len(valid) > 0
+                if all && !hv {
+                    n = rows
+                    for r in 0u64 .. rows {
+                        let bs = parquet.col_var_bytes(g, k, r)
+                        let blen = list.len(bs)
+                        a += blen
+                        if blen > 0 {
+                            b += int.widen(bs[0])
+                        }
+                    }
+                } else if all {
+                    for r in 0u64 .. rows {
+                        if valid[r] != 0u8 {
+                            n += 1
+                            let bs = parquet.col_var_bytes(g, k, r)
+                            let blen = list.len(bs)
+                            a += blen
+                            if blen > 0 {
+                                b += int.widen(bs[0])
+                            }
+                        }
+                    }
+                } else {
+                    let mut r = 0u64
+                    while r + 8 <= rows {
+                        let mw: u64 = list.word_le(mask, r)
+                        if mw == 0u64 {
+                            r += 8
+                            continue
+                        }
+                        for j in 0u64 .. 8 {
+                            let rr = r + j
+                            if mask[rr] != 0u8 && (!hv || valid[rr] != 0u8) {
+                                n += 1
+                                let bs = parquet.col_var_bytes(g, k, rr)
+                                let blen = list.len(bs)
+                                a += blen
+                                if blen > 0 {
+                                    b += int.widen(bs[0])
+                                }
+                            }
+                        }
+                        r += 8
+                    }
+                    while r < rows {
+                        if mask[r] != 0u8 && (!hv || valid[r] != 0u8) {
+                            n += 1
+                            let bs = parquet.col_var_bytes(g, k, r)
+                            let blen = list.len(bs)
+                            a += blen
+                            if blen > 0 {
+                                b += int.widen(bs[0])
+                            }
+                        }
+                        r += 1
+                    }
+                }
+            },
+            DictVarLayout => {
+                let dlen = parquet.col_dict_entry_count(g, k)
+                if dlen <= 8192 && dlen * 4 <= rows {
+                    let mut counts: List[u64] = list.with_capacity(dlen)
+                    let _ = parquet.col_dict_counts(g, k, mut counts)
+                    for id in 0u64 .. dlen {
+                        let c = counts[id]
+                        if c > 0 {
+                            n += c
+                            let bs = parquet.col_var_bytes(g, k, id)
+                            let blen = list.len(bs)
+                            a += blen * c
+                            if blen > 0 {
+                                b += int.widen(bs[0]) * c
+                            }
+                        }
+                    }
+                } else {
+                    let ids = parquet.col_dict_ids(g, k)
+                    if all {
+                        for r in 0u64 .. rows {
+                            let id = ids[r]
+                            if id != 0xffffffffu32 {
+                                n += 1
+                                let bs = parquet.col_var_bytes(g, k, int.widen(id))
+                                let blen = list.len(bs)
+                                a += blen
+                                if blen > 0 {
+                                    b += int.widen(bs[0])
+                                }
+                            }
+                        }
+                    } else {
+                        let mut r = 0u64
+                        while r + 8 <= rows {
+                            let mw: u64 = list.word_le(mask, r)
+                            if mw == 0u64 {
+                                r += 8
+                                continue
+                            }
+                            for j in 0u64 .. 8 {
+                                let rr = r + j
+                                if mask[rr] != 0u8 {
+                                    let id = ids[rr]
+                                    if id != 0xffffffffu32 {
+                                        n += 1
+                                        let bs = parquet.col_var_bytes(g, k, int.widen(id))
+                                        let blen = list.len(bs)
+                                        a += blen
+                                        if blen > 0 {
+                                            b += int.widen(bs[0])
+                                        }
+                                    }
+                                }
+                            }
+                            r += 8
+                        }
+                        while r < rows {
+                            if mask[r] != 0u8 {
+                                let id = ids[r]
+                                if id != 0xffffffffu32 {
+                                    n += 1
+                                    let bs = parquet.col_var_bytes(g, k, int.widen(id))
+                                    let blen = list.len(bs)
+                                    a += blen
+                                    if blen > 0 {
+                                        b += int.widen(bs[0])
+                                    }
+                                }
+                            }
+                            r += 1
+                        }
+                    }
+                }
+            },
+            BoolLayout => {
+                let agg = parquet.col_agg_u64(g, k)
+                n = agg.count
+                a = agg.sum
+            },
+        }
+        list.push(mut s.n, n)
+        list.push(mut s.a, a)
+        list.push(mut s.b, b)
+    }
+    s
+}
+
+fn merge_all(parts: List[Sums], width: u64) -> Sums {
+    let mut s = Sums(
+        rows: 0,
+        cols: list.new(),
+        n: list.with_capacity(width),
+        a: list.with_capacity(width),
+        b: list.with_capacity(width),
+    )
+    list.fill(mut s.n, width, 0u64)
+    list.fill(mut s.a, width, 0u64)
+    list.fill(mut s.b, width, 0u64)
+    for p in parts {
+        s.rows += p.rows
+        for j in 0u64 .. list.len(p.cols) {
+            let k = p.cols[j]
+            s.n[k] = s.n[k] + p.n[j]
+            s.a[k] = int.wrapping_add(s.a[k], p.a[j])
+            s.b[k] = s.b[k] + p.b[j]
+        }
+    }
+    s
+}
+
+fn sums_text(f: parquet.File, p: parquet.Plan, s: Sums) -> String {
+    let mut t = "rows=\(s.rows)"
+    for k in 0u64 .. list.len(p.columns) {
+        string.push(mut t, " \(f.fields[p.columns[k]].name)=\(s.n[k]),\(s.a[k]),\(s.b[k])")
+    }
+    t
+}
+
+// ---------------------------------------------------------------- reads
+
+fn fold_file(
+    d: Dir,
+    mut pool: parquet.FoldPool[u64, Sums],
+    mut iop: IoReaderPool,
+    m: Mode,
+    size: u64,
+) -> Result[String, Exit] waits {
+    let mut fh = std.file.open(d, m.name, Read) ?=> |_| fail_exit(50)
+    let (take f, _) = open_ranges(d, mut fh, size)?
+    let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
+    if iop.workers == 0 || iop.broken {
+        let parts = parquet.pool_fold_morsels_io_parallel(
+            mut pool,
+            f,
+            p,
+            lim(),
+            0u64,
+            scoped fn(spans: parquet.Spans) -> Result[Bytes, parquet.Fault] waits {
+                Ok(load_spans(mut fh, spans) ?=> |_| parquet.Shape("read"))
+            },
+            fold_group,
+        )
+            ?=> |e| note_fault(d, 53, e)
+        return Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
+    }
+    io_pool_bind(mut iop, m.name)?
+    let got = parquet.pool_fold_morsels_batch_io_parallel(
+        mut pool,
+        f,
+        p,
+        lim(),
+        0u64,
+        scoped fn(
+            batches: List[parquet.Spans],
+        ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+            io_pool_read_batch(mut iop, mut fh, batches)
+        },
+        fold_group,
+    )
+    io_pool_unbind(iop)
+    let parts = got ?=> |e| note_fault(d, 53, e)
+    Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
+}
+
+fn fold_mem(
+    d: Dir,
+    mut pool: parquet.FoldPool[u64, Sums],
+    m: Mode,
+    data_sh: Shared[Bytes],
+) -> Result[String, Exit] waits {
+    let f = parquet.open(data_sh, lim()) ?=> |e| note_fault(d, 63, e)
+    let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
+    let parts = parquet.pool_fold_morsels_shared_parallel(
+        mut pool,
+        f,
+        p,
+        data_sh,
+        [],
+        lim(),
+        0u64,
+        fold_group,
+    )
+        ?=> |e| note_fault(d, 53, e)
+    Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
+}
+
+fn fetch_only(d: Dir, m: Mode, size: u64) -> Result[u64, Exit] waits {
+    let mut fh = std.file.open(d, m.name, Read) ?=> |_| fail_exit(70)
+    let (take f, opened) = open_ranges(d, mut fh, size)?
+    let mut fetched = opened
+    let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 72, e)
+    for n in 0u64 .. list.len(p.groups) {
+        let spans = parquet.group_ranges(f, p, n, lim()) ?=> |e| note_fault(d, 73, e)
+        fetched += list.len(load_spans(mut fh, spans)?)
+    }
+    Ok(fetched)
+}
+
+// ---------------------------------------------------------------- columnar preload (ramwrite / wmem)
+
+// The validity bytes a nullable column hands the writer (one per row); a
+// required column passes none.
+fn valid_of(nullable: bool, valid: Bytes, rows: u64) -> Bytes {
+    if !nullable {
+        return list.new()
+    }
+    if list.len(valid) > 0 {
+        return clone(valid)
+    }
+    let mut out: Bytes = list.with_capacity(rows)
+    list.fill(mut out, rows, 1u8)
+    out
+}
+
+// Concatenated var-length values and their rows + 1 offsets.
+fn var_of(g: parquet.ColumnGroup, k: u64, rows: u64) -> (Bytes, List[u64], Bytes) {
+    let mut data: Bytes = list.new()
+    let mut offsets: List[u64] = list.with_capacity(rows + 1)
+    let mut valid: Bytes = list.with_capacity(rows)
+    list.push(mut offsets, 0)
+    match parquet.col_layout(g, k) {
+        DictVarLayout => {
+            let ids = parquet.col_dict_ids(g, k)
+            for r in 0u64 .. rows {
+                if ids[r] != 0xffffffffu32 {
+                    list.append(mut data, parquet.col_var_bytes(g, k, int.widen(ids[r])))
+                    list.push(mut valid, 1u8)
+                } else {
+                    list.push(mut valid, 0u8)
+                }
+                list.push(mut offsets, list.len(data))
+            }
+        },
+        parquet.BoolLayout
+            | parquet.Fixed32Layout
+            | parquet.Dict32Layout
+            | parquet.Fixed64Layout
+            | parquet.Dict64Layout
+            | parquet.VarLayout => {
+            let v = parquet.col_valid(g, k)
+            let hv = list.len(v) > 0
+            for r in 0u64 .. rows {
+                if !hv || v[r] != 0u8 {
+                    list.append(mut data, parquet.col_var_bytes(g, k, r))
+                    list.push(mut valid, 1u8)
+                } else {
+                    list.push(mut valid, 0u8)
+                }
+                list.push(mut offsets, list.len(data))
+            }
+        },
+    }
+    (take data, take offsets, take valid)
+}
+
+// One decoded column as the writer's input, copied once out of the group.
+fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parquet.Fault] {
+    let rows = parquet.group_rows(g)
+    let fd = parquet.group_fields(g)[k]
+    let Some(kind) = fd.kind else {
+        return Error(Unsupported("\(fd.name): \(fd.why)"))
+    }
+    match kind {
+        Text => {
+            let (take data, take offsets, take valid) = var_of(g, k, rows)
+            let v = if fd.nullable {
+                take valid
+            } else {
+                list.new()
+            }
+            match string.from_utf8(take data) {
+                Ok(take t) => return Ok(TextCol(take t, take offsets, take v)),
+                Error(_) => return Error(Shape("\(fd.name): not UTF-8")),
+            }
+        },
+        Blob => {
+            let (take data, take offsets, take valid) = var_of(g, k, rows)
+            let v = if fd.nullable {
+                take valid
+            } else {
+                list.new()
+            }
+            return Ok(BlobCol(take data, take offsets, take v))
+        },
+        Bool => {
+            let raw = parquet.col_raw_bytes(g, k)
+            let valid = valid_of(fd.nullable, parquet.col_valid(g, k), rows)
+            return Ok(BoolCol(clone(raw), take valid))
+        },
+        Int(8) | Int(16) | Int(32) | Uint(8) | Uint(16) | Uint(32) | Float => {
+            let mut ws: List[u32] = list.with_capacity(rows)
+            let mut gvalid: Bytes = list.with_capacity(rows)
+            parquet.col_gather_u32(g, k, mut ws, mut gvalid)
+            let valid: Bytes = if fd.nullable {
+                take gvalid
+            } else {
+                list.new()
+            }
+            return match kind {
+                Int(8) => {
+                    let mut v: List[i8] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Int8Col(take v, take valid))
+                },
+                Int(16) => {
+                    let mut v: List[i16] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Int16Col(take v, take valid))
+                },
+                Int(32) => {
+                    let mut v: List[i32] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Int32Col(take v, take valid))
+                },
+                Uint(8) => {
+                    let mut v: List[u8] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Uint8Col(take v, take valid))
+                },
+                Uint(16) => {
+                    let mut v: List[u16] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Uint16Col(take v, take valid))
+                },
+                Uint(32) => Ok(Uint32Col(take ws, take valid)),
+                Float => {
+                    let mut v: List[f32] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, float.from_bits32(w))
+                    }
+                    Ok(Float32Col(take v, take valid))
+                },
+                parquet.Bool
+                    | parquet.Int(..)
+                    | parquet.Uint(..)
+                    | parquet.Double
+                    | parquet.Text
+                    | parquet.Blob
+                    | parquet.Micros => Error(Unsupported("\(fd.name): kind")),
+            }
+        },
+        Int(64) | Micros | Uint(64) | Double => {
+            let mut ws: List[u64] = list.with_capacity(rows)
+            let mut gvalid: Bytes = list.with_capacity(rows)
+            parquet.col_gather_u64(g, k, mut ws, mut gvalid)
+            let valid: Bytes = if fd.nullable {
+                take gvalid
+            } else {
+                list.new()
+            }
+            return match kind {
+                Int(64) | Micros => {
+                    let mut v: List[i64] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, int.truncate(w))
+                    }
+                    Ok(Int64Col(take v, take valid))
+                },
+                Uint(64) => Ok(Uint64Col(take ws, take valid)),
+                Double => {
+                    let mut v: List[f64] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, float.from_bits64(w))
+                    }
+                    Ok(Float64Col(take v, take valid))
+                },
+                parquet.Bool
+                    | parquet.Int(..)
+                    | parquet.Uint(..)
+                    | parquet.Float
+                    | parquet.Text
+                    | parquet.Blob => Error(Unsupported("\(fd.name): kind")),
+            }
+        },
+        _ => Error(Unsupported("\(fd.name): kind")),
+    }
+}
+
+// Every projected column of a group as writer input (a fold step).
+fn inputs_of(g: parquet.ColumnGroup, _c: u64) -> Result[List[parquet.ColumnInput], parquet.Fault] {
+    let nc = parquet.group_column_count(g)
+    let mut out: List[parquet.ColumnInput] = list.with_capacity(nc)
+    for k in 0u64 .. nc {
+        list.push(mut out, input_of(g, k)?)
+    }
+    Ok(take out)
+}
+
+fn rebase(mut offsets: List[u64], more: List[u64]) {
+    let base = offsets[list.len(offsets) - 1]
+    for i in 1u64 .. list.len(more) {
+        list.push(mut offsets, base + more[i])
+    }
+}
+
+// `a` followed by `b`'s rows (same column, so the same variant).
+fn cat(
+    take a: parquet.ColumnInput,
+    b: parquet.ColumnInput,
+) -> Result[parquet.ColumnInput, parquet.Fault] {
+    match take a {
+        BoolCol(take x, take v) => if let BoolCol(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(BoolCol(take x, take v))
+        },
+        Int8Col(take x, take v) => if let Int8Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Int8Col(take x, take v))
+        },
+        Int16Col(take x, take v) => if let Int16Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Int16Col(take x, take v))
+        },
+        Int32Col(take x, take v) => if let Int32Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Int32Col(take x, take v))
+        },
+        Int64Col(take x, take v) => if let Int64Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Int64Col(take x, take v))
+        },
+        Uint8Col(take x, take v) => if let Uint8Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Uint8Col(take x, take v))
+        },
+        Uint16Col(take x, take v) => if let Uint16Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Uint16Col(take x, take v))
+        },
+        Uint32Col(take x, take v) => if let Uint32Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Uint32Col(take x, take v))
+        },
+        Uint64Col(take x, take v) => if let Uint64Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Uint64Col(take x, take v))
+        },
+        Float32Col(take x, take v) => if let Float32Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Float32Col(take x, take v))
+        },
+        Float64Col(take x, take v) => if let Float64Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Float64Col(take x, take v))
+        },
+        TextCol(take x, take o, take v) => if let TextCol(y, p, u) = b {
+            let mut x = take x
+            let mut o = take o
+            let mut v = take v
+            string.push(mut x, y)
+            rebase(mut o, p)
+            list.append(mut v, u)
+            return Ok(TextCol(take x, take o, take v))
+        },
+        BlobCol(take x, take o, take v) => if let BlobCol(y, p, u) = b {
+            let mut x = take x
+            let mut o = take o
+            let mut v = take v
+            list.append(mut x, y)
+            rebase(mut o, p)
+            list.append(mut v, u)
+            return Ok(BlobCol(take x, take o, take v))
+        },
+    }
+    Error(Shape("column variants differ across groups"))
+}
+
+fn preload_shared(
+    d: Dir,
+    name: String,
+    size: u64,
+    group_rows: u64,
+) -> Result[parquet.SharedColumns, Exit] waits {
+    let data = load_all(d, name, size)?
+    let f = parquet.open(data, lim()) ?=> |e| note_fault(d, 64, e)
+    let p = parquet.plan(f, parquet.everything()) ?=> |e| note_fault(d, 66, e)
+    let columns = parquet.plan_columns(f, p) ?=> |e| note_fault(d, 65, e)
+    let parts = parquet.fold_column_groups(f, p, data, [], lim(), 0u64, inputs_of)
+        ?=> |e| note_fault(d, 67, e)
+    let mut aligned = group_rows != 0
+    for i in 0u64 .. list.len(p.groups) {
+        if i + 1 < list.len(p.groups) && aligned && f.groups[p.groups[i]].rows % group_rows != 0 {
+            aligned = false
+        }
+    }
+    if aligned {
+        let mut batches: List[List[parquet.ColumnInput]] = list.with_capacity(list.len(parts))
+        for take part in parts {
+            let got = (take part) ?=> |e| note_fault(d, 68, e)
+            list.push(mut batches, take got)
+        }
+        let sh = parquet.share_column_batches(take columns, take batches)
+            ?=> |e| note_fault(d, 69, e)
+        return Ok(take sh)
+    }
+    let mut cols: List[parquet.ColumnInput] = list.new()
+    for take part in parts {
+        let got = (take part) ?=> |e| note_fault(d, 68, e)
+        if list.len(cols) == 0 {
+            cols = take got
+        } else {
+            let mut next: List[parquet.ColumnInput] = list.with_capacity(list.len(cols))
+            let mut k = 0u64
+            for take c in cols {
+                list.push(mut next, cat(take c, got[k]) ?=> |e| note_fault(d, 69, e))
+                k += 1
+            }
+            cols = take next
+        }
+    }
+    let sh = parquet.share_columns(take columns, take cols) ?=> |e| note_fault(d, 69, e)
+    Ok(take sh)
+}
+
+// ---------------------------------------------------------------- writes
+
+fn ram_write(
+    d: Dir,
+    mut pool: parquet.ParquetPool,
+    mut aw: AsyncWriter,
+    m: Mode,
+    batch: parquet.SharedColumns,
+    to_file: bool,
+) -> Result[u64, Exit] waits {
+    if !to_file {
+        let mut written = 0u64
+        let got = parquet.pool_write_columns_stream_parallel(
+            mut pool,
+            batch,
+            m.comp,
+            m.group_rows,
+            list.new(),
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+                written += list.len(chunk)
+                Ok(())
+            },
+        )
+        if let Error(f) = got {
+            return Error(note_fault(d, 15, f))
+        }
+        return Ok(written)
+    }
+    if !aw.active {
+        let mut fh = std.file.open(d, "out.parquet", Write) ?=> |_| fail_exit(10)
+        let mut written = 0u64
+        let got = parquet.pool_write_columns_stream_parallel(
+            mut pool,
+            batch,
+            m.comp,
+            m.group_rows,
+            list.new(),
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+                written += list.len(chunk)
+                std.file.write_all(mut fh, chunk) ?=> |_| parquet.Shape("write")
+                Ok(())
+            },
+        )
+        if let Error(f) = got {
+            return Error(note_fault(d, 15, f))
+        }
+        std.file.close(take fh) ?=> |_| fail_exit(14)
+        return Ok(written)
+    }
+    if !async_writer_send(aw, WrOpen(string.from("out.parquet"))) {
+        aw.active = false
+        return Error(fail_exit(10))
+    }
+    let got = parquet.pool_write_columns_stream_parallel(
+        mut pool,
+        batch,
+        m.comp,
+        m.group_rows,
+        list.new(),
+        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            if !async_writer_send(aw, WrChunk(take chunk)) {
+                return Error(parquet.Shape("write"))
+            }
+            Ok(())
+        },
+    )
+    let wres = async_writer_finish(mut aw)
+    if let Error(f) = got {
+        return Error(note_fault(d, 15, f))
+    }
+    wres
+}
+
+fn stream_write(
+    d: Dir,
+    mut pool: parquet.ParquetPool,
+    mut iop: IoReaderPool,
+    mut aw: AsyncWriter,
+    m: Mode,
+    size: u64,
+) -> Result[u64, Exit] waits {
+    let mut fh_in = std.file.open(d, m.name, Read) ?=> |_| fail_exit(16)
+    let (take f, _) = open_ranges(d, mut fh_in, size)?
+    let p = parquet.plan(f, parquet.everything()) ?=> |e| note_fault(d, 17, e)
+    if !aw.active && (iop.workers == 0 || iop.broken) {
+        let mut fh_out = std.file.open(d, "out.parquet", Write) ?=> |_| fail_exit(10)
+        let mut written = 0u64
+        let got = parquet.pool_transcode_io_stream_parallel(
+            mut pool,
+            f,
+            p,
+            m.comp,
+            list.new(),
+            lim(),
+            scoped fn(spans: parquet.Spans) -> Result[Bytes, parquet.Fault] waits {
+                Ok(load_spans(mut fh_in, spans) ?=> |_| parquet.Shape("read"))
+            },
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+                written += list.len(chunk)
+                std.file.write_all(mut fh_out, chunk) ?=> |_| parquet.Shape("write")
+                Ok(())
+            },
+        )
+        if let Error(e) = got {
+            return Error(note_fault(d, 18, e))
+        }
+        std.file.close(take fh_out) ?=> |_| fail_exit(14)
+        return Ok(written)
+    }
+    io_pool_bind(mut iop, m.name)?
+    if !aw.active {
+        let mut fh_out = std.file.open(d, "out.parquet", Write) ?=> |_| fail_exit(10)
+        let mut written = 0u64
+        let got = parquet.pool_transcode_batch_io_stream_parallel(
+            mut pool,
+            f,
+            p,
+            m.comp,
+            list.new(),
+            lim(),
+            scoped fn(
+                batches: List[parquet.Spans],
+            ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+                io_pool_read_batch(mut iop, mut fh_in, batches)
+            },
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+                written += list.len(chunk)
+                std.file.write_all(mut fh_out, chunk) ?=> |_| parquet.Shape("write")
+                Ok(())
+            },
+        )
+        io_pool_unbind(iop)
+        if let Error(e) = got {
+            return Error(note_fault(d, 18, e))
+        }
+        std.file.close(take fh_out) ?=> |_| fail_exit(14)
+        return Ok(written)
+    }
+    if !async_writer_send(aw, WrOpen(string.from("out.parquet"))) {
+        io_pool_unbind(iop)
+        aw.active = false
+        return Error(fail_exit(10))
+    }
+    let got = parquet.pool_transcode_batch_io_stream_parallel(
+        mut pool,
+        f,
+        p,
+        m.comp,
+        list.new(),
+        lim(),
+        scoped fn(
+            batches: List[parquet.Spans],
+        ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+            io_pool_read_batch(mut iop, mut fh_in, batches)
+        },
+        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            if !async_writer_send(aw, WrChunk(take chunk)) {
+                return Error(parquet.Shape("write"))
+            }
+            Ok(())
+        },
+    )
+    io_pool_unbind(iop)
+    let wres = async_writer_finish(mut aw)
+    if let Error(e) = got {
+        return Error(note_fault(d, 18, e))
+    }
+    wres
+}
+
+type PageSlice {
+    width: u64,
+    count: u64,
+    data: Bytes,
+    dict: List[u32],
+}
+
+fn page_row(d: Dir, clock: Clock, m: Mode, raw: Bytes) -> Result[String, Exit] waits {
+    let mut pages: List[PageSlice] = list.new()
+    let mut at = 0u64
+    let mut cap = 0u64
+    while at < list.len(raw) {
+        if list.len(raw) - at < 16 {
+            return Error(fail_exit(82))
+        }
+        let width: u64 = int.widen(list.word_le::[u32](raw, at))
+        let count: u64 = int.widen(list.word_le::[u32](raw, at + 4))
+        let size: u64 = int.widen(list.word_le::[u32](raw, at + 8))
+        let entries: u64 = int.widen(list.word_le::[u32](raw, at + 12))
+        at += 16
+        if size + entries * 4 > list.len(raw) - at {
+            return Error(fail_exit(82))
+        }
+        let data = clone(list.slice(raw, at, at + size))
+        at += size
+        let mut dict: List[u32] = list.with_capacity(entries)
+        for _ in 0u64 .. entries {
+            list.push(mut dict, list.word_le(raw, at))
+            at += 4
+        }
+        list.push(mut pages, PageSlice(width, count, take data, take dict))
+        cap = order.max(cap, count)
+    }
+    let mut levels: Bytes = list.with_capacity(cap)
+    let mut words: List[u32] = list.with_capacity(cap)
+    let mut result_bytes: Bytes = list.new()
+    let verify = m.group_rows == 0
+    let is_levels = m.op == "levels"
+    let indices = m.op == "indices"
+    let mut text = string.new()
+    for k in 0u64 .. m.warm + m.iters {
+        let start = host.mono_ns(clock)
+        let rounds = if k < m.warm {
+            1u64
+        } else {
+            order.max(m.group_rows, 1u64)
+        }
+        for _ in 0u64 .. rounds {
+            for p in pages {
+                let end = list.len(p.data)
+                if is_levels {
+                    list.clear(mut levels)
+                    let _ = parquet.hybrid_decode_u8(p.data, 0, end, p.count, mut levels)
+                        ?=> |e| note_fault(d, 83, e)
+                } else {
+                    list.clear(mut words)
+                    if indices {
+                        parquet.hybrid_decode_into(p.data, 0, end, p.width, p.count, mut words)
+                            ?=> |e| note_fault(d, 84, e)
+                    } else {
+                        parquet.page_gather_u32(p.data, p.width, p.count, p.dict, mut words)
+                            ?=> |e| note_fault(d, 85, e)
+                    }
+                }
+                if verify {
+                    if is_levels {
+                        if list.len(levels) != p.count {
+                            return Error(fail_exit(86))
+                        }
+                        list.append(mut result_bytes, levels)
+                    } else {
+                        if list.len(words) != p.count {
+                            return Error(fail_exit(86))
+                        }
+                        for w in words {
+                            list.put_word_le(mut result_bytes, w)
+                        }
+                    }
+                }
+            }
+        }
+        let elapsed = host.mono_ns(clock) - start
+        if verify {
+            std.file.write(d, "decoded.bin", result_bytes) ?=> |_| fail_exit(87)
+        } else if k >= m.warm {
+            string.push(mut text, "\(elapsed)\n")
+        }
+    }
+    Ok(take text)
+}
+
+// ---------------------------------------------------------------- driver
+
+pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit] waits {
+    let mut cmd = string.new()
+    std.file.read_string(d, mut cmd, "mode.txt") ?=> |_| fail_exit(2)
+    let m = parse_mode(cmd)?
+    let size = file_size(d, m.name)?
+    if m.op == "levels" || m.op == "indices" || m.op == "gather" {
+        let result_text = page_row(d, clock, m, load_all(d, m.name, size)?)?
+        stdout.write(out, result_text) ?=> |_| fail_exit(1)
+        return Ok(())
+    } else if m.op == "fold" {
+        let data = load_all(d, m.name, size)?
+        let f = parquet.open(data, lim()) ?=> |e| note_fault(d, 63, e)
+        let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
+        let parts = parquet.fold_column_groups_parallel(
+            tasks,
+            m.w,
+            f,
+            p,
+            data,
+            [],
+            lim(),
+            0u64,
+            fold_group,
+        )
+            ?=> |e| note_fault(d, 53, e)
+        let result_text = sums_text(f, p, merge_all(parts, list.len(p.columns)))
+        stdout.write(out, "\(result_text)\n") ?=> |_| fail_exit(1)
+        return Ok(())
+    }
+    let mut text = string.new()
+    let mut last = string.new()
+
+    if m.op == "read" {
+        let mut iop = open_io_reader_pool(tasks, d, m.w)
+        let mut fpool = match parquet.open_fold_pool_parallel::[u64, Sums](tasks, m.w) {
+            Ok(take fp) => take fp,
+            Error(e) => {
+                close_io_reader_pool(take iop)
+                return Error(note_fault(d, 51, e))
+            },
+        }
+        for k in 0u64 .. m.warm + m.iters {
+            let t0 = host.mono_ns(clock)
+            match fold_file(d, mut fpool, mut iop, m, size) {
+                Ok(take r) => {
+                    let dt = host.mono_ns(clock) - t0
+                    last = take r
+                    string.push(
+                        mut text,
+                        if k < m.warm {
+                            "warm_ns=\(dt)\n"
+                        } else {
+                            "ns=\(dt)\n"
+                        },
+                    )
+                },
+                Error(e) => {
+                    parquet.close_fold_pool_parallel(take fpool)
+                    close_io_reader_pool(take iop)
+                    return Error(e)
+                },
+            }
+        }
+        parquet.close_fold_pool_parallel(take fpool)
+        close_io_reader_pool(take iop)
+    } else if m.op == "rmem" {
+        let data_sh = shared.new(load_all(d, m.name, size)?)
+        let mut fpool = parquet.open_fold_pool_parallel::[u64, Sums](tasks, m.w)
+            ?=> |e| note_fault(d, 51, e)
+        for k in 0u64 .. m.warm + m.iters {
+            let t0 = host.mono_ns(clock)
+            match fold_mem(d, mut fpool, m, data_sh) {
+                Ok(take r) => {
+                    let dt = host.mono_ns(clock) - t0
+                    last = take r
+                    string.push(
+                        mut text,
+                        if k < m.warm {
+                            "warm_ns=\(dt)\n"
+                        } else {
+                            "ns=\(dt)\n"
+                        },
+                    )
+                },
+                Error(e) => {
+                    parquet.close_fold_pool_parallel(take fpool)
+                    return Error(e)
+                },
+            }
+        }
+        parquet.close_fold_pool_parallel(take fpool)
+    } else if m.op == "fetch" {
+        for k in 0u64 .. m.warm + m.iters {
+            let t0 = host.mono_ns(clock)
+            let got = fetch_only(d, m, size)?
+            let dt = host.mono_ns(clock) - t0
+            last = "fetched=\(got)"
+            string.push(
+                mut text,
+                if k < m.warm {
+                    "warm_ns=\(dt)\n"
+                } else {
+                    "ns=\(dt)\n"
+                },
+            )
+        }
+    } else if m.op == "ramwrite" || m.op == "wmem" {
+        let to_file = m.op == "ramwrite"
+        let batch = preload_shared(d, m.name, size, m.group_rows)?
+        let mut aw = if to_file {
+            open_async_writer(tasks, d, m.w)
+        } else {
+            empty_async_writer()
+        }
+        let mut wpool = match parquet.open_parquet_pool_parallel(tasks, m.w) {
+            Ok(take wp) => take wp,
+            Error(e) => {
+                close_async_writer(take aw)
+                return Error(note_fault(d, 13, e))
+            },
+        }
+        for k in 0u64 .. m.warm + m.iters {
+            let t0 = host.mono_ns(clock)
+            match ram_write(d, mut wpool, mut aw, m, batch, to_file) {
+                Ok(written) => {
+                    let dt = host.mono_ns(clock) - t0
+                    last = "wrote=\(written)"
+                    string.push(
+                        mut text,
+                        if k < m.warm {
+                            "warm_ns=\(dt)\n"
+                        } else {
+                            "ns=\(dt)\n"
+                        },
+                    )
+                },
+                Error(e) => {
+                    parquet.close_parquet_pool_parallel(take wpool)
+                    close_async_writer(take aw)
+                    return Error(e)
+                },
+            }
+        }
+        parquet.close_parquet_pool_parallel(take wpool)
+        close_async_writer(take aw)
+    } else if m.op == "streamwrite" {
+        let mut iop = open_io_reader_pool(tasks, d, m.w)
+        let mut aw = open_async_writer(tasks, d, m.w)
+        let mut wpool = match parquet.open_parquet_pool_parallel(tasks, m.w) {
+            Ok(take wp) => take wp,
+            Error(e) => {
+                close_async_writer(take aw)
+                close_io_reader_pool(take iop)
+                return Error(note_fault(d, 13, e))
+            },
+        }
+        for k in 0u64 .. m.warm + m.iters {
+            let t0 = host.mono_ns(clock)
+            match stream_write(d, mut wpool, mut iop, mut aw, m, size) {
+                Ok(written) => {
+                    let dt = host.mono_ns(clock) - t0
+                    last = "wrote=\(written)"
+                    string.push(
+                        mut text,
+                        if k < m.warm {
+                            "warm_ns=\(dt)\n"
+                        } else {
+                            "ns=\(dt)\n"
+                        },
+                    )
+                },
+                Error(e) => {
+                    parquet.close_parquet_pool_parallel(take wpool)
+                    close_async_writer(take aw)
+                    close_io_reader_pool(take iop)
+                    return Error(e)
+                },
+            }
+        }
+        parquet.close_parquet_pool_parallel(take wpool)
+        close_async_writer(take aw)
+        close_io_reader_pool(take iop)
+    } else {
+        return Error(fail_exit(81))
+    }
+
+    string.push(mut text, "\(last)\n")
+    if let Error(_) = stdout.write(out, text) {
+        return Error(fail_exit(1))
+    }
+    Ok(())
+}

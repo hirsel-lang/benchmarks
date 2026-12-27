@@ -1,0 +1,16 @@
+fn total(xs: List[u64]) -> u64 noalloc {
+    let mut sum: u64 = 0
+    for x in xs {
+        sum = int.wrapping_add(sum, x)
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 4_000_000)
+    let mut xs: List[u64] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut xs, support.mix(i))
+    }
+    support.show(out, total(xs))
+}

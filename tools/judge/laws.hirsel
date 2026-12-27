@@ -1,0 +1,340 @@
+// cases.json paths select array elements by field values, independently of order.
+fn path(x: std.json.Json, steps: std.json.Json, n: u64) -> String {
+    if n == j.len(steps) {
+        return ""
+    }
+    let step = j.at(steps, n)
+    if let Some(key) = std.json.as_text(step) {
+        if n + 1 == j.len(steps) {
+            return "/\(key)"
+        }
+        return "/\(key)\(path(j.get(x,key),steps,n+1))"
+    }
+    for i in 0 .. j.len(x) {
+        let item = j.at(x, i)
+        let mut ok = true
+        for key in j.keys(step) {
+            if j.val(item, key) != j.val(step, key) {
+                ok = false
+            }
+        }
+        if ok {
+            return "/\(i)\(path(item,steps,n+1))"
+        }
+    }
+    fail("fixture path")
+}
+
+fn reverse(x: std.json.Json, field: String) -> String {
+    let mut parts: List[String] = list.new()
+    if let Obj(ms) = x {
+        for m in ms {
+            let k = text.as_string(m.key)
+            j.field(mut parts, k, reverse(m.value, k))
+        }
+        let n = list.len(parts)
+        for i in 0 .. n / 2 {
+            list.swap(mut parts, i, n - 1 - i)
+        }
+        return j.object(parts)
+    }
+    if let Some(n) = std.json.array_len(x) {
+        let rev = field == "tasks" || field == "samples" || field == "subjects"
+        for i in 0 .. n {
+            list.push(
+                mut parts,
+                reverse(
+                    j.at(
+                        x,
+                        if rev {
+                            n - 1 - i
+                        } else {
+                            i
+                        },
+                    ),
+                    "",
+                ),
+            )
+        }
+        return j.array(parts)
+    }
+    j.raw(x)
+}
+
+fn mutate(x: std.json.Json, ms: std.json.Json) -> String {
+    let mut ops: List[String] = list.new()
+    for i in 0 .. j.len(ms) {
+        let m = j.at(ms, i)
+        if j.yes(m, "reverse_order") {
+            return reverse(x, "")
+        }
+        if let Some(pair) = std.json.field(m, "set") {
+            let p = path(x, j.at(pair, 0), 0)
+            list.push(
+                mut ops, "{\"op\":\"add\",\"path\":\(j.quote(p)),\"value\":\(j.raw(j.at(pair,1)))}",
+            )
+        } else {
+            let pair = j.get(m, "swap")
+            for k in 0u64 .. 2 {
+                let p = path(x, j.at(pair, k), 0)
+                let q = path(x, j.at(pair, 1 - k), 0)
+                let value = option.unwrap(std.json.pointer(x, q))
+                list.push(
+                    mut ops, "{\"op\":\"replace\",\"path\":\(j.quote(p)),\"value\":\(j.raw(value))}",
+                )
+            }
+        }
+    }
+    if list.len(ops) == 0 {
+        return j.raw(x)
+    }
+    region r {
+        let patch = result.unwrap(std.json.parse(r, j.array(ops)))
+        let y = option.unwrap(result.unwrap(std.json.patch(r, x, patch)))
+        j.raw(y)
+    }
+}
+
+fn close(a: f64, b: f64) -> bool {
+    float.abs(a - b) <= 1e-9 * float.abs(b)
+}
+
+fn check(doc: std.json.Json, actual: std.json.Json, expected: std.json.Json) {
+    assert(j.yes(actual, "green") == j.yes(expected, "green"))
+    if j.has(expected, "refusal") {
+        assert(string.contains(j.val(actual, "refusals"), j.str(expected, "refusal")))
+    }
+    for g in [pins.GAME, pins.BENCH] {
+        let mut count: u64 = 0
+        for k in 0 .. j.size(actual, "rows") {
+            if j.str(j.at(j.get(actual, "rows"), k), "group") == g {
+                count += 1
+            }
+        }
+        assert(count == j.nat(j.get(expected, "rows"), g))
+    }
+    let fastest = j.get(j.get(actual, "summary"), "fastest_peer")
+    assert(j.str(fastest, "status") == j.str(expected, "status"))
+    let targets = j.get(expected, "backends")
+    for sid in j.keys(targets) {
+        let want = j.get(targets, sid)
+        let got = j.get(j.get(fastest, "backends"), sid)
+        assert(j.val(want, "claims") == j.val(got, "claims"))
+        assert(close(j.num(want, "score"), j.num(got, "score")))
+        if j.has(want, "reason") {
+            assert(string.contains(j.raw(got), j.str(want, "reason")))
+        }
+        let tasks = j.get(got, "tasks")
+        if let Some(goals) = std.json.field(want, "tasks") {
+            for id in j.keys(goals) {
+                let a = j.get(tasks, id)
+                let b = j.get(goals, id)
+                assert(j.yes(a, "claim") == !j.no(b, "claim"))
+                for key in ["ratio", "ratio_vs_rust"] {
+                    if j.has(b, key) {
+                        assert(close(j.num(a, key), j.num(b, key)))
+                    }
+                }
+                if j.has(b, "peer") {
+                    assert(j.str(a, "peer") == j.str(b, "peer"))
+                }
+                if j.has(b, "class") {
+                    assert(j.str(a, "classification") == j.str(b, "class"))
+                }
+                if j.has(b, "rank") {
+                    assert(j.nat(a, "median_rank") == j.nat(b, "rank"))
+                }
+                if j.has(b, "reason") {
+                    assert(string.contains(j.val(a, "reasons"), j.str(b, "reason")))
+                }
+                if j.has(b, "ci95") {
+                    assert(j.size(a, "ci95") == 2)
+                    for i in 0u64 .. 2 {
+                        assert(close(
+                            option.unwrap(std.json.as_f64(j.at(j.get(a, "ci95"), i))),
+                            option.unwrap(std.json.as_f64(j.at(j.get(b, "ci95"), i))),
+                        ))
+                    }
+                }
+            }
+        }
+        if j.yes(expected, "fastest_from_raw_samples") {
+            for i in 0 .. j.size(doc, "tasks") {
+                let task = j.at(j.get(doc, "tasks"), i)
+                if j.str(task, "group") != pins.GAME {
+                    continue
+                }
+                let results = j.get(task, "results")
+                let mut best = string.new()
+                let mut fastest_ms: f64 = 0.0
+                let mut ours: f64 = 0.0
+                for peer in j.keys(results) {
+                    let samples = j.get(j.get(results, peer), "samples")
+                    let mut times: List[f64] = list.new()
+                    for k in 0 .. j.len(samples) {
+                        list.push(mut times, j.num(j.at(samples, k), "ms"))
+                    }
+                    list.sort(mut times, float.total_order)
+                    let m = times[list.len(times) / 2]
+                    if peer == sid {
+                        ours = m
+                    }
+                    if !string.starts_with(peer, "hirsel-") && (best == "" || m < fastest_ms) {
+                        best = string.from(peer);
+                        fastest_ms = m
+                    }
+                }
+                let entry = j.get(tasks, j.str(task, "id"))
+                assert(
+                    j.str(entry, "peer") == best && close(j.num(entry, "ratio"), ours / fastest_ms),
+                )
+            }
+        }
+    }
+}
+
+@test
+fn fixtures(root: Dir) -> Result[(), String] waits {
+    let base = "tools/fixtures/speedtest-contract/"
+    let source = j.read(root, "\(base)cases.json")?
+    region r {
+        let data = result.unwrap(std.json.parse(r, source))
+        let cases = j.get(data, "cases")
+        assert(j.len(cases) == 10)
+        let mut earlier: Map[String, String] = map.new()
+        for i in 0 .. j.len(cases) {
+            region tmp {
+                let c = j.at(cases, i)
+                let raw = j.read(root, "\(base)\(j.str(c,"fixture"))")?
+                let original = result.unwrap(std.json.parse(tmp, raw))
+                let doc = result
+                    .unwrap(std.json.parse(tmp, mutate(original, j.get(c, "mutations"))))
+                let verdict = speed.check(doc)
+                let actual = result.unwrap(std.json.parse(tmp, verdict))
+                let expected = j.get(c, "expect")
+                if j.has(expected, "same_as") {
+                    let prev = option.unwrap(map.get(earlier, j.str(expected, "same_as")))
+                    assert(j.canon(actual) == prev)
+                } else {
+                    check(doc, actual, expected)
+                }
+                let _ = map.insert(mut earlier, j.str(c, "name"), j.canon(actual))
+            }
+        }
+    }
+    Ok(())
+}
+
+@test
+fn receipts(root: Dir) -> Result[(), String] waits {
+    let source = j.read(root, "tools/fixtures/cold-deploy.json")?
+    region r {
+        let doc = result.unwrap(std.json.parse(r, source))
+        let report = result.unwrap(std.json.parse(r, cold.validate(doc, true, true)))
+        assert(j.yes(report, "qualified"))
+        let patch = result
+            .unwrap(std.json.parse(
+            r,
+            "[{\"op\":\"replace\",\"path\":\"/clock/deploy_to_ready_s\",\"value\":46}]",
+        ))
+        let late = option.unwrap(result.unwrap(std.json.patch(r, doc, patch)))
+        let data = "{\"base\":[\(source)],\"candidate\":[\(source),\(j.raw(late))]}"
+        let request = result.unwrap(std.json.parse(r, data))
+        let compared = result.unwrap(std.json.parse(r, cold.compare(request, true, true)?))
+        assert(j.no(compared, "pass"))
+        assert(j.nat(j.get(compared, "candidate"), "missed_deadline_count") == 1)
+        let ky = result
+            .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/kyber-results.json")?))
+        let verdict = result.unwrap(std.json.parse(r, kyber.check(root, ky)))
+        assert(j.yes(verdict, "green") && j.size(verdict, "rows") == 7)
+    }
+    Ok(())
+}
+
+@test
+fn manifests(root: Dir) -> Result[(), String] waits {
+    let path = "tools/fixtures/actor-churn-receipt.json"
+    let sha = "987f1ae8f6ded1f1c4d440e648b6f77a80779b4d"
+    let stamp = "2026-12-19T00:00:00Z"
+    let paths: List[String] = [string.from(path)]
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(
+            r,
+            manifest.build(root, paths, "main-987f1ae8", sha, sha, stamp)?,
+        ))
+        assert(j.size(doc, "rows") == 1 && j.size(doc, "pending") == 6)
+        let row = j.at(j.get(doc, "rows"), 0)
+        assert(j.str(row, "receipt_sha256") == j.digest(j.read(root, path)?))
+        let other = result
+            .unwrap(std.json.parse(r, manifest.build(root, paths, "other", sha, sha, stamp)?))
+        assert(j.size(other, "rows") == 0 && j.size(other, "pending") == 7)
+    }
+    Ok(())
+}
+
+fn parquet_doc_with_load(want: std.json.Json, column: String, delta: u64, load1: String) -> String {
+    let mut cols: List[String] = list.new()
+    for name in j.keys(j.get(want, "cols")) {
+        let t = j.get(j.get(want, "cols"), name)
+        let n = option.unwrap(std.json.as_u64(j.at(t, 0)))
+        let a = option.unwrap(std.json.as_u64(j.at(t, 1))) + if name == column {
+            delta
+        } else {
+            0
+        }
+        let b = option.unwrap(std.json.as_u64(j.at(t, 2)))
+        j.field(mut cols, name, "[\(n),\(a),\(b)]")
+    }
+    let stats = "{\"median_ms\":4,\"p25_ms\":2.5,\"p75_ms\":5.5,\"iqr_ms\":3,\"p95_ms\":6.7,\"max_ms\":7}"
+    let ns = "[1000000,2000000,3000000,4000000,5000000,6000000,7000000]"
+    let cell = "{\"dataset\":\"taxi\",\"comp\":\"zstd\",\"op\":\"proj\",\"peer\":\"rust\",\"w\":4,\"mask\":\"0-3\",\"rss_mib\":1,\"load1\":\(load1),\"ok\":true,\"warm_ns\":[1],\"ns\":\(ns),\"stats\":\(stats),\"sums\":{\"rows\":\(j.nat(want, "rows")),\"cols\":\(j.object(cols))}}"
+    "{\"schema\":\"parquet-bench/results/v1\",\"publishable\":false,\"refusals\":[],\"config\":{\"warm\":1,\"iters\":7,\"workers\":[4],\"datasets\":[\"taxi\"],\"peers\":[\"rust\"],\"ops\":[\"proj\"],\"comps\":[\"zstd\"],\"timeout_s\":1},\"identity\":{},\"cells\":[\(cell)],\"phases\":[]}"
+}
+
+// One taxi/zstd/proj/rust/w4 cell whose `a` for `column` is the oracle's plus
+// `delta` (0 = the oracle's own sums).
+fn parquet_doc(want: std.json.Json, column: String, delta: u64) -> String {
+    parquet_doc_with_load(want, column, delta, "0")
+}
+
+// parquet-bench sums are u64s compared exactly. Above 2^53 an `a` off by one
+// is the same f64, so a judge comparing through canonical JSON (f64 numbers)
+// would pass a wrong peer; the oracle's own sums must still be accepted.
+@test
+fn parquet(root: Dir) -> Result[(), String] waits {
+    let text = j.read(root, "parquet-bench/datasets/MANIFEST.json")?
+    region r {
+        let m = result.unwrap(std.json.parse(r, text))
+        let taxi = j.at(j.get(m, "datasets"), 0)
+        assert(j.str(taxi, "name") == "taxi")
+        let want = j.get(j.get(taxi, "oracle"), "proj")
+        let column = "tpep_pickup_datetime"
+        let a = option.unwrap(std.json.as_u64(j.at(j.get(j.get(want, "cols"), column), 1)))
+        assert(a > 9007199254740992 && a < 0xffffffffffffffffu64)
+        let case = "\"taxi/zstd/proj/rust/w4\""
+        let good_doc = result.unwrap(std.json.parse(r, parquet_doc(want, column, 0)))
+        let good = result.unwrap(std.json.parse(r, parquet.check(root, good_doc)))
+        assert(j.size(good, "rows") == 1 && j.val(j.at(j.get(good, "rows"), 0), "case") == case)
+        let bad_doc = result.unwrap(std.json.parse(r, parquet_doc(want, column, 1)))
+        let bad = result.unwrap(std.json.parse(r, parquet.check(root, bad_doc)))
+        assert(j.size(bad, "rows") == 0)
+        let mut refused = false
+        for i in 0 .. j.size(bad, "refusals") {
+            if j.val(j.at(j.get(bad, "refusals"), i), "case") == case {
+                refused = true
+            }
+        }
+        assert(refused && j.no(good, "green"))
+        let quiet_doc = result.unwrap(std.json.parse(r, parquet_doc_with_load(want, column, 0, "0.24")))
+        let quiet = result.unwrap(std.json.parse(r, parquet.check(root, quiet_doc)))
+        assert(j.size(quiet, "rows") == 1)
+        for noisy_load in ["0.25", "11.67"] {
+            let noisy_doc = result.unwrap(std.json.parse(r, parquet_doc_with_load(want, column, 0, noisy_load)))
+            let noisy = result.unwrap(std.json.parse(r, parquet.check(root, noisy_doc)))
+            assert(j.size(noisy, "rows") == 0 && j.no(noisy, "green"))
+            assert(string.contains(j.val(noisy, "refusals"), "load1"))
+        }
+    }
+    Ok(())
+}

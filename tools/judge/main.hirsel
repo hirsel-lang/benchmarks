@@ -1,0 +1,249 @@
+fn arg(a: Args, n: u64) -> String {
+    let Some(s) = args.get(a, n) else {
+        return ""
+    }
+    string.from(s)
+}
+
+pub fn main(root: Dir, a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+    let cmd = arg(a, 0)
+    if cmd == "corpus" {
+        return corpus.run(a, input, out)
+    }
+    if cmd == "io-windows" && args.len(a) == 3 {
+        let report = io_windows.replay(root, arg(a, 1), j.jsonl(root, arg(a, 2))?, false)?
+        if result.is_err(stdout.write(out, report)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "interference" {
+        if args.len(a) != 1 {
+            return Error("expected evidence directory as cwd")
+        }
+        let rows = interference.read(root)?
+        if result.is_err(stdout.write_line(out, rows)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "store-edge" {
+        if args.len(a) != 3 {
+            return Error("expected sampler and flight files")
+        }
+        let (
+            take report,
+            passed,
+        ) = store_edge.evaluate(j.read(root, arg(a, 1))?, j.read(root, arg(a, 2))?)?
+        if result.is_err(stdout.write_line(out, report)) {
+            return Error("stdout")
+        }
+        if !passed {
+            return Error("refused")
+        }
+        return Ok(())
+    }
+    if cmd == "vector" || cmd == "ycsb" {
+        if args.len(a) != 1 {
+            return Error("run in the evidence directory")
+        }
+        region r {
+            let Ok(host) = std.json.parse(r, j.read(root, "host.json")?) else {
+                return Error("invalid host.json")
+            }
+            let Ok(rows) = std.json.parse(r, j.jsonl(root, "raw.jsonl")?) else {
+                return Error("invalid raw.jsonl")
+            }
+            let (take report, passed) = if cmd == "vector" {
+                (vector.render(host, rows)?, true)
+            } else {
+                ycsb.render(host, rows)?
+            }
+            if result.is_err(stdout.write(out, report)) {
+                return Error("stdout")
+            }
+            if !passed {
+                return Error("refused")
+            }
+        }
+        return Ok(())
+    }
+    if cmd == "redb" {
+        let report = redb.summary(root, a)?
+        if result.is_err(stdout.write(out, report)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "churn" {
+        if args.len(a) != 2 {
+            return Error("expected absolute run directory")
+        }
+        let receipt = churn.analyze(root, arg(a, 1))?
+        if result.is_err(stdout.write_line(out, receipt)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "tree-digest" && args.len(a) == 1 {
+        let hash = stage.tree_digest(root)?
+        if result.is_err(stdout.write_line(out, hash)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    let mut data: Bytes = list.new()
+    let Ok(()) = std.io.read_all(input, mut data) else {
+        return Error("stdin")
+    }
+    if cmd == "image-digest" && args.len(a) == 1 {
+        if result.is_err(stdout.write_line(out, stage.image_digest(data))) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    let Ok(take s) = string.from_utf8(take data) else {
+        return Error("utf8")
+    }
+    if cmd == "io-oltp" && args.len(a) == 2 {
+        let report = io_windows.replay(root, arg(a, 1), s, true)?
+        if result.is_err(stdout.write_line(out, report)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "keynote2" {
+        if args.len(a) > 3 {
+            return Error("expected [RUN [BASELINE]]")
+        }
+        let path = if args.len(a) == 1 {
+            string.from(".")
+        } else {
+            arg(a, 1)
+        }
+        let (take report, passed) = keynote.report(root, s, path, arg(a, 2))?
+        if result.is_err(stdout.write(out, report)) {
+            return Error("stdout")
+        }
+        if !passed {
+            return Error("refused")
+        }
+        return Ok(())
+    }
+    if cmd == "peer" && args.len(a) == 3 {
+        let _ = stage.peer(root, s, arg(a, 1), arg(a, 2))?
+        return Ok(())
+    }
+    if cmd == "keynote-arm" && args.len(a) == 2 {
+        let source = stage.registration(s, arg(a, 1))?
+        if result.is_err(stdout.write(out, source)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "redb-scale" && args.len(a) == 2 {
+        let source = stage.scaled(s, arg(a, 1))?
+        if result.is_err(stdout.write(out, source)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "dataset" && args.len(a) == 3 {
+        let plan = fetch.plan(root, s, arg(a, 1), arg(a, 2))?
+        if result.is_err(stdout.write(out, plan)) {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    if cmd == "fingerprint" {
+        if args.len(a) != 1 {
+            return Error("expected JSON lines on stdin")
+        }
+        let (take report, passed) = redb.fingerprint(s)?
+        if result.is_err(stdout.write(out, report)) {
+            return Error("stdout")
+        }
+        if !passed {
+            return Error("refused")
+        }
+        return Ok(())
+    }
+    if cmd == "manifest" {
+        let mut paths: List[String] = list.new()
+        let mut start: u64 = 0
+        for i in 0 .. string.byte_len(s) {
+            if string.as_bytes(s)[i] == 0 {
+                list.push(mut paths, string.from(string.slice(s, start, i)));
+                start = i + 1
+            }
+        }
+        if start != string.byte_len(s) {
+            return Error("expected git ls-tree -z input")
+        }
+        let doc = manifest.build(root, paths, arg(a, 1), arg(a, 2), arg(a, 3), arg(a, 4))?
+        let Ok(()) = stdout.write_line(out, doc) else {
+            return Error("stdout")
+        }
+        return Ok(())
+    }
+    region r {
+        let Ok(x) = std.json.parse(r, s) else {
+            return Error("invalid JSON")
+        }
+        let mut unique = string.new()
+        let Ok(()) = std.json.push_canonical(mut unique, x) else {
+            return Error("ambiguous JSON")
+        }
+        if cmd == "losses" {
+            let Ok(limit): Result[u64, ParseError] = int.parse(arg(a, 1)) else {
+                return Error("expected limit")
+            }
+            let allow = arg(a, 2) == "--allow-partial-peers"
+            if args.len(a) != 2 && !(args.len(a) == 3 && allow) {
+                return Error("unknown loss option")
+            }
+            let Ok(()) = stdout.write_line(out, losses.select(x, allow, limit)) else {
+                return Error("stdout")
+            }
+            return Ok(())
+        }
+        let mut reference = false
+        let mut clean = false
+        for i in 1 .. args.len(a) {
+            let flag = arg(a, i)
+            if flag == "--require-reference-machine" {
+                reference = true
+            } else if flag == "--require-clean-harness" {
+                clean = true
+            } else {
+                return Error("unknown flag")
+            }
+        }
+        let verdict = if cmd == "validate" {
+            cold.validate(x, reference, clean)
+        } else if cmd == "compare" {
+            cold.compare(x, reference, clean)?
+        } else if cmd == "kyber" || cmd == "speedtest" {
+            manifest.results(root, cmd, x)
+        } else if cmd == "parquet" {
+            parquet.check(root, x)
+        } else {
+            return Error("unknown judge command")
+        }
+        let key = if cmd == "validate" {
+            "qualified"
+        } else if cmd == "compare" {
+            "pass"
+        } else {
+            "green"
+        }
+        let Ok(()) = stdout.write_line(out, verdict) else {
+            return Error("stdout")
+        }
+        let status = result.unwrap(std.json.parse(r, verdict))
+        if !j.yes(status, key) {
+            return Error("refused")
+        }
+    }
+    Ok(())
+}

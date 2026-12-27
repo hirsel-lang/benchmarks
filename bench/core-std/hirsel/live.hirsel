@@ -1,0 +1,394 @@
+fn records(mut g: support.Gate, d: Dir, suite: u64, size: u64, count: u64, sealing: bool) waits {
+    let (alg, name): (AeadAlg, String) = match suite {
+        1 => (Aes128Gcm, "aes128-gcm"),
+        2 => (Aes256Gcm, "aes256-gcm"),
+        3 => (ChaCha20Poly1305, "chacha20-poly1305"),
+        _ => fail("unknown suite"),
+    }
+    let key = result.unwrap(secret.seal(support.read(d, "key"), "aead(\(name))"))
+    let iv = result.unwrap(secret.seal(support.read(d, "iv"), "nonce(\(name))"))
+    let width = order.min(16384u64, size)
+    assert(size % width == 0)
+    let plain = support.read(d, "input")
+    let wire = support.read(d, "wire")
+    let blocks = count * (size / width)
+    let stride = width + 17
+    let aad: Bytes = [23, 3, 3, int.truncate(stride >> 8), int.truncate(stride)]
+    assert(list.len(plain) == blocks * (width + 1) && list.len(wire) == blocks * stride)
+    let mut dst: Bytes = list.with_capacity(list.len(wire))
+    let start = support.start(mut g)
+    for i in 0u64 .. blocks {
+        let nonce: secret.Nonce = Sealed(secret.share(iv), i)
+        if sealing {
+            let at = i * (width + 1)
+            let _ = result
+                .unwrap(secret.aead_seal(
+                key,
+                alg,
+                nonce,
+                aad,
+                list.slice(plain, at, at + width + 1),
+                mut dst,
+            ))
+        } else {
+            let at = i * stride
+            let _ = result
+                .unwrap(secret.aead_open(
+                key,
+                alg,
+                nonce,
+                aad,
+                list.slice(wire, at, at + stride),
+                mut dst,
+            ))
+        }
+    }
+    support.stop_live(mut g, start)
+    if sealing {
+        assert(dst == wire)
+    } else {
+        assert(dst == plain)
+    }
+}
+
+fn hash(mut g: support.Gate, d: Dir, op: String, count: u64) waits {
+    let input = support.read(d, "input")
+    let expected = support.read(d, "wire")
+    let mut dst: Bytes = list.with_capacity(list.len(expected))
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        if op == "sha1" {
+            let digest = std.sha1.hash(input)
+            list.append(mut dst, bytebuf.view_inline(digest, 0, 20))
+        } else if op == "sha256" {
+            let digest = std.sha256.hash(input)
+            list.append(mut dst, bytebuf.view_inline(digest, 0, 32))
+        } else if op == "sha384" {
+            let digest = std.sha384.hash(input)
+            list.append(mut dst, bytebuf.view_inline(digest, 0, 48))
+        } else {
+            let digest = std.sha512.hash(input)
+            list.append(mut dst, bytebuf.view_inline(digest, 0, 64))
+        }
+    }
+    support.stop_live(mut g, start)
+    assert(dst == expected)
+}
+
+fn hmac_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
+    let key = result.unwrap(secret.seal(support.read(d, "key"), "mac"))
+    let input = support.read(d, "input")
+    let expected = support.read(d, "wire")
+    let mut dst: Bytes = list.with_capacity(list.len(expected))
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        let tag = result.unwrap(secret.hmac_sha256(key, input))
+        list.append(mut dst, bytebuf.view_inline(tag, 0, 32))
+    }
+    support.stop_live(mut g, start)
+    assert(dst == expected)
+}
+
+fn hkdf_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
+    let parent = result.unwrap(secret.seal(support.read(d, "key"), "kdf"))
+    let salt = support.read(d, "iv")
+    let info = support.read(d, "input")
+    let expected = support.read(d, "wire")
+    let probe = result.unwrap(secret.derive_hkdf_sha256(parent, salt, info, 32, "mac"))
+    assert(result.unwrap(secret.verify_hmac_sha256(probe, b"x", expected)))
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        let _ = result.unwrap(secret.derive_hkdf_sha256(parent, salt, info, 32, "mac"))
+    }
+    support.stop_live(mut g, start)
+}
+
+fn verify(mut g: support.Gate, d: Dir, count: u64) waits {
+    let input = support.read(d, "input")
+    let key = support.read(d, "key")
+    let mut sig = support.read(d, "wire")
+    sig[0] ^= 1
+    assert(!ed25519.verify(key, input, sig))
+    sig[0] ^= 1
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        assert(ed25519.verify(key, input, sig))
+    }
+    support.stop_live(mut g, start)
+}
+
+fn sign_ed25519(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+    let seed = result.unwrap(secret.seal(support.read(d, "key"), "seed(ed25519)"))
+    let mut pk: Bytes = list.with_capacity(32)
+    let key = result.unwrap(secret.sign_key_from_seed(Ed25519, seed, "sign(ed25519)", mut pk))
+    let input = support.read(d, "input")
+    let expected = support.read(d, "wire")
+    let mut sig: Bytes = list.with_capacity(64)
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        list.clear(mut sig)
+        let n = result.unwrap(secret.sign(key, Ed25519, r, input, mut sig))
+        assert(n == 64)
+    }
+    support.stop_live(mut g, start)
+    assert(sig == expected)
+}
+
+fn verify_p256(mut g: support.Gate, d: Dir, count: u64) waits {
+    let input = support.read(d, "input")
+    let key = support.read(d, "key")
+    let mut sig = support.read(d, "wire")
+    let last = list.len(sig) - 1
+    sig[last] ^= 1
+    assert(!p256.verify_der(key, input, sig))
+    sig[last] ^= 1
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        assert(p256.verify_der(key, input, sig))
+    }
+    support.stop_live(mut g, start)
+}
+
+fn verify_rsa2048(mut g: support.Gate, d: Dir, count: u64) waits {
+    let input = support.read(d, "input")
+    let modulus = support.read(d, "key")
+    let exp = support.read(d, "iv")
+    let mut sig = support.read(d, "wire")
+    sig[0] ^= 1
+    assert(!rsa.verify_pkcs1_sha256(modulus, exp, input, sig))
+    sig[0] ^= 1
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        assert(rsa.verify_pkcs1_sha256(modulus, exp, input, sig))
+    }
+    support.stop_live(mut g, start)
+}
+
+fn sign_rsa(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+    let key = result.unwrap(secret.seal(support.read(d, "key"), "sign(rs256)"))
+    let input = support.read(d, "input")
+    let expected = support.read(d, "wire")
+    let mut sig: Bytes = list.with_capacity(list.len(expected))
+    let _ = result.unwrap(secret.sign(key, Rs256, r, input, mut sig))
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        list.clear(mut sig)
+        let _ = result.unwrap(secret.sign(key, Rs256, r, input, mut sig))
+    }
+    support.stop_live(mut g, start)
+    assert(sig == expected)
+}
+
+fn serve_once(mut l: Listener, chain: List[Bytes], key: Secret[Bytes]) waits {
+    let (socket, _) = result.unwrap(host.accept(mut l, Never))
+    let hello = result.unwrap(tls.hello(take socket, Never))
+    let _ = result.unwrap(tls.accept(take hello, chain, key, [], Never))
+}
+
+fn serve_rsa(mut g: support.Gate, d: Dir, n: Net, count: u64) waits {
+    let key = result.unwrap(secret.seal(support.read(d, "key"), "tls_serve"))
+    let chain: List[Bytes] = [support.read(d, "leaf")]
+    let (opened, at) = result.unwrap(host.listen(n, std.net.localhost(0), 1))
+    let mut l = take opened
+    result.unwrap(stdout.write(g.out, "PORT \(at.port)\n"))
+    serve_once(mut l, chain, key)
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        serve_once(mut l, chain, key)
+    }
+    support.stop_live(mut g, start)
+}
+
+fn agree(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+    let peer = support.read(d, "key")
+    let mut shares: Bytes = list.with_capacity(64 * count)
+    let mut public: Bytes = list.with_capacity(32)
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        list.clear(mut public)
+        let share = result.unwrap(secret.key_share(r, X25519, mut public))
+        let shared = result.unwrap(secret.agree(take share, peer, "mac"))
+        let proof = result.unwrap(secret.hmac_sha256(shared, b"agreement"))
+        list.append(mut shares, public)
+        list.append(mut shares, bytebuf.view_inline(proof, 0, 32))
+    }
+    support.stop_live(mut g, start)
+    result.unwrap(stdout.write(g.out, "AGREE \(shares:x)\n"))
+}
+
+fn agree_p256(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+    let peer = support.read(d, "key")
+    let mut shares: Bytes = list.with_capacity(97 * count)
+    let mut public: Bytes = list.with_capacity(65)
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        list.clear(mut public)
+        let share = result.unwrap(secret.key_share(r, P256, mut public))
+        let shared = result.unwrap(secret.agree(take share, peer, "mac"))
+        let proof = result.unwrap(secret.hmac_sha256(shared, b"agreement"))
+        list.append(mut shares, public)
+        list.append(mut shares, bytebuf.view_inline(proof, 0, 32))
+    }
+    support.stop_live(mut g, start)
+    result.unwrap(stdout.write(g.out, "AGREE \(shares:x)\n"))
+}
+
+fn decode(mut g: support.Gate, d: Dir, size: u64, count: u64) waits {
+    let input = support.read(d, "input")
+    let wire = support.read(d, "wire")
+    let mut decoder = result.unwrap(std.zstd.try_decoder(23, size, list.len(wire)))
+    let mut dst: Bytes = list.with_capacity(size)
+    let mut decoded_bytes: u64 = 0
+    let mut edge_sum: u64 = 0
+    let start = support.start(mut g)
+    for _i in 0u64 .. count {
+        list.clear(mut dst)
+        result.unwrap(std.zstd.decode_frame(mut decoder, mut dst, wire))
+        let n = list.len(dst)
+        decoded_bytes += n
+        if n > 0 {
+            edge_sum += int.widen(dst[0]) + int.widen(dst[n - 1])
+        }
+    }
+    support.stop_live(mut g, start)
+    assert(decoded_bytes == size * count)
+    if size > 0 {
+        assert(edge_sum == (int.widen(input[0]) + int.widen(input[size - 1])) * count)
+    }
+    assert(dst == input)
+}
+
+pub fn run(
+    argv: Args,
+    out: Stdout,
+    clock: Clock,
+    d: Dir,
+    r: Random,
+    n: Net,
+) -> Result[(), Exit] waits {
+    let op = option.unwrap(args.get(argv, 1))
+    let suite: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 2))))
+    let size: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 3))))
+    let count: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 4))))
+    let serving = string.starts_with(op, "serve-rsa")
+    assert(count > 0 && (size > 0 || serving))
+    let mut g = support.gate(d, "gate", out, clock)
+    if op == "seal" || op == "open" {
+        records(mut g, d, suite, size, count, op == "seal")
+    } else if op == "sha1" || op == "sha256" || op == "sha384" || op == "sha512" {
+        hash(mut g, d, op, count)
+    } else if op == "hmac-sha256" {
+        hmac_sha256(mut g, d, count)
+    } else if op == "hkdf-sha256" {
+        hkdf_sha256(mut g, d, count)
+    } else if op == "ed25519" {
+        verify(mut g, d, count)
+    } else if op == "ed25519-sign" {
+        sign_ed25519(mut g, d, r, count)
+    } else if op == "p256-verify" {
+        verify_p256(mut g, d, count)
+    } else if op == "rsa2048-verify" {
+        verify_rsa2048(mut g, d, count)
+    } else if serving {
+        assert(suite == 1)
+        serve_rsa(mut g, d, n, count)
+    } else if string.starts_with(op, "rsa") && string.ends_with(op, "-sign") {
+        sign_rsa(mut g, d, r, count)
+    } else if op == "x25519" {
+        agree(mut g, d, r, count)
+    } else if op == "p256-ecdh" {
+        agree_p256(mut g, d, r, count)
+    } else if op == "zstd" {
+        decode(mut g, d, size, count)
+    } else if string.starts_with(op, "packet-") {
+        assert(size == 1200 && suite == 1)
+        packets(mut g, d, op, count)
+    } else {
+        fail("unknown case")
+    }
+    result.unwrap(stdout.write(out, "RESULT \(count) \(size * count) 1 \(suite)\n"))
+    Ok(())
+}
+
+/// Header protection for a 16-byte header ending in a four-byte packet number.
+fn protect(m: packet.HeaderMask, mut row: Bytes) {
+    let mask = packet.mask(m, row, 16)
+    row[0] = row[0] ^ (mask[0] & 31)
+    for k in 0u64 .. 4 {
+        row[12 + k] = row[12 + k] ^ mask[1 + k]
+    }
+}
+
+fn packets(mut g: support.Gate, d: Dir, op: String, count: u64) waits {
+    let sealing = string.starts_with(op, "packet-seal")
+    let into = string.ends_with(op, "-into")
+    assert(sealing || string.starts_with(op, "packet-open"))
+    let dcid = result.unwrap(std.hex.decode_string("8394c8f03e515708"))
+    let mut sending = result.unwrap(schedule.quic_initial(Client, dcid))
+    let receiving = result.unwrap(schedule.quic_initial(Server, dcid))
+    let mut sealer = result.unwrap(schedule.sealer(mut sending, Initial, 0, 0))
+    let opener = result.unwrap(schedule.opener(receiving, Initial))
+    let mask = result.unwrap(schedule.header_mask(sending, Initial, true))
+    let unmask = result.unwrap(schedule.header_mask(receiving, Initial, false))
+    let input = support.read(d, "input")
+    let wire = support.read(d, "wire")
+    assert(list.len(input) == 1216 * count && list.len(wire) == 1232 * count)
+    let mut rows: List[Bytes] = list.with_capacity(count)
+    let mut bodies: List[Bytes] = list.with_capacity(count)
+    for i in 0u64 .. count {
+        let at = 1216 * i
+        let mut row: Bytes = list.with_capacity(1232)
+        let mut body: Bytes = list.with_capacity(
+            if into {
+                1200
+            } else {
+                0
+            },
+        )
+        if !sealing {
+            list.append(mut row, list.slice(wire, 1232 * i, 1232 * (i + 1)))
+        } else if into {
+            list.append(mut row, list.slice(input, at, at + 16))
+            list.append(mut body, list.slice(input, at + 16, at + 1216))
+        } else {
+            list.append(mut row, list.slice(input, at, at + 1216))
+        }
+        list.push(mut rows, take row)
+        list.push(mut bodies, take body)
+    }
+    let empty: Bytes = []
+    let start = support.start(mut g)
+    for i in 0u64 .. count {
+        if sealing {
+            if into {
+                let _ = result
+                    .unwrap(packet.seal_into(mut sealer, i, bodies[i], 0, mut rows[i], 0, empty))
+            } else {
+                let _ = result.unwrap(packet.seal(mut sealer, i, mut rows[i], 0, 16, empty))
+            }
+            protect(mask, mut rows[i])
+        } else {
+            protect(unmask, mut rows[i])
+            if into {
+                let _ = result
+                    .unwrap(packet.open_into(opener, 0, i, rows[i], 0, 16, empty, mut bodies[i]))
+            } else {
+                let _ = result.unwrap(packet.open(opener, 0, i, mut rows[i], 0, 16, empty))
+            }
+        }
+    }
+    support.stop_live(mut g, start)
+    for i in 0u64 .. count {
+        let at = 1216 * i
+        if sealing {
+            assert(rows[i] == list.slice(wire, i * 1232, (i + 1) * 1232))
+        } else {
+            assert(list.slice(rows[i], 0, 16) == list.slice(input, at, at + 16))
+            if into {
+                assert(bodies[i] == list.slice(input, at + 16, at + 1216))
+            } else {
+                assert(rows[i] == list.slice(input, at, at + 1216))
+            }
+        }
+    }
+}

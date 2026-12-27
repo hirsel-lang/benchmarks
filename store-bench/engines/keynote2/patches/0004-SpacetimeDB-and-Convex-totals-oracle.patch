@@ -1,0 +1,93 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: store-bench <store-bench@localhost>
+Date: Thu, 26 Nov 2026 19:12:32 +0100
+Subject: [PATCH 4/8] SpacetimeDB and Convex totals oracle
+
+---
+ convex-app/convex/storebench.ts | 18 ++++++++++++++++++
+ src/connectors/convex.ts        | 19 +++++++++++++++++++
+ src/connectors/spacetimedb.ts   | 16 ++++++++++++++++
+ 3 files changed, 53 insertions(+)
+ create mode 100644 convex-app/convex/storebench.ts
+
+diff --git a/convex-app/convex/storebench.ts b/convex-app/convex/storebench.ts
+new file mode 100644
+index 0000000..5c87d96
+--- /dev/null
++++ b/convex-app/convex/storebench.ts
+@@ -0,0 +1,18 @@
++import { query } from './_generated/server';
++import { v } from 'convex/values';
++
++// store-bench: one page of account balances for the strict verify() oracle. A single Convex
++// query may not read 100,000 documents, so the client walks the table by cursor.
++export const totals_page = query({
++  args: { cursor: v.union(v.string(), v.null()) },
++  handler: async (ctx, { cursor }) => {
++    const page = await ctx.db
++      .query('accounts')
++      .paginate({ cursor, numItems: 4000 });
++    return {
++      balances: page.page.map((row) => row.balance),
++      isDone: page.isDone,
++      continueCursor: page.continueCursor,
++    };
++  },
++});
+diff --git a/src/connectors/convex.ts b/src/connectors/convex.ts
+index 349f022..30d0a18 100644
+--- a/src/connectors/convex.ts
++++ b/src/connectors/convex.ts
+@@ -70,6 +70,25 @@ export default function convex(url: string): RpcConnector {
+       };
+     },
+ 
++    // store-bench strict verify() oracle over convex/storebench.ts:totals_page.
++    async totals(initial: bigint) {
++      let count = 0n, sum = 0n, changed = 0n;
++      let min: bigint | null = null;
++      let cursor: string | null = null;
++      for (;;) {
++        const page: any = await queryConvex('storebench:totals_page', { cursor });
++        for (const b of page.balances as number[]) {
++          const v = BigInt(b);
++          count++;
++          sum += v;
++          if (min === null || v < min) min = v;
++          if (v !== initial) changed++;
++        }
++        if (page.isDone) break;
++        cursor = page.continueCursor;
++      }
++      return { count: String(count), sum: String(sum), min: String(min ?? 0n), changed: String(changed) };
++    },
+     async verify() {
+       const rawInitial = process.env.SEED_INITIAL_BALANCE;
+       if (!rawInitial) {
+diff --git a/src/connectors/spacetimedb.ts b/src/connectors/spacetimedb.ts
+index e95c936..e14c358 100644
+--- a/src/connectors/spacetimedb.ts
++++ b/src/connectors/spacetimedb.ts
+@@ -170,6 +170,22 @@ export function spacetimedb(
+       };
+     },
+ 
++    // store-bench strict verify() oracle: count, sum, min, changed over the subscribed
++    // accounts table. store-bench calls it on a connection opened after the window with
++    // VERIFY=1, so no worker subscribes during the window (METHOD.md §16).
++    async totals(initial: bigint) {
++      const accounts = conn?.db?.accounts;
++      if (!accounts) throw new Error('SpacetimeDB accounts table not subscribed');
++      let count = 0n, sum = 0n, changed = 0n;
++      let min: bigint | null = null;
++      for (const row of accounts.iter()) {
++        count++;
++        sum += row.balance;
++        if (min === null || row.balance < min) min = row.balance;
++        if (row.balance !== initial) changed++;
++      }
++      return { count: String(count), sum: String(sum), min: String(min ?? 0n), changed: String(changed) };
++    },
+     async verify() {
+       if (!conn) throw new Error('SpacetimeDB not connected');
+ 

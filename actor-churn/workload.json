@@ -1,0 +1,175 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "actor-churn",
+  "title": "Cold and warm writes to 50 churning stateful actors",
+  "requires": [
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "a systemd user manager",
+      "argv": [
+        "bash",
+        "-c",
+        "XDG_RUNTIME_DIR=/run/user/$UID systemctl --user show -p Version"
+      ],
+      "expect": "Version="
+    },
+    {
+      "name": "perf",
+      "argv": [
+        "perf",
+        "--version"
+      ],
+      "expect": "perf version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/portable.py",
+      "setup",
+      "{toolchain}/hirsel",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "churn-50",
+      "samples": 1,
+      "timeout_s": 600,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "hirsel"
+          ]
+        },
+        {
+          "engine": "workerd",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{toolchain}/hirsel",
+            "{setup}",
+            "workerd"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "cold_write_p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/cold_write_p50_ns"
+        },
+        {
+          "name": "cold_write_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/cold_write_p99_ns"
+        },
+        {
+          "name": "warm_write_p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_write_p50_ns"
+        },
+        {
+          "name": "warm_write_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_write_p99_ns"
+        },
+        {
+          "name": "instructions_per_write",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/instructions_per_write"
+        },
+        {
+          "name": "cycles_per_write",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/cycles_per_write"
+        },
+        {
+          "name": "branch_misses_per_write",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/branch_misses_per_write"
+        },
+        {
+          "name": "cache_misses_per_write",
+          "unit": "count",
+          "better": "lower",
+          "from": "output",
+          "path": "/cache_misses_per_write"
+        },
+        {
+          "name": "cpu_ns_per_write",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/cpu_ns_per_write"
+        },
+        {
+          "name": "elapsed_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/elapsed_ns"
+        },
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        },
+        {
+          "name": "off_cpu_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/off_cpu_ns",
+          "zero": true
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/rows_sha256",
+          "/planned_writes"
+        ]
+      }
+    }
+  ]
+}

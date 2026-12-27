@@ -1,0 +1,13 @@
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 8_388_608)
+    let a = support.noise(n)
+    let b = support.noise(n)
+    support.show(
+        out,
+        if a == b {
+            support.chain(1, list.len(a))
+        } else {
+            0
+        },
+    )
+}

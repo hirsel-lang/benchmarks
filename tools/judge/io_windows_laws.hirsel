@@ -1,0 +1,28 @@
+@test
+fn phase_edges() {
+    let mut windows = result
+        .unwrap(phases(
+        "[{\"phase\":\"load\",\"mono_ns\":10},{\"phase\":\"closed\",\"mono_ns\":20}]",
+    ))
+    let mut after = empty()
+    let mut total = empty()
+    for line in ["READY", "U 21 3", "B 20 FWS 4096", "S 11 fsync", "D 10", "U 1 4", "D 0"] {
+        result.unwrap(event(line, mut windows, mut after, mut total, false))
+    }
+    assert(
+        windows[0].counts.files == 1
+            && windows[0].counts.submits == 1
+            && windows[0].counts.fsync == 0,
+    )
+    assert(windows[1].counts.syscalls == 1 && windows[1].counts.files == 0)
+    assert(
+        windows[1].counts.writes == 1
+            && windows[1].counts.flush == 1
+            && windows[1].counts.size == 4096,
+    )
+    assert(after.fsync == 1 && total.submits == 2 && total.files == 2)
+    result.unwrap(event("D 10", mut windows, mut after, mut total, true))
+    assert(windows[0].counts.files == 2 && windows[1].counts.files == 1)
+    assert(result.is_err(event("U 3 invalid", mut windows, mut after, mut total, false)))
+    assert(result.is_err(phases("[{\"phase\":\"missing\"}]")))
+}

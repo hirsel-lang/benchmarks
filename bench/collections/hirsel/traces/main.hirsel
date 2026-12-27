@@ -1,0 +1,411 @@
+//! Ring, LRU, interner and bitset traces on hirsel.ai/collections, and the memory
+//! each structure holds. peer.c runs the same operations.
+//! usage: traces <case> <n>
+
+const FOLD_INIT: u64 = 0xCBF29CE484222325u64
+
+fn mix64(x0: u64) -> u64 {
+    let x1 = int.wrapping_add(x0, 0x9E3779B97F4A7C15u64)
+    let x2 = int.wrapping_mul(x1 ^ (x1 >> 30), 0xBF58476D1CE4E5B9u64)
+    let x3 = int.wrapping_mul(x2 ^ (x2 >> 27), 0x94D049BB133111EBu64)
+    x3 ^ (x3 >> 31)
+}
+
+fn fold(h: u64, x: u64) -> u64 {
+    int.wrapping_mul(h ^ x, 0x100000001B3u64)
+}
+
+type Outcome {
+    ops: u64,
+    ns: u64,
+    checksum: u64,
+}
+
+fn randoms(salt: u64, n: u64) -> List[u64] {
+    let mut out: List[u64] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut out, mix64(int.wrapping_add(mix64(salt), i)))
+    }
+    take out
+}
+
+// A full ring of 1000 entries: every push evicts the oldest.
+fn ring_window(n: u64, clock: Clock) -> Outcome {
+    let xs = randoms(1, n)
+    let mut r: collections.ring.Ring[u64] = collections.ring.with_capacity(1000)
+    let mut sum: u64 = 0
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for x in xs {
+        sum = int.wrapping_add(sum, x)
+        if let Some(old) = collections.ring.push_overwrite(mut r, x) {
+            sum = int.wrapping_sub(sum, old)
+        }
+        h = h ^ sum
+    }
+    let ns = host.mono_ns(clock) - t0
+    let mut check = fold(FOLD_INIT, h)
+    for x in collections.ring.to_list(r) {
+        check = fold(check, x)
+    }
+    Outcome(ops: n, ns, checksum: check)
+}
+
+// Bursts of up to 1200 pushes and then up to 1200 pops on a ring of 1000, from both
+// ends, so it is often full, refusing, or empty.
+fn ring_bursts(n: u64, clock: Clock) -> Outcome {
+    let bursts = n / 600
+    let xs = randoms(2, bursts)
+    let mut r: collections.ring.Ring[u64] = collections.ring.with_capacity(1000)
+    let mut h: u64 = 0
+    let mut refused: u64 = 0
+    let mut empty: u64 = 0
+    let mut ops: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for x in xs {
+        let pushes = x % 1200
+        let pops = (x >> 16) % 1200
+        let at_back = (x >> 40) % 4 != 0
+        for i in 0 .. pushes {
+            let sent = if at_back {
+                collections.ring.push_back(mut r, int.wrapping_add(x, i))
+            } else {
+                collections.ring.push_front(mut r, int.wrapping_add(x, i))
+            }
+            if result.is_err(sent) {
+                refused += 1
+            }
+        }
+        for _ in 0 .. pops {
+            let got = if at_back {
+                collections.ring.pop_front(mut r)
+            } else {
+                collections.ring.pop_back(mut r)
+            }
+            match got {
+                Some(v) => {
+                    h = int.wrapping_add(h, v) ^ (h >> 7)
+                },
+                None => {
+                    empty += 1
+                },
+            }
+        }
+        ops += pushes + pops
+    }
+    let ns = host.mono_ns(clock) - t0
+    let mut check = fold(fold(fold(FOLD_INIT, h), refused), empty)
+    for x in collections.ring.to_list(r) {
+        check = fold(check, x)
+    }
+    Outcome(ops, ns, checksum: check)
+}
+
+// Random reads by position in a full, wrapped ring.
+fn ring_index(n: u64, clock: Clock) -> Outcome {
+    let xs = randoms(3, 1 << 20)
+    let mut r: collections.ring.Ring[u64] = collections.ring.with_capacity(1000)
+    for i in 0u64 .. 1500 {
+        let _ = collections.ring.push_overwrite(mut r, mix64(i))
+    }
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for i in 0 .. n {
+        if let Some(v) = collections.ring.get(r, int.wrapping_add(xs[i % (1 << 20)], i) % 1024) {
+            h = int.wrapping_add(h, v ^ i)
+        }
+    }
+    Outcome(ops: n, ns: host.mono_ns(clock) - t0, checksum: fold(FOLD_INIT, h))
+}
+
+fn fold_recency(h0: u64, c: collections.lru.Lru[u64, u64]) -> u64 {
+    let mut h = fold(h0, collections.lru.len(c))
+    for k in collections.lru.keys_mru(c) {
+        h = fold(fold(h, k), option.unwrap(option.copied(collections.lru.peek(c, k))))
+    }
+    h
+}
+
+// Read-through cache: n lookups over four times as many keys as fit, skewed to
+// low keys. A miss inserts, and evicts once the cache is full.
+fn lru_cache(n: u64, clock: Clock) -> Outcome {
+    let cap = n / 32
+    let mut keys = randoms(4, n)
+    for i in 0 .. n {
+        let u = (keys[i] >> 32) * (cap * 4) >> 32
+        keys[i] = mix64(u * ((keys[i] & 0xffffffff) >> 2) >> 30)
+    }
+    let mut c: collections.lru.Lru[u64, u64] = collections.lru.with_capacity(cap)
+    let mut h: u64 = 0
+    let mut hits: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for i in 0 .. n {
+        let k = keys[i]
+        match collections.lru.get(mut c, k) {
+            Some(v) => {
+                hits += 1
+                h = int.wrapping_add(h, v ^ i)
+            },
+            None => match collections.lru.put(mut c, k, i) {
+                Evicted(key, value) => {
+                    h = int.wrapping_add(h, key ^ value)
+                },
+                _ => (),
+            },
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(ops: n, ns, checksum: fold_recency(fold(fold(FOLD_INIT, h), hits), c))
+}
+
+// Every key is new, so every insertion after the first cap evicts.
+fn lru_evict(n: u64, clock: Clock) -> Outcome {
+    let cap = n / 32
+    let mut c: collections.lru.Lru[u64, u64] = collections.lru.with_capacity(cap)
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for i in 0 .. n {
+        match collections.lru.put(mut c, mix64(i), i) {
+            Evicted(key, value) => {
+                h = int.wrapping_add(h, key ^ value)
+            },
+            _ => (),
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(ops: n, ns, checksum: fold_recency(fold(FOLD_INIT, h), c))
+}
+
+fn token(mut out: String, k: u64) {
+    string.push(mut out, "symbol/")
+    std.string.push_uint(mut out, mix64(k) >> (k % 40), 16, 1, '0')
+}
+
+fn tokens(n: u64, distinct: u64) -> List[String] {
+    let xs = randoms(5, n)
+    let mut out: List[String] = list.with_capacity(n)
+    for i in 0 .. n {
+        let mut s = string.new()
+        token(mut s, xs[i] % distinct)
+        list.push(mut out, take s)
+    }
+    take out
+}
+
+fn fold_strings(h0: u64, pool: collections.intern.Interner) -> u64 {
+    let mut h = fold(h0, collections.intern.len(pool))
+    for s in collections.intern.values(pool) {
+        for b in string.as_bytes(s) {
+            h = fold(h, int.widen(b))
+        }
+        h = fold(h, 256)
+    }
+    h
+}
+
+// n tokens, each distinct string about four times, into an empty interner.
+fn intern_build(n: u64, clock: Clock) -> Outcome {
+    let words = tokens(n, n / 4)
+    let mut pool = collections.intern.new()
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for w in words {
+        h = int.wrapping_add(h ^ collections.intern.intern(mut pool, w), h << 3)
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(ops: n, ns, checksum: fold_strings(fold(FOLD_INIT, h), pool))
+}
+
+// Look up n tokens in a full interner and read the string behind every ID. A
+// quarter of the tokens are absent.
+fn intern_lookup(n: u64, clock: Clock) -> Outcome {
+    let words = tokens(n, n / 3)
+    let mut pool = collections.intern.new()
+    for i in 0 .. n / 4 {
+        let mut s = string.new()
+        token(mut s, i)
+        let _ = collections.intern.intern(mut pool, s)
+    }
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for w in words {
+        if let Some(id) = collections.intern.lookup(pool, w) {
+            h = int.wrapping_add(h ^ id, h << 3)
+            if let Some(s) = collections.intern.resolve(pool, id) {
+                h = int.wrapping_add(h, string.byte_len(s))
+            }
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(ops: n, ns, checksum: fold_strings(fold(FOLD_INIT, h), pool))
+}
+
+fn bits_from(salt: u64, bits: u64, count: u64) -> collections.bitset.BitSet {
+    let mut s = collections.bitset.with_bits(bits)
+    for x in randoms(salt, count) {
+        collections.bitset.set(mut s, x % bits)
+    }
+    take s
+}
+
+// Random set, clear, toggle and test over 4 MiB of bits.
+fn bitset_random(n: u64, clock: Clock) -> Outcome {
+    let bits: u64 = (1 << 25) - 7
+    let xs = randoms(6, n)
+    let mut s = collections.bitset.with_bits(bits)
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for x in xs {
+        let at = (x >> 8) % bits
+        let op = x % 8
+        if op < 3 {
+            collections.bitset.set(mut s, at)
+        } else if op < 4 {
+            collections.bitset.clear_bit(mut s, at)
+        } else if op < 5 {
+            collections.bitset.toggle(mut s, at)
+        } else if collections.bitset.test(s, at) {
+            h = int.wrapping_add(h, x)
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    let mut check = fold(fold(FOLD_INIT, h), collections.bitset.count_ones(s))
+    let mut from: u64 = 0
+    while let Some(i) = collections.bitset.next_set_from(s, from) {
+        check = fold(check, i)
+        from = i + 1
+    }
+    Outcome(ops: n, ns, checksum: check)
+}
+
+// Walk the set bits of a sparse and a dense set of 2^20 bits.
+fn bitset_walk(n: u64, clock: Clock) -> Outcome {
+    let bits: u64 = 1 << 20
+    let sparse = bits_from(7, bits, bits / 500)
+    let dense = bits_from(8, bits, bits)
+    let mut h: u64 = 0
+    let mut ops: u64 = 0
+    let t0 = host.mono_ns(clock)
+    while ops < n {
+        let mut from: u64 = 0
+        while let Some(i) = collections.bitset.next_set_from(sparse, from) {
+            h = int.wrapping_add(h, i ^ ops)
+            from = i + 1
+            ops += 1
+        }
+        from = 0
+        while let Some(i) = collections.bitset.next_set_from(dense, from) {
+            h = int.wrapping_add(h, i ^ ops)
+            from = i + 1
+            ops += 1
+        }
+    }
+    Outcome(ops, ns: host.mono_ns(clock) - t0, checksum: fold(FOLD_INIT, h))
+}
+
+// Whole-set algebra, comparison and counting on two sets of 2^20 bits less a tail.
+// One operation is one 64-bit word.
+fn bitset_algebra(n: u64, clock: Clock) -> Outcome {
+    let bits: u64 = (1 << 20) - 13
+    let a = bits_from(9, bits, bits / 2)
+    let mut b = bits_from(10, bits, bits / 2)
+    let words = (bits + 63) / 64
+    let rounds = order.max(n / (words * 8), 1)
+    let mut h: u64 = 0
+    let t0 = host.mono_ns(clock)
+    for i in 0 .. rounds {
+        collections.bitset.toggle(mut b, i * 4099 % bits)
+        let either = collections.bitset.union(a, b)
+        let both = collections.bitset.intersect(a, b)
+        let one = collections.bitset.symmetric_difference(a, b)
+        let left = collections.bitset.difference(either, b)
+        h = fold(h, collections.bitset.count_ones(both))
+        h = fold(h, collections.bitset.count_ones(one))
+        if collections.bitset.is_subset(left, a) {
+            h += 1
+        }
+        if collections.bitset.is_disjoint(left, b) {
+            h += 2
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(ops: rounds * words * 8, ns, checksum: fold(FOLD_INIT, h))
+}
+
+fn hold_heap(n: u64) -> Outcome {
+    let mut q: heap.Heap[(i64, i64)] = heap.new()
+    for i in 0 .. n {
+        heap.push(mut q, (int.truncate(mix64(i)), int.truncate(i)))
+    }
+    let (k, _) = option.unwrap(option.copied(heap.peek(q)))
+    Outcome(ops: heap.len(q), ns: 0, checksum: int.truncate(k))
+}
+
+fn hold_dlist(n: u64) -> Outcome {
+    let mut l: collections.dlist.DList[i64] = collections.dlist.new()
+    for i in 0 .. n {
+        let _ = collections.dlist.push_back(mut l, int.truncate(mix64(i)))
+    }
+    let last = option.unwrap(collections.dlist.back(l))
+    let v = option.unwrap(option.copied(collections.dlist.get(l, last)))
+    Outcome(ops: collections.dlist.len(l), ns: 0, checksum: int.truncate(v))
+}
+
+// Slash-separated paths, inserted in random order.
+fn hold_radix(n: u64) -> Outcome {
+    let mut t: collections.radix.RadixTree[i64] = collections.radix.new()
+    let mut key = string.new()
+    let mut h: u64 = 0
+    for i in 0 .. n {
+        let x = mix64(i)
+        string.clear(mut key)
+        string.push(mut key, "usr/share/")
+        std.string.push_uint(mut key, x % 1000, 10, 3, '0')
+        string.push(mut key, "/")
+        std.string.push_uint(mut key, x >> 34, 16, 1, '0')
+        let _ = collections.radix.insert(mut t, string.as_bytes(key), int.truncate(i))
+        if let Some((len, _)) = collections.radix.longest_prefix(t, string.as_bytes(key)) {
+            h = int.wrapping_add(h, len)
+        }
+    }
+    Outcome(ops: collections.radix.len(t), ns: 0, checksum: h)
+}
+
+pub fn main(argv: Args, out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] waits {
+    let mut n: u64 = 0
+    let mut name = ""
+    if let Some(given) = args.get(argv, 0) {
+        name = string.from(given)
+    }
+    if let Some(given) = args.get(argv, 1) {
+        n = result.unwrap_or(int.parse_uint(given, 10), 0)
+    }
+    let r = match name {
+        _ if n < 1000000 => {
+            result.unwrap(stderr.write(err, "usage: traces <case> <n>, n at least 1000000\n"))
+            return Error(Exit(status: 2))
+        },
+        "ring_window" => ring_window(n, clock),
+        "ring_bursts" => ring_bursts(n, clock),
+        "ring_index" => ring_index(n, clock),
+        "lru_cache" => lru_cache(n, clock),
+        "lru_evict" => lru_evict(n, clock),
+        "intern_build" => intern_build(n, clock),
+        "intern_lookup" => intern_lookup(n, clock),
+        "bitset_random" => bitset_random(n, clock),
+        "bitset_walk" => bitset_walk(n, clock),
+        "bitset_algebra" => bitset_algebra(n, clock),
+        "hold_heap" => hold_heap(n),
+        "hold_dlist" => hold_dlist(n),
+        "hold_radix" => hold_radix(n),
+        _ => {
+            result.unwrap(stderr.write(err, "unknown case\n"))
+            return Error(Exit(status: 2))
+        },
+    }
+    result
+        .unwrap(stdout.write(
+        out, "{\"case\":\"\(name)\",\"n\":\(n),\"ops\":\(r.ops),\"ns\":\(r.ns),\"checksum\":\"\(r.checksum)\"}\n",
+    ))
+    Ok(())
+}

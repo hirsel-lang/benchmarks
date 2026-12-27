@@ -1,0 +1,28 @@
+@test
+fn pinned_staging() {
+    let source =
+        "const BULK_ELEMENTS: usize = 1_000;\nconst SORTED_ELEMENTS: usize = 5;\nconst INDIVIDUAL_WRITES: usize = 3;\nconst NOSYNC_WRITES: usize = 1;\nconst BATCH_WRITES: usize = 123;\nconst NUM_READS: usize = 22;\nconst NUM_SCANS: usize = 19;\nconst POP_REMOVALS: usize = 777;\nconst POP_SAMPLE_REMOVALS: usize = 2;\n"
+    let output = result.unwrap(scaled(source, "100"))
+    assert(string.starts_with(
+        output,
+        "const BULK_ELEMENTS: usize = 10;\nconst SORTED_ELEMENTS: usize = 1;",
+    ))
+    assert(string.contains(output, "const POP_REMOVALS: usize = 7;"))
+    assert(result.is_err(scaled("", "100")))
+    assert(result.is_err(scaled(source, "0")))
+    assert(result.is_err(scaled("\(source)\(source)", "1")))
+}
+
+@test
+fn registration_modes() {
+    let source =
+        "runner.transact_recovered(mut registry, code.describe(transfer), SMALL, runner.DEFAULT_STEPS)?"
+    assert(result.unwrap(registration(source, "fair")) == source)
+    assert(
+        result.unwrap(registration(source, "send-once"))
+            == "runner.transact_unrecovered(mut registry, code.describe(transfer), SMALL, runner.DEFAULT_STEPS)?",
+    )
+    assert(result.is_err(registration(source, "other")))
+    assert(result.is_err(registration("", "send-once")))
+    assert(result.is_err(registration("\(source)\(source)", "send-once")))
+}

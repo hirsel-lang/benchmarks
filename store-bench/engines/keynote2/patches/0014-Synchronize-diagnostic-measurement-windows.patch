@@ -1,0 +1,74 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -1,5 +1,6 @@
+ import hdr from 'hdr-histogram-js';
+-import { readFileSync, writeFileSync } from 'node:fs';
++import { existsSync, readFileSync, writeFileSync } from 'node:fs';
++import { setTimeout as delay } from 'node:timers/promises';
+ import { performance } from 'node:perf_hooks';
+ import { pickTwoDistinct, zipfSampler } from './zipf.ts';
+ import { makeCollisionTracker } from './collision_tracker.ts';
+@@ -124,6 +125,12 @@
+   }
+
+   const precomputedPairs = precomputedTransferPairs;
++  const workerOffset = Number(process.env.SB_SPLIT_WORKER_OFFSET ?? 0);
++  const totalWorkers = Number(process.env.SB_SPLIT_TOTAL_WORKERS ?? concurrency);
++  if (!Number.isInteger(workerOffset) || !Number.isInteger(totalWorkers) ||
++      workerOffset < 0 || workerOffset + concurrency > totalWorkers) {
++    throw new Error('invalid split worker range');
++  }
+
+   console.log(
+     `[${connector.name}] precomputing ${precomputedPairs} Zipf transfer pairs...`,
+@@ -242,9 +249,9 @@
+       const conn = workers[workerIndex];
+       const pairsPerWorker = Math.max(
+         1,
+-        Math.floor(transferPairs.count / concurrency),
++        Math.floor(transferPairs.count / totalWorkers),
+       );
+-      let pairIndex = workerIndex * pairsPerWorker;
++      let pairIndex = (workerOffset + workerIndex) * pairsPerWorker;
+
+       const nextTransferPair = (): [number, number] => {
+         if (pairIndex >= transferPairs.count) {
+@@ -468,6 +475,19 @@
+   }
+
+   console.log(`[${connector.name}] Starting workers for ${seconds}s run...`);
++  const splitGate = process.env.SB_SPLIT_GATE;
++  if (splitGate) {
++    writeFileSync(`${process.env.SB_OUT}.ready`, 'ready');
++    while (!existsSync(splitGate)) await delay(10);
++    const epoch = Number(readFileSync(splitGate, 'utf8'));
++    const start = epoch - performance.timeOrigin;
++    let left = start - performance.now();
++    if (!(left > 0)) throw new Error('missed split benchmark start');
++    while (left > 0) {
++      await delay(left);
++      left = start - performance.now();
++    }
++  }
+   const cpuBefore = process.cpuUsage();
+   const wallBefore = performance.now();
+
+--- a/src/storebench.ts
++++ b/src/storebench.ts
+@@ -102,10 +102,12 @@
+   const verifyMs = Number(process.env.SB_VERIFY_TIMEOUT_MS ?? 600_000);
+   const t0 = performance.now();
+   let verify: unknown;
+-  try {
+-    verify = await timeout(totals(), verifyMs, 'verify');
+-  } catch (err) {
+-    verify = { error: err instanceof Error ? err.message : String(err) };
++  if (!process.env.SB_SPLIT_GATE) {
++    try {
++      verify = await timeout(totals(), verifyMs, 'verify');
++    } catch (err) {
++      verify = { error: err instanceof Error ? err.message : String(err) };
++    }
+   }
+   const out = {
+     connector: name, label: mod.default.label, accounts: cfg.accounts,

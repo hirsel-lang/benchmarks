@@ -1,0 +1,224 @@
+pub fn str(x: std.json.Json, key: String) -> String {
+    let Ok(take value) = std.json.text_field(x, key) else {
+        return ""
+    }
+    take value
+}
+
+pub fn get(x: std.json.Json, key: String) -> View[std.json.Json] in x {
+    let Some(value) = std.json.field(x, key) else {
+        fail("missing field")
+    }
+    value
+}
+
+pub fn at(x: std.json.Json, i: u64) -> View[std.json.Json] in x {
+    option.unwrap(std.json.array_get(x, i))
+}
+
+pub fn num(x: std.json.Json, key: String) -> f64 {
+    let Ok(value) = std.json.f64_field(x, key) else {
+        return -1.0
+    }
+    value
+}
+
+pub fn has(x: std.json.Json, key: String) -> bool {
+    option.is_some(std.json.field(x, key))
+}
+
+pub fn yes(x: std.json.Json, key: String) -> bool {
+    let Ok(flag) = std.json.bool_field(x, key) else {
+        return false
+    }
+    flag
+}
+
+pub fn no(x: std.json.Json, key: String) -> bool {
+    let Ok(flag) = std.json.bool_field(x, key) else {
+        return false
+    }
+    !flag
+}
+
+pub fn nat(x: std.json.Json, key: String) -> u64 {
+    let Ok(n) = std.json.u64_field(x, key) else {
+        return 0
+    }
+    n
+}
+
+pub fn len(x: std.json.Json) -> u64 {
+    option.unwrap_or(std.json.array_len(x), 0)
+}
+
+pub fn size(x: std.json.Json, key: String) -> u64 {
+    let Some(xs) = std.json.field(x, key) else {
+        return 0
+    }
+    len(xs)
+}
+
+pub fn raw(x: std.json.Json) -> String {
+    let mut s = string.new()
+    std.json.push_json(mut s, x)
+    take s
+}
+
+pub fn val(x: std.json.Json, key: String) -> String {
+    let Some(value) = std.json.field(x, key) else {
+        return "null"
+    }
+    raw(value)
+}
+
+pub fn canon(x: std.json.Json) -> String {
+    let mut s = string.new()
+    result.unwrap(std.json.push_canonical(mut s, x))
+    take s
+}
+
+pub fn keys(x: std.json.Json) -> List[String] {
+    let mut names: List[String] = list.new()
+    if let Obj(ms) = x {
+        for m in ms {
+            list.push(mut names, string.from(text.as_string(m.key)))
+        }
+    }
+    list.sort_ordered(mut names)
+    take names
+}
+
+pub fn hex(s: String, n: u64) -> bool {
+    if string.byte_len(s) != n {
+        return false
+    }
+    for c in string.as_bytes(s) {
+        if !(c >= 48 && c <= 57 || c >= 97 && c <= 102) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn digest(s: String) -> String {
+    std.sha256.hex(string.as_bytes(s))
+}
+
+pub fn quote(s: String) -> String {
+    std.json.quote(s)
+}
+
+pub fn array(xs: List[String]) -> String {
+    let mut s = string.from("[")
+    string.join(mut s, xs, ",")
+    string.push(mut s, "]")
+    take s
+}
+
+pub fn object(xs: List[String]) -> String {
+    let mut s = string.from("{")
+    string.join(mut s, xs, ",")
+    string.push(mut s, "}")
+    take s
+}
+
+pub fn field(mut xs: List[String], k: String, v: String) {
+    list.push(mut xs, "\(quote(k)):\(v)")
+}
+
+pub fn number(n: f64) -> String {
+    let mut s = string.new()
+    float.push_json_f64(mut s, n)
+    take s
+}
+
+pub fn read(root: Dir, path: String) -> Result[String, String] waits {
+    let mut s = string.new()
+    let Ok(()) = std.file.read_string(root, mut s, path) else {
+        return Error("cannot read \(path)")
+    }
+    Ok(take s)
+}
+
+pub fn archive(root: Dir, path: String, meta: std.json.Json) -> bool waits {
+    if path == ""
+        || string.starts_with(path, "/")
+        || string.contains("/\(path)/", "/../")
+        || string.contains(path, "\\")
+        || result.is_err(std.json.u64_field(meta, "bytes")) {
+        return false
+    }
+    let mut payload: Bytes = list.new()
+    let Ok(()) = std.file.read(root, mut payload, path) else {
+        return false
+    }
+    list.len(payload) == nat(meta, "bytes") && std.sha256.hex(payload) == str(meta, "sha256")
+}
+
+pub fn present(x: std.json.Json, names: List[String]) -> bool {
+    for name in names {
+        if !has(x, name) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn texts(x: std.json.Json, names: List[String]) -> bool {
+    for name in names {
+        if string.trim(str(x, name)) == "" {
+            return false
+        }
+    }
+    true
+}
+
+pub fn includes(xs: std.json.Json, s: String) -> bool {
+    for i in 0 .. len(xs) {
+        if raw(at(xs, i)) == quote(s) {
+            return true
+        }
+    }
+    false
+}
+
+pub fn lines(mut rows: List[String], text: String) {
+    let mut at = 0u64
+    while let Some((line, next)) = string.next_line(text, at) {
+        let data = string.trim_ascii(line)
+        if data != "" {
+            list.push(mut rows, string.from(data))
+        }
+        at = next
+    }
+}
+
+pub fn jsonl(d: Dir, name: String) -> Result[String, String] waits {
+    let mut rows: List[String] = list.new()
+    lines(mut rows, read(d, name)?)
+    Ok(array(rows))
+}
+
+pub fn file_digest(root: Dir, path: String) -> Result[(String, u64), String] waits {
+    let Ok(take file) = host.open(root, path, Read) else {
+        return Error("cannot open \(path)")
+    }
+    let mut f = take file
+    let mut buffer: Bytes = list.with_capacity(65536)
+    let mut n = 0u64
+    let mut digest = std.sha256.start()
+    loop {
+        list.clear(mut buffer)
+        let Ok(size) = host.read(mut f, mut buffer) else {
+            return Error("cannot read \(path)")
+        }
+        if size == 0 {
+            break
+        }
+        std.sha256.add(mut digest, buffer, 0, size)
+        n += size
+    }
+    let hash = std.sha256.hex_of(std.sha256.finish(digest))
+    Ok((take hash, n))
+}

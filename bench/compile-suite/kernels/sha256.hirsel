@@ -1,0 +1,9 @@
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let data = support.noise(support.size(argv, 16_777_216))
+    let hash = std.sha256.hash(data)
+    let mut state = support.BASIS
+    for at in [0u64, 8u64, 16u64, 24u64] {
+        state = support.chain(state, inline.word_le(hash, at))
+    }
+    support.show(out, state)
+}

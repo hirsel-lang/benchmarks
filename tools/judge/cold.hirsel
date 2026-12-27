@@ -1,0 +1,563 @@
+// Recompute qualification from the evidence, including every individual deadline.
+type Gates {
+    checks: List[String],
+    errors: List[String]
+}
+
+fn gate(mut g: Gates, name: String, value: String, limit: String, ok: bool, why: String) {
+    let mut line = "{\"name\":\(j.quote(name)),\"value\":\(value),\"limit\":\(limit),\"pass\":\(ok)"
+    if !ok {
+        let detail = j.quote("\(why) (\(name))")
+        string.push(mut line, ",\"detail\":\(detail)")
+        list.push(mut g.errors, take detail)
+    }
+    list.push(mut g.checks, "\(line)}")
+}
+
+fn require(mut g: Gates, name: String, ok: bool, why: String) {
+    gate(mut g, name, "\(ok)", "true", ok, why)
+}
+
+fn exact(mut g: Gates, x: std.json.Json, key: String, want: String, why: String) {
+    let value = j.val(x, key)
+    gate(mut g, key, value, want, value == want, why)
+}
+
+fn block(x: std.json.Json, name: String, mut g: Gates) -> bool {
+    let ok = result.is_ok(std.json.object_field(x, name))
+    if !ok {
+        require(mut g, "\(name)_present", false, "missing \(name) evidence")
+    }
+    ok
+}
+
+fn pins_ok(p: std.json.Json, mut g: Gates, clean: bool) {
+    exact(
+        mut g,
+        p,
+        "baseline_commit",
+        j.quote("b13b762726a22a54d8c83277798ce016af257f6a"),
+        "baseline_commit mismatch",
+    )
+    for (
+        key,
+        n,
+    ) in [
+        ("source_commit", 40u64),
+        ("benchmark_repo_commit", 40u64),
+        ("hirsel_sha256", 64u64),
+        ("toolchain_compiler_id", 64u64),
+    ] {
+        require(mut g, key, j.hex(j.str(p, key), n), "missing or malformed pin")
+    }
+    if clean {
+        exact(mut g, p, "benchmark_repo_dirty", "false", "benchmark repo must be clean")
+    }
+    if !block(p, "fixture", mut g) {
+        return
+    }
+    let f = j.get(p, "fixture")
+    exact(mut g, f, "name", j.quote("g33-packed-actor-hub"), "wrong fixture")
+    exact(mut g, f, "permitted_children", "10000", "wrong fixture size")
+    exact(mut g, f, "pinned_actor", "true", "fixture needs pinned Actor")
+    exact(mut g, f, "sealed_hub_secret", "true", "fixture needs sealed Hub secret")
+    exact(mut g, f, "opt_level", j.quote("speed"), "fixture needs speed optimization")
+    for key in ["source_digests", "lock_digests"] {
+        if block(f, key, mut g) {
+            let digests = j.get(f, key)
+            let mut ok = list.len(j.keys(digests)) >= 2
+            for k in j.keys(digests) {
+                if string.trim(k) == "" || !j.hex(j.str(digests, k), 64) {
+                    ok = false
+                }
+            }
+            require(mut g, key, ok, "fixture needs source and lock digests")
+        }
+    }
+    for key in ["actor_recipe", "hub_recipe"] {
+        require(mut g, key, j.hex(j.str(f, key), 64), "invalid recipe pin")
+    }
+}
+
+fn timing(c: std.json.Json, mut g: Gates) {
+    exact(
+        mut g,
+        c,
+        "clock_basis",
+        j.quote("full_deploy_to_ready"),
+        "approval-only criteria are retired",
+    )
+    require(
+        mut g,
+        "no_approval_deductions",
+        float.abs(j.num(c, "approval_deductions_s")) <= 0.0,
+        "approval deductions are forbidden",
+    )
+    exact(
+        mut g,
+        c,
+        "deferred_compilation_after_ready",
+        "false",
+        "deferred compilation is forbidden",
+    )
+    let elapsed = j.num(c, "deploy_to_ready_s")
+    if block(c, "marks", mut g) {
+        let marks = j.get(c, "marks")
+        let mut complete = true
+        for key in [
+            "deploy_begin_ns",
+            "deploy_end_ns",
+            "first_approval_begin_ns",
+            "first_approval_end_ns",
+            "http_ready_ns",
+            "smoke_begin_ns",
+            "smoke_end_ns",
+        ] {
+            if result.is_err(std.json.u64_field(marks, key)) {
+                complete = false
+            }
+        }
+        require(mut g, "monotonic_marks_complete", complete, "missing monotonic marks")
+        let start = j.nat(marks, "deploy_begin_ns")
+        let ready = j.nat(marks, "http_ready_ns")
+        let first = j.nat(marks, "first_approval_begin_ns")
+        let last = j.nat(marks, "first_approval_end_ns")
+        let smoke = j.nat(marks, "smoke_begin_ns")
+        require(
+            mut g,
+            "monotonic_marks_ordered",
+            start <= first
+                && first <= last
+                && last <= ready
+                && start < ready
+                && ready <= smoke
+                && smoke <= j.nat(marks, "smoke_end_ns")
+                && start <= j.nat(marks, "deploy_end_ns")
+                && j.nat(marks, "deploy_end_ns") <= ready,
+            "invalid mark order",
+        )
+        if ready > start {
+            let duration = ready - start
+            let derived: f64 = float.from_int(duration) / 1000000000.0
+            require(
+                mut g,
+                "clock_matches_monotonic_marks",
+                float.abs(elapsed - derived) <= 0.005,
+                "deploy_to_ready_s disagrees with marks",
+            )
+            gate(
+                mut g,
+                "deadline_ns", "\(duration)",
+                "45000000000",
+                duration <= 45000000000,
+                "elapsed exceeds 45.000s deadline",
+            )
+        }
+    }
+    gate(
+        mut g,
+        "full_deploy_to_ready_deadline_s",
+        j.val(c, "deploy_to_ready_s"),
+        "45.0",
+        elapsed > 0.0 && elapsed <= 45.0,
+        "invalid elapsed time or exceeds 45.000s deadline",
+    )
+    if block(c, "diagnostic", mut g) {
+        let d = j.get(c, "diagnostic")
+        if block(d, "member_intervals_s", mut g) {
+            let m = j.get(d, "member_intervals_s")
+            require(
+                mut g,
+                "diagnostic_intervals_recorded",
+                j.num(d, "first_approval_s") >= 0.0
+                    && j.num(m, "actor") >= 0.0
+                    && j.num(m, "hub") >= 0.0,
+                "missing approval diagnostics",
+            )
+        }
+    }
+}
+
+fn memory(c: std.json.Json, mut g: Gates) {
+    exact(
+        mut g,
+        c,
+        "measurement_method",
+        j.quote("cgroup_v2_parent_aggregate"),
+        "max-of-individual-peaks cannot qualify",
+    )
+    for k in [
+        "ancestry_verified",
+        "limits_verified_before_work",
+        "peak_captured_through_smoke",
+        "tighter_process_limits_preserved",
+    ] {
+        exact(mut g, c, k, "true", "unverified cgroup controls")
+    }
+    for k in ["effective_memory_max_bytes", "aggregate_peak_bytes"] {
+        let n = j.nat(c, k)
+        gate(
+            mut g,
+            k,
+            j.val(c, k),
+            "2147483648",
+            n > 0 && n <= 2147483648,
+            "aggregate cgroup memory.peak or memory.max outside 2 GiB limit",
+        )
+    }
+    exact(mut g, c, "effective_swap_max_bytes", "0", "memory.swap.max must be 0")
+    if block(c, "events_delta", mut g) {
+        let events = j.get(c, "events_delta")
+        require(
+            mut g,
+            "cgroup_events_delta_complete",
+            result.is_ok(std.json.u64_field(events, "max")),
+            "missing max event count",
+        )
+        for k in ["oom", "oom_kill", "oom_group_kill"] {
+            if k != "oom_group_kill" || j.has(events, k) {
+                exact(mut g, events, k, "0", "OOM/kill event or missing evidence")
+            }
+        }
+    }
+    exact(mut g, c, "escaping_pids", "[]", "escaping processes")
+    exact(mut g, c, "killed_participants", "[]", "killed participants")
+    require(
+        mut g,
+        "cgroup_participants_recorded",
+        j.size(c, "participants") >= 2,
+        "missing participant ancestry",
+    )
+}
+
+fn caches(c: std.json.Json, mut g: Gates) {
+    for k in ["caches_cleared", "host_state_empty_before_start", "recipe_cache_isolated"] {
+        exact(mut g, c, k, "true", "missing cold-start control")
+    }
+    for k in ["deploy_cache_files_before_deploy", "remote_cache_hits", "warmed_compiler_workers"] {
+        exact(mut g, c, k, "0", "warm state")
+    }
+    for k in [
+        "app_native_objects_in_kit",
+        "app_native_objects_in_recipes",
+        "sideloaded_artifacts",
+    ] {
+        exact(mut g, c, k, "[]", "preexisting app artifacts")
+    }
+    exact(mut g, c, "preflight_before_timing", "false", "forbidden preflight")
+    if block(c, "os_page_cache", mut g) {
+        let p = j.get(c, "os_page_cache")
+        require(
+            mut g,
+            "cold_start_os_page_cache_recorded",
+            j.texts(p, ["state"])
+                && j.has(p, "meminfo_kib")
+                && list.len(j.keys(j.get(p, "meminfo_kib"))) > 0,
+            "missing OS page-cache evidence",
+        )
+    }
+}
+
+fn base(call: std.json.Json, status: String) -> String {
+    if j.nat(call, "http_status") != 200 {
+        return ""
+    }
+    let body = if result.is_ok(std.json.object_field(call, "body")) {
+        j.val(call, "body")
+    } else {
+        j.str(call, "body")
+    }
+    region r {
+        let Ok(b) = std.json.parse(r, body) else {
+            return ""
+        }
+        if j.str(b, "status") == status && j.texts(b, ["base"]) {
+            j.str(b, "base")
+        } else {
+            ""
+        }
+    }
+}
+
+fn service(x: std.json.Json, mut g: Gates) {
+    if block(x, "activation", mut g) {
+        let a = j.get(x, "activation")
+        require(
+            mut g,
+            "activation_confirmed",
+            j.str(a, "phase") == "ready"
+                && j.nat(a, "http_status") == 200
+                && j.texts(a, ["hub_generation"])
+                && j.yes(a, "deploy_receipt_ok")
+                && j.yes(a, "matches_deploy_receipt"),
+            "activation differs from receipt",
+        )
+    }
+    if block(x, "smoke", mut g) {
+        let s = j.get(x, "smoke")
+        require(
+            mut g,
+            "smoke_two_http_calls",
+            j.size(s, "calls") == 2,
+            "expected exactly two HTTP calls",
+        )
+        if j.size(s, "calls") == 2 {
+            let calls = j.get(s, "calls")
+            let first = base(j.at(calls, 0), "created")
+            let second = base(j.at(calls, 1), "exists")
+            require(mut g, "smoke_call1_created", first != "", "smoke call 1 failed")
+            require(
+                mut g,
+                "smoke_call2_exists_same_base",
+                second != "" && first == second,
+                "smoke call 2 failed",
+            )
+        }
+        require(
+            mut g,
+            "smoke_first_use_latency_recorded",
+            j.num(s, "first_use_latency_s") >= 0.0,
+            "missing first use latency",
+        )
+        exact(mut g, s, "passed", "true", "smoke failed")
+    }
+}
+
+fn evidence(x: std.json.Json, mut g: Gates) {
+    if block(x, "assemblies", mut g) && j.has(x, "pins") && j.has(j.get(x, "pins"), "fixture") {
+        let p = j.get(x, "pins")
+        let modules = j.get(x, "assemblies")
+        for role in ["actor", "hub"] {
+            if block(modules, role, mut g) {
+                let m = j.get(modules, role)
+                require(
+                    mut g, "assembly_\(role)_identity",
+                    j.yes(m, "identity_verified")
+                        && j.str(m, "compiler_id") == j.str(p, "toolchain_compiler_id")
+                        && j.str(m, "recipe_id") == j.str(j.get(p, "fixture"), "\(role)_recipe")
+                        && j.hex(j.str(m, "merkle_root"), 64)
+                        && j.hex(j.str(m, "module_digest"), 64)
+                        && j.hex(j.str(m, "file_sha256"), 64)
+                        && j.nat(m, "size_bytes") > 0, "invalid installed \(role) module identity",
+                )
+            }
+        }
+    }
+    if block(x, "work_counters", mut g) {
+        let w = j.get(x, "work_counters")
+        require(
+            mut g,
+            "work_counters_members",
+            result.is_ok(std.json.object_field(w, "actor"))
+                && result.is_ok(std.json.object_field(w, "hub")),
+            "missing per-member counters",
+        )
+        if block(w, "totals", mut g) {
+            let totals = j.get(w, "totals")
+            require(
+                mut g,
+                "work_counters_positive_app_work",
+                j.nat(totals, "app_partitions_lowered") > 0,
+                "expected positive application compilation work",
+            )
+            require(
+                mut g,
+                "work_counters_positive_installed_reads",
+                j.nat(totals, "installed_object_reads") > 0,
+                "missing installed reads",
+            )
+            exact(mut g, totals, "std_lowered", "0", "unexpected std lowering")
+        }
+    }
+    if block(x, "hit_provenance", mut g) {
+        let h = j.get(x, "hit_provenance")
+        exact(mut g, h, "application_work_positive", "true", "missing work")
+        for k in ["remote_hits", "untrusted_hits"] {
+            exact(mut g, h, k, "0", "remote or untrusted hit")
+        }
+        require(
+            mut g,
+            "trusted_compiler_domain",
+            j.texts(h, ["trusted_compiler_domain"]),
+            "missing trust domain",
+        )
+    }
+    if block(x, "supplemental_timings", mut g) {
+        let t = j.get(x, "supplemental_timings")
+        for k in ["recipe_build_s", "install_s", "isolated_receiver_s"] {
+            require(mut g, k, j.num(t, k) >= 0.0, "invalid timing")
+        }
+        require(mut g, "kit_size_bytes", j.nat(t, "kit_size_bytes") > 0, "missing kit size")
+        require(
+            mut g,
+            "source_to_ready_s",
+            j.has(x, "clock")
+                && j.num(t, "source_to_ready_s")
+                    >= j.num(j.get(x, "clock"), "deploy_to_ready_s") - 0.005,
+            "source ready before deploy",
+        )
+    }
+}
+
+pub fn validate(x: std.json.Json, reference: bool, clean: bool) -> String {
+    let mut g = Gates(checks: [], errors: [])
+    exact(mut g, x, "schema", j.quote("hirsel-cold-deploy/receipt/1"), "invalid receipt schema")
+    exact(mut g, x, "mode", j.quote("qualification"), "diagnostic mode")
+    exact(mut g, x, "exit_status", "0", "nonzero exit")
+    require(
+        mut g,
+        "measured_at",
+        result.is_ok(std.time.parse_rfc3339(j.str(x, "measured_at"))),
+        "missing timestamp",
+    )
+    if block(x, "pins", mut g) {
+        pins_ok(j.get(x, "pins"), mut g, clean)
+    }
+    if block(x, "machine", mut g) {
+        let m = j.get(x, "machine")
+        exact(mut g, m, "jobs", "2", "expected two jobs")
+        require(
+            mut g,
+            "machine_cpuset",
+            j.texts(m, ["cpuset"]) && (!reference || j.str(m, "cpuset") == "16-17"),
+            "invalid cpuset",
+        )
+        if reference {
+            exact(mut g, m, "is_reference_host", "true", "non-reference CPU")
+            require(
+                mut g,
+                "reference_model",
+                string.contains(j.str(m, "cpu_model"), "Ryzen 9 5950X"),
+                "reference model mismatch",
+            )
+            require(
+                mut g,
+                "reference_lock",
+                j.has(m, "host_lease") && j.yes(j.get(m, "host_lease"), "lock_acquired"),
+                "missing host lock",
+            )
+        }
+        require(
+            mut g,
+            "host_lease_restored",
+            j.has(m, "host_lease") && j.yes(j.get(m, "host_lease"), "restored"),
+            "lease restoration unconfirmed",
+        )
+    }
+    if block(x, "clock", mut g) {
+        timing(j.get(x, "clock"), mut g)
+    }
+    if block(x, "cgroup", mut g) {
+        memory(j.get(x, "cgroup"), mut g)
+    }
+    if block(x, "cold_start", mut g) {
+        caches(j.get(x, "cold_start"), mut g)
+    }
+    service(x, mut g)
+    evidence(x, mut g)
+    if j.has(x, "qualified") {
+        require(
+            mut g,
+            "receipt_claimed_qualified",
+            j.yes(x, "qualified") && list.len(g.errors) == 0,
+            "qualification claim inconsistent or refused",
+        )
+    }
+    if j.has(x, "refusals") {
+        exact(mut g, x, "refusals", "[]", "receipt already refused")
+    }
+    "{\"qualified\":\(list.len(g.errors)==0),\"checks\":\(j.array(g.checks)),\"refusals\":\(j.array(g.errors))}"
+}
+
+fn rounded(x: f64, scale: f64) -> String {
+    j.number(float.round_even(x * scale) / scale)
+}
+
+fn summary(
+    label: String,
+    items: std.json.Json,
+    reference: bool,
+    clean: bool,
+) -> (String, bool, f64) {
+    let mut times: List[f64] = list.new()
+    let mut peaks: List[u64] = list.new()
+    let mut failed: List[String] = list.new()
+    let mut missed: u64 = 0
+    let mut sum: f64 = 0.0
+    let mut total: f64 = 0.0
+    for i in 0 .. j.len(items) {
+        let x = j.at(items, i)
+        region r {
+            let v = result.unwrap(std.json.parse(r, validate(x, reference, clean)))
+            if !j.yes(v, "qualified") {
+                list.push(mut failed, "{\"index\":\(i),\"refusals\":\(j.val(v,"refusals"))}")
+            }
+        }
+        if let Some(c) = std.json.field(x, "clock") {
+            if let Ok(t) = std.json.f64_field(c, "deploy_to_ready_s") {
+                if t > 45.0 {
+                    missed += 1
+                }
+                sum += t
+                list.push(mut times, t)
+            }
+        }
+        if let Some(c) = std.json.field(x, "cgroup") {
+            if let Ok(b) = std.json.u64_field(c, "aggregate_peak_bytes") {
+                total += float.from_int(b)
+                list.push(mut peaks, b)
+            }
+        }
+    }
+    let n = list.len(times)
+    let count = list.len(peaks)
+    let mean: f64 = if n > 0 {
+        sum / float.from_int(n)
+    } else {
+        -1.0
+    }
+    let ok = list.len(failed) == 0 && missed == 0
+    let mut s = "{\"label\":\(j.quote(label)),\"count\":\(j.len(items)),\"all_qualified\":\(ok),\"failed_cells\":\(j.array(failed)),\"missed_deadline_count\":\(missed),"
+    if n > 0 {
+        list.sort(mut times, float.total_order)
+        let med = (times[(n - 1) / 2] + times[n / 2]) / 2.0
+        string.push(
+            mut s, "\"deploy_to_ready_s\":{\"min\":\(rounded(times[0],10000.0)),\"mean\":\(rounded(mean,10000.0)),\"median\":\(rounded(med,10000.0)),\"max\":\(rounded(times[n-1],10000.0))},",
+        )
+    } else {
+        string.push(
+            mut s,
+            "\"deploy_to_ready_s\":{\"min\":null,\"mean\":null,\"median\":null,\"max\":null},",
+        )
+    }
+    if count > 0 {
+        list.sort_ordered(mut peaks)
+        string.push(
+            mut s, "\"aggregate_peak_bytes\":{\"min\":\(peaks[0]),\"mean\":\(rounded(total/float.from_int(count),1.0)),\"max\":\(peaks[count-1])}}",
+        )
+    } else {
+        string.push(mut s, "\"aggregate_peak_bytes\":{\"min\":null,\"mean\":null,\"max\":null}}")
+    }
+    (take s, ok, mean)
+}
+
+pub fn compare(x: std.json.Json, reference: bool, clean: bool) -> Result[String, String] {
+    if j.size(x, "base") == 0 || j.size(x, "candidate") == 0 {
+        return Error("empty receipt set")
+    }
+    let (take base, _, a) = summary("base", j.get(x, "base"), reference, clean)
+    let (take cand, passed, b) = summary("candidate", j.get(x, "candidate"), reference, clean)
+    let delta = if a >= 0.0 && b >= 0.0 {
+        rounded(b - a, 10000.0)
+    } else {
+        "null"
+    }
+    let pct = if a > 0.0 && b >= 0.0 {
+        rounded((b - a) * 100.0 / a, 100.0)
+    } else {
+        "null"
+    }
+    Ok(
+        "{\"pass\":\(passed),\"deadline_s\":45.0,\"memory_max_bytes\":2147483648,\"base\":\(base),\"candidate\":\(cand),\"delta_mean_s\":\(delta),\"delta_mean_pct\":\(pct)}",
+    )
+}

@@ -1,0 +1,2192 @@
+// The rows of workload.json. `drive rows` prints them.
+
+const HIRSEL: String = "{toolchain}/hirsel"
+
+const DRIVE: String = "{setup}/drive"
+
+const HIRSEL_REPO: String = "https://github.com/hirsel-lang/hirsel"
+
+const HIRSEL_COMMIT: String = "645e3a34f140a866ed499260d12f328aa7adcdfe"
+
+const GIT_REPO: String = "https://github.com/hirsel-lang/git"
+
+const GIT_COMMIT: String = "da8c9d7a4ea36cbb063aaac1f5000e746e02987a"
+
+type Program {
+    id: String,
+    /// The directory under {setup} that an edit copies.
+    tree: String,
+    /// The package inside `tree`.
+    package: String,
+    flags: List[String],
+    /// What `build` and `test` are granted; `check` takes no grants.
+    grants: List[String],
+}
+
+type Edit {
+    id: String,
+    /// Arguments of `drive`, with paths inside the edited tree starting with "@/".
+    steps: List[List[String]],
+    /// Upper bounds of the build's `compiled` and `rechecked`. No bound on `rechecked` means the
+    /// compiler checks the whole program again, and the count is only recorded.
+    compiled: u64,
+    rechecked: Option[u64],
+    /// Whether the compiler must refuse the result.
+    refused: bool,
+    /// Whether the executable must differ from the unedited one, or must equal it. A comment
+    /// moves it too, since an executable records its sources' digests.
+    moves: bool,
+}
+
+type Engine {
+    refusal_before: Option[u64],
+    id: String,
+    before: List[List[String]],
+    argv: List[String],
+    refused: bool,
+    /// Its own checks as JSON, or nothing.
+    checks: String,
+}
+
+type Row {
+    id: String,
+    tier: String,
+    samples: u64,
+    series: Option[(String, u64)],
+    engines: List[Engine],
+    metrics: List[String],
+    checks: String,
+    /// The executable the row must write and is judged on.
+    artifact: Option[String],
+}
+
+fn quoted(words: List[String]) -> String {
+    let mut out = string.from("[")
+    for i in 0u64 .. list.len(words) {
+        if i > 0u64 {
+            string.push(mut out, ", ")
+        }
+        string.push(mut out, std.json.quote(words[i]))
+    }
+    string.push(mut out, "]")
+    out
+}
+
+fn joined(parts: List[String], between: String) -> String {
+    let mut out = string.new()
+    string.join(mut out, parts, between)
+    out
+}
+
+fn also(mut words: List[String], more: List[String]) {
+    for w in more {
+        list.push(mut words, clone(w))
+    }
+}
+
+fn programs() -> List[Program] {
+    let stdout: List[String] = ["--grant", "Stdout"]
+    [
+        Program(
+            id: "hello",
+            tree: "hello",
+            package: ".",
+            flags: ["--offline"],
+            grants: clone(stdout),
+        ),
+        Program(
+            id: "git",
+            tree: "git",
+            package: "cli",
+            flags: ["--frozen", "--package-store", "{setup}/packages"],
+            grants: ["--grant", "Exec=host"],
+        ),
+        Program(
+            id: "compiler",
+            tree: "hirsel/compiler",
+            package: "hirsel-compiler",
+            flags: ["--offline"],
+            grants: list.new(),
+        ),
+        Program(
+            id: "place",
+            tree: "place",
+            package: ".",
+            flags: ["--offline", "--package-store", "{setup}/hirsel/core/vendor"],
+            grants: list.new(),
+        ),
+        Program(
+            id: "protocol",
+            tree: "pinned",
+            package: "quic",
+            flags: ["--frozen", "--package-store", "{setup}/pinned/store"],
+            grants: ["--grant", "Clock", "--grant", "Stdout", "--dir", "{setup}"],
+        ),
+        Program(
+            id: "diamond",
+            tree: "diamond",
+            package: "app",
+            flags: ["--offline"],
+            grants: clone(stdout),
+        ),
+    ]
+}
+
+fn generated(id: String, take grants: List[String]) -> Program {
+    Program(id: clone(id), tree: clone(id), package: ".", flags: ["--offline"], grants: take grants)
+}
+
+/// Puts the program where `compile` reads it. A build resumes only under the path, from its
+/// working directory, that it was first built at.
+fn placed(p: Program, place: String) -> List[String] {
+    [string.from("/usr/bin/cp"), string.from("-a"), "{setup}/\(p.tree)", "\(place)/src"]
+}
+
+/// One compiler run on `place`/src. `verb` is `check`, `dev`, `release` or `test`.
+fn compile(
+    p: Program,
+    verb: String,
+    place: String,
+    jobs: u64,
+    extra: List[String],
+) -> List[String] {
+    let command = match verb {
+        "check" => "check",
+        "test" => "test",
+        _ => "build",
+    }
+    let mut out: List[
+        String,
+    ] = [
+        string.from("/usr/bin/env"),
+        string.from("-C"),
+        clone(place), "HIRSEL_CACHE_DIR=\(place)/cache",
+        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"), "HIRSEL_MAX_JOBS=\(jobs)",
+        string.from(HIRSEL),
+        string.from(command),
+        if p.package == "." {
+            string.from("src")
+        } else {
+            "src/\(p.package)"
+        },
+    ]
+    also(mut out, p.flags)
+    also(mut out, ["--json"])
+    if command == "build" {
+        also(mut out, p.grants)
+        also(mut out, ["--report-phases", "-o", "image"])
+    }
+    if verb == "release" {
+        also(mut out, ["--release"])
+    }
+    if verb == "test" {
+        also(mut out, ["--all", "--link-only", "--grant", "Tasks", "--grant", "Fs"])
+        if p.id == "place" {
+            also(
+                mut out,
+                ["--grant", "Clock", "--grant", "Random", "--grant", "Telemetry", "--grant", "Net"],
+            )
+        }
+        if p.id == "git" {
+            let loopback = "Net=Listen 127.0.0.1/32 0-65535;Connect 127.0.0.1/32 1-65535"
+            also(mut out, ["--grant", "Clock", "--grant", loopback])
+        }
+    }
+    also(mut out, extra)
+    out
+}
+
+fn engine(
+    id: String,
+    before: List[List[String]],
+    argv: List[String],
+    refused: bool,
+    checks: String,
+) -> Engine {
+    Engine(
+        refusal_before: None,
+        id: clone(id),
+        before: clone(before),
+        argv: clone(argv),
+        refused: refused,
+        checks: clone(checks),
+    )
+}
+
+fn metric(name: String, unit: String, from: String) -> String {
+    "{\"name\": \"\(name)\", \"unit\": \"\(unit)\", \"better\": \"lower\", \(from)}"
+}
+
+fn whole() -> List[String] {
+    [
+        metric("wall_ns", "ns", "\"from\": \"wall\""),
+        metric(
+            "instructions",
+            "instructions",
+            "\"from\": \"counter\", \"path\": \"instructions:u\"",
+        ),
+        metric("cycles", "cycles", "\"from\": \"counter\", \"path\": \"cycles:u\""),
+        metric("peak_memory", "bytes", "\"from\": \"peak_memory\""),
+        metric(
+            "branch_misses",
+            "events",
+            "\"from\": \"counter\", \"path\": \"branch-misses\", \"zero\": true",
+        ),
+        metric(
+            "cache_misses",
+            "events",
+            "\"from\": \"counter\", \"path\": \"cache-misses\", \"zero\": true",
+        ),
+        metric("faults", "events", "\"from\": \"counter\", \"path\": \"faults\", \"zero\": true"),
+    ]
+}
+
+fn reported(name: String, unit: String, path: String) -> String {
+    metric(name, unit, "\"from\": \"output\", \"path\": \"\(path)\", \"zero\": true")
+}
+
+/// `check` and `link` are phases on the main thread. `lower` and `compile` are work added over
+/// the threads, which a build reports the same way with any number of them.
+fn phases(split: bool) -> List[String] {
+    let mut out: List[
+        String,
+    ] = [
+        reported("restore_ns", "ns", "/result/phases/name=restore/ns"),
+        reported("parse_ns", "ns", "/result/phases/name=parse/ns"),
+        reported("check_ns", "ns", "/result/phases/name=check/ns"),
+        reported("load_ns", "ns", "/result/phases/name=load/ns"),
+        reported("save_ns", "ns", "/result/phases/name=save/ns"),
+        reported("reachable", "functions", "/result/counters/reachable"),
+        reported("definitions", "definitions", "/result/counters/definitions"),
+        reported("lower_ns", "ns", "/result/work/name=lower/ns"),
+        reported("compile_ns", "ns", "/result/work/name=compile/ns"),
+        reported("link_ns", "ns", "/result/phases/name=link/ns"),
+    ]
+    if split {
+        list.push(mut out, reported("lower_elapsed_ns", "ns", "/result/phases/name=lower/ns"))
+        list.push(mut out, reported("codegen_ns", "ns", "/result/phases/name=codegen/ns"))
+    } else {
+        list.push(
+            mut out,
+            metric("lower_codegen_ns", "ns", "\"from\": \"lower_codegen\", \"zero\": true"),
+        )
+    }
+    out
+}
+
+fn counters() -> List[String] {
+    [
+        reported("compiled", "functions", "/result/counters/compiled"),
+        reported("reused", "functions", "/result/counters/reused"),
+        reported("relinked", "functions", "/result/counters/relinked"),
+        reported("rechecked", "bodies", "/result/counters/rechecked"),
+    ]
+}
+
+/// What a build took from an earlier one. A restored executable reports none of it.
+fn reuse() -> List[String] {
+    [
+        reported("bodies_reused", "bodies", "/result/invalidation/reused"),
+        reported("lowering_hits", "functions", "/result/native/lowering_hits"),
+        reported("probe_hits", "probes", "/result/native/probe_hits"),
+        reported("probe_misses", "probes", "/result/native/probe_misses"),
+    ]
+}
+
+fn sections() -> List[String] {
+    let mut out: List[String] = list.new()
+    for name in ["total", "text", "rodata", "data", "debug"] {
+        list.push(
+            mut out,
+            metric(
+                "size_\(name)",
+                "bytes", "\"from\": \"section\", \"path\": \"\(name)\", \"zero\": true",
+            ),
+        )
+    }
+    out
+}
+
+fn metrics_of(p: Program, verb: String, sized: bool, split: bool) -> List[String] {
+    let mut out = whole()
+    match verb {
+        "check" => {
+            list.push(mut out, reported("rechecked", "bodies", "/result/rechecked"))
+            list.push(mut out, clone(reuse()[0]))
+        },
+        "test" => (),
+        _ => {
+            if !is_place(p) {
+                also(mut out, phases(split))
+                also(mut out, counters())
+                also(mut out, reuse())
+            }
+            if sized {
+                also(mut out, sections())
+            }
+        },
+    }
+    out
+}
+
+/// A build of a Place writes a directory with its bundle, and its report has no phases or
+/// counters.
+fn is_place(p: Program) -> bool {
+    string.starts_with(p.id, "place") || string.starts_with(p.id, "handlers")
+}
+
+/// What a build from an empty cache must report.
+fn built_cold(p: Program) -> String {
+    string.from(
+        if is_place(p) {
+            "{\"expect\": {\"/outcome/kind\": \"Built\"}}"
+        } else {
+            "{\"expect\": {\"/result/counters/reused\": 0, \"/result/counters/std_prelowered\": false}}"
+        },
+    )
+}
+
+/// Where the build puts the executable. The starter's Place is named `APP_KEY`.
+fn written(p: Program, image: bool) -> Option[String] {
+    if !image {
+        None
+    } else if is_place(p) {
+        Some(string.from("{work}/image/APP_KEY/APP_KEY"))
+    } else {
+        Some(string.from("{work}/image"))
+    }
+}
+
+fn cold_steps(p: Program, verb: String) -> List[List[String]] {
+    let mut steps: List[List[String]] = [placed(p, "{work}")]
+    if verb != "test" {
+        return steps
+    }
+    let body = match p.id {
+        "hello" => "assert(greeting() == \"hello\\n\")",
+        "diamond" => "assert(left.total(all(1u64)) == right.total(all(1u64)))",
+        "protocol" =>
+            "let mut got: Bytes = list.new()\n    let input: Bytes = [1u8, 2u8, 3u8]\n    assert(result.is_ok(transfer(input, mut got)))\n    assert(got == input)",
+        _ => return steps,
+    }
+    let dir = if p.package == "." {
+        string.from("{work}/src")
+    } else {
+        "{work}/src/\(p.package)"
+    }
+    let declare: List[
+        String,
+    ] = [
+        DRIVE,
+        "edit", "\(dir)/hirsel.hdata",
+        "    program: ",
+        "    tests: Some(Tests(sources: [(\"laws.hirsel\", \"main\")], grants: [], runs: [])),\n    program: ",
+    ]
+    let write: List[
+        String,
+    ] = [
+        DRIVE,
+        "write", "\(dir)/laws.hirsel", "@test\nfn round_trip() -> Result[(), String] {\n    \(body)\n    Ok(())\n}\n",
+    ]
+    list.push(mut steps, take declare)
+    list.push(mut steps, take write)
+    steps
+}
+
+/// A check says what it reused only with its phases, and then never answers from a saved outcome.
+fn explained(verb: String) -> List[String] {
+    if verb == "check" {
+        ["--report-phases"]
+    } else {
+        []
+    }
+}
+
+fn cold(p: Program, verb: String, tier: String, samples: u64) -> Row {
+    let image = if verb == "check" || verb == "test" {
+        false
+    } else {
+        true
+    }
+    let mut engines: List[Engine] = list.new()
+    let verbs: List[String] = if image {
+        ["dev", "release"]
+    } else {
+        [clone(verb)]
+    }
+    for v in verbs {
+        let name = if image {
+            v
+        } else {
+            "hirsel"
+        }
+        list.push(
+            mut engines,
+            engine(name, cold_steps(p, v), compile(p, v, "{work}", 8u64, explained(v)), false, ""),
+        )
+    }
+    Row(
+        id: "\(p.id)-\(if image { "build" } else { verb })",
+        tier: clone(tier),
+        samples: samples,
+        series: None,
+        engines: take engines,
+        metrics: metrics_of(p, verb, image, true),
+        checks: if image {
+            built_cold(p)
+        } else {
+            string.from(
+                if verb == "test" {
+                    "{\"expect\": {\"/result/complete\": true}}"
+                } else {
+                    "{\"expect\": {\"/exit\": 0}}"
+                },
+            )
+        },
+        artifact: written(p, image),
+    )
+}
+
+fn edits_of_git() -> List[Edit] {
+    let quiet = Edit(
+        id: "noop",
+        steps: list.new(),
+        compiled: 0u64,
+        rechecked: Some(0u64),
+        refused: false,
+        moves: false,
+    )
+    [
+        quiet,
+        Edit(
+            id: "comment",
+            steps: [
+                [
+                    "edit",
+                    "@/git/tree.hirsel",
+                    "        Submodule => Commit,\n        _ => Blob,\n    }\n}\n",
+                    "        Submodule => Commit,\n        _ => Blob,\n    }\n}\n\n// Entries describe a single tree.\n",
+                ],
+            ],
+            compiled: 0u64,
+            rechecked: Some(5798u64),
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "inline-comment",
+            steps: [
+                [
+                    "edit",
+                    "@/cli/opening.hirsel",
+                    "Error(NotFound) => true,",
+                    "Error(NotFound) => true, // absent",
+                ],
+            ],
+            compiled: 4u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "leaf-body",
+            steps: [
+                [
+                    "edit",
+                    "@/cli/opening.hirsel",
+                    "\"not a git repository\"",
+                    "\"this is not a git repository\"",
+                ],
+            ],
+            compiled: 16u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "priv-sig",
+            steps: [
+                [
+                    "edit",
+                    "@/git/ref_list.hirsel",
+                    "fn pattern_prefix(names: List[String])",
+                    "fn pattern_prefix(names: List[String], scope: RefScope)",
+                ],
+                [
+                    "edit",
+                    "@/git/ref_list.hirsel",
+                    "    if list.is_empty(names) {\n        return \"\"",
+                    "    if list.is_empty(names) || (scope == AllRefs && list.len(names) > 4096u64) {\n        return \"\"",
+                ],
+                [
+                    "edit",
+                    "@/git/ref_list.hirsel",
+                    "common: pattern_prefix(names)",
+                    "common: pattern_prefix(names, scope)",
+                ],
+            ],
+            compiled: 32u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "pub-type",
+            steps: [
+                [
+                    "edit",
+                    "@/git/tree.hirsel",
+                    "    mode: Mode,\n    name: Bytes,\n    id: object.Id,\n",
+                    "    name: Bytes,\n    id: object.Id,\n    mode: Mode,\n",
+                ],
+            ],
+            compiled: 1024u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "add-fn-file",
+            steps: [
+                [
+                    "write",
+                    "@/cli/suite_added.hirsel",
+                    "pkg fn absent(text: String) -> String {\n    \"\\(text) here\"\n}\n",
+                ],
+                [
+                    "edit",
+                    "@/cli/hirsel.hdata",
+                    "    sources: [\n        (\"add.hirsel\", \"cmd_add\"),",
+                    "    sources: [\n        (\"suite_added.hirsel\", \"suite_added\"),\n        (\"add.hirsel\", \"cmd_add\"),",
+                ],
+                [
+                    "edit",
+                    "@/cli/opening.hirsel",
+                    "Error(\"not a git repository\")",
+                    "Error(suite_added.absent(\"not a git repository\"))",
+                ],
+            ],
+            compiled: 1536u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "broken-syntax",
+            steps: [
+                [
+                    "edit",
+                    "@/git/ref_list.hirsel",
+                    "fn pattern_prefix(names: List[String]) -> String {",
+                    "fn pattern_prefix(names: List[String]) -> String",
+                ],
+            ],
+            compiled: 0u64,
+            rechecked: Some(0u64),
+            refused: true,
+            moves: false,
+        ),
+        Edit(
+            id: "broken-type",
+            steps: [
+                [
+                    "edit",
+                    "@/git/ref_list.hirsel",
+                    "    full: bool,\n    common",
+                    "    full: u64,\n    common",
+                ],
+            ],
+            compiled: 0u64,
+            rechecked: Some(0u64),
+            refused: true,
+            moves: false,
+        ),
+        Edit(
+            id: "test-only",
+            steps: [
+                [
+                    "edit",
+                    "@/cli/location_laws.hirsel",
+                    "assert(fixtures.index_bytes(d) == before)",
+                    "assert(before == fixtures.index_bytes(d))",
+                ],
+            ],
+            compiled: 0u64,
+            rechecked: Some(64u64),
+            refused: false,
+            moves: false,
+        ),
+    ]
+}
+
+fn edits_of_diamond() -> List[Edit] {
+    [
+        Edit(
+            id: "dep-body",
+            steps: [["edit", "@/base/base.hirsel", "    29u64\n", "    31u64\n"]],
+            compiled: 16u64,
+            rechecked: Some(32u64),
+            refused: false,
+            moves: true,
+        ),
+        Edit(
+            id: "dep-type",
+            steps: [
+                [
+                    "edit",
+                    "@/base/base.hirsel",
+                    "    key: u64,\n    tag: u32,\n",
+                    "    tag: u32,\n    key: u64,\n",
+                ],
+            ],
+            compiled: 32u64,
+            rechecked: None,
+            refused: false,
+            moves: true,
+        ),
+    ]
+}
+
+/// Held out: its budgets are set from the other programs' and never tuned to it.
+fn edits_of_protocol() -> List[Edit] {
+    [
+        Edit(
+            id: "noop",
+            steps: list.new(),
+            compiled: 0u64,
+            rechecked: Some(0u64),
+            refused: false,
+            moves: false,
+        ),
+    ]
+}
+
+fn edits_of_sibling() -> List[Edit] {
+    [
+        Edit(
+            id: "small",
+            steps: [["edit", "@/main.hirsel", "x ^ 17u64", "x ^ 18u64"]],
+            compiled: 4u64,
+            rechecked: Some(16u64),
+            refused: false,
+            moves: true,
+        ),
+    ]
+}
+
+fn at_tree(steps: List[List[String]], place: String) -> List[List[String]] {
+    let mut out: List[List[String]] = list.new()
+    for s in steps {
+        let mut words: List[String] = [DRIVE]
+        for w in s {
+            let word = if let Some(rest) = string.strip_prefix(w, "@") {
+                "\(place)/src\(rest)"
+            } else {
+                clone(w)
+            }
+            list.push(mut words, take word)
+        }
+        list.push(mut out, take words)
+    }
+    out
+}
+
+/// An edited tree built over the cache of the unedited one, beside the same tree built from
+/// nothing on other threads. Both must say the same and write the same executable. A cache
+/// answers only for the absolute path it was filled from, so each sample first builds the
+/// unedited tree where it will be edited, untimed.
+fn edited(p: Program, e: Edit, verb: String, tier: String) -> Row {
+    let image = (verb == "dev" || verb == "release") && !e.refused
+    let edits = at_tree(e.steps, "{work}")
+    let answered = verb == "check" && e.id == "noop"
+    let extra = if answered {
+        list.new()
+    } else {
+        explained(verb)
+    }
+    let mut fresh: List[List[String]] = [placed(p, "{work}")]
+    let mut warm: List[
+        List[String],
+    ] = [placed(p, "{work}"), compile(p, verb, "{work}", 8u64, extra)]
+    if image {
+        let kept: List[String] = ["/usr/bin/mv", "{work}/image", "{work}/unedited"]
+        list.push(mut warm, take kept)
+    }
+    if e.id == "noop" {
+        let path = if p.id == "git" {
+            "cli/opening.hirsel"
+        } else {
+            "quic/main.hirsel"
+        }
+        let touch: List[String] = ["/usr/bin/touch", "{work}/src/\(path)"]
+        list.push(mut warm, take touch)
+    }
+    for s in edits {
+        list.push(mut fresh, clone(s))
+        list.push(mut warm, clone(s))
+    }
+    let judge = if !image {
+        string.new()
+    } else if e.moves {
+        ", \"verify\": [\"\(DRIVE)\", \"differs\", \"{work}/unedited\", \"{work}/image\"]"
+    } else {
+        ", \"verify\": [\"/usr/bin/cmp\", \"{work}/unedited\", \"{work}/image\"]"
+    }
+    let own = if image {
+        let checked = if let Some(n) = e.rechecked {
+            ", \"/result/counters/rechecked\": \(n)"
+        } else {
+            ""
+        }
+        "{\"at_most\": {\"/result/counters/compiled\": \(e.compiled)\(checked)}\(judge)}"
+    } else {
+        string.new()
+    }
+    let same = if image {
+        "\"artifact\", \"/diagnostics\""
+    } else if verb == "test" {
+        "\"/result/head\", \"/result/complete\""
+    } else {
+        "\"/diagnostics\""
+    }
+    Row(
+        id: "\(p.id)-\(e.id)-\(verb)",
+        tier: clone(tier),
+        samples: 3u64,
+        series: None,
+        engines: [
+            // One worker walks serially and replays no lowering that several saved.
+            engine("incremental", warm, compile(p, verb, "{work}", 2u64, extra), e.refused, own),
+            engine("clean", fresh, compile(p, verb, "{work}", 8u64, extra), e.refused, ""),
+        ],
+        metrics: if e.refused {
+            whole()
+        } else if image && (e.id == "noop" || e.id == "test-only") {
+            // It restores the executable and reaches no phase.
+            let mut out = whole()
+            also(mut out, counters())
+            out
+        } else if answered {
+            let mut out = whole()
+            list.push(mut out, reported("rechecked", "bodies", "/result/rechecked"))
+            out
+        } else {
+            metrics_of(p, verb, false, false)
+        },
+        checks: "{\"same\": [\(same)]}",
+        artifact: written(p, image),
+    )
+}
+
+fn sized(p: Program, shape: String, n: u64) -> Row {
+    Row(
+        id: clone(p.id),
+        tier: string.from("secondary"),
+        samples: 3u64,
+        series: Some((clone(shape), n)),
+        engines: [
+            engine(
+                "hirsel",
+                [placed(p, "{work}")],
+                compile(p, "dev", "{work}", 1u64, []),
+                false,
+                "",
+            ),
+        ],
+        metrics: metrics_of(p, "dev", true, false),
+        checks: built_cold(p),
+        artifact: written(p, true),
+    )
+}
+
+type Series {
+    shape: String,
+    first: u64,
+    grants: List[String],
+}
+
+fn series() -> List[Series] {
+    [
+        Series(shape: "generics", first: 64u64, grants: ["--grant", "Stdout"]),
+        Series(shape: "match-enum", first: 64u64, grants: ["--grant", "Stdout"]),
+        Series(shape: "big-fn", first: 64u64, grants: ["--grant", "Stdout"]),
+        Series(shape: "wide-mod", first: 1024u64, grants: ["--grant", "Stdout"]),
+        Series(shape: "tasks", first: 16u64, grants: ["--grant", "Stdout", "--grant", "Tasks"]),
+        Series(shape: "handlers", first: 8u64, grants: list.new()),
+        Series(shape: "simd-numeric", first: 64u64, grants: ["--grant", "Stdout"]),
+        Series(
+            shape: "secret-caps",
+            first: 64u64,
+            grants: [
+                "--grant",
+                "Clock",
+                "--grant",
+                "Stdout",
+                "--grant",
+                "Secret:key=file:/run/key mac",
+            ],
+        ),
+        Series(shape: "literal-line", first: 256u64, grants: ["--grant", "Stdout"]),
+    ]
+}
+
+/// The same texts, on one source line and on one line each. The executables carry different source
+/// digests, so the pair must agree on the functions it compiled.
+fn literal_pair(n: u64) -> Row {
+    let mut engines: List[Engine] = list.new()
+    for name in ["line", "broken"] {
+        let p = generated("literal-\(name)-\(n)", ["--grant", "Stdout"])
+        list.push(
+            mut engines,
+            engine(name, [placed(p, "{work}")], compile(p, "dev", "{work}", 1u64, []), false, ""),
+        )
+    }
+    Row(
+        id: string.from("literal-pair"),
+        tier: string.from("secondary"),
+        samples: 3u64,
+        series: None,
+        engines: take engines,
+        metrics: metrics_of(generated("literal-line-\(n)", []), "dev", false, false),
+        checks: string.from(
+            "{\"same\": [\"/result/counters/reachable\", \"/result/counters/compiled\"]}",
+        ),
+        artifact: Some(string.from("{work}/image")),
+    )
+}
+
+/// Orders that may not reach the output, each from an empty cache.
+fn ordered(p: Program, broken: Option[Edit]) -> Row {
+    let refused = option.is_some(broken)
+    let mut engines: List[Engine] = list.new()
+    for seed in [0u64, 1u64, 7u64, 4099u64] {
+        let extra: List[String] = if seed == 0u64 {
+            []
+        } else {
+            ["--randomize", "\(seed)"]
+        }
+        let mut before: List[List[String]] = [placed(p, "{work}")]
+        if let Some(e) = broken {
+            for s in at_tree(e.steps, "{work}") {
+                list.push(mut before, clone(s))
+            }
+        }
+        list.push(
+            mut engines,
+            engine(
+                if seed == 0u64 {
+                    string.from("source-order")
+                } else {
+                    "seed-\(seed)"
+                },
+                before,
+                compile(p, "dev", "{work}", 4u64, extra),
+                refused,
+                "",
+            ),
+        )
+    }
+    let id = if let Some(e) = broken {
+        "\(p.id)-\(e.id)-order"
+    } else {
+        "\(p.id)-order"
+    }
+    Row(
+        id: id,
+        tier: string.from("diagnostic"),
+        samples: 1u64,
+        series: None,
+        engines: take engines,
+        metrics: whole(),
+        checks: if refused {
+            string.from("{\"same\": [\"/diagnostics\"]}")
+        } else {
+            string.from("{\"same\": [\"artifact\", \"/diagnostics\"]}")
+        },
+        artifact: written(p, !refused),
+    )
+}
+
+/// A traced build beside a plain one: the trace must be whole and change nothing.
+fn traced(p: Program, jobs: u64) -> Row {
+    Row(
+        id: "\(p.id)-trace-j\(jobs)",
+        tier: string.from("diagnostic"),
+        samples: 1u64,
+        series: None,
+        engines: [
+            engine(
+                "plain",
+                [placed(p, "{work}")],
+                compile(p, "dev", "{work}", jobs, []),
+                false,
+                "",
+            ),
+            engine(
+                "traced",
+                [placed(p, "{work}")],
+                compile(p, "dev", "{work}", jobs, ["--generate-trace", "trace.json"]),
+                false, "{\"verify\": [\"\(DRIVE)\", \"trace\", \"{work}/trace.json\"]}",
+            ),
+        ],
+        metrics: whole(),
+        checks: string.from("{\"same\": [\"artifact\", \"/diagnostics\"]}"),
+        artifact: written(p, true),
+    )
+}
+
+fn scales() -> List[u64] {
+    [128u64, 256u64, 512u64, 1024u64]
+}
+
+fn change(id: String, path: String, before: String, after: String, budget: u64) -> Edit {
+    Edit(
+        id: clone(id),
+        steps: [["edit", "@/\(path)", clone(before), clone(after)]],
+        compiled: budget,
+        rechecked: None,
+        moves: true,
+        refused: false,
+    )
+}
+
+fn observable() -> String {
+    "{\"same\": [\"artifact\", \"/diagnostics\", \"observation\"], \"verify\": [\"{work}/image\"]}"
+}
+
+fn configured(args: List[String], resident: bool, depot: bool, pin: bool) -> List[String] {
+    let mut out: List[String] = list.new()
+    if pin {
+        also(mut out, ["/usr/bin/taskset", "-c", "{cpu}"])
+    }
+    for word in args {
+        if resident && word == "HIRSEL_NO_RESIDENT=1" {
+            continue
+        }
+        if depot && (word == "HIRSEL_FORCE_BUILD_ID=compile-suite" || word == "--offline") {
+            continue
+        }
+        list.push(mut out, clone(word))
+    }
+    out
+}
+
+fn profiled(p: Program, id: String, jobs: u64, pin: bool) -> Row {
+    let mut engines: List[Engine] = list.new()
+    for arm in ["plain", "profiled"] {
+        let mut extra: List[String] = list.new()
+        if arm == "profiled" {
+            list.push(mut extra, "--self-profile")
+        }
+        let args = compile(p, "release", "{work}", jobs, extra)
+        list.push(
+            mut engines,
+            engine(
+                arm,
+                [placed(p, "{work}")],
+                configured(args, false, false, pin),
+                false,
+                built_cold(p),
+            ),
+        )
+    }
+    Row(
+        id: clone(id),
+        tier: "diagnostic",
+        samples: 3u64,
+        series: None,
+        engines: take engines,
+        metrics: whole(),
+        checks: if p.id == "sibling" {
+            observable()
+        } else {
+            "{\"same\": [\"artifact\", \"/diagnostics\"]}"
+        },
+        artifact: written(p, true),
+    )
+}
+
+fn growth_row(shape: String, n: u64, resident: bool) -> Row {
+    let p = generated("\(shape)-\(n)", ["--grant", "Stdout"])
+    let mut edit = if shape == "sibling" {
+        clone(edits_of_sibling()[0])
+    } else {
+        change(
+            "constant",
+            "main.hirsel",
+            "FACT: u64 = 17u64",
+            "FACT: u64 = 18u64",
+            n + n / 32u64 + 4u64,
+        )
+    }
+    // No other definition depends on the small edit. Every unit reads FACT.
+    edit.rechecked = Some(
+        if shape == "sibling" {
+            1u64
+        } else {
+            n
+        },
+    )
+    let series = "\(shape)-\(if resident { "resident" } else { "local" })-release"
+    let mut row = edited(p, edit, "release", "secondary-edit")
+    row.id = "\(series)-\(n)"
+    row.series = Some((clone(series), n))
+    row.checks = observable()
+    if resident {
+        for i in 0u64 .. list.len(row.engines) {
+            row.engines[i].argv = configured(row.engines[i].argv, true, false, false)
+            for k in 0u64 .. list.len(row.engines[i].before) {
+                row.engines[i].before[k] = configured(row.engines[i].before[k], true, false, false)
+            }
+        }
+    }
+    row
+}
+
+fn cache_study() -> Row {
+    let p = generated("sibling-512", ["--grant", "Stdout"])
+    let mut engines: List[Engine] = list.new()
+    for arm in ["local", "remote-first", "remote-next"] {
+        let mut extra: List[String] = ["--store", "store"]
+        if arm == "local" {
+            list.push(mut extra, "--no-remote-cache")
+        }
+        let args = configured(compile(p, "release", "{work}", 2u64, extra), false, true, false)
+        list.push(mut engines, engine(arm, [placed(p, "{work}")], args, false, ""))
+    }
+    Row(
+        id: "sibling-cache",
+        tier: "cache",
+        samples: 1u64,
+        series: None,
+        engines: take engines,
+        metrics: whole(),
+        checks: observable(),
+        artifact: written(p, true),
+    )
+}
+
+/// `compile`'s test command, running what it links.
+fn run_tests(p: Program, place: String, jobs: u64) -> List[String] {
+    let mut out: List[String] = list.new()
+    for word in compile(p, "test", place, jobs, []) {
+        if word != "--link-only" {
+            list.push(mut out, clone(word))
+        }
+    }
+    out
+}
+
+fn ungranted(argv: List[String]) -> List[String] {
+    let mut out: List[String] = list.new()
+    let mut granted = false
+    for word in argv {
+        if granted || word == "--grant" {
+            granted = !granted
+        } else {
+            list.push(mut out, clone(word))
+        }
+    }
+    out
+}
+
+fn verdict() -> Row {
+    let p = find("git")
+    let mut args = run_tests(p, "{work}", 8u64)
+    also(
+        mut args,
+        [
+            "--no-cache",
+            "--exact",
+            "local/git_cli@1/support_location/nested_session_scopes_add_and_reports_relative_paths_except_in_porcelain",
+        ],
+    )
+    Row(
+        id: "git-verdict",
+        tier: "verdict",
+        samples: 3u64,
+        series: None,
+        engines: [engine("hirsel", [placed(p, "{work}")], args, false, "")],
+        metrics: whole(),
+        checks: "{\"expect\": {\"/result/summary/passed\": 1, \"/result/summary/failed\": 0, \"/result/tests/0/source\": \"executed\"}}",
+        artifact: None,
+    )
+}
+
+/// One release build from nothing, over an application that shares every library with an earlier
+/// build, and over the same application already built.
+fn cache_states() -> Row {
+    let p = Program(
+        id: "twins",
+        tree: "twins",
+        package: "app",
+        flags: ["--offline"],
+        grants: ["--grant", "Stdout"],
+    )
+    let mut twin = clone(p)
+    twin.package = "twin"
+    let build = compile(p, "release", "{work}", 4u64, [])
+    let other = compile(twin, "release", "{work}", 4u64, [])
+    let main = "{work}/src/app/main.hirsel"
+    let changed: List[String] = [DRIVE, "edit", clone(main), "args.len(a)", "args.len(a) + 1u64"]
+    let restored: List[String] = [DRIVE, "edit", main, "args.len(a) + 1u64", "args.len(a)"]
+    Row(
+        id: "diamond-cache-states",
+        tier: "cache-state",
+        samples: 3u64,
+        series: None,
+        engines: [
+            engine(
+                "empty",
+                [placed(p, "{work}")],
+                build,
+                false,
+                "{\"expect\": {\"/result/native/artifact_hit\": false, \"/result/counters/reused\": 0, \"/result/invalidation/reused\": 0}}",
+            ),
+            // No ceiling: the metrics say how much another program's build gives.
+            engine(
+                "other-program",
+                [placed(p, "{work}"), other],
+                build,
+                false,
+                "{\"expect\": {\"/result/native/artifact_hit\": false}}",
+            ),
+            engine(
+                "own-body",
+                [placed(p, "{work}"), changed, clone(build), restored],
+                build,
+                false,
+                "{\"expect\": {\"/result/native/artifact_hit\": false}, \"at_most\": {\"/result/counters/compiled\": 16, \"/result/counters/rechecked\": 16}}",
+            ),
+            engine(
+                "executable",
+                [placed(p, "{work}"), clone(build)],
+                build,
+                false,
+                "{\"expect\": {\"/result/native/artifact_hit\": true}}",
+            ),
+        ],
+        metrics: {
+            let mut out = whole()
+            also(mut out, counters())
+            out
+        },
+        checks: "{\"same\": [\"artifact\", \"/diagnostics\"]}",
+        artifact: written(p, true),
+    )
+}
+
+/// One cold release build by one worker and by four.
+fn workers(p: Program) -> Row {
+    let mut engines: List[Engine] = list.new()
+    for jobs in [1u64, 4u64] {
+        let args = compile(p, "release", "{work}", jobs, [])
+        list.push(
+            mut engines,
+            engine("j\(jobs)", [placed(p, "{work}")], args, false, built_cold(p)),
+        )
+    }
+    Row(
+        id: "\(p.id)-workers",
+        tier: "workers",
+        samples: 1u64,
+        series: None,
+        engines: take engines,
+        metrics: metrics_of(p, "release", false, false),
+        checks: "{\"same\": [\"artifact\"]}",
+        artifact: written(p, true),
+    )
+}
+
+/// Where each of two tests got its verdict: the first reads the table the edit changes, so the
+/// edit runs it again and it fails, and the second reads nothing. The run grants nothing: one
+/// that holds `Tasks` is live and executes every test.
+fn verdict_reuse() -> Row {
+    let p = generated("verdicts", [])
+    let test = ungranted(run_tests(p, "{work}", 2u64))
+    let table = "{work}/src/table.hirsel"
+    let edit: List[String] = [DRIVE, "edit", clone(table), "\"two\"]", "\"three\"]"]
+    let revert: List[String] = [DRIVE, "edit", clone(table), "\"three\"]", "\"two\"]"]
+    let steps: List[List[String]] = [placed(p, "{work}"), clone(test), edit, clone(test), revert]
+    let mut again = clone(test)
+    list.push(mut again, "--no-cache")
+    let mut engines: List[Engine] = list.new()
+    // Each engine measures one run after the first `done` steps.
+    for (
+        id,
+        done,
+        reader,
+        other,
+        broken,
+    ) in [
+        ("cold", 1u64, "executed", "executed", false),
+        ("warm", 2u64, "cached", "cached", false),
+        ("edited", 3u64, "executed", "cached", true),
+        ("uncached", 3u64, "executed", "executed", true),
+        ("reverted", 5u64, "cached", "cached", false),
+    ] {
+        let mut before: List[List[String]] = list.new()
+        for i in 0u64 .. done {
+            list.push(mut before, clone(steps[i]))
+        }
+        let argv = if id == "uncached" {
+            clone(again)
+        } else {
+            clone(test)
+        }
+        let mut e = engine(
+            id,
+            before,
+            argv,
+            broken, "{\"expect\": {\"/result/tests/0/definition\": \"local/verdicts@1/laws/reads_nothing\", \"/result/tests/0/source\": \"\(other)\", \"/result/tests/0/passed\": true, \"/result/tests/1/definition\": \"local/verdicts@1/laws/reads_table\", \"/result/tests/1/source\": \"\(reader)\", \"/result/tests/1/passed\": \(!broken)}}",
+        )
+        if id == "reverted" {
+            e.refusal_before = Some(4u64)
+        }
+        list.push(mut engines, take e)
+    }
+    Row(
+        id: "verdict-reuse",
+        tier: "verdict",
+        samples: 3u64,
+        series: None,
+        engines: take engines,
+        metrics: whole(),
+        checks: "{\"expect\": {\"/command\": \"test\"}}",
+        artifact: None,
+    )
+}
+
+fn incremental(mut out: List[Row]) {
+    for name in ["git", "compiler"] {
+        list.push(mut out, profiled(find(name), "\(name)-profile", 8u64, false))
+    }
+    let p = generated("sibling-512", ["--grant", "Stdout"])
+    for (name, jobs, pin) in [("j1", 1u64, false), ("j2", 2u64, false), ("cpu1", 2u64, true)] {
+        let mut r = profiled(p, "sibling-profile-\(name)", jobs, pin)
+        r.checks = observable()
+        list.push(mut out, take r)
+    }
+    for shape in ["sibling", "fanout"] {
+        for resident in [false, true] {
+            for n in scales() {
+                list.push(mut out, growth_row(shape, n, resident))
+            }
+        }
+    }
+    list.push(mut out, cache_study())
+    list.push(mut out, cache_states())
+    list.push(mut out, verdict())
+    list.push(mut out, verdict_reuse())
+    list.push(mut out, workers(find("compiler")))
+    list.push(mut out, workers(find("place")))
+    let mut broken = change("negative", "main.hirsel", "x ^ 17u64", "missing(x)", 0u64)
+    broken.refused = true
+    let mut negative = edited(p, broken, "release", "edit")
+    negative.id = "sibling-negative"
+    list.push(mut out, take negative)
+    let mut restored = edited(p, edits_of_sibling()[0], "release", "edit")
+    restored.id = "sibling-restore"
+    restored.checks = observable()
+    let mut before: List[
+        List[String],
+    ] = [placed(p, "{work}"), compile(p, "release", "{work}", 2u64, [])]
+    list.push(mut before, clone(at_tree(broken.steps, "{work}")[0]))
+    list.push(mut before, compile(p, "release", "{work}", 2u64, []))
+    let fix: List[String] = [DRIVE, "edit", "{work}/src/main.hirsel", "missing(x)", "x ^ 18u64"]
+    list.push(mut before, take fix)
+    restored.engines[
+        0
+    ] = engine("restored", before, compile(p, "release", "{work}", 2u64, []), false, "")
+    restored.engines[0].refusal_before = Some(4u64)
+    list.push(mut out, take restored)
+
+    let mut warm = edited(p, edits_of_sibling()[0], "release", "diagnostic")
+    warm.id = "sibling-edit-profile"
+    warm.checks = observable()
+    warm.metrics = whole()
+    warm.engines[0].argv = compile(p, "release", "{work}", 2u64, [])
+    warm.engines[0].id = "plain"
+    let mut profile = clone(warm.engines[0])
+    profile.id = "profiled"
+    list.push(mut profile.argv, "--self-profile")
+    list.push(mut warm.engines, take profile)
+    list.push(mut out, take warm)
+    for (
+        program,
+        edit,
+    ) in [
+        (
+            find("diamond"),
+            change(
+                "app",
+                "app/main.hirsel",
+                "let x = all(args.len(a))",
+                "let x = all(args.len(a) + 1u64)",
+                8u64,
+            ),
+        ),
+        (
+            find("protocol"),
+            change("constant", "quic/main.hirsel", "CHUNK: u64 = 1100", "CHUNK: u64 = 1099", 32u64),
+        ),
+        (
+            find("compiler"),
+            change(
+                "body",
+                "hirsel-compiler/check_scope.hirsel",
+                "let mut message = ir.cat3(\"name ",
+                "let mut message = ir.cat3(\"type ",
+                1024u64,
+            ),
+        ),
+        (
+            generated("fanout-128", ["--grant", "Stdout"]),
+            change(
+                "generic",
+                "main.hirsel",
+                "clone(value)",
+                "let saved = clone(value)\n    saved",
+                160u64,
+            ),
+        ),
+    ] {
+        let mut r = edited(program, edit, "release", "edit")
+        if program.id == "diamond" || program.id == "fanout-128" {
+            r.checks = observable()
+        }
+        list.push(mut out, take r)
+    }
+}
+
+/// A native library takes arithmetic alone, so it has its own source.
+fn compute(target: String, emit: String) -> Row {
+    Row(
+        id: "compute-\(emit)-\(option.unwrap(string.split_once(target, "-")).0)",
+        tier: string.from("cross"),
+        samples: 3u64,
+        series: None,
+        engines: [
+            engine(
+                "hirsel",
+                [
+                    copied(
+                        "{setup}/\(if emit == "wasm" { "compute" } else { "arithmetic" })",
+                        "{work}/src",
+                    ),
+                ],
+                [
+                    string.from("/usr/bin/env"),
+                    string.from("-C"),
+                    string.from("{work}"),
+                    string.from("HIRSEL_CACHE_DIR={work}/cache"),
+                    string.from("HIRSEL_NO_RESIDENT=1"),
+                    string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"),
+                    string.from("HIRSEL_MAX_JOBS=8"),
+                    string.from(HIRSEL),
+                    string.from("build"),
+                    string.from("src"),
+                    string.from("--offline"),
+                    string.from("--product"),
+                    string.from("compute"),
+                    string.from("--emit"),
+                    clone(emit),
+                    string.from("--target"),
+                    clone(target),
+                    string.from("-o"),
+                    string.from("out"),
+                ],
+                false,
+                "",
+            ),
+        ],
+        metrics: whole(),
+        checks: string.from("{\"verify\": [\"/usr/bin/test\", \"-e\", \"{work}/out\"]}"),
+        artifact: Some(string.from(
+            if emit == "wasm" {
+                "{work}/out"
+            } else {
+                "{work}/out/libhirsel_compute.a"
+            },
+        )),
+    )
+}
+
+/// Public functions of a program that also builds natively, as one WebAssembly module. Each
+/// takes and returns a `u64`. The first must answer `input` as the native build does. A module
+/// has less memory than a process, so keep `input` small.
+fn module(p: Program, prepared: List[List[String]], exports: List[String], input: String) -> Row {
+    let mut argv: List[
+        String,
+    ] = [
+        string.from("/usr/bin/env"),
+        string.from("-C"),
+        string.from("{work}"),
+        string.from("HIRSEL_CACHE_DIR={work}/cache"),
+        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"),
+        string.from("HIRSEL_MAX_JOBS=8"),
+        string.from(HIRSEL),
+        string.from("build"),
+        string.from("src"),
+        string.from("--offline"),
+        string.from("--emit"),
+        string.from("wasm"),
+        string.from("--json"),
+        string.from("-o"),
+        string.from("out"),
+    ]
+    for e in exports {
+        also(mut argv, ["--entry", clone(e)])
+    }
+    let mut metrics = whole()
+    list.push(mut metrics, clone(sections()[0]))
+    Row(
+        id: "\(p.id)-wasm",
+        tier: string.from("cross"),
+        samples: 3u64,
+        series: None,
+        engines: [engine("hirsel", prepared, argv, false, "")],
+        metrics: take metrics,
+        checks: "{\"expect\": {\"/outcome/kind\": \"Built\"}, \"verify\": [\"/usr/bin/env\", \"-C\", \"{work}\", \"HIRSEL_CACHE_DIR={work}/cache\", \"\(HIRSEL)\", \"compute\", \"parity\", \"src\", \"--export\", \"\(exports[0])\", \"--input\", \"\(input)\"]}",
+        artifact: Some(string.from("{work}/out")),
+    )
+}
+
+/// A kernel's release build from nothing, and the program that build makes. The run's metrics
+/// cover the whole process, which makes its own input.
+fn kernel(k: kernels.Kernel) -> (Row, Row) {
+    let reads = k.name == "zstd-frame"
+    let mut grants: List[String] = ["--grant", "Stdout"]
+    if reads {
+        also(mut grants, ["--dir", "."])
+    }
+    let p = Program(
+        id: "kernel-\(k.name)",
+        tree: "kernels",
+        package: ".",
+        flags: ["--offline"],
+        grants: take grants,
+    )
+    let prepared: List[
+        List[String],
+    ] = [placed(p, "{work}"), copied("{work}/src/\(k.name).hdata", "{work}/src/hirsel.hdata")]
+    let build = compile(p, "release", "{work}", 8u64, [])
+    let mut before = clone(prepared)
+    list.push(mut before, clone(build))
+    if reads {
+        list.push(mut before, copied("{setup}/pinned/fixtures/text.zst", "{work}/frame.zst"))
+    }
+    (
+        Row(
+            id: "\(p.id)-build",
+            tier: "kernel-build",
+            samples: 3u64,
+            series: None,
+            engines: [engine("release", prepared, build, false, "")],
+            metrics: metrics_of(p, "release", true, true),
+            checks: built_cold(p),
+            artifact: written(p, true),
+        ),
+        Row(
+            id: "\(p.id)-run",
+            tier: "kernel-run",
+            samples: 3u64,
+            series: None,
+            engines: [
+                engine("release", before, ["/usr/bin/env", "-C", "{work}", "./image"], false, ""),
+            ],
+            metrics: whole(),
+            checks: "{\"stdout_sha256\": \"\(kernels.line_digest(k))\"}",
+            artifact: None,
+        ),
+    )
+}
+
+fn hirsel(args: List[String]) -> List[String] {
+    let mut out: List[
+        String,
+    ] = [
+        string.from("/usr/bin/env"),
+        string.from("HIRSEL_CACHE_DIR={setup}/cache"),
+        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from(HIRSEL),
+    ]
+    also(mut out, args)
+    out
+}
+
+fn git(dir: String, args: List[String]) -> List[String] {
+    let mut out: List[String] = ["git", "-C", clone(dir)]
+    also(mut out, args)
+    out
+}
+
+/// One commit of a public repository, or the named directories of it.
+fn source(
+    mut out: List[List[String]],
+    dir: String,
+    repo: String,
+    commit: String,
+    only: List[String],
+) {
+    let start: List[String] = ["git", "init", "-q", clone(dir)]
+    list.push(mut out, take start)
+    list.push(mut out, git(dir, ["remote", "add", "origin", clone(repo)]))
+    let mut fetch: List[String] = ["fetch", "-q", "--depth", "1"]
+    if !list.is_empty(only) {
+        let mut sparse: List[String] = ["sparse-checkout", "set"]
+        also(mut sparse, only)
+        list.push(mut out, git(dir, sparse))
+        list.push(mut fetch, string.from("--filter=blob:none"))
+    }
+    also(mut fetch, ["origin", clone(commit)])
+    list.push(mut out, git(dir, fetch))
+    list.push(mut out, git(dir, ["checkout", "-q", "--detach", "FETCH_HEAD"]))
+}
+
+fn copied(from: String, to: String) -> List[String] {
+    ["/usr/bin/cp", "-a", clone(from), clone(to)]
+}
+
+fn generate(mut out: List[List[String]], shape: String, n: u64, dir: String) {
+    let words: List[String] = [DRIVE, "gen", clone(shape), "\(n)", "{setup}/\(dir)"]
+    list.push(mut out, take words)
+    list.push(mut out, hirsel(["lock", clone(dir), "--offline"]))
+}
+
+fn find(id: String) -> Program {
+    for p in programs() {
+        if p.id == id {
+            return clone(p)
+        }
+    }
+    fail("no program")
+}
+
+fn sibling() -> Program {
+    generated("sibling", ["--grant", "Stdout"])
+}
+
+fn scaled(s: Series, n: u64) -> Program {
+    let mut p = generated("\(s.shape)-\(n)", clone(s.grants))
+    if s.shape == "handlers" {
+        p.flags = ["--offline", "--package-store", "{setup}/hirsel/core/vendor"]
+    }
+    p
+}
+
+fn driver(from: String) -> List[List[String]] {
+    let mut out: List[List[String]] = [copied(from, "source")]
+    list.push(
+        mut out,
+        hirsel([
+            "build",
+            "source",
+            "--offline",
+            "--dir",
+            "/",
+            "--grant",
+            "Stdout",
+            "--grant",
+            "Stderr",
+            "-o",
+            "drive",
+        ]),
+    )
+    out
+}
+
+fn client(mut out: List[List[String]]) {
+    source(mut out, "git", GIT_REPO, GIT_COMMIT, [])
+    list.push(mut out, hirsel(["fetch", "git", "--package-store", "packages"]))
+}
+
+fn setup() -> List[List[String]] {
+    let mut out = driver("{workload}/drive")
+    client(mut out)
+    source(
+        mut out,
+        "hirsel",
+        HIRSEL_REPO,
+        HIRSEL_COMMIT,
+        ["compiler", "core/programs", "core/vendor", "tools/perf/portable/workloads/pinned"],
+    )
+    list.push(mut out, copied("hirsel/tools/perf/portable/workloads/pinned", "pinned"))
+    let unpack: List[
+        String,
+    ] = ["zstd", "-q", "-d", "pinned/fixtures/libraries.hpkgs.zst", "-o", "pinned/libraries.hpkgs"]
+    list.push(mut out, take unpack)
+    list.push(
+        mut out,
+        hirsel([
+            "vendor",
+            "import",
+            "pinned",
+            "--archive",
+            "pinned/libraries.hpkgs",
+            "--package-store",
+            "pinned/store",
+        ]),
+    )
+    list.push(mut out, copied("hirsel/compiler/hirsel-cli-args/place_starter", "place"))
+    list.push(
+        mut out,
+        hirsel(["lock", "place", "--offline", "--package-store", "hirsel/core/vendor"]),
+    )
+    list.push(mut out, copied("{workload}/kernels", "kernels"))
+    list.push(mut out, [DRIVE, "kernels", "{setup}/kernels"])
+    generate(mut out, "hello", 1u64, "hello")
+    generate(mut out, "diamond", 256u64, "diamond")
+    generate(mut out, "twins", 256u64, "twins")
+    generate(mut out, "verdicts", 2u64, "verdicts")
+    generate(mut out, "sibling", 10000u64, "sibling")
+    for shape in ["sibling", "fanout"] {
+        for n in scales() {
+            generate(mut out, shape, n, "\(shape)-\(n)")
+        }
+    }
+    generate(mut out, "compute", 256u64, "compute")
+    generate(mut out, "arithmetic", 256u64, "arithmetic")
+    for s in series() {
+        for k in 0u64 .. SIZES {
+            let n = s.first << k
+            let dir = "\(s.shape)-\(n)"
+            if s.shape == "handlers" {
+                list.push(mut out, copied("place", dir))
+                let words: List[String] = [DRIVE, "handlers", "\(n)", "{setup}/\(dir)/main.hirsel"]
+                list.push(mut out, take words)
+            } else {
+                generate(mut out, s.shape, n, dir)
+            }
+        }
+    }
+    generate(mut out, "literal-broken", LITERALS, "literal-broken-\(LITERALS)")
+    for n in [16u64, 32u64, FILES, 128u64] {
+        generate(mut out, "files", n, "files-\(n)")
+    }
+    out
+}
+
+/// Every series has this many sizes, each twice the one before.
+const SIZES: u64 = 4u64
+
+const LITERALS: u64 = 2048u64
+
+/// The size of the many-files tree that has twenty samples and a WebAssembly build.
+const FILES: u64 = 64u64
+
+/// Whether an edit is built with `--release` too.
+fn released(row: String) -> bool {
+    match row {
+        "git-noop"
+            | "git-leaf-body"
+            | "git-pub-type"
+            | "git-broken-syntax"
+            | "git-broken-type"
+            | "git-test-only"
+            | "diamond-dep-body"
+            | "diamond-dep-type" => true,
+        _ => false,
+    }
+}
+
+fn rows() -> List[Row] {
+    let mut out: List[Row] = list.new()
+    for p in programs() {
+        for verb in ["check", "dev", "test"] {
+            list.push(mut out, cold(p, verb, "primary", 3u64))
+        }
+    }
+
+    for (
+        id,
+        edits,
+    ) in [
+        ("git", edits_of_git()),
+        ("diamond", edits_of_diamond()),
+        ("protocol", edits_of_protocol()),
+        ("sibling", edits_of_sibling()),
+    ] {
+        let p = if id == "sibling" {
+            sibling()
+        } else {
+            find(id)
+        }
+        let tier = if id == "sibling" {
+            "secondary-edit"
+        } else {
+            "edit"
+        }
+        for e in edits {
+            list.push(mut out, edited(p, e, "check", tier))
+            list.push(mut out, edited(p, e, "dev", tier))
+            if released("\(id)-\(e.id)") {
+                list.push(mut out, edited(p, e, "release", tier))
+            }
+            if e.id == "test-only" {
+                list.push(mut out, edited(p, e, "test", tier))
+            }
+        }
+    }
+    for s in series() {
+        for k in 0u64 .. SIZES {
+            let n = s.first << k
+            list.push(mut out, sized(scaled(s, n), s.shape, n))
+        }
+    }
+    list.push(mut out, literal_pair(LITERALS))
+    for target in ["x86_64-unknown-linux-gnu", "aarch64-unknown-linux-gnu"] {
+        list.push(mut out, compute(target, "staticlib"))
+    }
+    list.push(mut out, compute("wasm32-unknown-unknown", "wasm"))
+    let git = find("git")
+    let generics = scaled(
+        Series(shape: "generics", first: 64u64, grants: ["--grant", "Stdout"]),
+        128u64,
+    )
+    list.push(mut out, ordered(git, None))
+    list.push(mut out, ordered(generics, None))
+    for e in edits_of_git() {
+        if e.id == "broken-type" {
+            list.push(mut out, ordered(git, Some(clone(e))))
+        }
+    }
+    for jobs in [4u64, 8u64] {
+        list.push(mut out, traced(git, jobs))
+    }
+    incremental(mut out)
+    for k in kernels.all() {
+        let (take build, take run) = kernel(k)
+        list.push(mut out, take build)
+        list.push(mut out, take run)
+    }
+    for name in ["write-list", "push-bytes", "push-list", "push-pop"] {
+        let p = generated("kernel-\(name)", list.new())
+        let steps: List[
+            List[String],
+        ] = [
+            copied("{setup}/kernels", "{work}/src"),
+            copied("{work}/src/\(name).hdata", "{work}/src/hirsel.hdata"),
+        ]
+        list.push(mut out, module(p, steps, ["local/kernel@1/main/run"], "e803000000000000"))
+    }
+    many_files(mut out)
+    list.push(mut out, simulation())
+    out
+}
+
+/// A tree of `n` files under one edit that touches none of them, by one and four workers.
+fn many_files(mut out: List[Row]) {
+    for n in [16u64, 32u64, FILES, 128u64] {
+        let p = generated("files-\(n)", ["--grant", "Stdout"])
+        let mut row = edited(p, edits_of_sibling()[0], "release", "edit-loop")
+        let warm = clone(row.engines[0])
+        let fresh = clone(row.engines[1])
+        let mut engines: List[Engine] = list.new()
+        for (name, from) in [("edit", warm), ("fresh", fresh)] {
+            for jobs in [1u64, 4u64] {
+                list.push(
+                    mut engines,
+                    engine(
+                        "\(name)-j\(jobs)",
+                        from.before,
+                        compile(p, "release", "{work}", jobs, []),
+                        false,
+                        from.checks,
+                    ),
+                )
+            }
+        }
+        row.engines = take engines
+        row.series = Some((string.from("files"), n))
+        // Twenty samples give a p95 that is not the slowest one.
+        row.samples = if n == FILES {
+            20u64
+        } else {
+            5u64
+        }
+        row.metrics = metrics_of(p, "release", true, false)
+        list.push(mut out, take row)
+    }
+    let p = generated("files-\(FILES)", list.new())
+    let mut exports: List[String] = list.new()
+    for i in 0u64 .. FILES {
+        list.push(mut exports, "local/stress@1/part\(i)/total")
+    }
+    list.push(mut out, module(p, [placed(p, "{work}")], exports, "0500000000000000"))
+}
+
+/// A simulation of a fleet of hosts. Its placement report is the same on every run.
+fn simulation() -> Row {
+    let p = Program(
+        id: "simulation",
+        tree: "hirsel/core/programs",
+        package: "fleet",
+        flags: ["--offline", "--package-store", "{setup}/hirsel/core/vendor"],
+        grants: [
+            "--entry",
+            "hirsel.ai/fleet@1/fleet_sim/main",
+            "--grant",
+            "Clock",
+            "--grant",
+            "Tasks",
+            "--grant",
+            "Stdout",
+            "--grant",
+            "Stderr",
+        ],
+    )
+    let mut row = cold(p, "release", "app", 3u64)
+    row
+        .checks =
+        "{\"expect\": {\"/result/counters/reused\": 0, \"/result/counters/std_prelowered\": false}, \"same\": [\"observation\"], \"verify\": [\"{work}/image\", \"--placement\", \"--json\"]}"
+    row
+}
+
+fn engine_text(e: Engine) -> String {
+    let mut out = "{\"engine\": \"\(e.id)\""
+    if !list.is_empty(e.before) {
+        let mut steps: List[String] = list.new()
+        for b in e.before {
+            list.push(mut steps, quoted(b))
+        }
+        string.push(mut out, ", \"before\": [\(joined(steps, ", "))]")
+    }
+    string.push(mut out, ", \"argv\": \(quoted(e.argv))")
+    if let Some(step) = e.refusal_before {
+        string.push(mut out, ", \"refusal_before\": \(step)")
+    }
+    if e.refused {
+        string.push(mut out, ", \"exit\": 1")
+    }
+    if !string.is_empty(e.checks) {
+        string.push(mut out, ", \"checks\": \(e.checks)")
+    }
+    string.push(mut out, "}")
+    out
+}
+
+fn shown(r: Row) -> String {
+    let mut out = "    {\"id\": \"\(r.id)\", \"tier\": \"\(r.tier)\", \"samples\": \(r.samples), \"timeout_s\": 1800"
+    if let Some((name, n)) = r.series {
+        string.push(mut out, ", \"scale\": {\"series\": \"\(name)\", \"n\": \(n)}")
+    }
+    if let Some(path) = r.artifact {
+        string.push(mut out, ", \"artifact\": \"\(path)\"")
+    }
+    let mut engines: List[String] = list.new()
+    for e in r.engines {
+        list.push(mut engines, engine_text(e))
+    }
+    let metrics = joined(r.metrics, ",\n       ")
+    string.push(
+        mut out, ",\n     \"engines\": [\n       \(joined(engines, ",\n       "))],\n     \"metrics\": [\n       \(metrics)],\n     \"checks\": \(r.checks)}",
+    )
+    out
+}
+
+fn document(
+    id: String,
+    title: String,
+    requires: String,
+    setup: List[List[String]],
+    rows: List[Row],
+) -> String {
+    let mut steps: List[String] = list.new()
+    for s in setup {
+        list.push(mut steps, "    \(quoted(s))")
+    }
+    let mut lines: List[String] = list.new()
+    for r in rows {
+        list.push(mut lines, shown(r))
+    }
+    "{\n  \"schema\": \"hirsel.perf.workload/1\",\n  \"id\": \"\(id)\",\n  \"title\": \"\(title)\",\n  \"config_epoch\": 4,\n  \"requires\": [\n    {\"name\": \"Git\", \"argv\": [\"git\", \"--version\"], \"expect\": \"git version\"},\n\(requires)],\n  \"setup\": [\n\(joined(steps, ",\n"))],\n  \"rows\": [\n\(joined(lines, ",\n"))]}\n"
+}
+
+pub fn workload() -> String {
+    document(
+        "compile-suite",
+        "The compiler on frozen programs, generated shapes and one-step edits",
+        "    {\"name\": \"zstd\", \"argv\": [\"zstd\", \"--version\"], \"expect\": \"Zstandard CLI\"}",
+        setup(),
+        rows(),
+    )
+}
+
+const VERSION: String = "2.53.0 (hirsel-git 1.0.0)"
+
+const NEW_VERSION: String = "2.53.0 (hirsel-git 1.0.1)"
+
+/// The edits of a person at work on the Git client. No budgets: the reports say what was compiled.
+fn loop_edits() -> List[Edit] {
+    let mut out: List[
+        Edit,
+    ] = [
+        change(
+            "comment",
+            "cli/opening.hirsel",
+            "        Error(NotFound) => true,",
+            "        // An absent file is not an error.\n        Error(NotFound) => true,",
+            0u64,
+        ),
+        change(
+            "version",
+            "cli/version.hirsel", "const VERSION: String = \"\(VERSION)\"", "const VERSION: String = \"\(NEW_VERSION)\"",
+            0u64,
+        ),
+        change(
+            "signature",
+            "cli/errors.hirsel",
+            "status: u8, text: String) -> Result[T, String] {\n    diagnostics.status = Some(status)\n    string.push(mut diagnostics.stderr, text)\n    Error(clone(string.trim_ascii(text)))",
+            "status: u8, line: String) -> Result[T, String] {\n    diagnostics.status = Some(status)\n    string.push(mut diagnostics.stderr, line)\n    Error(clone(string.trim_ascii(line)))",
+            0u64,
+        ),
+    ]
+    for e in edits_of_git() {
+        if e.id == "noop" || e.id == "leaf-body" || e.id == "add-fn-file" {
+            list.push(mut out, clone(e))
+        }
+    }
+    out
+}
+
+/// Runs a step only while `made` does not exist.
+fn once(made: String, step: List[String]) -> List[String] {
+    let mut out: List[String] = ["bash", "-c", "test -e \"$0\" || \"$@\"", clone(made)]
+    also(mut out, step)
+    out
+}
+
+/// Runs a step with its output in a file.
+fn kept(file: String, step: List[String]) -> List[String] {
+    let mut out: List[String] = ["bash", "-c", "\"$@\" > \"$0\"", clone(file)]
+    also(mut out, step)
+    out
+}
+
+/// `compile`, but a test command runs its tests.
+fn asked(p: Program, verb: String, place: String, jobs: u64, extra: List[String]) -> List[String] {
+    if verb == "test" {
+        run_tests(p, place, jobs)
+    } else {
+        compile(p, verb, place, jobs, extra)
+    }
+}
+
+/// One edit by one verb, with one worker and with four. The first sample to need them builds the
+/// edited tree from nothing, and the unedited one with that many workers. Each sample then edits
+/// a copy of the unedited tree and its cache, and must say and write what the fresh build did.
+/// All of it happens in one directory: a cache answers only in the directory that filled it, so
+/// its files are put back and the directory itself stays.
+fn looped(p: Program, e: Edit, verb: String) -> Row {
+    let image = verb == "dev" || verb == "release"
+    let quiet = e.id == "noop"
+    // With its phases a check neither answers from a saved outcome nor saves one.
+    let extra: List[String] = if verb == "check" && !quiet {
+        ["--report-phases"]
+    } else {
+        []
+    }
+    let at = "{setup}/at"
+    let make: List[String] = ["/usr/bin/mkdir", "-p", "\(at)/cache"]
+    let clear: List[
+        String,
+    ] = ["/usr/bin/find", clone(at), "-mindepth", "1", "!", "-path", "\(at)/cache", "-delete"]
+    let edits = at_tree(e.steps, at)
+    let fresh = "{setup}/fresh-\(verb)-\(e.id)"
+    let mut first: List[List[String]] = [clone(clear), placed(p, at)]
+    for s in edits {
+        list.push(mut first, clone(s))
+    }
+    list.push(mut first, kept("\(at)/report.json", asked(p, verb, at, 8u64, extra)))
+    if image {
+        list.push(mut first, ["/usr/bin/cp", "\(at)/image", "\(fresh).image"])
+    }
+    list.push(mut first, ["/usr/bin/cp", "\(at)/report.json", "\(fresh).json"])
+    let ran: List[
+        String,
+    ] = [
+        "bash",
+        "-c",
+        "cmp \"$0\" \"$1\" && test \"$(\"$1\" --version)\" = \"git version $2\"", "\(fresh).image", "\(at)/image",
+        if e.id == "version" {
+            NEW_VERSION
+        } else {
+            VERSION
+        },
+    ]
+    let mut engines: List[Engine] = list.new()
+    for jobs in [1u64, 4u64] {
+        let seed = "{setup}/unedited-\(verb)-j\(jobs)"
+        let mut before: List[List[String]] = [clone(make)]
+        for s in first {
+            list.push(mut before, once("\(fresh).json", s))
+        }
+        let unedited: List[
+            List[String],
+        ] = [
+            clone(clear),
+            placed(p, at),
+            kept("\(at)/report.json", asked(p, verb, at, jobs, [])),
+            copied(at, seed),
+        ]
+        for s in unedited {
+            list.push(mut before, once(seed, s))
+        }
+        list.push(mut before, clone(clear))
+        list.push(mut before, copied("\(seed)/.", at))
+        if image {
+            list.push(mut before, ["/usr/bin/mv", "\(at)/image", "\(at)/unedited"])
+        }
+        if quiet {
+            list.push(mut before, ["/usr/bin/touch", "\(at)/src/cli/opening.hirsel"])
+        }
+        for s in edits {
+            list.push(mut before, clone(s))
+        }
+        list.push(
+            mut engines,
+            engine(
+                "j\(jobs)",
+                before,
+                asked(p, verb, at, jobs, extra),
+                false,
+                if image {
+                    "{\"verify\": \(quoted(ran))}"
+                } else {
+                    ""
+                },
+            ),
+        )
+    }
+    let mut said: List[String] = [DRIVE]
+    if verb == "test" {
+        also(mut said, ["passes", "{output}", "\(fresh).json"])
+    } else {
+        also(
+            mut said,
+            [
+                "answers",
+                "{output}", "\(fresh).json", "\(at)/report.json",
+                if e.moves {
+                    "NEW"
+                } else {
+                    "SAME"
+                },
+            ],
+        )
+    }
+    let mut metrics = whole()
+    if image {
+        if !quiet {
+            also(mut metrics, phases(false))
+        }
+        also(mut metrics, counters())
+        if !quiet {
+            also(mut metrics, reuse())
+        }
+    } else if verb == "check" && !quiet {
+        list.push(mut metrics, reported("rechecked", "bodies", "/result/rechecked"))
+        list.push(mut metrics, clone(reuse()[0]))
+    }
+    Row(
+        id: "\(e.id)-\(verb)",
+        tier: "loop",
+        // A 95th percentile takes twenty.
+        samples: if verb == "test" {
+            3u64
+        } else if e.id == "version" {
+            20u64
+        } else {
+            5u64
+        },
+        series: None,
+        engines: take engines,
+        metrics: take metrics,
+        checks: "{\"verify\": \(quoted(said))}",
+        artifact: if image {
+            Some("\(at)/image")
+        } else {
+            None
+        },
+    )
+}
+
+/// The Git client edited and compiled again, as a person at work on it does.
+pub fn git_loop() -> String {
+    let mut steps = driver("{workload}/../compile-suite/drive")
+    client(mut steps)
+    let p = find("git")
+    let mut lines: List[Row] = list.new()
+    for e in loop_edits() {
+        for verb in ["check", "dev", "test", "release"] {
+            list.push(mut lines, looped(p, e, verb))
+        }
+    }
+    document(
+        "git-loop",
+        "One edit of the Git client, compiled again by one worker and by four",
+        "    {\"name\": \"cmp\", \"argv\": [\"cmp\", \"--version\"], \"expect\": \"cmp\"}",
+        steps,
+        lines,
+    )
+}
+
+/// Whole executables for other systems. They need shells that an ordinary kit does not hold.
+pub fn cross() -> String {
+    let mut steps = driver("{workload}/../compile-suite/drive")
+    client(mut steps)
+    generate(mut steps, "hello", 1u64, "hello")
+    let mut lines: List[Row] = list.new()
+    let mut shells: List[String] = list.new()
+    for (
+        name,
+        target,
+    ) in [("arm64", "aarch64-unknown-linux-gnu"), ("darwin", "aarch64-apple-darwin")] {
+        list.push(
+            mut shells, "    {\"name\": \"the \(target) shell\", \"argv\": [\"ls\", \"{toolchain}/toolchain/targets/\(target)\"], \"expect\": \"tasks-shell\"}",
+        )
+        for id in ["hello", "git"] {
+            let p = find(id)
+            let mut metrics = whole()
+            also(mut metrics, phases(true))
+            also(mut metrics, counters())
+            also(mut metrics, reuse())
+            if name == "arm64" {
+                also(mut metrics, sections())
+            } else {
+                list.push(mut metrics, clone(sections()[0]))
+            }
+            list.push(
+                mut lines,
+                Row(
+                    id: "\(id)-\(name)",
+                    tier: string.from("cross"),
+                    samples: 3u64,
+                    series: None,
+                    engines: [
+                        engine(
+                            "hirsel",
+                            [placed(p, "{work}")],
+                            compile(p, "dev", "{work}", 8u64, ["--target", clone(target)]),
+                            false,
+                            "",
+                        ),
+                    ],
+                    metrics: take metrics,
+                    checks: built_cold(p),
+                    artifact: Some(string.from("{work}/image")),
+                ),
+            )
+        }
+    }
+    document(
+        "compile-cross",
+        "The compiler writing whole programs for other systems",
+        joined(shells, ",\n"),
+        steps,
+        lines,
+    )
+}

@@ -1,0 +1,9 @@
+pub fn instantiate(
+    f: Foreign[main.Buffer],
+) -> Result[foreign.Instance[main.Buffer], foreign.GuestStop]
+
+pub fn exchange(
+    f: Foreign[main.Buffer],
+    mut d: foreign.Instance[main.Buffer],
+    request: Bytes,
+) -> Result[Bytes, foreign.GuestStop]

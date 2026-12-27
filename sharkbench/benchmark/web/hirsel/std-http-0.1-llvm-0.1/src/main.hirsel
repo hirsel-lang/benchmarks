@@ -1,0 +1,173 @@
+type Element: codec {
+    name: String,
+    number: u8,
+    group: u8
+}
+
+// JSON represents shells as numbers. Hirsel encodes List[u8] as base64.
+type Shells: codec {
+    shells: List[u16]
+}
+
+type Formats: shareable + send {
+    elements: std.json.Format[Map[String, Element]],
+    shells: std.json.Format[Map[String, List[u16]]],
+    element: std.json.Format[Element],
+    shell_list: std.json.Format[Shells]
+}
+
+type App: send {
+    source: std.http_client.Endpoint,
+    formats: Arc[Formats]
+}
+
+const BODY_MAX: u64 = 16384
+
+fn get(source: std.http_client.Endpoint, path: String, deadline: u64) -> Option[Bytes] waits {
+    let request = std.http_client.Call(
+        method: "GET",
+        target: string.from(path),
+        headers: list.new(),
+        body: list.new(),
+    )
+    let Ok(take response) = std.http_client.call(source, request, deadline) else {
+        return None
+    }
+    let mut upstream = take response
+    if std.http_client.status(std.http_client.fetch_head(upstream)) != 200 {
+        return None
+    }
+    // Reserve one spare byte for the final read at the body limit.
+    let mut body: Bytes = list.with_capacity(BODY_MAX + 1)
+    loop {
+        match std.http_client.fetch_read(mut upstream, mut body) {
+            Ok(0) => return Some(take body),
+            Ok(_) => {},
+            Error(_) => return None,
+        }
+    }
+}
+
+fn error_reply(status: u16, take body: Bytes) -> Result[std.http.Outcome, std.http.HandlerError] {
+    let mut reply = std.http.response(status, take body, false)?
+    std.http.content_type(mut reply, TextPlain)?
+    Ok(Reply(take reply))
+}
+
+fn handle[T, U](
+    req: std.http.Request,
+    source: std.http_client.Endpoint,
+    path: String,
+    input: std.json.Format[Map[String, T]],
+    output: std.json.Format[U],
+    project: fn(take T) -> U,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let mut key = string.new()
+    let Ok(true) = std.http.query_param(req, mut key, "symbol") else {
+        return error_reply(400, b"400 Bad Request")
+    }
+    if let Some(take body) = get(source, path, std.http.handler_deadline(req)) {
+        if let Ok(take decoded) = std.json.decode_typed(input, take body, 262144) {
+            let mut entries = take decoded
+            if let Some(take entry) = map.remove(mut entries, key) {
+                let value = project(take entry)
+                if let Ok(take reply) = std.http.response_typed(200, output, value) {
+                    return Ok(Reply(take reply))
+                }
+            }
+        }
+    }
+    error_reply(500, b"500 Internal Server Error")
+}
+
+fn element_value(take entry: Element) -> Element {
+    take entry
+}
+
+fn shell_list(take values: List[u16]) -> Shells {
+    Shells(shells: take values)
+}
+
+fn element(
+    req: std.http.Request,
+    scratch: Region,
+    mut out: std.http.Responder,
+    app: App,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    handle(
+        req,
+        app.source,
+        "/element.json",
+        app.formats.elements,
+        app.formats.element,
+        element_value,
+    )
+}
+
+fn shells(
+    req: std.http.Request,
+    scratch: Region,
+    mut out: std.http.Responder,
+    app: App,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    handle(req, app.source, "/shells.json", app.formats.shells, app.formats.shell_list, shell_list)
+}
+
+pub fn main(net: Net, clock: Clock, tasks: Tasks, errors: Stderr) -> Result[(), Exit] waits {
+    let formats = arc
+        .new(Formats(
+        elements: result.unwrap(std.json.interop(IgnoreUnknown)),
+        shells: result.unwrap(std.json.interop(IgnoreUnknown)),
+        element: result.unwrap(std.json.interop(IgnoreUnknown)),
+        shell_list: result.unwrap(std.json.interop(IgnoreUnknown)),
+    ))
+    let mut limits = std.http_client.limits(BODY_MAX)
+    limits.redirects = Return
+    limits.decode = false
+    let pool = result.unwrap(std.http_client.pool(net, clock, tasks, System, PublicWeb1, limits))
+    let (listener, _) = result.unwrap(host.listen(net, Addr(ip: V4(0, 0, 0, 0), port: 5001), 128))
+    let mut listeners: List[Listener] = list.new()
+    list.push(mut listeners, take listener)
+
+    let mut cfg = std.http.defaults()
+    cfg.handler_bytes = 524288
+    let mut routes: std.router.Builder[App] = std.router.builder()
+    result
+        .unwrap(std.router.add(
+        mut routes,
+        "GET",
+        "/api/v1/periodic-table/element",
+        std.router.raw(element),
+    ))
+    result
+        .unwrap(std.router.add(
+        mut routes,
+        "GET",
+        "/api/v1/periodic-table/shells",
+        std.router.raw(shells),
+    ))
+    let routing = result.unwrap(std.router.build(take routes))
+
+    let served = std.http.serve_with_factory(
+        take listeners,
+        clock,
+        tasks,
+        errors,
+        take cfg,
+        take routing,
+        4096,
+        fn() -> App {
+            let source = result
+                .unwrap(std.http_client.endpoint(
+                std.http_client.handle(pool),
+                "http://127.0.0.1:5002",
+            ))
+            App(source: take source, formats: arc.share(formats))
+        },
+        None,
+    )
+    match served {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

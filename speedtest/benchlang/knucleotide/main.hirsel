@@ -1,0 +1,108 @@
+const DEFAULT_LENGTH: u64 = 3000000
+
+const KNUC_SEED: u32 = 123456789
+
+const KNUC_PROBES: u64 = 1024
+
+fn xorshift(x0: u32) -> u32 noalloc {
+    let mut x = x0
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    x
+}
+
+fn count_of(counts: Map[u64, i32], key: u64) -> i64 noalloc {
+    match map.get(counts, key) {
+        Some(c) => int.widen(c),
+        None => 0i64,
+    }
+}
+
+fn bench_knucleotide(length: u64) -> i64 {
+    let mut seq: Bytes = list.with_capacity(length)
+    let mut x: u32 = KNUC_SEED
+    for _ in 0u64 .. length {
+        x = xorshift(x)
+        let r = x >> 24
+        let code: u8 = if r < 77 {
+            0u8
+        } else if r < 128 {
+            1u8
+        } else if r < 179 {
+            2u8
+        } else {
+            3u8
+        }
+        list.push(mut seq, code)
+    }
+    // GGTATTTTAATTTATAGT encoded as A=0, C=1, G=2, T=3.
+    let query_codes: Inline[u8, 18] = [2, 2, 3, 0, 3, 3, 3, 3, 0, 0, 3, 3, 3, 0, 3, 0, 2, 3]
+    let step = (length - 18) / (KNUC_PROBES - 1)
+    let ks: Inline[u64, 7] = [1, 2, 3, 4, 6, 12, 18]
+    let mut checksum: i64 = 0
+    for ki in 0u64 .. 7 {
+        let k = ks[ki]
+        let mut counts: Map[u64, i32] = map.new()
+        let shape = result.unwrap(bitpack.rolling_key(2, int.narrow(k)))
+        let mut key: u64 = 0
+        for i in 0u64 .. k - 1 {
+            key = result.unwrap(bitpack.push_symbol(shape, key, seq[i]))
+        }
+        for i in k - 1 .. length {
+            key = result.unwrap(bitpack.push_symbol(shape, key, seq[i]))
+            map.update_or_insert(
+                mut counts,
+                key,
+                0i32,
+                fn(mut c: i32) {
+                    c += 1
+                },
+            )
+        }
+        checksum += int.truncate(map.len(counts))
+        for (_, c) in counts {
+            let c64: i64 = int.widen(c)
+            checksum += c64 * c64
+        }
+        for j in 0u64 .. KNUC_PROBES {
+            let start = j * step
+            let window = list.slice(seq, start, start + k)
+            let probe_key = result.unwrap(bitpack.pack_window(shape, window))
+            let weight: i64 = int.truncate(j + 1)
+            checksum += weight * count_of(counts, probe_key)
+        }
+        let mut qkey: u64 = 0
+        for i in 0u64 .. k {
+            qkey = result.unwrap(bitpack.push_symbol(shape, qkey, query_codes[i]))
+        }
+        checksum += count_of(counts, qkey)
+    }
+    checksum
+}
+
+fn parse_u64_arg(argv: Args, idx: u64, default: u64) -> Result[u64, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[u64, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let length = parse_u64_arg(argv, 0, DEFAULT_LENGTH)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_knucleotide(length)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("knucleotide ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

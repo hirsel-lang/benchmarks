@@ -1,0 +1,21 @@
+pkg_v1.Package(
+    name: "local/bench_srtp",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("packets.hirsel", "packets")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "srtp",
+            Published(
+                package: "hirsel.ai/srtp",
+                major: 1,
+                root: "sha256:e738704be60d8547691374e00da99bc8537c6e02dcab7741abc95704efe611c7",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("packets"))),
+)

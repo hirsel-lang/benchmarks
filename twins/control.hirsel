@@ -1,0 +1,63 @@
+const REVISION: String = "1163d25ed7fd1151459fc48aa21dac0392a6eb7f"
+
+const INVENTORY: String = "ffd0b597c4b12b6e7bfd4a8127ab95c70877be3614f73ff457b9e701f1d21816"
+
+fn checked(source: Dir, row: String) -> Result[(String, Bytes), String] waits {
+    let Some((name, ids)) = string.split_once(row, "\t") else {
+        return Error("missing blob id")
+    }
+    let Some((blob, sha)) = string.split_once(ids, "\t") else {
+        return Error("missing digest")
+    }
+    let mut data: Bytes = list.new()
+    let Ok(()) = std.file.read(source, mut data, name) else {
+        return Error("cannot read frozen input \(name)")
+    }
+    let mut payload = string.into_bytes("blob \(list.len(data))\x00")
+    list.append(mut payload, data)
+    if std.sha256.hex(data) != sha || std.sha1.hex(payload) != blob {
+        return Error("\(name) differs from \(REVISION) blob \(blob), SHA-256 \(sha)")
+    }
+    Ok((string.from(name), take data))
+}
+
+pub fn main(pins: Dir, source: Dir, parent: Dir, a: Args, out: Stdout) -> Result[(), String] waits {
+    let Some(dest) = args.get(a, 0) else {
+        return Error("expected destination directory name")
+    }
+    if args.len(a) != 1 || !std.path.is_valid(dest) || string.contains(dest, "/") {
+        return Error("expected a fresh directory name under the output grant")
+    }
+    let mut table = string.new()
+    if result.is_err(std.file.read_string(pins, mut table, "workspace.tsv"))
+        || std.sha256.hex(string.as_bytes(table)) != INVENTORY {
+        return Error("unexpected workspace inventory")
+    }
+    let mut files: List[(String, Bytes)] = list.new()
+    let mut start = 0u64
+    while start < string.byte_len(table) {
+        let end = option.unwrap_or(string.find(table, start, "\n"), string.byte_len(table))
+        list.push(mut files, checked(source, string.slice(table, start, end))?)
+        start = end + 1
+    }
+    let Ok(()) = std.dir.create_dir(parent, dest) else {
+        return Error("cannot create fresh workspace \(dest)")
+    }
+    for (name, data) in files {
+        let path = "\(dest)/\(name)"
+        let Ok(_) = std.dir.create_dir_all(parent, option.unwrap(std.path.parent(path))) else {
+            return Error("cannot create parent of \(path)")
+        }
+        let Ok(()) = std.file.write(parent, path, data) else {
+            return Error("cannot stage \(name)")
+        }
+    }
+    let Ok(
+        (),
+    ) = stdout.write_line(
+        out, "{\"revision\":\"\(REVISION)\",\"workspace_sha256\":\"\(INVENTORY)\"}",
+    ) else {
+        return Error("stdout")
+    }
+    Ok(())
+}

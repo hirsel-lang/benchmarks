@@ -1,0 +1,25 @@
+@test
+fn dataset_pins(root: Dir) -> Result[(), String] waits {
+    let scratch = result.unwrap(std.dir.create_dir_all(root, "target"))
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
+    let tree = result.unwrap(std.dir.create_temp(scratch, mut name))
+    let source = j.digest("source")
+    let mirror = j.digest("mirror")
+    let entry = "{\"role\":\"vectors\",\"sha256\":\"\(source)\",\"mirror\":{\"sha256\":\"\(mirror)\",\"url\":\"https://example.org/archive\"}}"
+    let pins = "{\"vector_datasets\":{\"sample\":{\"file\":\(entry)}}}"
+    assert(string.contains(plan(tree, pins, "vector_datasets", "sample")?, "file fetch"))
+    for data in ["source", "mirror", "corrupt"] {
+        result.unwrap(std.file.write(tree, "file", string.as_bytes(data)))
+        let line = plan(tree, pins, "vector_datasets", "sample")?
+        assert(string.contains(line, "file cached") == (data != "corrupt"))
+    }
+    assert(result.is_err(plan(tree, pins, "vector_datasets", "unknown")))
+    assert(result
+        .is_err(plan(
+        tree, "{\"datasets\":{\"sample\":{\"../escaped\":\(entry)}}}",
+        "datasets",
+        "sample",
+    )))
+    result.unwrap(host.remove_tree(scratch, name))
+    Ok(())
+}

@@ -1,0 +1,34 @@
+const DEFAULT_N: i32 = 43
+
+fn fib(n: i32) -> i64 noalloc {
+    if n < 2 {
+        return int.widen(n)
+    }
+    fib(n - 1) + fib(n - 2)
+}
+
+fn parse_i32_arg(argv: Args, idx: u64, default: i32) -> Result[i32, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[i32, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let n = parse_i32_arg(argv, 0, DEFAULT_N)?
+    let t0 = host.mono_ns(clk)
+    let checksum = fib(n)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("fib ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

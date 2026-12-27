@@ -1,0 +1,329 @@
+fn rows() -> List[String] {
+    let mut out: List[String] = ["clock/empty"]
+    for cap in ["4096", "65536"] {
+        for kind in [
+            "first",
+            "current",
+            "previous",
+            "miss",
+            "rotation",
+            "collision",
+            "suffix",
+            "sparse",
+        ] {
+            list.push(mut out, "seen/\(cap)/\(kind)")
+        }
+    }
+    for count in ["1", "16"] {
+        for n in ["1", "8"] {
+            for stage in [
+                "fused",
+                "runtime",
+                "standalone",
+                "tagged",
+                "parse",
+                "loop",
+                "table",
+                "math",
+                "select",
+            ] {
+                list.push(mut out, "caller/\(count)/\(n)/\(stage)")
+            }
+        }
+    }
+    for case in [
+        "batch/1",
+        "batch/16",
+        "batch/64",
+        "short/16",
+        "poll/47",
+        "poll/211",
+        "wide-batch/1",
+        "wide-batch/16",
+        "wide-batch/64",
+        "wide-short/16",
+        "wide-validate/16",
+    ] {
+        list.push(mut out, "framing/\(case)")
+    }
+    for kind in ["control", "wide-arith", "select"] {
+        list.push(mut out, "dispatch/\(kind)")
+    }
+    for op in ["ceil", "linear", "pair"] {
+        for path in ["bounded", "wide", "boundary"] {
+            list.push(mut out, "scale/\(op)/\(path)")
+        }
+    }
+    for n in ["1", "8"] {
+        list.push(mut out, "scale/setup/\(n)")
+        list.push(mut out, "scale/select/\(n)")
+    }
+    take out
+}
+
+type Reply {
+    place: String,
+    answer: String,
+    work: String,
+    trace: Bytes,
+    counters: String,
+    times: String
+}
+
+fn text(b: Bytes) -> String {
+    result.unwrap(string.from_utf8(clone(b)))
+}
+
+fn split(s: String, sep: String) -> List[String] {
+    let mut xs: List[String] = []
+    let mut at = 0u64
+    while let Some((v, next)) = string.next_split(s, at, sep) {
+        list.push(mut xs, string.from(v))
+        at = next
+    }
+    take xs
+}
+
+fn number(s: String) -> u64 {
+    result.unwrap(int.parse(s))
+}
+
+fn decode(data: Bytes, arm: String, row: String, mode: String) -> Reply {
+    let end = list.len(data)
+    let cut = option.unwrap(list.find_byte(data, 0, end, b'\n'))
+    let head = split(text(list.slice(data, 0, cut)), " ")
+    assert(list.len(head) == 6 && head[0] == arm && head[3] == row && number(head[4]) > 0)
+    let mut reply = Reply(
+        place: "\(head[1]) \(number(head[2]))",
+        answer: "\(head[4]) \(number(head[5]))",
+        work: "",
+        trace: [],
+        counters: "",
+        times: "-",
+    )
+    if mode == "check" {
+        let next = option.unwrap(list.find_byte(data, cut + 1, end, b'\n'))
+        reply.work = text(list.slice(data, cut + 1, next))
+        assert(list.len(split(reply.work, " ")) == 5 && end > next + 1)
+        reply.trace = clone(list.slice(data, next + 1, end))
+    } else if mode == "dry" {
+        assert(end == cut + 1)
+    } else {
+        let raw = text(list.slice(data, cut + 1, end))
+        let mut at = 0u64
+        let mut count = 0u64
+        let mut times = string.new()
+        while let Some((v, next)) = string.next_line(raw, at) {
+            if count > 0 {
+                string.push(mut times, ",")
+            }
+            string.push(mut times, "\(number(v))")
+            count += 1
+            at = next
+        }
+        let expected = if mode == "tails" {
+            let passes = if string.ends_with(row, "/standalone") {
+                2u64
+            } else {
+                1u64
+            }
+            number(head[4]) * passes
+        } else if row == "clock/empty" {
+            256u64
+        } else {
+            1u64
+        }
+        assert(count == expected)
+        reply.times = take times
+    }
+    take reply
+}
+
+fn counts(report: String, events: String) -> String {
+    let names = split(events, ",")
+    let mut values = [0u64, 0u64]
+    let mut at = 0u64
+    while let Some((line, next)) = string.next_line(report, at) {
+        at = next
+        if string.is_empty(line) || string.starts_with(line, "#") {
+            continue
+        }
+        let fields = split(line, ";")
+        assert(list.len(fields) == 7 && fields[4] == "100.00" && number(fields[3]) > 0)
+        let i = if fields[2] == names[0] {
+            0u64
+        } else {
+            1u64
+        }
+        assert(fields[2] == names[i] && values[i] == 0)
+        values[i] = number(fields[0])
+        assert(values[i] > 0)
+    }
+    assert(values[0] > 0 && values[1] > 0)
+    "\(values[0]) \(values[1])"
+}
+
+fn run(
+    tasks: Tasks,
+    e: Exec,
+    arm: String,
+    row: String,
+    mode: String,
+    events: String,
+) -> Reply waits {
+    let image = if arm == "H" {
+        "hirsel"
+    } else {
+        "rust"
+    }
+    let counted = mode == "sample" && row != "clock/empty"
+    let mut args: List[Bytes] = []
+    if counted {
+        args = [
+            b"stat",
+            b"--no-big-num",
+            b"-x",
+            b";",
+            b"-e",
+            clone(string.as_bytes(events)),
+            b"--",
+            string.into_bytes("./synth-\(image)"),
+        ]
+    }
+    list.push(mut args, clone(string.as_bytes(row)))
+    list.push(mut args, clone(string.as_bytes(mode)))
+    let l = Launch(
+        program: if counted {
+            "perf"
+        } else {
+            image
+        },
+        args: take args,
+        env: [],
+        dir: "kit",
+        path: "",
+        io: Streams(stdin: Discard, stdout: Piped, stderr: Piped),
+    )
+    let res = result.unwrap(std.exec.output(tasks, e, l, bytes 12582912, bytes 65536, Never))
+    if !(
+        match res.termination {
+            Exited(0) => true,
+            _ => false
+        }
+    )
+        || res.stdout.truncated
+        || res.stderr.truncated {
+        fail("\(arm) \(row) \(mode) failed: \(text(res.stderr.data))")
+    }
+    let mut reply = decode(res.stdout.data, arm, row, mode)
+    if counted {
+        reply.counters = counts(text(res.stderr.data), events)
+    }
+    take reply
+}
+
+fn pinned(dir: Dir, name: String) -> String waits {
+    let mut elf: Bytes = []
+    result.unwrap(std.file.read(dir, mut elf, name))
+    let machine: u16 = list.word_le(elf, 18)
+    assert(
+        (
+            elf[0] == 127
+                && elf[1] == b'E'
+                && elf[2] == b'L'
+                && elf[3] == b'F'
+                && elf[4] == 2
+                && elf[5] == 1
+        ),
+    )
+    assert(machine == 62)
+    std.sha256.hex(elf)
+}
+
+fn images(dir: Dir) -> String waits {
+    let h = pinned(dir, "synth-hirsel")
+    let rust = pinned(dir, "synth-rust")
+    let mut json = string.new()
+    result.unwrap(std.file.read_string(dir, mut json, "build.json"))
+    region arena {
+        let doc = result.unwrap(std.json.parse(arena, json))
+        let body = result.unwrap(std.json.object_field(doc, "result"))
+        let native = result.unwrap(std.json.object_field(body, "native"))
+        let plan = result.unwrap(std.json.object_field(native, "plan"))
+        assert(result.unwrap(std.json.text_field(native, "identity")) == h)
+        assert(result.unwrap(std.json.text_field(plan, "target")) == "x86_64-unknown-linux-gnu")
+        assert(result.unwrap(std.json.text_field(plan, "codegen")) == "direct")
+        assert(result.unwrap(std.json.text_field(plan, "profile")) == "release")
+        "images direct release \(h) rust \(rust)"
+    }
+}
+
+pub fn main(argv: Args, out: Stdout, dir: Dir, tasks: Tasks, e: Exec) -> Result[(), Exit] waits {
+    let mode = option.unwrap(args.get(argv, 0))
+    let windows = number(option.unwrap(args.get(argv, 1)))
+    assert((mode == "sample" || mode == "dry" || mode == "tails") && windows > 0)
+    let events = match args.get(argv, 2) {
+        None => "instructions:u,cycles:u",
+        Some("core") => "cpu_core/instructions/u,cpu_core/cycles/u",
+        _ => fail("unknown counter set"),
+    }
+    result.unwrap(stdout.write_line(out, images(dir)))
+    let mut place = string.new()
+    let mut fused: Bytes = []
+    let mut work = string.new()
+    let mut parsed: Bytes = []
+    for row in rows() {
+        let h = run(tasks, e, "H", row, "check", events)
+        let rust = run(tasks, e, "R", row, "check", events)
+        if string.is_empty(place) {
+            place = clone(h.place)
+        }
+        if h.place != place
+            || rust.place != place
+            || h.trace != rust.trace
+            || h.work != rust.work
+            || h.answer != rust.answer {
+            fail("parity failed for \(row)")
+        }
+        if string.ends_with(row, "/fused") {
+            fused = clone(h.trace)
+            work = clone(h.work)
+        } else if string.ends_with(row, "/runtime")
+            || string.ends_with(row, "/standalone")
+            || string.ends_with(row, "/tagged") {
+            assert(h.trace == fused && h.work == work)
+        } else if string.ends_with(row, "/parse") {
+            parsed = clone(h.trace)
+        } else if string.ends_with(row, "/loop") {
+            assert(h.trace == parsed)
+        }
+        let mut passes: List[String] = [clone(mode)]
+        if mode == "sample"
+            && (
+                string.starts_with(row, "caller/")
+                    || string.starts_with(row, "framing/")
+                    || string.starts_with(row, "dispatch/")
+            ) {
+            list.push(mut passes, "tails")
+        }
+        for w in 0u64 .. windows {
+            let mut line = "\(mode) synth/\(row) \(w) \(place) \(h.answer) \(h.work) \(list.len(h.trace))"
+            let mut pmu = string.new()
+            for pass in passes {
+                for arm in ["H", "R", "R", "H"] {
+                    let actual = run(tasks, e, arm, row, pass, events)
+                    assert(actual.place == place && actual.answer == h.answer)
+                    if !string.is_empty(actual.counters) {
+                        string.push(mut pmu, " \(arm) \(actual.counters)")
+                    }
+                    string.push(mut line, " \(arm) \(actual.times)")
+                }
+            }
+            if !string.is_empty(pmu) {
+                string.push(mut line, " pmu-ic\(pmu)")
+            }
+            result.unwrap(stdout.write_line(out, line))
+        }
+    }
+    Ok(())
+}

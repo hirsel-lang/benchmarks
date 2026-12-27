@@ -1,0 +1,118 @@
+//! Writes the same `git fast-import` stream on every machine.
+//!
+//! `history N` is one commit adding 4,096 files and N commits that each change
+//! one line of one file. Every later commit adds a commit, two trees and a blob.
+//! `blobs N` is one commit adding N files of 1 MiB that do not compress.
+
+const DIRS: u64 = 64
+
+const FILES: u64 = 4096
+
+const LINES: u64 = 60
+
+const MIB: u64 = 1048576
+
+const FLUSH: u64 = 1048576
+
+const HEX: String = "0123456789abcdef"
+
+fn mix(x: u64) -> u64 noalloc {
+    let mut z = int.wrapping_add(x, 0x9e3779b97f4a7c15)
+    z = int.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9)
+    z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111eb)
+    z ^ (z >> 31)
+}
+
+fn hex(mut out: Bytes, x: u64) {
+    let digits = string.as_bytes(HEX)
+    let mut shift = 64u64
+    while shift > 0 {
+        shift -= 4
+        list.push(mut out, digits[(x >> shift) & 15])
+    }
+}
+
+fn text(mut out: Bytes, s: String) {
+    list.append(mut out, string.as_bytes(s))
+}
+
+fn commit(mut out: Bytes, at: u64) {
+    let message = "Change \(at)\n"
+    text(
+        mut out, "commit refs/heads/main\ncommitter Bench <bench@example.com> \(1700000000 + at * 60) +0000\ndata \(string.byte_len(message))\n\(message)",
+    )
+}
+
+fn file(mut out: Bytes, mut body: Bytes, seen: List[u64], id: u64) {
+    list.clear(mut body)
+    for line in 0u64 .. LINES {
+        text(mut body, "line \(line) ")
+        hex(mut body, mix(id * LINES + line + (seen[id * LINES + line] << 32)))
+        hex(mut body, mix(id * LINES + line))
+        list.push(mut body, b'\n')
+    }
+    text(mut out, "M 100644 inline d\(id % DIRS)/f\(id / DIRS)\ndata \(list.len(body))\n")
+    list.append(mut out, body)
+    list.push(mut out, b'\n')
+}
+
+fn flush(out: Stdout, mut buf: Bytes, least: u64) -> Result[(), Exit] waits {
+    if list.len(buf) >= least {
+        stdout.write_bytes(out, buf) ?=> |_| Exit(status: 1)
+        list.clear(mut buf)
+    }
+    Ok(())
+}
+
+fn history(out: Stdout, edits: u64) -> Result[(), Exit] waits {
+    let mut buf: Bytes = list.with_capacity(FLUSH * 2)
+    let mut body: Bytes = list.with_capacity(8192)
+    let mut seen: List[u64] = list.with_capacity(FILES * LINES)
+    for _ in 0u64 .. FILES * LINES {
+        list.push(mut seen, 0)
+    }
+    commit(mut buf, 0)
+    for id in 0u64 .. FILES {
+        file(mut buf, mut body, seen, id)
+        flush(out, mut buf, FLUSH)?
+    }
+    for at in 1u64 .. edits + 1 {
+        let pick = mix(at)
+        let id = pick % FILES
+        seen[id * LINES + (pick >> 32) % LINES] = at
+        commit(mut buf, at)
+        file(mut buf, mut body, seen, id)
+        flush(out, mut buf, FLUSH)?
+    }
+    flush(out, mut buf, 0)
+}
+
+fn blobs(out: Stdout, count: u64) -> Result[(), Exit] waits {
+    let mut buf: Bytes = list.with_capacity(FLUSH * 2)
+    commit(mut buf, 0)
+    for id in 0u64 .. count {
+        text(mut buf, "M 100644 inline b\(id)\ndata \(MIB)\n")
+        for word in 0u64 .. MIB / 8 {
+            let mut x = mix((id << 32) + word)
+            for _ in 0u64 .. 8 {
+                list.push(mut buf, int.truncate(x))
+                x = x >> 8
+            }
+        }
+        list.push(mut buf, b'\n')
+        flush(out, mut buf, FLUSH)?
+    }
+    flush(out, mut buf, 0)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] waits {
+    let (Some(kind), Some(count)) = (args.get(argv, 0), args.get(argv, 1)) else {
+        return Error(Exit(status: 2))
+    }
+    let n: u64 = int.parse(count) ?=> |_| Exit(status: 2)
+    match kind {
+        "history" => history(out, n),
+        "blobs" => blobs(out, n),
+        _ => Error(Exit(status: 2)),
+    }
+}

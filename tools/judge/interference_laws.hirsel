@@ -1,0 +1,65 @@
+@test
+fn pinned_evidence() {
+    region r {
+        let row = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"admission_load\":0.1,\"max_load\":0.1,\"cell_started_unix\":1010,\"cell_finished_unix\":1040}",
+        ))
+        let groups = result.unwrap(std.json.parse(r, "[{\"boot_time_unix\":1000},{\"id\":7}]"))
+        for mode in ["ok", "lost", "other"] {
+            let mut probe = string.new()
+            let mut cpu = string.new()
+            for n in 1u64 .. 10 {
+                let t = n * 5
+                let end = 1000 + t
+                if mode == "lost" && end == 1025 {
+                    string.push(
+                        mut probe,
+                        "{\"type\":\"helper_error\",\"helper\":\"map_update_elem\",\"retcode\":-7}\n",
+                    )
+                }
+                let label = if n == 1 {
+                    "pinned_cpu_probe_start"
+                } else {
+                    "pinned_cpu_interval"
+                }
+                string.push(
+                    mut probe, "{\"type\":\"printf\",\"data\":\"\(label) \(t*1000000000)\"}\n",
+                )
+                if n > 1 {
+                    let id = if mode == "other" {
+                        8u64
+                    } else {
+                        7u64
+                    }
+                    string.push(
+                        mut probe, "{\"type\":\"map\",\"data\":{\"@scheduled\":{\"\(id),70\":1000000000}}}\n",
+                    )
+                }
+                string.push(
+                    mut cpu, "{\"event\":\"interval\",\"unix\":\(end),\"duration_s\":5,\"executor_inactive\":true,\"outside\":[]}\n",
+                )
+            }
+            string.push(mut probe, "{\"type\":")
+            let pins = result
+                .unwrap(pinned(
+                result.unwrap(std.json.parse(r, result.unwrap(events(probe)))),
+                groups,
+            ))
+            let external = result
+                .unwrap(outside(result.unwrap(std.json.parse(r, result.unwrap(events(cpu))))))
+            let log = Logs(outside: take external, pinned: take pins, errors: false)
+            let doc = result.unwrap(std.json.parse(r, gate(row, log)))
+            let expected = if mode == "lost" {
+                "unknown"
+            } else if mode == "other" {
+                "FAIL"
+            } else {
+                "PASS"
+            }
+            assert(j.str(doc, "verdict") == expected)
+        }
+    }
+    assert(result.is_err(events("{\"type\":\n")))
+}

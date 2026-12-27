@@ -1,0 +1,48 @@
+/// Moves the value at `root` down until neither child is larger, within the first `n` places.
+fn settle(mut xs: List[i64], root: u64, n: u64) noalloc {
+    let mut at = root
+    while 2 * at + 1 < n {
+        let left = 2 * at + 1
+        let larger = if left + 1 < n && xs[left + 1] > xs[left] {
+            left + 1
+        } else {
+            left
+        }
+        if xs[at] >= xs[larger] {
+            return
+        }
+        list.swap(mut xs, at, larger)
+        at = larger
+    }
+}
+
+fn heapsort(mut xs: List[i64]) noalloc {
+    let n = list.len(xs)
+    let mut root = n / 2
+    while root > 0 {
+        root -= 1
+        settle(mut xs, root, n)
+    }
+    let mut end = n
+    while end > 1 {
+        end -= 1
+        list.swap(mut xs, 0, end)
+        settle(mut xs, 0, end)
+    }
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 1_048_576)
+    let mut state: u64 = 2
+    let mut xs: List[i64] = list.with_capacity(n)
+    for _ in 0 .. n {
+        let word: i64 = int.narrow(support.next(mut state) >> 33)
+        list.push(mut xs, word - 1_073_741_824)
+    }
+    heapsort(mut xs)
+    let mut sum: u64 = 0
+    for i in 0 .. n {
+        sum = int.wrapping_add(sum, int.wrapping_mul(int.truncate(xs[i]), i + 1))
+    }
+    support.show(out, sum)
+}

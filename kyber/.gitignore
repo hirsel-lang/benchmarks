@@ -1,0 +1,7 @@
+/out/
+/sdk-gen/
+/results/
+/results.json
+/harness/.scratch/
+.hirsel-dev/
+*.tmp

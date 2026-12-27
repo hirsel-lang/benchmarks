@@ -1,0 +1,12 @@
+language: JavaScript
+mode: Bun
+version:
+  - '1'
+framework: Express
+framework_website: https://expressjs.com
+framework_flavor: Default
+framework_version:
+  - '5'
+
+copy:
+  - 'express-base/main.js': 'main.js'

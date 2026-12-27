@@ -1,0 +1,109 @@
+@test
+fn ranking_and_edits(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+    let options = store.writer_opening(Memory, PLACE_BYTES, store.default_settings())
+    let mut db = store.memory(clock, random, options)?
+    let mut declaration = store.declare(db, Migrate)?
+    let tables = schema(mut declaration)?
+    let _ = store.seal(mut db, take declaration)?
+    let seeded = store.run(
+        mut db,
+        None,
+        tables,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let local = store.Caller(issuer: 2u8, subject: b"local")
+            let mut rows: List[SeedScoreRow] = list.new()
+            // Reverse insertion order. IDs 0..10 tie across the cut at #10.
+            for i in 0u64 .. 11u64 {
+                let id: u32 = int.narrow(10u64 - i)
+                list.push(mut rows, SeedScoreRow(id: id, league: 7i32, name: "same", score: -5i32))
+            }
+            list.push(
+                mut rows,
+                SeedScoreRow(id: 11u32, league: 8i32, name: "other", score: 2147483647i32),
+            )
+            if seed_scores(mut tx, h, local, SeedScoresInput(rows: take rows))? != 12u32 {
+                fail("wrong seed count")
+            }
+            Ok(())
+        },
+    )?
+    let Committed(_) = seeded else {
+        fail("seed did not commit")
+    }
+    let edited = store.run(
+        mut db,
+        None,
+        tables,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let local = store.Caller(issuer: 2u8, subject: b"local")
+            let before = result
+                .unwrap(top_scores(tx, h, TopScoresInput(league: 7i32, limit: 10u32)))
+            if list.len(before.value) != 10u64 {
+                fail("wrong top ten length")
+            }
+            for i in 0u64 .. 10u64 {
+                let expected: u32 = int.narrow(i)
+                if before.value[i].id != expected || before.value[i].score != -5i32 {
+                    fail("wrong league or tie order")
+                }
+            }
+            let _ = set_score(mut tx, h, local, SetScoreInput(id: 1u32, score: -2147483648i32))?
+            let _ = rename_player(mut tx, h, local, RenamePlayerInput(id: 10u32, name: "new"))?
+            Ok(())
+        },
+    )?
+    let Committed(_) = edited else {
+        fail("edit did not commit")
+    }
+    let reset = store.run(
+        mut db,
+        None,
+        tables,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let local = store.Caller(issuer: 2u8, subject: b"local")
+            let after = result.unwrap(top_scores(tx, h, TopScoresInput(league: 7i32, limit: 10u32)))
+            if list.len(after.value) != 10u64
+                || after.value[9].id != 10u32
+                || after.value[9].name != "new"
+                || after.value[9].score != -5i32 {
+                fail("renamed eleventh player did not fill the vacancy")
+            }
+            let full = result
+                .unwrap(top_scores(tx, h, TopScoresInput(league: 7i32, limit: 1000u32)))
+            if list.len(full.value) != 11u64
+                || full.value[10].id != 1u32
+                || full.value[10].score != -2147483648i32 {
+                fail("demoted player was not last")
+            }
+            if reset_scores(mut tx, h, local, ())? != 12u32 {
+                fail("wrong reset count")
+            }
+            Ok(())
+        },
+    )?
+    let Committed(_) = reset else {
+        fail("reset did not commit")
+    }
+    let checked = store.run(
+        mut db,
+        None,
+        tables,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let empty = result.unwrap(top_scores(tx, h, TopScoresInput(league: 7i32, limit: 10u32)))
+            if list.len(empty.value) != 0u64 {
+                fail("reset left scores in the index")
+            }
+            let local = store.Caller(issuer: 2u8, subject: b"local")
+            let Error(
+                NotFound,
+            ) = set_score(mut tx, h, local, SetScoreInput(id: 1u32, score: 0i32)) else {
+                fail("reset left a writable score")
+            }
+            Ok(())
+        },
+    )?
+    let Committed(_) = checked else {
+        fail("reset check did not commit")
+    }
+    store.close(take db)
+}

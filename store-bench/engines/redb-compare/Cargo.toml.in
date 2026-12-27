@@ -1,0 +1,25 @@
+# Rendered by the Store Makefile into /tmp/store-bench-build/<project>/Cargo.toml; never built in git.
+# @REDB_BENCH@ and @REDB@ are the pinned /tmp/ref-redb crates (datasets/MANIFEST.json), or, for a
+# scaled smoke build only, a copy of redb-bench whose workload constants are divided by --scale.
+# Engine versions are the newest releases redb's adapters build against (datasets/MANIFEST.json).
+[package]
+name = "store-bench-redb-compare"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+redb-bench = { path = "@REDB_BENCH@" }
+redb = { path = "@REDB@" }
+heed = { version = "0.22", default-features = false }
+rocksdb = { version = "0.25.0", default-features = false, features = ["bindgen-runtime"] }
+fjall = "=3.1.13"
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+libc = "0.2.99"
+sha2 = "0.10"
+serde_json = "1"
+
+[profile.release]
+debug = 1

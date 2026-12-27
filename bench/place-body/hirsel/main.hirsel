@@ -1,0 +1,195 @@
+// A standalone Place whose two routes raise `body_max` to 4 MiB: /upload answers with the length
+// and the last byte it read, /echo with the whole body.
+const BODY_MAX: u64 = 4194304
+
+fn declare(mut _declaration: store.Declare) -> Result[(), store.Error] {
+    Ok(())
+}
+
+fn register(mut _registry: runner.Registry[(), ()]) -> Result[(), runner.RegisterError] {
+    Ok(())
+}
+
+fn upload(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut out: std.http.Responder,
+    _context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let mut body: Bytes = list.new()
+    std.http.read_body(mut out, mut body) ?=> |_| InvalidStream
+    let size = list.len(body)
+    let last = if size == 0 {
+        0u8
+    } else {
+        body[size - 1]
+    }
+    Ok(Reply(std.http.response(200u16, string.into_bytes("\(size) \(last)"), false)?))
+}
+
+fn echo(
+    _req: std.http.Request,
+    _scratch: Region,
+    mut out: std.http.Responder,
+    _context: runner.Ctx,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    let mut body: Bytes = list.new()
+    std.http.read_body(mut out, mut body) ?=> |_| InvalidStream
+    Ok(Reply(std.http.response(200u16, take body, false)?))
+}
+
+fn route(path: String, handler: runner.HttpHandler[()]) -> runner.HttpHandlerRoute[()] {
+    runner.HttpHandlerRoute(
+        method: "POST",
+        path: clone(path),
+        handler: clone(handler),
+        calls: list.new(),
+        reads: list.new(),
+        subscriptions: list.new(),
+        renderer: None,
+        stream_bytes: None,
+        arg_max: 4096u64,
+        body_max: Some(BODY_MAX),
+        steps: None,
+    )
+}
+
+fn http(errors: Stderr) -> runner.PlaceHttp[(), (), ()] {
+    let mut limits = std.http.defaults()
+    limits.sockets_max = 4u64
+    limits.conns_max = 4u64
+    limits.ip_sockets_max = 4u64
+    limits.http_max = 4u64
+    limits.handler_bytes = 16777216u64
+    runner.PlaceHttp(
+        raw: std.router.builder(),
+        app: runner.no_http_app(),
+        managed: [route("/upload", Scoped(upload)), route("/echo", Scoped(echo))],
+        fallback: None,
+        http: limits,
+        err: errors,
+        relay: runner.RelayConfig(
+            http_max: 1u64,
+            sends_max: 1u64,
+            positions_max: 1u64,
+            arg_max: 4096u64,
+        ),
+        server_bytes: Some(201326592u64),
+        state_bytes: Some(65536u64),
+        request_bytes: Some(262144u64),
+        subscription_read_bytes: None,
+        frame_bytes: Some(65536u64),
+        stream_queue: Some(0u64),
+        services: runner.no_services(),
+    )
+}
+
+type Serving: send {
+    config: runner.PlaceConfig[(), (), (), ()],
+    stop: Receiver[()],
+    status: Latest[runner.Status],
+    watch: Sender[Receiver[runner.Phase]],
+}
+
+fn operate(take job: Serving) -> Result[runner.Ended, runner.StartError] waits {
+    let Serving(config: take config, stop: take stop, status: status, watch: take watch) = take job
+    runner.operate(take config, take stop, status, Some(take watch))
+}
+
+fn configured(
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    errors: Stderr,
+    trace_sink: Telemetry,
+) -> Result[runner.PlaceConfig[(), (), (), ()], runner.StartError] {
+    runner.place_config(
+        runner.PlaceSetup(
+            backing: runner.memory_backing(),
+            sizes: store.default_settings(),
+            selection: Current(0u64),
+            place: code.describe(register),
+            n_place: 16777216u64,
+            schema: code.describe(declare),
+            session: runner.wire_defaults(65536u64, std.http_origin.native_origin()),
+            max_sessions: 4u64,
+            proxies: list.new(),
+            publisher_bytes: Some(8388608u64),
+            listen: Network(std.net.localhost(0u16)),
+            net: net,
+            tasks: tasks,
+            clock: clock,
+            random: random,
+            telemetry: trace_sink,
+            stop: runner.Stop(lag_ms: 0u64, grace_ms: 1000u64),
+            trigger_entries: runner.triggers.empty_entries(),
+            idle: None,
+            http: Some(http(errors)),
+            members: None,
+        ),
+        None,
+        None,
+        None,
+    )
+}
+
+/// Prints `listening PORT` once the Place is ready, then serves until it is killed.
+pub fn main(
+    net: Net,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    out: Stdout,
+    errors: Stderr,
+    trace_sink: Telemetry,
+) -> Result[(), Exit] waits {
+    let config = match configured(net, clock, random, tasks, errors, trace_sink) {
+        Ok(take c) => take c,
+        Error(take why) => return failed(errors, runner.start_text(why)),
+    }
+    let allowance = match (runner.operate_bytes(config), runner.front_bytes(config)) {
+        (Ok(a), Ok(b)) => a + b + 134217728u64,
+        (Error(take why), _) => return failed(errors, runner.start_text(why)),
+        (_, Error(take why)) => return failed(errors, runner.start_text(why)),
+    }
+    let (_stop, stopping): (Sender[()], Receiver[()]) = channel.new(1u64)
+    let (
+        watch,
+        watching,
+    ): (Sender[Receiver[runner.Phase]], Receiver[Receiver[runner.Phase]]) = channel.new(1u64)
+    let status = result.unwrap(runner.status_root())
+    let running = task.spawn(
+        tasks,
+        bytes allowance,
+        Serving(
+            config: take config,
+            stop: take stopping,
+            status: latest.handle(status),
+            watch: take watch,
+        ),
+        operate,
+    )
+    if let Ok(take phases) = channel.receive(watching) {
+        loop {
+            match channel.receive(phases) {
+                Ok(Ready) => {
+                    let address = option.unwrap(latest.read(status).addr)
+                    let _ = stdout.write(out, "listening \(address.port)\n")
+                    break
+                },
+                Ok(Starting(_)) => (),
+                _ => break,
+            }
+        }
+    }
+    match task.join(take running) {
+        Ok(Error(take why)) => failed(errors, runner.start_text(why)),
+        _ => Error(Exit(status: 1u8)),
+    }
+}
+
+fn failed(errors: Stderr, why: String) -> Result[(), Exit] waits {
+    let _ = stderr.write(errors, "\(why)\n")
+    Error(Exit(status: 1u8))
+}

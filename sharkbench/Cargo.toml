@@ -1,0 +1,15 @@
+[package]
+name = "sharkbench"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+clap = { version = "4.5.37", features = ["derive"] }
+indexmap = { version = "2.9.0", features = ["serde"] }
+rand = "0.9.1"
+regex = "1.11.1"
+reqwest = { version = "0.12.15", features = ["json", "blocking"] }
+serde = { version = "1.0.219", features = ["derive"] }
+serde_json = "1.0.140"
+serde_yaml = "0.9.29"
+tokio = { version = "1.45.0", features = ["full"] }

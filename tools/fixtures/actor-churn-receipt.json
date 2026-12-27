@@ -1,0 +1,474 @@
+{
+  "case": "churn/single-host/local-fsync/packed/n=1000",
+  "durability": {
+    "ack_contract": "Runner transact_recovered acknowledgement after Store journal commit",
+    "arm": "local-fsync",
+    "kill_drill": "recovery.json"
+  },
+  "gate": {
+    "checks": [
+      {
+        "limit": "v24.23.0",
+        "name": "node_version",
+        "pass": true,
+        "value": "v24.23.0"
+      },
+      {
+        "limit": 65536,
+        "name": "open_files_soft_limit",
+        "pass": true,
+        "value": 65536
+      },
+      {
+        "limit": "non-empty",
+        "name": "hirsel_sdk_subprotocol",
+        "pass": true,
+        "value": "hirsel.15"
+      },
+      {
+        "limit": "inactive",
+        "name": "executor_drained",
+        "pass": true,
+        "value": "inactive"
+      },
+      {
+        "limit": 0,
+        "name": "executor_subprocesses_after_drain",
+        "pass": true,
+        "value": 0
+      },
+      {
+        "limit": 1,
+        "name": "bazelbox_load1_after_drain",
+        "pass": true,
+        "value": 0.97
+      },
+      {
+        "limit": "32 matching rows and observed sync syscalls",
+        "name": "local_recovery",
+        "pass": true,
+        "value": {
+          "acknowledged_rows": 32,
+          "matching_rows": 32,
+          "pass": true,
+          "scope_empty": true,
+          "signal": "SIGKILL",
+          "sync_syscalls": 13
+        }
+      },
+      {
+        "limit": 2,
+        "name": "host_load1_at_start",
+        "pass": true,
+        "value": 0.97
+      },
+      {
+        "limit": 1,
+        "name": "bazelbox_load1_at_start",
+        "pass": true,
+        "value": 0.97
+      },
+      {
+        "limit": 1200,
+        "name": "drain_window_s",
+        "pass": true,
+        "value": 702.57
+      },
+      {
+        "limit": "active",
+        "name": "executor_restored",
+        "pass": true,
+        "value": "active"
+      },
+      {
+        "limit": true,
+        "name": "executor_reconnected",
+        "pass": true,
+        "value": true
+      },
+      {
+        "limit": 20.0,
+        "name": "loadgen_timer_lag_p99_ms",
+        "pass": true,
+        "value": 1.161
+      },
+      {
+        "limit": 250.0,
+        "name": "loadgen_timer_lag_max_ms",
+        "pass": true,
+        "value": 29.871
+      }
+    ]
+  },
+  "harness": {
+    "commit": "e85db9d3d080c5f36c8d4c5f53fdda0cafef7057",
+    "dirty": false,
+    "repo": "https://github.com/hirsel-lang/benchmarks"
+  },
+  "host": {
+    "nodes": [
+      {
+        "cpu_model": "13th Gen Intel(R) Core(TM) i9-13900",
+        "cpus": 32,
+        "cpuset": "0-3,8-11,16-27",
+        "filesystem": "ext4",
+        "kernel": "7.0.0-22-generic",
+        "memory_bytes": 67183923200,
+        "role": "subject",
+        "storage": "SAMSUNG MZQL21T9HCJR-00A07"
+      },
+      {
+        "cpu_model": "13th Gen Intel(R) Core(TM) i9-13900",
+        "cpus": 32,
+        "cpuset": "28-31",
+        "filesystem": "ext4",
+        "kernel": "7.0.0-22-generic",
+        "memory_bytes": 67183923200,
+        "role": "loadgen",
+        "storage": "SAMSUNG MZQL21T9HCJR-00A07"
+      }
+    ],
+    "topology": "single-host"
+  },
+  "measured_at": "2026-12-12T19:26:09+00:00",
+  "metrics": {
+    "actors": {
+      "unit": "actors",
+      "value": 1000
+    },
+    "cold_first_write_p50_ms": {
+      "note": "write 0 of each fresh actor",
+      "unit": "ms",
+      "value": 44.11799999998766
+    },
+    "cold_first_write_p99_ms": {
+      "note": "write 0 of each fresh actor",
+      "unit": "ms",
+      "value": 56.00399999998626
+    },
+    "failed_or_slow_fraction": {
+      "note": "(never sent + error + unacked + planned-to-ack > 1000 ms) / planned",
+      "unit": "fraction",
+      "value": 0.0
+    },
+    "latency_max_ms": {
+      "unit": "ms",
+      "value": 103.65299999999115
+    },
+    "latency_p50_ms": {
+      "note": "planned send time to acknowledgement",
+      "unit": "ms",
+      "value": 3.4469999999855645
+    },
+    "latency_p999_ms": {
+      "note": "planned send time to acknowledgement",
+      "unit": "ms",
+      "value": 58.7839999999851
+    },
+    "latency_p99_ms": {
+      "note": "planned send time to acknowledgement",
+      "unit": "ms",
+      "value": 51.59299999999348
+    },
+    "planned_writes": {
+      "note": "planned in the hold window",
+      "unit": "writes",
+      "value": 30003
+    },
+    "pss_max_bytes": {
+      "unit": "bytes",
+      "value": 1475566592
+    },
+    "pss_mean_bytes": {
+      "note": "subject process tree, smaps_rollup",
+      "unit": "bytes",
+      "value": 1448988654.9333334
+    },
+    "pss_per_awake_actor_bytes": {
+      "note": "mean PSS / awake actors, runtime baseline included",
+      "unit": "bytes",
+      "value": 1448988.6549333334
+    },
+    "retire_incomplete": {
+      "unit": "actors",
+      "value": 0
+    },
+    "retire_requests": {
+      "unit": "actors",
+      "value": 5000
+    },
+    "rss_max_bytes": {
+      "unit": "bytes",
+      "value": 1513947136
+    },
+    "rss_mean_bytes": {
+      "unit": "bytes",
+      "value": 1487369898.6666667
+    },
+    "send_latency_p50_ms": {
+      "note": "actual send to acknowledgement",
+      "unit": "ms",
+      "value": 2.8009999999776483
+    },
+    "send_latency_p999_ms": {
+      "note": "actual send to acknowledgement",
+      "unit": "ms",
+      "value": 49.212999999988824
+    },
+    "send_latency_p99_ms": {
+      "note": "actual send to acknowledgement",
+      "unit": "ms",
+      "value": 43.736999999993714
+    },
+    "warm_write_p99_ms": {
+      "unit": "ms",
+      "value": 7.005000000004657
+    },
+    "writes_error": {
+      "unit": "writes",
+      "value": 0
+    },
+    "writes_never_sent": {
+      "unit": "writes",
+      "value": 0
+    },
+    "writes_slow": {
+      "unit": "writes",
+      "value": 0
+    },
+    "writes_unacked": {
+      "unit": "writes",
+      "value": 0
+    }
+  },
+  "peers": [
+    {
+      "artifacts": [
+        {
+          "sha256": "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369",
+          "url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz"
+        }
+      ],
+      "name": "node",
+      "version": "24.23.0"
+    }
+  ],
+  "protocol": "Hirsel Runner WebSocket (hirsel.15) via generated TypeScript SDK",
+  "qualified": true,
+  "raw": [
+    {
+      "bytes": 0,
+      "path": "after-kill.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "before-kill.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 2007,
+      "path": "benchmark.log",
+      "sha256": "ba3d0771522f30e3a8ffd80e1f7939a9451f4edd64b9b73d254664bdf1b448eb"
+    },
+    {
+      "bytes": 929,
+      "path": "command.txt",
+      "sha256": "c368856acedebead5a83ef7e9f7bcccb88c0c94bcf5a3533f26bd46d19e5b0fe"
+    },
+    {
+      "bytes": 302,
+      "path": "final-host.log",
+      "sha256": "c33a0f661aa29462446e3a41982c9df5dee4092d6d0d090507b9b8bcb2d13bd6"
+    },
+    {
+      "bytes": 2463,
+      "path": "foreground.sh",
+      "sha256": "f1dd40f519b5425dd3bd06af41b1828892d63f0b6ffb4783e3ef2e2898c5349e"
+    },
+    {
+      "bytes": 164,
+      "path": "hirsel-build.json",
+      "sha256": "7e0f4b77d81a46870c8af08b01975851064a899f5d769af931333427323b5a8a"
+    },
+    {
+      "bytes": 3026,
+      "path": "host-run.sh",
+      "sha256": "eff2b51cfff222033e4bd2f3259a74f514d55c937e4f42222d57bf5f8eb33e8b"
+    },
+    {
+      "bytes": 123430,
+      "path": "lag.json",
+      "sha256": "c76fe4bb04dd529d1d3419111a3349077dd799030ef6b8914a701da6636cd34c"
+    },
+    {
+      "bytes": 0,
+      "path": "loadgen.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 3541,
+      "path": "mem.jsonl",
+      "sha256": "e135644b3f82b384db7a79c8ebd228bc45e33959804466636a8a7e84d43714c5"
+    },
+    {
+      "bytes": 357806,
+      "path": "opens.jsonl",
+      "sha256": "907a37d30ab9afd3fa55d9b273b9e0ab13ba337339841c6baea9e808038df168"
+    },
+    {
+      "bytes": 844219,
+      "path": "plan.jsonl",
+      "sha256": "c103f6219c38809acb4f6570e7ce640649cbcc7b826f49722d39e8488458c49f"
+    },
+    {
+      "bytes": 0,
+      "path": "predeploy-cell.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 0,
+      "path": "predeploy-recovery.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 10920,
+      "path": "receipt.raw.json",
+      "sha256": "6915949c9d306b7cfda7ceea6da47997b5fbdc493764ab0931aa6045ae40eb19"
+    },
+    {
+      "bytes": 5966,
+      "path": "recovery-read.json",
+      "sha256": "f4ffebb5865dce8739c082146769538739d58a7f9988b316397c6aac660fca8c"
+    },
+    {
+      "bytes": 0,
+      "path": "recovery-read.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 3566,
+      "path": "recovery-write.json",
+      "sha256": "f4dd1941c0cfd60c7e819896e028824f684bb23e40f7a79f95b78a0750c84f59"
+    },
+    {
+      "bytes": 0,
+      "path": "recovery-write.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 138,
+      "path": "recovery.json",
+      "sha256": "5921fcc880f046ac90c30bd352182da4285bee1a22dbf74f37e811d6916eafec"
+    },
+    {
+      "bytes": 58949,
+      "path": "release-build.log",
+      "sha256": "6071c6b635283abe11243c7fdb3a3c16886af501fe40d36094e00e2f0bb845c5"
+    },
+    {
+      "bytes": 7380,
+      "path": "remote-run.py",
+      "sha256": "10bc3931de1912c03e18e59f8e2572d995f9c5110b73e90eace4470d27c8a8d1"
+    },
+    {
+      "bytes": 964,
+      "path": "restoration.log",
+      "sha256": "3b1e2d803f54e2f2c69f268e3dd92c7a715d4b139b87f8e2a870707a90a314d1"
+    },
+    {
+      "bytes": 104,
+      "path": "restore-check.log",
+      "sha256": "aa56682b0037288139e2ac30e95948755452b0501a4c21b9c8da97f4f18338fe"
+    },
+    {
+      "bytes": 660,
+      "path": "restore.sh",
+      "sha256": "4fdf7b1ee338da5e5cf2f44889ede73e0d2b5749eb2350555cf1e20c4d7148e3"
+    },
+    {
+      "bytes": 342875,
+      "path": "retirements.json",
+      "sha256": "dbe513099642121acc83e000758f156566bedaf3156741a41e978f4288af5ae4"
+    },
+    {
+      "bytes": 4641,
+      "path": "run.json",
+      "sha256": "6085273fac8153dfa72ea8d9e1639c69045e6c99a48b1370691de89165682d18"
+    },
+    {
+      "bytes": 2,
+      "path": "runner-exit.txt",
+      "sha256": "9a271f2a916b0b6ee6cecb2426f0b3206ef074578be55d9bc94f6f3fe3ab86aa"
+    },
+    {
+      "bytes": 177,
+      "path": "scratch.sh",
+      "sha256": "2947a8dd52f02d174cd363077946e88ebf43aedfbdfae669652b833c56ba8865"
+    },
+    {
+      "bytes": 683,
+      "path": "sdk-protocol-frame.js",
+      "sha256": "7487f175afc07f5b0df8aa2419c20ce2c2485f6b774a069c3eee9265e6feb6fb"
+    },
+    {
+      "bytes": 820837,
+      "path": "settle-catalog.json",
+      "sha256": "512f0f9258a9064532c4210d49e1bd6ef069b6a04cdbf31a48bf3732ffe42f29"
+    },
+    {
+      "bytes": 843266,
+      "path": "sockets.jsonl",
+      "sha256": "dcca5031cb1ddf8b5c67ddc72c7f15f1503850a2bdd3184c670e7a40f4cb40b8"
+    },
+    {
+      "bytes": 0,
+      "path": "subject.log",
+      "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+    },
+    {
+      "bytes": 1572,
+      "path": "sync.log",
+      "sha256": "5256714c725ad3ee1a87ec6f06a66d73d81ed3b63eb6b72f5930da166597474e"
+    },
+    {
+      "bytes": 420,
+      "path": "worker-registered.sh",
+      "sha256": "822fd8fa623fa9e65994f81a7d9ac67fd32bed238d5c71d7c317b24437e80af9"
+    },
+    {
+      "bytes": 1605730,
+      "path": "writes.jsonl",
+      "sha256": "1828c4ad329a4ad7084c39723c580a64f0970b01c060e2940c85797d7575644e"
+    }
+  ],
+  "refusals": [],
+  "reproduce": {
+    "command": "python3 actor-churn/bench.py --topology single-host --platform hirsel --placement packed --actors 1000 --store /workspace/g33-5560/stores --out /workspace/g33-5560/runs/hirsel-1k-packed --subject-cpus 0-3,8-11,16-27 --loadgen-cpus 28-31 --node /workspace/tmp/g33-5301-sol/tools/node-v24.23.0-linux-x64/bin/node --hirsel /workspace/g33-5560/toolchain/hirsel --hirsel-source-commit 987f1ae8f6ded1f1c4d440e648b6f77a80779b4d --hirsel-tag main-987f1ae8 --hirsel-idle-ms 2000 --graceful-drain"
+  },
+  "schema": "hirsel-benchmarks/receipt/1",
+  "subject": {
+    "artifacts": [
+      {
+        "sha256": "d1fe657fb12277e6a75f61a4f06c1733ae3016edcb29d5744657c1fd5350df36",
+        "url": "file:///workspace/g33-5560/toolchain/hirsel"
+      }
+    ],
+    "name": "hirsel",
+    "release": {
+      "prerelease": true,
+      "source_commit": "987f1ae8f6ded1f1c4d440e648b6f77a80779b4d",
+      "tag": "main-987f1ae8"
+    },
+    "settings": {
+      "actor_recipe": "187bc43c9e327575c656a11ed103d7c92e4b154b8b3a6462d24b9eb0de2361ab",
+      "host.idle_ms": 2000,
+      "host.max_places": 2008,
+      "hub_recipe": "c212fc94a71245def8913705959bef543036072ff0ee13346362909b6396ae4b",
+      "placement": "packed",
+      "sdk_ts_protocol_frame_js_sha256": "7487f175afc07f5b0df8aa2419c20ce2c2485f6b774a069c3eee9265e6feb6fb"
+    },
+    "version": "main-987f1ae8"
+  },
+  "suite": "actor-churn"
+}

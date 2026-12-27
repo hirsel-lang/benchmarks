@@ -1,0 +1,151 @@
+const UNIT: u64 = 1000000000000000000
+
+fn scaled(a: u64, b: u64, unit: u64, up: bool) -> u64 {
+    let (hi, lo) = int.mul_wide(a, b)
+    let (q, rem) = if hi == 0 {
+        (lo / unit, lo % unit)
+    } else {
+        let Some(pair) = int.div_wide(hi, lo, unit) else {
+            return int.U64_MAX
+        }
+        pair
+    }
+    if up && rem != 0 {
+        int.saturating_add(q, 1u64)
+    } else {
+        q
+    }
+}
+
+pub fn ceil(x: u64) -> u64 {
+    scaled(x, 1000000007, 1000000000, true)
+}
+
+pub fn linear(x: u64) -> u64 {
+    let v = int.saturating_add(int.saturating_mul(x, 3u64), 7u64)
+    scaled(v, UNIT - 17, UNIT, false)
+}
+
+pub type Plan: plain {
+    cells: Inline[u8, 64],
+    indices: Inline[u64, 8]
+}
+
+pub fn plan(seed: u64) -> Plan {
+    let mut p = Plan(cells: [0; 64], indices: [0; 8])
+    for i in 0u64 .. 8u64 {
+        let at = (seed + i * 7) % 64
+        p.indices[i] = at
+        p.cells[at] = int.narrow(1 + (seed + i * 13) % 255)
+    }
+    p
+}
+
+pub fn pack(p: Plan, n: u64, offset: u64) -> u64 {
+    let mut word = 0u64
+    for i in 0u64 .. n {
+        let v: u64 = int.widen(p.cells[p.indices[(i + offset) % 8]])
+        word |= v << (8 * i)
+    }
+    word
+}
+
+fn value(path: String, i: u64) -> u64 {
+    if path == "bounded" {
+        return i % 4
+    }
+    if path == "wide" {
+        return 50000000000 + i
+    }
+    assert(path == "boundary")
+    let xs: Inline[
+        u64,
+        10,
+    ] = [
+        0,
+        1,
+        3,
+        4,
+        1000000000,
+        18446744073,
+        18446744074,
+        6148914691236517202,
+        6148914691236517203,
+        int.U64_MAX,
+    ]
+    xs[i % 10]
+}
+
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+    let (kind, path) = bench.parts(name)
+    if kind == "select" || kind == "setup" {
+        let n = bench.number(path)
+        assert(n == 1 || n == 8)
+        let mut plans: List[Plan] = list.with_capacity(256)
+        if kind == "setup" {
+            let start = host.mono_ns(clock)
+            for i in 0u64 .. 256u64 {
+                let tick = if r.tails {
+                    host.mono_ns(clock)
+                } else {
+                    0u64
+                }
+                list.push(mut plans, plan(i))
+                if r.tails {
+                    list.push(mut r.raw, host.mono_ns(clock) - tick)
+                }
+            }
+            r.ns = host.mono_ns(clock) - start
+            for p in plans {
+                for j in 0u64 .. 8u64 {
+                    bench.word(mut r, p.indices[j])
+                }
+                bench.word(mut r, pack(p, 8, 0))
+            }
+            return 256
+        }
+        for i in 0u64 .. 256u64 {
+            list.push(mut plans, plan(i))
+        }
+        let start = host.mono_ns(clock)
+        for i in 0u64 .. 4096u64 {
+            let tick = if r.tails {
+                host.mono_ns(clock)
+            } else {
+                0u64
+            }
+            bench.word(mut r, pack(plans[i % 256], n, i / 256))
+            if r.tails {
+                list.push(mut r.raw, host.mono_ns(clock) - tick)
+            }
+        }
+        r.ns = host.mono_ns(clock) - start
+        return 4096
+    }
+    let a = kind == "ceil" || kind == "pair"
+    let b = kind == "linear" || kind == "pair"
+    assert(a || b)
+    let mut inputs: List[u64] = list.with_capacity(4096)
+    for i in 0u64 .. 4096u64 {
+        list.push(mut inputs, value(path, i))
+    }
+    let start = host.mono_ns(clock)
+    for x in inputs {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        if a {
+            bench.word(mut r, ceil(x))
+        }
+        if b {
+            bench.word(mut r, linear(x))
+        }
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    4096
+}

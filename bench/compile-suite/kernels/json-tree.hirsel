@@ -1,0 +1,54 @@
+fn document(n: u64) -> String {
+    let mut out = string.from("[")
+    for i in 0 .. n {
+        if i > 0 {
+            string.push(mut out, ",")
+        }
+        let id = support.mix(i) % 1_000_000
+        let user = support.mix(i + 1) % 10_000
+        let ok = support.mix(i + 2) & 1 == 0
+        let v = support.mix(i + 3) % 100_000_000
+        string.push(mut out, "{\"id\":\(id),\"name\":\"user\(user)\",\"ok\":\(ok),\"v\":\(v)}")
+    }
+    string.push(mut out, "]")
+    out
+}
+
+fn digest(state: u64, x: std.json.Json) -> u64 {
+    match x {
+        Null => support.chain(state, 0x11),
+        True => support.chain(state, 0x22),
+        False => support.chain(state, 0x33),
+        Num(spelling) => support.chain(state, 0x44 + text.len(spelling)),
+        Str(s) => support.chain(state, 0x55 + text.len(s)),
+        Arr(items) => {
+            let mut now = support.chain(state, 0x66 + seq.len(items))
+            for item in items {
+                now = digest(now, item)
+            }
+            now
+        },
+        Obj(members) => {
+            let mut now = support.chain(state, 0x77 + seq.len(members))
+            for m in members {
+                now = support.chain(now, 0x88 + text.len(m.key))
+                now = digest(now, m.value)
+            }
+            now
+        },
+    }
+}
+
+fn parsed(source: String) -> u64 {
+    region r {
+        match std.json.parse(r, source) {
+            Ok(tree) => digest(0, tree),
+            Error(_) => 0,
+        }
+    }
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let source = document(support.size(argv, 20_000))
+    support.show(out, parsed(source))
+}

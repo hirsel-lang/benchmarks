@@ -1,0 +1,101 @@
+const DEFAULT_CALLS: u32 = 64000000
+
+const DISPATCH_SEED: u32 = 88675123
+
+const DISPATCH_OBJECTS: u64 = 64
+
+const DISPATCH_KINDS: u64 = 6
+
+type OpFn = fn(u32, u32) -> u32
+
+type Op {
+    apply: OpFn,
+    p: u32
+}
+
+fn xorshift(x0: u32) -> u32 noalloc {
+    let mut x = x0
+    x = x ^ (x << 13)
+    x = x ^ (x >> 17)
+    x = x ^ (x << 5)
+    x
+}
+
+fn op_add(p: u32, a: u32) -> u32 noalloc {
+    int.wrapping_add(a, p)
+}
+
+fn op_xor(p: u32, a: u32) -> u32 noalloc {
+    a ^ p
+}
+
+fn op_mul(p: u32, a: u32) -> u32 noalloc {
+    int.wrapping_mul(a, p)
+}
+
+fn op_shift(p: u32, a: u32) -> u32 noalloc {
+    int.wrapping_add(a ^ (a >> 5), p)
+}
+
+fn op_rotate(p: u32, a: u32) -> u32 noalloc {
+    ((a << 3) | (a >> 29)) ^ p
+}
+
+fn op_not(p: u32, a: u32) -> u32 noalloc {
+    int.wrapping_add(a ^ 4294967295u32, p)
+}
+
+fn bench_dispatch(calls: u32) -> i64 {
+    let mut x: u32 = DISPATCH_SEED
+    let mut ops: List[Box[Op]] = list.with_capacity(DISPATCH_OBJECTS)
+    for i in 0u64 .. DISPATCH_OBJECTS {
+        x = xorshift(x)
+        let p = (x >> 16) | 1u32
+        let f: OpFn = match i % DISPATCH_KINDS {
+            0 => op_add,
+            1 => op_xor,
+            2 => op_mul,
+            3 => op_shift,
+            4 => op_rotate,
+            _ => op_not,
+        }
+        list.push(mut ops, box.new(Op(apply: f, p: p)))
+    }
+    let mut acc: u32 = x
+    let mut total: i64 = 0
+    let mut i: u32 = 0
+    while i < calls {
+        let idx: u64 = int.widen(((acc >> 16) ^ acc ^ i) & 63u32)
+        let o = ops[idx]
+        acc = (o.apply)(o.p, acc)
+        total += int.widen(acc & 255u32)
+        i += 1
+    }
+    total + int.widen(acc)
+}
+
+fn parse_u32_arg(argv: Args, idx: u64, default: u32) -> Result[u32, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[u32, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let calls = parse_u32_arg(argv, 0, DEFAULT_CALLS)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_dispatch(calls)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("dispatch ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

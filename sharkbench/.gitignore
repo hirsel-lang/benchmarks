@@ -1,0 +1,19 @@
+.idea/
+
+.dockerignore
+/docker-compose.yml
+/result/*
+!/result/comparison.md
+!/result/*.csv
+!/result/web-with-go/
+/result/web-with-go/*
+!/result/web-with-go/summary.md
+!/result/web-with-go/*.csv
+
+# Rust
+/target
+
+.DS_Store
+
+# Working copy of the benchmark being run
+/tmp/

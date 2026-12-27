@@ -1,0 +1,85 @@
+type Loss {
+    ratio: f64,
+    subject: String,
+    task: String,
+    entry: String
+}
+
+fn diagnostic(item: std.json.Json) -> bool {
+    if !j.no(item, "claim")
+        || !j.has(item, "peer")
+        || j.str(item, "diagnostic_classification") != "loss"
+        || j.size(item, "reasons") == 0 {
+        return false
+    }
+    let reasons = j.get(item, "reasons")
+    for i in 0 .. j.len(reasons) {
+        let Some(reason) = std.json.as_text(j.at(reasons, i)) else {
+            return false
+        }
+        if !string.contains(reason, " unavailable:") {
+            return false
+        }
+    }
+    true
+}
+
+fn partial(item: std.json.Json) -> String {
+    let mut fields: List[String] = list.new()
+    for key in j.keys(item) {
+        if key != "classification" && key != "ci95" && key != "partial_peers" {
+            j.field(mut fields, key, j.val(item, key))
+        }
+    }
+    j.field(mut fields, "classification", "\"loss\"")
+    j.field(mut fields, "ci95", j.val(item, "diagnostic_ci95"))
+    j.field(mut fields, "partial_peers", "true")
+    j.object(fields)
+}
+
+pub fn select(report: std.json.Json, allow_partial: bool, limit: u64) -> String {
+    let Some(backends) = std.json.pointer(report, "/summary/fastest_peer/backends") else {
+        return "[]"
+    }
+    let mut found: List[Loss] = list.new()
+    for sid in j.keys(backends) {
+        let tasks = j.get(j.get(backends, sid), "tasks")
+        for id in j.keys(tasks) {
+            let item = j.get(tasks, id)
+            let entry = if j.yes(item, "claim") && j.str(item, "classification") == "loss" {
+                j.raw(item)
+            } else if allow_partial && diagnostic(item) {
+                partial(item)
+            } else {
+                continue
+            }
+            list.push(
+                mut found,
+                Loss(
+                    ratio: j.num(item, "ratio"),
+                    subject: string.from(sid),
+                    task: string.from(id),
+                    entry: take entry,
+                ),
+            )
+        }
+    }
+    list.sort(
+        mut found,
+        fn(a: Loss, b: Loss) -> Order {
+            std.order.then(
+                float.total_order(b.ratio, a.ratio),
+                std.order.then(order.compare(a.subject, b.subject), order.compare(a.task, b.task)),
+            )
+        },
+    )
+    let mut result_rows: List[String] = list.new()
+    for i in 0 .. order.min(limit, list.len(found)) {
+        let row = view found[i]
+        list.push(
+            mut result_rows,
+            j.array([j.quote(row.subject), j.quote(row.task), clone(row.entry)]),
+        )
+    }
+    j.array(result_rows)
+}

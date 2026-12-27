@@ -1,0 +1,52 @@
+// SHA-256 throughput at one input size through the streaming hash or the bare block compression.
+
+const IV: Inline[
+    u32,
+    8,
+] = [0x6a09e667, 0xbb67ae85, 0x3c6ef372, 0xa54ff53a, 0x510e527f, 0x9b05688c, 0x1f83d9ab, 0x5be0cd19]
+
+pub fn input(n: u64) -> Bytes {
+    let mut b: Bytes = list.with_capacity(n)
+    for i in 0u64 .. n {
+        list.push(mut b, int.truncate(int.wrapping_add(int.wrapping_mul(i, 131u64), 7u64)))
+    }
+    b
+}
+
+fn state_hex(h: Inline[u32, 8]) -> String {
+    let mut b: Bytes = list.with_capacity(32)
+    for w in h {
+        for s in [24u32, 16u32, 8u32, 0u32] {
+            list.push(mut b, int.truncate(w >> s))
+        }
+    }
+    std.hex.encode(b)
+}
+
+/// Hash `n` bytes `iters` times; prints `sha256 API BYTES ITERS NS HEX`.
+pub fn run(api: String, n: u64, iters: u64, clock: Clock) -> String {
+    let b = input(n)
+    let mut fold = 0u64
+    let mut last = string.new()
+    let t0 = host.mono_ns(clock)
+    if api == "hash" {
+        let mut d: Inline[u8, 32] = [0; 32]
+        for _ in 0u64 .. iters {
+            d = sha256.hash(b)
+            fold = fold + int.widen(d[0])
+        }
+        let t1 = host.mono_ns(clock)
+        last = sha256.hex_of(d)
+        return "sha256 hash \(n) \(iters) \(t1 - t0) \(last) \(fold)"
+    }
+    assert(api == "blocks" && n % 64 == 0)
+    let mut h = IV
+    for _ in 0u64 .. iters {
+        h = IV
+        sha256.blocks(mut h, b, 0, n / 64)
+        fold = fold + int.widen(h[0] & 0xff)
+    }
+    let t1 = host.mono_ns(clock)
+    last = state_hex(h)
+    "sha256 blocks \(n) \(iters) \(t1 - t0) \(last) \(fold)"
+}

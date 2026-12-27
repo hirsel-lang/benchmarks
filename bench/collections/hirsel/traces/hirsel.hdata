@@ -1,0 +1,27 @@
+pkg_v1.Package(
+    name: "local/collections_traces",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "collections",
+            Published(
+                package: "hirsel.ai/collections",
+                major: 1,
+                root: "sha256:6ff11b6b2b9733f28e3ac036d55a7442e6011b4858a462c0fad074a49ef66e84",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/collections",
+                    rev: "fa79aaa56b6039fc960bf0491e8d3c58463e6586",
+                    reference: None,
+                    dir: None,
+                ),
+                authority: [],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("main"), grants: Some([Clock, Stdout, Stderr]))),
+    build: Some(Build(root_limit: Some(4294967296))),
+)

@@ -1,0 +1,23 @@
+fn polynomial(sorted: List[u64]) -> u64 {
+    let mut state: u64 = 0
+    for i in 0 .. list.len(sorted) {
+        state = int.wrapping_add(int.wrapping_mul(state, 31), sorted[i])
+        if i + 1 < list.len(sorted) && sorted[i] > sorted[i + 1] {
+            state = int.wrapping_add(state, i + 1)
+        }
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let mut sum: u64 = 0
+    for round in 0 .. support.size(argv, 64) {
+        let mut xs: List[u64] = list.with_capacity(4096)
+        for i in 0u64 .. 4096u64 {
+            list.push(mut xs, support.mix(round * 4096 + i))
+        }
+        list.sort_ordered(mut xs)
+        sum = int.wrapping_add(sum, polynomial(xs))
+    }
+    support.show(out, sum)
+}

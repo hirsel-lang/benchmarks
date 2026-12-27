@@ -1,0 +1,58 @@
+type Particle {
+    x: i64,
+    y: i64,
+    vx: i64,
+    vy: i64,
+}
+
+const WIDTH: i64 = 1_048_576
+
+/// Reflects one coordinate off the walls at zero and `WIDTH`.
+fn bounce(at: i64, speed: i64) -> (i64, i64) noalloc {
+    let mut x = at
+    let mut v = speed
+    if x < 0 {
+        x = -x
+        v = -v
+    }
+    if x >= WIDTH {
+        x = 2 * (WIDTH - 1) - x
+        v = -v
+    }
+    (x, v)
+}
+
+fn advance(mut all: List[Particle]) noalloc {
+    for i in 0 .. list.len(all) {
+        let p = all[i]
+        let (x, vx) = bounce(p.x + p.vx, p.vx)
+        let (y, vy) = bounce(p.y + p.vy + 1, p.vy + 1)
+        all[i] = Particle(x, y, vx, vy)
+    }
+}
+
+fn below(mut state: u64, n: u64) -> i64 {
+    int.narrow((support.next(mut state) >> 33) % n)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let mut state: u64 = 1
+    let mut all: List[Particle] = list.with_capacity(4096)
+    for _ in 0u64 .. 4096u64 {
+        let x = below(mut state, 1_048_576)
+        let y = below(mut state, 1_048_576)
+        let vx = below(mut state, 2001) - 1000
+        let vy = below(mut state, 2001) - 1000
+        list.push(mut all, Particle(x, y, vx, vy))
+    }
+    for _ in 0 .. support.size(argv, 20_000) {
+        advance(mut all)
+    }
+    let mut digest: u64 = 0
+    for p in all {
+        for field in [p.x, p.y, p.vx, p.vy] {
+            digest = int.wrapping_add(int.wrapping_mul(digest, 1_000_003), int.truncate(field))
+        }
+    }
+    support.show(out, digest)
+}

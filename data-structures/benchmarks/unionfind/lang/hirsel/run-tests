@@ -1,0 +1,159 @@
+#!/usr/bin/env python3
+"""Build the Hirsel solution and check all fingerprints against five peers."""
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+HERE = Path(__file__).resolve().parent
+DS = HERE.parents[1].name
+RESULTS = HERE.parents[3] / "test-results"
+HIRSEL = os.environ.get("HIRSEL") or shutil.which("hirsel") or "hirsel"
+LANGS = ("c", "cpp", "rust", "zig", "go")
+EXPECTED_CHECKS = 140 if DS == "unionfind" else 150
+
+
+def read_rows(output):
+    rows = {}
+    for line in output.splitlines():
+        row = json.loads(line)
+        case, n, rep = row["case"], row["n"], row["rep"]
+        ops, checksum, verify = row["ops"], row["checksum"], row["verify"]
+        if (
+            type(case) is not str or type(n) is not int or type(rep) is not int
+            or rep != 0 or row["warmup"] is not False
+            or type(ops) is not int or ops < 0 or type(row["ns"]) is not int or row["ns"] < 0
+            or type(checksum) is not str or type(verify) is not str
+        ):
+            raise ValueError(f"invalid driver row: {line}")
+        key = (case, n, rep)
+        if key in rows:
+            raise ValueError(f"duplicate row {key}")
+        rows[key] = (ops, checksum, verify)
+    return rows
+
+
+def load_oracle():
+    summary = json.loads((RESULTS / "correctness-results.json").read_text())
+    sizes = summary["sizes"][DS]
+    if len(set(sizes)) * 10 != EXPECTED_CHECKS or len(sizes) != len(set(sizes)):
+        raise ValueError(f"unexpected correctness sizes for {DS}: {sizes!r}")
+    if summary["comparisons"][DS]["status"] != "match":
+        raise ValueError(f"the peer summary reports a mismatch for {DS}")
+    peers = {
+        r["lang"]: r for r in summary["results"]
+        if r["ds"] == DS
+    }
+    oracle = None
+    for lang in LANGS:
+        result = peers[lang]
+        if not result["ok"] or result["lines"] != EXPECTED_CHECKS:
+            raise ValueError(f"the {lang} peer did not pass all {EXPECTED_CHECKS} checks")
+        rows = read_rows((RESULTS / "raw" / DS / f"{lang}.jsonl").read_text())
+        if len(rows) != EXPECTED_CHECKS:
+            raise ValueError(f"the {lang} peer has {len(rows)} distinct rows")
+        if oracle is None:
+            oracle = rows
+        elif rows != oracle:
+            raise ValueError(f"the {lang} peer differs from the {LANGS[0]} peer")
+
+    cases = {case for case, _, _ in oracle}
+    if len(cases) != 10 or oracle.keys() != {(case, n, 0) for case in cases for n in sizes}:
+        raise ValueError("the peer oracle does not contain the complete case/size matrix")
+    return sizes, oracle
+
+
+def check_matrix(exe, sizes, oracle, timeout):
+    checks = 0
+    mismatches = 0
+    for n in sizes:
+        try:
+            proc = subprocess.run(
+                [str(exe), "all", str(n), "1", "0"],
+                cwd=exe.parent, capture_output=True, text=True, timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            print(f"FAIL n={n}: driver timed out after {timeout}s", file=sys.stderr)
+            return 1
+        if proc.returncode:
+            print(proc.stdout, end="", file=sys.stderr)
+            print(proc.stderr, end="", file=sys.stderr)
+            print(f"FAIL n={n}: driver exited {proc.returncode}", file=sys.stderr)
+            return 1
+        try:
+            rows = read_rows(proc.stdout)
+        except (KeyError, TypeError, ValueError) as e:
+            print(f"FAIL n={n}: {e}", file=sys.stderr)
+            return 1
+
+        expected = {key: fp for key, fp in oracle.items() if key[1] == n}
+        if rows.keys() != expected.keys():
+            print(f"FAIL n={n}: missing rows {sorted(expected.keys() - rows.keys())!r}"
+                  f", unexpected rows {sorted(rows.keys() - expected.keys())!r}", file=sys.stderr)
+            return 1
+        for key, got in rows.items():
+            want = expected[key]
+            checks += 1
+            if got != want:
+                mismatches += 1
+                if mismatches <= 30:
+                    print(f"MISMATCH {key}: got {got!r}, expected {want!r}", file=sys.stderr)
+    if mismatches:
+        print(f"FAIL: {mismatches}/{checks} checks differ from the 5-peer oracle", file=sys.stderr)
+        return 1
+    return 0
+
+
+def main():
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument("solution", nargs="?", type=Path, default=Path(f"{DS}.hirsel"))
+    parser.add_argument("--release", action="store_true", help="build the release profile")
+    parser.add_argument("--timeout", type=int, default=120, help="timeout in seconds per size")
+    args = parser.parse_args()
+    solution = args.solution.resolve()
+    if not solution.is_file():
+        parser.error(f"solution file not found: {solution}")
+    if args.timeout < 1:
+        parser.error("--timeout must be positive")
+
+    started = time.monotonic()
+    try:
+        sizes, oracle = load_oracle()
+    except (OSError, KeyError, TypeError, ValueError) as e:
+        print(f"error: cannot load 5-peer oracle: {e}", file=sys.stderr)
+        return 2
+
+    with tempfile.TemporaryDirectory(prefix=f"hirsel-test-{DS}-") as directory:
+        tmp = Path(directory)
+        shutil.copyfile(HERE / "driver.hirsel", tmp / "driver.hirsel")
+        for name in ("hirsel.hdata", "hirsel.lock"):
+            shutil.copyfile(HERE / name, tmp / name)
+        shutil.copyfile(solution, tmp / f"{DS}.hirsel")
+        exe = tmp / "driver"
+        build = [HIRSEL, "build", ".", "--frozen", "-o", "driver", *(["--release"] if args.release else [])]
+        try:
+            proc = subprocess.run(build, cwd=tmp, capture_output=True, text=True)
+        except OSError as e:
+            print(f"error: cannot run Hirsel compiler: {e}", file=sys.stderr)
+            return 1
+        if proc.returncode:
+            print(proc.stdout, end="", file=sys.stderr)
+            print(proc.stderr, end="", file=sys.stderr)
+            print("error: hirsel build failed", file=sys.stderr)
+            return 1
+        status = check_matrix(exe, sizes, oracle, args.timeout)
+        if status:
+            return status
+    elapsed = time.monotonic() - started
+    print(f"ALL TESTS PASSED ({len(oracle)} checks, {elapsed:.1f}s)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

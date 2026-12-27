@@ -1,0 +1,132 @@
+fn reorder(doc: std.json.Json, cached: bool) -> List[String] {
+    let mut ops: List[String] = list.new()
+    let subjects = j.get(doc, "subjects")
+    if !cached {
+        list.push(mut ops, edit("/rounds/order", "\"rotated\""))
+    }
+    for g in [pins.GAME, pins.BENCH] {
+        let mut jobs: List[String] = list.new()
+        for i in 0 .. j.size(doc, "tasks") {
+            if j.str(j.at(j.get(doc, "tasks"), i), "group") != g {
+                continue
+            }
+            for k in 0 .. j.len(subjects) {
+                let sid = j.str(j.at(subjects, k), "id")
+                if j.has(j.get(j.at(j.get(doc, "tasks"), i), "results"), sid)
+                    && (!cached || string.starts_with(sid, "hirsel-")) {
+                    list.push(mut jobs, "/tasks/\(i)/results/\(sid)/samples")
+                }
+            }
+        }
+        let n = list.len(jobs)
+        for r in 0 .. j.nat(j.get(doc, "rounds"), "measured") {
+            for i in 0 .. n {
+                let pos = if !cached {
+                    (i + r) % n
+                } else if r % 2 == 0 {
+                    i + 1
+                } else {
+                    n - i
+                }
+                list.push(mut ops, edit("\(jobs[i])/\(r)/seq", "\(r*n+pos)"))
+            }
+        }
+    }
+    take ops
+}
+
+fn ranked(v: std.json.Json, partial: bool) {
+    region r {
+        let picked = result.unwrap(std.json.parse(r, losses.select(v, partial, 4)))
+        assert(j.len(picked) == 4)
+        let order: List[
+            (String, String),
+        ] = [(LLVM, "nbody"), (LLVM, "fannkuchredux"), (LLVM, "regexredux"), (CL, "binarytrees")]
+        for i in 0 .. j.len(picked) {
+            let item = j.at(picked, i)
+            assert(
+                j.raw(j.at(item, 0)) == j.quote(order[i].0)
+                    && j.raw(j.at(item, 1)) == j.quote(order[i].1),
+            )
+            assert(j.yes(j.at(item, 2), "partial_peers") == partial)
+            assert(
+                j.str(j.at(item, 2), "classification") == "loss"
+                    && j.size(j.at(item, 2), "ci95") == 2,
+            )
+        }
+    }
+}
+
+@test
+fn rotated_rounds(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(
+            r,
+            j.read(root, "tools/fixtures/speedtest-contract/valid-8peer.json")?,
+        ))
+        let original = result.unwrap(std.json.parse(r, speed.check(doc)))
+        ranked(original, false)
+        let unavailable = result
+            .unwrap(std.json.parse(
+            r,
+            results(
+                doc,
+                [
+                    edit("/subjects/6/available", "false"),
+                    edit("/subjects/6/missing_reason", "\"x\""),
+                ],
+            ),
+        ))
+        assert(losses.select(unavailable, false, 4) == "[]")
+        ranked(unavailable, true)
+        let rotated = result.unwrap(std.json.parse(r, apply(doc, reorder(doc, false))))
+        let v = result.unwrap(std.json.parse(r, speed.check(rotated)))
+        assert(j.yes(v, "green") && j.canon(j.get(v, "rows")) == j.canon(j.get(original, "rows")))
+        let a = "/tasks/2/results/c/samples/2/seq"
+        let b = "/tasks/2/results/java/samples/2/seq"
+        let aa = option.unwrap(std.json.pointer(rotated, a))
+        let bb = option.unwrap(std.json.pointer(rotated, b))
+        let bad = result
+            .unwrap(std.json.parse(r, results(rotated, [edit(a, j.raw(bb)), edit(b, j.raw(aa))])))
+        assert(
+            string.contains(j.val(bad, "refusals"), "is not a rotation")
+                && rows(bad, pins.GAME, "", "") == 0,
+        )
+    }
+    Ok(())
+}
+
+@test
+fn peer_baseline(root: Dir) -> Result[(), String] waits {
+    region r {
+        let doc = result
+            .unwrap(std.json.parse(
+            r,
+            j.read(root, "tools/fixtures/speedtest-contract/valid-8peer.json")?,
+        ))
+        let mut ext: List[String] = list.new()
+        for i in 0 .. j.size(doc, "subjects") {
+            let sid = j.str(j.at(j.get(doc, "subjects"), i), "id")
+            if !string.starts_with(sid, "hirsel-") {
+                list.push(mut ext, j.quote(sid))
+            }
+        }
+        let original = result.unwrap(std.json.parse(r, speed.check(doc)))
+        let id = j.val(j.get(j.get(original, "summary"), "trend"), "competition")
+        let stamp = "2026-12-19T12:00:00Z"
+        let pb = "{\"schema\":\"hirsel-speedtest/peer-baseline/1\",\"sha256\":\"aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa\",\"measured_at\":\(j.quote(stamp)),\"competition\":\(id),\"host\":\(j.val(doc,"host")),\"subjects\":\(j.array(ext))}"
+        let mut ops = reorder(doc, true)
+        list.push(mut ops, edit("/peer_baseline", pb))
+        let cached = result.unwrap(std.json.parse(r, apply(doc, ops)))
+        let verdict = result.unwrap(std.json.parse(r, speed.check(cached)))
+        assert(
+            j.yes(verdict, "green")
+                && j.str(j.get(j.get(verdict, "summary"), "trend"), "peer_baseline_measured_at")
+                    == stamp,
+        )
+        no_speed(cached, [edit("/peer_baseline/competition", "\"0000000000000000\"")])
+        no_speed(cached, [edit("/peer_baseline/host/kernel", "\"different-kernel\"")])
+    }
+    Ok(())
+}

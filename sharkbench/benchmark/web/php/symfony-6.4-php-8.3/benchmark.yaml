@@ -1,0 +1,13 @@
+language: PHP
+mode: Default
+version:
+  - '8.3'
+framework: Symfony
+framework_website: https://symfony.com
+framework_flavor: Default
+framework_version:
+  - '6.4'
+
+copy:
+  - 'nginx.conf'
+  - 'www.conf'

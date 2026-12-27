@@ -1,0 +1,150 @@
+type Schedule {
+    actors: u64,
+    seed: u64,
+    rows: u32,
+    duration: u64,
+    life: u64,
+    interval: u64,
+    jitter: f64,
+}
+
+fn required(w: std.json.Json, key: String) -> Result[u64, String] {
+    let Ok(value) = std.json.u64_field(w, key) else {
+        return Error("invalid \(key)")
+    }
+    Ok(value)
+}
+
+fn schedule(w: std.json.Json, actors: u64) -> Result[Schedule, String] {
+    let rows = required(w, "rows_per_actor")?
+    let life = required(w, "lifetime_ms")?
+    let interval = required(w, "write_interval_ms")?
+    let Ok(jitter) = std.json.f64_field(w, "write_jitter_fraction") else {
+        return Error("missing jitter")
+    }
+    if actors == 0
+        || life == 0
+        || interval == 0
+        || rows == 0
+        || rows > 4294967295
+        || jitter < 0.0
+        || jitter > 1.0 {
+        return Error("invalid schedule parameters")
+    }
+    let duration = required(w, "ramp_ms")? + required(w, "settle_ms")? + required(w, "hold_ms")?
+    Ok(Schedule(
+        actors: actors,
+        seed: required(w, "seed")?,
+        rows: int.narrow(rows),
+        duration: duration,
+        life: life,
+        interval: interval,
+        jitter: jitter,
+    ))
+}
+
+fn millis(mut line: String, t: f64) {
+    float.push_fixed64(mut line, t, 3)
+    for i in 0u64 .. 2 {
+        let end = string.byte_len(line)
+        if string.as_bytes(line)[end - 1] != 48 {
+            break
+        }
+        string.truncate(mut line, end - 1)
+    }
+}
+
+fn lifetime(s: Schedule, actor: u64, slot: u64, start: f64) -> String {
+    let mut rng = seed.stream("\(s.seed):\(s.actors):\(actor)")
+    let mut line = "[\(actor),\(slot),"
+    millis(mut line, start)
+    string.push(mut line, ",[")
+    let mut t = start
+    for k in 0 .. s.life / s.interval {
+        if t >= float.from_int(s.duration) {
+            break
+        }
+        if k != 0 {
+            string.push(mut line, ",")
+        }
+        let row = seed.row(mut rng, s.rows)
+        string.push(mut line, "[")
+        millis(mut line, t)
+        string.push(mut line, ",\(row)]")
+        let offset = -s.jitter + 2.0 * s.jitter * seed.uniform(mut rng)
+        t += float.from_int(s.interval) * (1.0 + offset)
+    }
+    string.push(mut line, "]]")
+    take line
+}
+
+fn header(w: std.json.Json, actors: u64) -> Result[String, String] {
+    let mut canonical = string.new()
+    if result.is_err(std.json.push_canonical(mut canonical, w)) {
+        return Error("ambiguous workload")
+    }
+    let mut line = "{\"actors\": \(actors), \"plan\": \"actor-churn/1\", \"workload\": "
+    let mut quoted = false
+    let mut escape = false
+    let mut start = 0u64
+    for i in 0 .. string.byte_len(canonical) {
+        let b = string.as_bytes(canonical)[i]
+        if escape {
+            escape = false
+        } else if b == 92 {
+            escape = true
+        } else if b == 34 {
+            quoted = !quoted
+        } else if !quoted && (b == 44 || b == 58) {
+            string.push(mut line, string.slice(canonical, start, i + 1))
+            string.push(mut line, " ")
+            start = i + 1
+        }
+    }
+    string.push(mut line, string.slice(canonical, start, string.byte_len(canonical)))
+    string.push(mut line, "}")
+    Ok(take line)
+}
+
+pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+    if args.len(a) != 1 {
+        return Error("expected actor count")
+    }
+    let Ok(actors): Result[u64, ParseError] = int.parse(option.unwrap(args.get(a, 0))) else {
+        return Error("invalid actor count")
+    }
+    let mut data: Bytes = list.new()
+    if result.is_err(std.io.read_all(input, mut data)) {
+        return Error("cannot read workload")
+    }
+    let Ok(take text) = string.from_utf8(take data) else {
+        return Error("invalid workload")
+    }
+    region r {
+        let Ok(w) = std.json.parse(r, text) else {
+            return Error("invalid workload")
+        }
+        let s = schedule(w, actors)?
+        if result.is_err(stdout.write_line(out, header(w, actors)?)) {
+            return Error("stdout")
+        }
+        let mut starts: List[f64] = list.new()
+        for slot in 0 .. actors {
+            list.push(mut starts, float.from_int(slot * s.life) / float.from_int(actors))
+        }
+        let mut actor = 0u64
+        loop {
+            let slot = actor % actors
+            let t = starts[slot]
+            if t >= float.from_int(s.duration) {
+                break
+            }
+            if result.is_err(stdout.write_line(out, lifetime(s, actor, slot, t))) {
+                return Error("stdout")
+            }
+            starts[slot] += float.from_int(s.life)
+            actor += 1
+        }
+    }
+    Ok(())
+}

@@ -1,0 +1,611 @@
+// store-bench YCSB A-F, the Hirsel Store driver (METHOD.md §12).
+//
+// It replays the pre-generated traces every engine replays (engines/ycsb/src/trace.rs, written
+// by `ycsb gen` and `target/latency schedule`) in YCSB's order: load, A, B, C, F, D, a fresh
+// store and reload, E. Each workload stage is a closed-loop pass over its first ops and an
+// open-loop pass over its last ops, each issued at its scheduled time; every pass writes its
+// per-op (intended, start, end, op) records, and every stage ends with the store's count and FP1.
+//
+// Every update, insert and read-modify-write is one `store.run` transaction. In durable mode
+// (arg 2 = 1) the driver awaits `store.durable` on each one's ticket before the next op, a
+// durable commit per write as every peer makes. In nosync mode (arg 2 = 0) it awaits only the
+// last ticket of each pass: the commits are not durable when they return, and its rows are
+// published only in the "Not durable" section (FR1). Reads take a fresh snapshot per op.
+//
+// Arguments:
+//   0 run              the directory under the granted root holding traces/ (tools/run.py)
+//   1 resident_limit   the Store's resident_limit override, in bytes (FR14)
+//   2 durable          1: store.durable after every write; 0: nosync (not durable)
+//   3 tiered           0: Memory; 1: `usertable` is Tiered, so it may exceed resident_limit, with
+//                      raised page budgets (METHOD.md §6); 2: Tiered with Store's default budgets
+//
+// Output: JSON lines on stdout, the schema engines/ycsb/src/main.rs prints.
+
+const RECORD: u64 = 40
+
+const VALUE_WORDS: u64 = 125
+
+const LOAD_CHUNK: u64 = 10000
+
+const GOLDEN: u64 = 0x9e3779b97f4a7c15u64
+
+// A commit over a Tiered table reruns after a miss, so Store asks for a bound. This one is out
+// of reach; a Memory table takes None and keeps no step scope.
+const TIERED_STEPS: u64 = 1 << 40
+
+const MIX1: u64 = 0xbf58476d1ce4e5b9u64
+
+const MIX2: u64 = 0x94d049bb133111ebu64
+
+const OP_READ: u8 = 0
+
+const OP_UPDATE: u8 = 1
+
+const OP_INSERT: u8 = 2
+
+const OP_SCAN: u8 = 3
+
+const OP_RMW: u8 = 4
+
+type Digest {
+    reads: u64,
+    found: u64,
+    scans: u64,
+    scan_rows: u64,
+    sum: u64
+}
+
+type Env {
+    out: Stdout,
+    c: Clock,
+    engine: String,
+    durable: bool
+}
+
+// 1000 bytes: 125 splitmix64 words from the seed, little-endian (trace.rs `value`).
+fn read_file(d: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    result.unwrap(std.file.read(d, mut raw, path))
+    take raw
+}
+
+fn value(seed: u64) -> Bytes {
+    let mut v: Bytes = list.with_capacity(VALUE_WORDS * 8)
+    let mut s = seed
+    for _ in 0u64 .. VALUE_WORDS {
+        s = int.wrapping_add(s, GOLDEN)
+        let mut z = s
+        z = int.wrapping_mul(z ^ (z >> 30), MIX1)
+        z = int.wrapping_mul(z ^ (z >> 27), MIX2)
+        list.put_word_le(mut v, z ^ (z >> 31))
+    }
+    v
+}
+
+fn first_word(v: Bytes) -> u64 {
+    list.word_le(v, 0)
+}
+
+fn key_of(raw: Bytes, at: u64) -> Bytes {
+    let n: u64 = int.widen(raw[at + 1])
+    let mut k: Bytes = list.with_capacity(n)
+    for i in 0u64 .. n {
+        list.push(mut k, raw[at + 16 + i])
+    }
+    k
+}
+
+fn seed_of(raw: Bytes, at: u64) -> u64 {
+    list.word_le(raw, at + 8)
+}
+
+fn scan_len_of(raw: Bytes, at: u64) -> u64 {
+    let n: u16 = list.word_le(raw, at + 2)
+    int.widen(n)
+}
+
+fn done_of[R](take o: store.Outcome[R, store.Error], what: String) -> store.Done[R] {
+    let mut m = string.from(what)
+    match take o {
+        Committed(take d) => return take d,
+        Aborted(_) => string.push(mut m, ": aborted"),
+        Failed(_) => string.push(mut m, ": failed"),
+        Refused(cause) => string.push(mut m, ": refused, \(store.full_refusal(cause))"),
+        Stopped(_) => string.push(mut m, ": stopped"),
+    }
+    fail(take m)
+}
+
+fn put_one(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    k: Bytes,
+    v: Bytes,
+) -> store.Ticket waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), store.copy_env(k), store.copy_env(v)),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            store.put(mut tx, e.0, clone(e.1), clone(e.2))?
+            Ok(0u64)
+        },
+    ))
+    done_of(take o, "put").ticket
+}
+
+// Read then write the record in one transaction; (found, the read's first word).
+fn rmw_one(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    k: Bytes,
+    v: Bytes,
+) -> (u64, u64, store.Ticket) waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), store.copy_env(k), store.copy_env(v)),
+        fn(mut tx, e) -> Result[(u64, u64), store.Error] {
+            let got = match store.fetch(tx, e.0, clone(e.1))? {
+                Some(old) => (1u64, first_word(old)),
+                None => (0u64, 0u64),
+            }
+            store.put(mut tx, e.0, clone(e.1), clone(e.2))?
+            Ok(got)
+        },
+    ))
+    let d = done_of(take o, "read-modify-write")
+    (d.value.0, d.value.1, d.ticket)
+}
+
+fn load_chunk(
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    chunk: List[(Bytes, Bytes)],
+    before: u64,
+) -> store.Ticket waits {
+    let o = result
+        .unwrap(store.run(
+        mut db,
+        steps,
+        (store.copy_env(t), store.copy_env(chunk)),
+        fn(mut tx, e) -> Result[u64, store.Error] {
+            for row in e.1 {
+                store.put(mut tx, e.0, clone(row.0), clone(row.1))?
+            }
+            Ok(0u64)
+        },
+    ))
+    done_of(take o, "load after \(before) records").ticket
+}
+
+fn settle(mut db: store.Db, last: Option[store.Ticket]) waits {
+    if let Some(ticket) = last {
+        result.unwrap(store.durable(mut db, ticket))
+    }
+}
+
+fn read_word(
+    r: store.Reader,
+    s: store.Snapshot,
+    t: store.Table[Bytes, Bytes],
+    k: Bytes,
+) -> Option[u64] waits {
+    match result.unwrap(store.get(r, s, t, k)) {
+        Some(v) => Some(first_word(v)),
+        None => None,
+    }
+}
+
+// trace.rs `Digest::fold`: a plain sum accepts a reordered scan.
+fn folded(sum: u64, w: u64) -> u64 {
+    int.wrapping_add(int.wrapping_mul(sum, GOLDEN), w)
+}
+
+fn tally(mut d: Digest, got: Option[u64]) {
+    d.reads += 1
+    if let Some(w) = got {
+        d.found += 1
+        d.sum = folded(d.sum, w)
+    }
+}
+
+// The peers' wait (engines/ycsb/src/main.rs wait_until): sleep to 100 µs before the deadline
+// when it is more than 200 µs away, then spin on the clock, so the timer's wake-up slack is
+// not charged to the op.
+fn wait_until(c: Clock, deadline: u64) waits {
+    loop {
+        let now = host.mono_ns(c)
+        if now >= deadline {
+            return
+        }
+        if deadline - now > 200000 {
+            host.sleep_until(c, deadline - 100000)
+        }
+    }
+}
+
+// One pass over raw records [from, to). sched: the open pass's intended times (empty: closed).
+fn pass(
+    env: Env,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    r: store.Reader,
+    raw: Bytes,
+    from: u64,
+    to: u64,
+    sched: Bytes,
+    lat: Dir,
+    stage: String,
+    name: String,
+) waits {
+    let mut d = Digest(reads: 0, found: 0, scans: 0, scan_rows: 0, sum: 0)
+    let mut recs: Bytes = list.with_capacity((to - from) * 32)
+    let mut last: Option[store.Ticket] = None
+    let open = list.len(sched) > 0
+    let t0 = host.mono_ns(env.c)
+    for i in from .. to {
+        let at = i * RECORD
+        let op = raw[at]
+        let k = key_of(raw, at)
+        let intended = if open {
+            let due: u64 = list.word_le(sched, (i - from) * 8)
+            wait_until(env.c, t0 + due)
+            due
+        } else {
+            host.mono_ns(env.c) - t0
+        }
+        let start = order.max(host.mono_ns(env.c) - t0, intended)
+        if op == OP_READ {
+            let s = store.snapshot(db)
+            tally(mut d, read_word(r, s, t, k))
+        } else if op == OP_SCAN {
+            d.scans += 1
+            let s = store.snapshot(db)
+            let n = scan_len_of(raw, at)
+            let end = d.scan_rows + n
+            let visited = store.visit_scan(
+                r,
+                s,
+                t,
+                Included(k),
+                Unbounded,
+                scoped fn(row: store.RowView[Bytes, Bytes]) -> Result[store.Visit, store.Error] {
+                    d.scan_rows += 1
+                    d.sum = folded(d.sum, list.word_le(store.row_bytes(row)?, 0))
+                    Ok(
+                        if d.scan_rows == end {
+                            Stop
+                        } else {
+                            Continue
+                        },
+                    )
+                },
+            )
+            result.unwrap(result.unwrap(visited))
+        } else if op == OP_RMW {
+            let (hit, w, ticket) = rmw_one(mut db, steps, t, k, value(seed_of(raw, at)))
+            tally(
+                mut d,
+                if hit == 1 {
+                    Some(w)
+                } else {
+                    None
+                },
+            )
+            if env.durable {
+                result.unwrap(store.durable(mut db, ticket))
+            } else {
+                last = Some(ticket)
+            }
+        } else {
+            let ticket = put_one(mut db, steps, t, k, value(seed_of(raw, at)))
+            if env.durable {
+                result.unwrap(store.durable(mut db, ticket))
+            } else {
+                last = Some(ticket)
+            }
+        }
+        let end = host.mono_ns(env.c) - t0
+        list.put_word_le(mut recs, intended)
+        list.put_word_le(mut recs, start)
+        list.put_word_le(mut recs, end)
+        let code: u64 = int.widen(op)
+        list.put_word_le(mut recs, code)
+    }
+    settle(mut db, last)
+    let ns = host.mono_ns(env.c) - t0
+    let mut lat_file: String = clone(stage)
+    string.push(mut lat_file, "-")
+    string.push(mut lat_file, name)
+    string.push(mut lat_file, ".lat")
+    result.unwrap(std.file.write(lat, lat_file, recs))
+    let mut row = head(env, stage, "pass")
+    text(mut row, "pass", name)
+    field(mut row, "ops", to - from)
+    field(mut row, "ns", ns)
+    string.push(mut row, ",\"digest\":{\"reads\":")
+    string.push(mut row, "\(d.reads)")
+    field(mut row, "found", d.found)
+    field(mut row, "scans", d.scans)
+    field(mut row, "scan_rows", d.scan_rows)
+    field(mut row, "sum", d.sum)
+    string.push(mut row, "}}\n")
+    emit(env.out, take row)
+}
+
+fn load(
+    env: Env,
+    mut db: store.Db,
+    steps: Option[u64],
+    t: store.Table[Bytes, Bytes],
+    raw: Bytes,
+    stage: String,
+) waits {
+    let n = list.len(raw) / RECORD
+    let mut from = 0u64
+    let mut commits = 0u64
+    let mut ns = 0u64
+    while from < n {
+        let to = order.min(n, from + LOAD_CHUNK)
+        let mut chunk: List[(Bytes, Bytes)] = list.with_capacity(to - from)
+        for i in from .. to {
+            let at = i * RECORD
+            list.push(mut chunk, (key_of(raw, at), value(seed_of(raw, at))))
+        }
+        let t0 = host.mono_ns(env.c)
+        let ticket = load_chunk(mut db, steps, t, chunk, from)
+        // Every load chunk is durable before the next, as every peer's is.
+        result.unwrap(store.durable(mut db, ticket))
+        ns += host.mono_ns(env.c) - t0
+        commits += 1
+        from = to
+    }
+    let mut row = head(env, stage, "pass")
+    text(mut row, "pass", "load")
+    field(mut row, "ops", n)
+    field(mut row, "ns", ns)
+    field(mut row, "commits", commits)
+    string.push(
+        mut row,
+        ",\"digest\":{\"reads\":0,\"found\":0,\"scans\":0,\"scan_rows\":0,\"sum\":0}}\n",
+    )
+    emit(env.out, take row)
+}
+
+// FP1 (METHOD.md §4): sha256 over u32le(len k) k u32le(len v) v in key order, and the count.
+fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
+    let r = result.unwrap(store.reader(db))
+    let s = store.snapshot(db)
+    let mut rows = result.unwrap(store.scan(r, s, t, Unbounded, Unbounded))
+    let mut h = std.sha256.start()
+    let mut n = 0u64
+    let mut len: Bytes = list.with_capacity(8)
+    loop {
+        let Some((take k, take v)) = result.unwrap(store.next(r, mut rows)) else {
+            break
+        }
+        list.clear(mut len)
+        let kl: u32 = int.narrow(list.len(k))
+        list.put_word_le(mut len, kl)
+        let vl: u32 = int.narrow(list.len(v))
+        list.put_word_le(mut len, vl)
+        std.sha256.add(mut h, len, 0, 4)
+        std.sha256.add(mut h, k, 0, list.len(k))
+        std.sha256.add(mut h, len, 4, 8)
+        std.sha256.add(mut h, v, 0, list.len(v))
+        n += 1
+    }
+    let digest = std.sha256.finish(h)
+    let mut raw: Bytes = list.with_capacity(32)
+    for i in 0u64 .. 32 {
+        list.push(mut raw, digest[i])
+    }
+    (n, std.hex.encode(raw))
+}
+
+fn state(env: Env, db: store.Db, t: store.Table[Bytes, Bytes], stage: String) waits {
+    let (n, digest) = fp1(db, t)
+    let mut row = head(env, stage, "state")
+    field(mut row, "count", n)
+    text(mut row, "fp1_sha256", digest)
+    string.push(mut row, "}\n")
+    emit(env.out, take row)
+}
+
+fn emit(out: Stdout, take line: String) waits {
+    result.unwrap(stdout.write(out, line))
+}
+
+fn field(mut s: String, name: String, n: u64) {
+    string.push(mut s, ",\"")
+    string.push(mut s, name)
+    string.push(mut s, "\":")
+    string.push(mut s, "\(n)")
+}
+
+fn text(mut s: String, name: String, v: String) {
+    string.push(mut s, ",\"")
+    string.push(mut s, name)
+    string.push(mut s, "\":\"")
+    string.push(mut s, v)
+    string.push(mut s, "\"")
+}
+
+fn head(env: Env, stage: String, kind: String) -> String {
+    let mut s = string.from("{\"engine\":\"")
+    string.push(mut s, env.engine)
+    string.push(mut s, "\"")
+    text(mut s, "stage", stage)
+    text(mut s, "kind", kind)
+    s
+}
+
+fn arg(a: Args, i: u64) -> u64 {
+    let Some(v) = args.get(a, i) else {
+        fail("usage: ycsb RUN RESIDENT_LIMIT DURABLE TIERED")
+    }
+    match (int.parse(v) : Result[u64, ParseError]) {
+        Ok(n) => n,
+        Error(_) => fail("arguments 1 to 3 are decimal integers"),
+    }
+}
+
+fn size_options(resident: u64, raised: bool) -> (store.Opening, u64) {
+    let mut sizes = store.default_settings()
+    sizes.resident_limit = Some(resident)
+    if raised {
+        // METHOD.md §6: the 64 MiB default refuses a chunk in random key order once the table grows.
+        sizes.writer_pin_bytes = Some(resident / 8 * 3)
+        sizes.cache_bytes = Some(resident / 4 * 3)
+    }
+    let need = store.directory_writer_need(clone(sizes))
+    (store.writer_opening(Directory, need, sizes), need)
+}
+
+fn open_store(
+    tasks: Tasks,
+    parent: Dir,
+    c: Clock,
+    rnd: Random,
+    options: store.Opening,
+    tiered: bool,
+) -> (store.Db, store.Table[Bytes, Bytes]) waits {
+    // mkdtemp writes its suffix into the name in place, so the name needs the room.
+    let mut name = string.with_capacity(64)
+    string.push(mut name, "ycsb-")
+    let child = result.unwrap(host.mkdtemp(parent, mut name))
+    let mut db = result.unwrap(store.open(tasks, child, c, rnd, options))
+    let mut decl = result.unwrap(store.declare_migrate(mut db))
+    let td = result
+        .unwrap(store.declare_table_with(
+        mut decl,
+        "usertable",
+        std.codec.key_bytes(),
+        std.codec.of_bytes(),
+    ))
+    let t = result.unwrap(store.finish(mut decl, take td))
+    let sealed = result.unwrap(store.seal(mut db, take decl))
+    result.unwrap(store.durable(mut db, sealed))
+    if tiered {
+        result
+            .unwrap(store.set_residency(mut db, store.table_identity(t).1, Tiered(compress: false)))
+    }
+    (take db, t)
+}
+
+pub fn main(
+    out: Stdout,
+    d: Dir,
+    c: Clock,
+    rnd: Random,
+    tasks: Tasks,
+    a: Args,
+) -> Result[(), Exit] waits {
+    let Some(run) = args.get(a, 0) else {
+        fail("usage: ycsb RUN RESIDENT_LIMIT DURABLE TIERED")
+    }
+    let resident = arg(a, 1)
+    let durable = arg(a, 2) == 1
+    let raised = arg(a, 3) == 1
+    let tiered = raised || arg(a, 3) == 2
+    let steps = if tiered {
+        Some(TIERED_STEPS)
+    } else {
+        None
+    }
+    let root = result.unwrap(host.open_dir(d, clone(run)))
+    let traces = result.unwrap(host.open_dir(root, "traces"))
+    let engine = if !durable {
+        "hirsel-nosync"
+    } else if raised {
+        "hirsel-tiered"
+    } else if tiered {
+        "hirsel-tiered-default"
+    } else {
+        "hirsel"
+    }
+    let mut lat_name = string.from("lat-")
+    string.push(mut lat_name, engine)
+    let _ = std.dir.remove_all(root, clone(lat_name))
+    result.unwrap(std.dir.create_dir(root, clone(lat_name)))
+    let lat = result.unwrap(host.open_dir(root, lat_name))
+    let mut stores_name = string.from("stores-")
+    string.push(mut stores_name, engine)
+    let _ = std.dir.remove_all(root, clone(stores_name))
+    result.unwrap(std.dir.create_dir(root, clone(stores_name)))
+    let stores = result.unwrap(host.open_dir(root, stores_name))
+    let env = Env(out: out, c: c, engine: string.from(engine), durable: durable)
+
+    let (options, need) = size_options(resident, raised)
+    let mut config = string.from("{\"engine\":\"")
+    string.push(mut config, engine)
+    string.push(mut config, "\"")
+    text(mut config, "kind", "config")
+    field(mut config, "resident_limit", resident)
+    field(mut config, "share", need)
+    if tiered {
+        field(mut config, "commit_step_limit", TIERED_STEPS)
+    }
+    if raised {
+        field(mut config, "writer_pin_bytes", resident / 8 * 3)
+        field(mut config, "cache_bytes", resident / 4 * 3)
+    }
+    field(mut config, "load_chunk", LOAD_CHUNK)
+    field(mut config, "clients", 1)
+    text(
+        mut config,
+        "durability",
+        if durable {
+            "store.durable on every write's ticket"
+        } else {
+            "nosync: store.durable only on each pass's last ticket (not durable)"
+        },
+    )
+    match code.revision(code.describe(main)) {
+        Some(rev) => text(mut config, "code_revision", std.hex.encode(clone(rev))),
+        None => text(mut config, "code_revision", "unavailable"),
+    }
+    string.push(mut config, "}\n")
+    emit(out, take config)
+
+    let load_raw = read_file(traces, "load.trace")
+    let (db0, t0) = open_store(tasks, stores, c, rnd, options, tiered)
+    let mut db = db0
+    let mut t = t0
+    let mut r = result.unwrap(store.reader(db))
+    for stage in ["load", "a", "b", "c", "f", "d", "reload", "e"] {
+        if stage == "reload" {
+            result.unwrap(store.close(take db))
+            let (db2, t2) = open_store(tasks, stores, c, rnd, options, tiered)
+            db = db2
+            t = t2
+            r = result.unwrap(store.reader(db))
+        }
+        if stage == "load" || stage == "reload" {
+            load(env, mut db, steps, t, load_raw, stage)
+        } else {
+            let mut tn = string.from(stage)
+            string.push(mut tn, ".trace")
+            let raw = read_file(traces, tn)
+            let mut sn = string.from(stage)
+            string.push(mut sn, ".sched")
+            let sched = read_file(traces, sn)
+            let total = list.len(raw) / RECORD
+            let open = list.len(sched) / 8
+            let closed = total - open
+            let none: Bytes = list.new()
+            pass(env, mut db, steps, t, r, raw, 0, closed, none, lat, stage, "closed")
+            pass(env, mut db, steps, t, r, raw, closed, total, sched, lat, stage, "open")
+        }
+        state(env, db, t, stage)
+    }
+    result.unwrap(store.close(take db))
+    Ok(())
+}

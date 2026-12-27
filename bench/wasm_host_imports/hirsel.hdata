@@ -1,0 +1,68 @@
+pkg_v1.Package(
+    name: "local/wasm_host_imports",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("main.hirsel", "main"),
+        ("native.hirsel", "native"),
+        ("wasi.hirsel", "wasi"),
+        ("reply.hirsel", "reply"),
+        ("imports.hirsel", "imports"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    build: Some(Build(root_limit: Some(67108864))),
+    program: Some(Program(
+        module: Some("main"),
+        grants: Some([
+            Foreign("local/wasm_host_imports@1/main/Buffer"),
+            Foreign("local/wasm_host_imports@1/main/Box"),
+            Tasks,
+            Clock,
+            Stdout,
+            ReadOnlyDir("/proc/self"),
+        ]),
+    )),
+    foreign: Some([
+        (
+            "reply",
+            Wasm(
+                symbols: "",
+                file: "reply.wasm",
+                sha256: "a967f2feb920757ac5dfcd6fe1eb405392081dfb40079fd157aba37fb9dec918",
+                imports: Some([("env", "imports")]),
+                imported_memory: Some(PrivateMemory(
+                    namespace: "env",
+                    field: "ram",
+                    initial: 5,
+                    maximum: 5,
+                )),
+                instances: Some(Owned),
+                export: Some([("exchange", "apply")]),
+                byte_results: Some([("exchange", ByteResult(layout: OffsetLow, max_bytes: 64))]),
+                allocator: Some(Allocator(
+                    slot: 0,
+                    heap_base: Some("base"),
+                    start: 128,
+                    end: 327680,
+                    alignment: 8,
+                    place_inputs: false,
+                    grow: false,
+                )),
+                loans: Some("reserve"),
+                memory: Some("heap"),
+                initialize: Some("seed"),
+            ),
+        ),
+        (
+            "native",
+            Wasm(
+                symbols: "hwl_",
+                file: "box.wasm",
+                sha256: "26756c9074e87111481baa47b25529b4c67a741c4644c4651cb8e31680349900",
+                instances: Some(Task),
+                imports: Some([("wasi_snapshot_preview1", "wasi")]),
+            ),
+        ),
+    ]),
+)

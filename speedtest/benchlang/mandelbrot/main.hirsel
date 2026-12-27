@@ -1,0 +1,51 @@
+const DEFAULT_SIZE: u64 = 2048
+
+const MANDEL_MAX_ITER: i32 = 256
+
+fn bench_mandelbrot(size: u64) -> i64 noalloc {
+    let size_f: f64 = float.from_int(size)
+    let mut checksum: i64 = 0
+    for py in 0u64 .. size {
+        let cy: f64 = (float.from_int(py) : f64) / size_f * 3.0 - 1.5
+        for px in 0u64 .. size {
+            let cx: f64 = (float.from_int(px) : f64) / size_f * 3.0 - 2.0
+            let mut zx: f64 = 0.0
+            let mut zy: f64 = 0.0
+            let mut iter: i32 = 0
+            while iter < MANDEL_MAX_ITER && float.le(zx * zx + zy * zy, 4.0) {
+                let nx = zx * zx - zy * zy + cx
+                zy = 2.0 * zx * zy + cy
+                zx = nx
+                iter += 1
+            }
+            checksum += int.widen(iter)
+        }
+    }
+    checksum
+}
+
+fn parse_u64_arg(argv: Args, idx: u64, default: u64) -> Result[u64, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[u64, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let size = parse_u64_arg(argv, 0, DEFAULT_SIZE)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_mandelbrot(size)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("mandelbrot ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

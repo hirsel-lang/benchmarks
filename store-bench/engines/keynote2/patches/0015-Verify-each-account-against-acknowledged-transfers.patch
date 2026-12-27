@@ -1,0 +1,158 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -60,6 +60,7 @@
+   accounts,
+   alpha,
+   runtimeConfig,
++  onTransfer,
+ }: {
+   connector: BaseConnector;
+   scenario: (
+@@ -73,6 +74,7 @@
+   accounts: number;
+   alpha: number;
+   runtimeConfig: RunnerRuntimeConfig;
++  onTransfer?: (from: number, to: number) => void;
+ }): Promise<RunResult> {
+   const {
+     benchPipelined,
+@@ -94,9 +96,12 @@
+   // store-bench: upstream drops a failed operation after an optional log line. Count every
+   // failure by class so the run can report it (METHOD.md §16, FR11).
+   let failures: Record<string, number> = {};
++  let warmupFailures: Record<string, number> = {};
+   const noteFailure = (err: unknown) => {
+     const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+-    const key = raw.replace(/\d+/g, 'N').slice(0, 160);
++    const key = err instanceof Error && err.name === 'HirselTransferOutOfBytes'
++      ? raw
++      : raw.replace(/\d+/g, 'N').slice(0, 160);
+     failures[key] = (failures[key] ?? 0) + 1;
+   };
+
+@@ -309,6 +314,7 @@
+
+           const t1 = performance.now();
+           if (ok) {
++            onTransfer?.(from, to);
+             completedTotal++;
+             if (t1 <= endAt) {
+               completedWithinWindow++;
+@@ -367,6 +373,7 @@
+                 records!.writeBigUInt64LE(0n, offset + 24); // one operation type, transfer
+               }
+             }
++            onTransfer?.(from, to);
+             completedTotal++;
+             if (t1 <= endAt) {
+               completedWithinWindow++;
+@@ -470,6 +477,7 @@
+     console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
+     const w = await run(warmupSeconds, false, true);
+     console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
++    warmupFailures = failures;
+     hist.reset();
+     failures = {};
+   }
+@@ -581,6 +589,7 @@
+     completed_total: completedTotal,
+     ...(due ? { admitted } : {}),
+     failures,
++    ...(onTransfer ? { warmup_failures: warmupFailures } : {}),
+     failed: Object.values(failures).reduce((a, b) => a + b, 0),
+     client_cpu_percent: clientCpuPercent,
+     hdr_base64: hdr.encodeIntoCompressedBase64(hist),
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -26,6 +26,7 @@
+   admitted?: number;
+   failures?: Record<string, number>;
+   failed?: number;
++  warmup_failures?: Record<string, number>;
+   client_cpu_percent?: number;
+   hdr_base64?: string;
+ };
+--- a/src/storebench.ts
++++ b/src/storebench.ts
+@@ -9,6 +9,7 @@
+ // SB_CONNECTOR, SB_SECONDS, SB_CONCURRENCY, SB_ALPHA, SB_OUT, WARMUP_SECONDS and
+ // SB_VERIFY_TIMEOUT_MS. VERIFY stays unset for the measured connections.
+ import { writeFile } from 'node:fs/promises';
++import { createHash } from 'node:crypto';
+ import { CONNECTORS } from './connectors/index.ts';
+ import { runOne } from './core/runner.ts';
+ import { getSharedRuntimeDefaults, type ConnectorKey } from './config.ts';
+@@ -73,6 +74,18 @@
+       ? await c.totals(initial)
+       : await c.call('totals', { initial: initial.toString() });
+     const extra: Record<string, unknown> = {};
++    if (name === 'spacetimedb' && phase === 'verify' && process.env.SB_ACCOUNT_ORACLE === '1') {
++      const digest = createHash('sha256');
++      const row = Buffer.alloc(12);
++      for (let id = 0; id < cfg.accounts; ++id) {
++        const account = await c.getAccount(id);
++        if (account?.id !== id) throw new Error(`missing account ${id}`);
++        row.writeUInt32LE(id);
++        row.writeBigUInt64LE(account.balance, 4);
++        digest.update(row);
++      }
++      t.checksum = digest.digest('hex');
++    }
+     for (const rpc of ['stats', 'settings', 'pragmas']) {
+       if (typeof c.totals === 'function') break;
+       try {
+@@ -90,6 +103,7 @@
+ async function run() {
+   if (process.env.VERIFY) throw new Error('VERIFY must be unset for the measured window');
+   const mod = await import(`./tests/test-1/${name}.ts`);
++  const deltas = process.env.SB_ACCOUNT_ORACLE === '1' ? new Float64Array(cfg.accounts) : undefined;
+   const result = await runOne({
+     connector: make(),
+     scenario: mod.default.run,
+@@ -98,6 +112,10 @@
+     accounts: cfg.accounts,
+     alpha: Number(process.env.SB_ALPHA),
+     runtimeConfig: { ...cfg, verifyTransactions: false },
++    onTransfer: deltas && ((from, to) => {
++      --deltas[from];
++      ++deltas[to];
++    }),
+   });
+   const verifyMs = Number(process.env.SB_VERIFY_TIMEOUT_MS ?? 600_000);
+   const t0 = performance.now();
+@@ -116,6 +134,7 @@
+     stdb_confirmed_reads: name === 'spacetimedb' ? cfg.stdbConfirmedReads : undefined,
+     result, verify, verify_ms: performance.now() - t0,
+   };
++  if (deltas) await writeFile(`${process.env.SB_OUT}.deltas`, Buffer.from(deltas.buffer));
+   await writeFile(process.env.SB_OUT!, JSON.stringify(out, big, 1));
+ }
+
+--- a/src/connectors/hirsel.ts
++++ b/src/connectors/hirsel.ts
+@@ -46,7 +46,11 @@
+
+ function unwrap(name: string, outcome: any) {
+   if (outcome?.tag !== 'Returned') {
+-    throw new Error(`[hirsel] ${name}: ${outcome?.tag ?? 'no outcome'} ${JSON.stringify(outcome?.value ?? null, big)}`);
++    const error = new Error(`[hirsel] ${name}: ${outcome?.tag ?? 'no outcome'} ${JSON.stringify(outcome?.value ?? null, big)}`);
++    if (name === 'transfer' && outcome?.tag === 'Failed' && outcome.value?.tag === 'OutOfBytes') {
++      error.name = 'HirselTransferOutOfBytes';
++    }
++    throw error;
+   }
+   const value = outcome.value;
+   if (value?.tag !== 'Ok') {
+@@ -111,7 +115,11 @@
+     async totals(initial: bigint) {
+       await open();
+       const t = unwrap('verify', await api.verify(initial));
+-      return Object.fromEntries(Object.entries(t).map(([k, v]) => [k, String(v)]));
++      const { checksum, ...counts } = t;
++      return {
++        ...Object.fromEntries(Object.entries(counts).map(([k, v]) => [k, String(v)])),
++        checksum: Buffer.from(checksum).toString('hex'),
++      };
+     },
+     async verify() {
+       const initial = BigInt(process.env.SEED_INITIAL_BALANCE ?? '0');

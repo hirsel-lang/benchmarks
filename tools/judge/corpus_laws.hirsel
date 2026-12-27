@@ -1,0 +1,13 @@
+@test
+fn corpus_formats() {
+    let grades = "query-id\tcorpus-id\tscore\r\nq\td\t0\r\nq\td\t2\r\nq\td\t1\r\nq\te\t-1\r\n"
+    assert(result.unwrap(judgments(grades, false)) == "[[\"q\",\"d\",2],[\"q\",\"e\",0]]")
+    assert(result.unwrap(judgments("q\t0\td\t1\n", true)) == "[[\"q\",\"d\",1]]")
+    assert(result.is_err(judgments("wrong\theader\n", false)))
+    assert(result.is_err(judgments("q\t0\td\tnot-a-grade\n", true)))
+    let row = "{\"_id\":123,\"title\":\"  Title\",\"text\":\"body\\n\"}"
+    assert(result.unwrap(beir(row, true)) == "[\"123\",\"Title body\"]")
+    assert(result.unwrap(beir(row, false)) == "[\"123\",\"body\\n\"]")
+    assert(result.unwrap(passage("abc\thello\tworld")) == "[\"abc\",\"hello\\tworld\"]")
+    assert(result.is_err(passage("missing id")))
+}

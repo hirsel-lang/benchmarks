@@ -1,0 +1,207 @@
+#!/usr/bin/env python3
+"""Build a Hirsel dlist solution and run the full peer-oracle correctness matrix."""
+from __future__ import annotations
+
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import sys
+import tempfile
+import time
+
+DS = "dlist"
+SCRIPT_DIR = Path(__file__).resolve().parent
+ROOT = SCRIPT_DIR.parents[3]
+RESULTS = ROOT / "test-results" / "correctness-results.json"
+RAW_DIR = ROOT / "test-results" / "raw" / DS
+LANGS = ["c", "cpp", "rust", "zig", "go"]
+EXPECTED_SIZES = 14
+CASES_PER_SIZE = 10
+
+
+def find_hirsel() -> str:
+    override = os.environ.get("HIRSEL")
+    if override:
+        binary = shutil.which(str(Path(override).expanduser()))
+        if binary is None:
+            raise SystemExit(f"error: HIRSEL is not executable: {override}")
+        return str(Path(binary).resolve())
+    on_path = shutil.which("hirsel")
+    if on_path:
+        return str(Path(on_path).resolve())
+    raise SystemExit("error: no hirsel binary found; set HIRSEL")
+
+
+def solution_path(arg: str | None) -> Path:
+    path = Path(arg or f"./{DS}.hirsel").expanduser().resolve()
+    return path / f"{DS}.hirsel" if path.is_dir() else path
+
+
+def load_matrix() -> list[int]:
+    try:
+        results = json.loads(RESULTS.read_text())
+        sizes = results["sizes"][DS]
+        comparison = results["comparisons"][DS]
+        peers = [row for row in results["results"] if row["ds"] == DS]
+    except (OSError, ValueError, TypeError, KeyError) as exc:
+        raise SystemExit(f"error: cannot read {DS} matrix from {RESULTS}: {exc}") from exc
+    if (
+        not isinstance(sizes, list)
+        or len(sizes) != EXPECTED_SIZES
+        or any(type(n) is not int or n < 1 for n in sizes)
+        or len(set(sizes)) != EXPECTED_SIZES
+    ):
+        raise SystemExit(f"error: invalid {DS} size matrix in {RESULTS}")
+    if comparison.get("status") != "match" or comparison.get("mismatch_count") != 0:
+        raise SystemExit(f"error: peer correctness-results for {DS} are not a clean match")
+    expected_lines = len(sizes) * CASES_PER_SIZE
+    if (
+        sorted(row["lang"] for row in peers) != sorted(LANGS)
+        or any(
+            row.get("ok") is not True
+            or row.get("lines") != expected_lines
+            or row.get("expected_lines") != expected_lines
+            or row.get("cross_language") != "match"
+            for row in peers
+        )
+    ):
+        raise SystemExit(f"error: correctness-results does not record all five peers passing for {DS}")
+    return sizes
+
+
+def parse_rows(output: str, source: str) -> dict[tuple[str, int, int], tuple[int, str, str]]:
+    rows = {}
+    for line_number, line in enumerate(output.splitlines(), 1):
+        try:
+            row = json.loads(line)
+            case, n, rep = row["case"], row["n"], row["rep"]
+            ops, checksum, verify = row["ops"], row["checksum"], row["verify"]
+            if (
+                type(case) is not str or not case
+                or type(n) is not int or n < 1
+                or type(rep) is not int or rep != 0
+                or row["warmup"] is not False
+                or type(ops) is not int or not 0 <= ops < 2**64
+                or type(row["ns"]) is not int or not 0 <= row["ns"] < 2**64
+                or type(checksum) is not str or type(verify) is not str
+            ):
+                raise ValueError("invalid driver row")
+        except (ValueError, TypeError, KeyError) as exc:
+            raise SystemExit(f"error: {source}, line {line_number}: {exc}: {line[:200]}") from exc
+        key = (case, n, rep)
+        if key in rows:
+            raise SystemExit(f"error: {source}: duplicate check {key}")
+        rows[key] = (ops, checksum, verify)
+    return rows
+
+
+def load_oracle(sizes: list[int]) -> dict[tuple[str, int, int], tuple[int, str, str]]:
+    # test_peers.py writes the matrix and agreement status to RESULTS.
+    # It retains the actual fingerprint values in the five raw JSONL files.
+    oracle = None
+    for lang in LANGS:
+        path = RAW_DIR / f"{lang}.jsonl"
+        try:
+            rows = parse_rows(path.read_text(), str(path))
+        except OSError as exc:
+            raise SystemExit(f"error: cannot read peer oracle {path}: {exc}") from exc
+        if oracle is None:
+            oracle = rows
+        elif rows != oracle:
+            differing = next(key for key in sorted(rows.keys() | oracle.keys()) if rows.get(key) != oracle.get(key))
+            raise SystemExit(f"error: five-peer oracle disagrees for {lang} at {differing}")
+    cases = {case for case, _, _ in oracle}
+    expected = {(case, n, 0) for case in cases for n in sizes}
+    if len(cases) != CASES_PER_SIZE or oracle.keys() != expected:
+        raise SystemExit(f"error: five-peer oracle does not cover the {DS} matrix")
+    return oracle
+
+
+def build_driver(hirsel: str, solution: Path, release: bool, work: Path) -> Path:
+    if not solution.is_file():
+        raise SystemExit(f"error: solution not found: {solution}")
+    shutil.copy2(SCRIPT_DIR / "driver.hirsel", work / "driver.hirsel")
+    for name in ("hirsel.hdata", "hirsel.lock"):
+        shutil.copy2(SCRIPT_DIR / name, work / name)
+    shutil.copy2(solution, work / f"{DS}.hirsel")
+    cmd = [hirsel, "build", ".", "--frozen", "-o", "driver"]
+    if release:
+        cmd.append("--release")
+    proc = subprocess.run(cmd, cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    if proc.returncode != 0:
+        sys.stderr.write(proc.stdout)
+        sys.stderr.write(proc.stderr)
+        raise SystemExit(f"error: hirsel build failed with status {proc.returncode}")
+    return work / "driver"
+
+
+def run_matrix(
+    driver: Path, work: Path, sizes: list[int], timeout: int
+) -> dict[tuple[str, int, int], tuple[int, str, str]]:
+    rows = {}
+    for n in sizes:
+        try:
+            proc = subprocess.run(
+                [str(driver), "all", str(n), "1", "0"],
+                cwd=work,
+                text=True,
+                stdout=subprocess.PIPE,
+                stderr=subprocess.PIPE,
+                timeout=timeout,
+            )
+        except subprocess.TimeoutExpired:
+            raise SystemExit(f"error: driver timed out after {timeout}s at n={n}")
+        if proc.returncode != 0:
+            sys.stderr.write(proc.stderr[-4000:])
+            raise SystemExit(f"error: driver failed at n={n} with status {proc.returncode}")
+        batch = parse_rows(proc.stdout, f"driver at n={n}")
+        if len(batch) != CASES_PER_SIZE or any(row_n != n for _, row_n, _ in batch):
+            raise SystemExit(f"error: driver at n={n} must emit {CASES_PER_SIZE} checks for that size")
+        rows.update(batch)
+    return rows
+
+
+def main() -> int:
+    ap = argparse.ArgumentParser(description=f"test a Hirsel {DS} solution against the five-peer oracle")
+    ap.add_argument("solution", nargs="?", help=f"solution file (default: ./{DS}.hirsel), or a directory containing it")
+    ap.add_argument("--release", action="store_true", help="build a release binary")
+    ap.add_argument("--timeout", type=int, default=300, help="per-size driver timeout in seconds (default 300)")
+    args = ap.parse_args()
+
+    started = time.monotonic()
+    hirsel = find_hirsel()
+    solution = solution_path(args.solution)
+    sizes = load_matrix()
+    oracle = load_oracle(sizes)
+    expected_lines = len(oracle)
+
+    with tempfile.TemporaryDirectory(prefix=f"hirsel-{DS}-test-") as td:
+        work = Path(td)
+        driver = build_driver(hirsel, solution, args.release, work)
+        got = run_matrix(driver, work, sizes, args.timeout)
+
+    mismatches = []
+    keys = sorted(oracle, key=lambda k: (k[0], k[1], k[2]))
+    for key in keys:
+        if key not in got:
+            mismatches.append((key, oracle[key], None))
+        elif got[key] != oracle[key]:
+            mismatches.append((key, oracle[key], got[key]))
+    if mismatches:
+        print(f"FAILED: {len(mismatches)}/{expected_lines} checks mismatched the five-peer oracle")
+        for key, expected, actual in mismatches[:20]:
+            case, n, rep = key
+            print(f"  {case} n={n} rep={rep}: expected ops/checksum/verify={expected!r}, got {actual!r}")
+        if len(mismatches) > 20:
+            print(f"  ... {len(mismatches) - 20} more")
+        return 1
+    elapsed = time.monotonic() - started
+    print(f"ALL TESTS PASSED ({expected_lines} checks, {elapsed:.2f}s)")
+    return 0
+
+
+if __name__ == "__main__":
+    raise SystemExit(main())

@@ -1,0 +1,56 @@
+//! The driver's heap interface on the published package.
+
+pub opaque type Heap {
+    items: heap.Heap[(i64, i64)],
+}
+
+pub fn new() -> Heap {
+    Heap(items: heap.new())
+}
+
+pub fn build(keys: List[i64], values: List[i64]) -> Heap {
+    let n = list.len(keys)
+    let mut entries: List[(i64, i64)] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut entries, (keys[i], values[i]))
+    }
+    Heap(items: collections.heap.from_list(take entries))
+}
+
+pub fn push(mut h: Heap, key: i64, value: i64) {
+    heap.push(mut h.items, (key, value))
+}
+
+pub fn peek(h: Heap) -> Option[(i64, i64)] {
+    option.copied(heap.peek(h.items))
+}
+
+pub fn pop(mut h: Heap) -> Option[(i64, i64)] {
+    heap.pop(mut h.items)
+}
+
+pub fn replace(mut h: Heap, key: i64, value: i64) -> Option[(i64, i64)] {
+    collections.heap.replace(mut h.items, (key, value))
+}
+
+pub fn push_pop(mut h: Heap, key: i64, value: i64) -> (i64, i64) {
+    let new = (key, value)
+    match option.copied(heap.peek(h.items)) {
+        Some(least) if least < new => option.unwrap(collections.heap.replace(mut h.items, new)),
+        _ => new,
+    }
+}
+
+pub fn len(h: Heap) -> u64 {
+    heap.len(h.items)
+}
+
+/// The entries in ascending order, which is also a valid heap order.
+pub fn entries(h: Heap) -> List[(i64, i64)] {
+    let mut rest = clone(h.items)
+    let mut out: List[(i64, i64)] = list.with_capacity(heap.len(rest))
+    while let Some(entry) = heap.pop(mut rest) {
+        list.push(mut out, entry)
+    }
+    take out
+}

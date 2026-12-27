@@ -1,0 +1,29 @@
+// Frames of a 576-control grid without a GPU, after warm ones: a pointer run first crosses
+// every control. Two runs that differ only in FRAMES differ only by warmed frames.
+fn frames(run: control_grid.grid.Run, warm: u64, count: u64) -> u64 {
+    let mut root: ui_core.root.RenderRoot[
+        control_grid.grid.Msg,
+    ] = ui_core.root.root_checked(control_grid.grid.WIDTH, control_grid.grid.HEIGHT, 1.0)
+    let mut grid = control_grid.grid.grid_new(Plain)
+    for number in 0 .. warm + count {
+        control_grid.grid.frame(mut root, mut grid, run, number)
+    }
+    let mut flipped = 0u64
+    for on in grid.flipped {
+        if on {
+            flipped += 1
+        }
+    }
+    flipped
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] waits {
+    let count = result.unwrap(int.parse::[u64](option.unwrap(args.get(argv, 1))))
+    let (run, warm): (control_grid.grid.Run, u64) = match option.unwrap(args.get(argv, 0)) {
+        "pointer" => (Pointing, 576),
+        "one-edit" => (OneEdit, 4),
+        _ => fail("usage: pointer|one-edit FRAMES"),
+    }
+    let _ = stdout.write(out, "\(frames(run, warm, count))\n")
+    Ok(())
+}

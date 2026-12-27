@@ -1,0 +1,7 @@
+pub fn compose() -> app.App {
+    let place = app.place("leaderboard", ".")
+    app.new(
+        "leaderboard",
+        [app.host(place), app.sdk(place, "ts", "sdk/main"), app.limits(place, 3221225472u64)],
+    )
+}

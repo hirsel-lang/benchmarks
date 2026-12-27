@@ -1,0 +1,177 @@
+type Key: plain + key {
+    lo: u64,
+    b: u64,
+    c: u64,
+    d: u64
+}
+
+type Slot: plain + key {
+    stamp: u64,
+    index: u64
+}
+
+pub type Table: key {
+    cap: u64,
+    epoch: u64,
+    used: u64,
+    slots: List[Slot],
+    keys: List[Key]
+}
+
+fn key(id: u64) -> Key {
+    Key(lo: id, b: 0, c: 0, d: 0)
+}
+
+pub fn table(cap: u64) -> Table {
+    let mut slots: List[Slot] = list.new()
+    let mut keys: List[Key] = list.new()
+    list.fill(mut slots, cap * 4, Slot(stamp: 0, index: 0))
+    list.fill(mut keys, cap * 2, key(0))
+    Table(cap: cap, epoch: 1, used: 0, slots: take slots, keys: take keys)
+}
+
+fn home(t: Table, k: Key) -> u64 {
+    if k.lo < 4 * t.cap {
+        k.lo
+    } else {
+        int.wrapping_mul(k.lo ^ (k.lo >> 32), 11400714819323198485u64) >> 32
+    }
+}
+
+fn probe(t: Table, k: Key, stamp: u64) -> (bool, u64) {
+    let size = 2 * t.cap
+    let base = (stamp % 2) * size
+    let mut i = home(t, k) % size
+    while t.slots[base + i].stamp == stamp {
+        if t.keys[t.slots[base + i].index] == k {
+            return (true, base + i)
+        }
+        i = (i + 1) % size
+    }
+    (false, base + i)
+}
+
+fn visit(mut t: Table, k: Key, insert: bool) -> u64 {
+    let (hit, place) = probe(t, k, t.epoch)
+    if hit {
+        return 1
+    }
+    if t.epoch > 1 {
+        let (prior, _) = probe(t, k, t.epoch - 1)
+        if prior {
+            return 2
+        }
+    }
+    if !insert {
+        return 3
+    }
+    let mut at = place
+    if t.used == t.cap {
+        t.epoch += 1
+        t.used = 0
+        let (_, fresh) = probe(t, k, t.epoch)
+        at = fresh
+    }
+    let ix = (t.epoch % 2) * t.cap + t.used
+    let _ = list.set(mut t.keys, ix, k)
+    let _ = list.set(mut t.slots, at, Slot(stamp: t.epoch, index: ix))
+    t.used += 1
+    0
+}
+
+pub fn check(mut t: Table, id: u64) -> u64 {
+    visit(mut t, key(id), true)
+}
+
+fn input(kind: String, j: u64, cap: u64) -> Key {
+    let id = 17 + j
+    if kind == "collision" {
+        return key(17 + j - j % 2 + (j % 2) * 2 * cap)
+    }
+    if kind == "suffix" {
+        return Key(lo: 17 + j - j % 2, b: j, c: j + 1, d: j + 2)
+    }
+    if kind == "sparse" {
+        return key(id * 4294967311)
+    }
+    key(id)
+}
+
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+    let (size, kind) = bench.parts(name)
+    let cap = bench.number(size)
+    assert(cap == 4096 || cap == 65536)
+    let mut t = table(cap)
+    let paired = kind == "rotation" || kind == "collision" || kind == "suffix" || kind == "sparse"
+    assert(paired || kind == "first" || kind == "current" || kind == "previous" || kind == "miss")
+    let n = if kind == "rotation" {
+        4 * cap + 2
+    } else if paired {
+        2 * cap
+    } else {
+        cap
+    }
+    let mut keys: List[Key] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        let j = if paired {
+            i / 2
+        } else {
+            i
+        }
+        list.push(mut keys, input(kind, j, cap))
+    }
+    if kind == "current" || kind == "previous" || kind == "miss" {
+        for j in 0u64 .. cap {
+            assert(check(mut t, 17 + j) == 0)
+        }
+        if kind != "current" {
+            assert(check(mut t, 17 + cap) == 0)
+        }
+    }
+    let miss = kind == "miss"
+    let start = host.mono_ns(clock)
+    for i in 0u64 .. n {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        let k = if miss {
+            key(17 + cap + 1 + i)
+        } else {
+            keys[i]
+        }
+        let outcome = visit(mut t, k, !miss)
+        bench.word(mut r, outcome)
+        bench.word(mut r, t.epoch)
+        if r.check {
+            let want = if kind == "previous" {
+                2u64
+            } else if miss {
+                3u64
+            } else if kind == "current" || (paired && i % 2 == 1) {
+                1u64
+            } else {
+                0u64
+            }
+            let epoch = if kind == "previous" || miss {
+                2u64
+            } else if paired {
+                1 + i / (2 * cap)
+            } else {
+                1u64
+            }
+            assert(outcome == want && t.epoch == epoch)
+            list.put_word_le(mut r.trace, k.lo)
+            list.put_word_le(mut r.trace, k.d)
+        }
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    if kind == "rotation" {
+        assert(visit(mut t, key(17), false) == 3 && visit(mut t, key(17 + cap), false) == 2)
+    }
+    n
+}

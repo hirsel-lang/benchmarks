@@ -1,0 +1,263 @@
+type Stage: plain + key =
+    Fused
+    | Runtime
+    | Tagged
+    | Standalone
+    | Parse
+    | Loop
+    | Table
+    | Math
+    | Select
+
+type Request = Entry(u64) | Ignore
+
+fn stage(name: String) -> Stage {
+    if name == "fused" {
+        return Fused
+    }
+    if name == "runtime" {
+        return Runtime
+    }
+    if name == "tagged" {
+        return Tagged
+    }
+    if name == "standalone" {
+        return Standalone
+    }
+    if name == "parse" {
+        return Parse
+    }
+    if name == "loop" {
+        return Loop
+    }
+    if name == "table" {
+        return Table
+    }
+    if name == "math" {
+        return Math
+    }
+    if name == "select" {
+        return Select
+    }
+    fail("unknown caller stage")
+}
+
+fn read(item: Bytes, mut r: bench.Run, mut ids: List[u64]) {
+    list.push(mut ids, list.word_le(item, 0))
+}
+
+fn entry(mut t: seen.Table, id: u64, pass: u64, p: scale.Plan, n: u64, s: Stage, mut r: bench.Run) {
+    let outcome = seen.check(mut t, id)
+    bench.word(mut r, id)
+    bench.word(mut r, outcome)
+    bench.word(mut r, t.epoch)
+    if r.check {
+        assert(outcome == pass && t.epoch == 1)
+    }
+    if outcome != 0 {
+        if r.check {
+            r.duplicates += 1
+        }
+        return
+    }
+    if s == Table {
+        return
+    }
+    values(id, p, n, s, mut r)
+}
+
+fn values(id: u64, p: scale.Plan, n: u64, s: Stage, mut r: bench.Run) {
+    if s != Select {
+        bench.word(mut r, scale.ceil(id))
+        bench.word(mut r, scale.linear(id))
+        if r.check {
+            r.math += 2
+        }
+    }
+    if s != Math {
+        let packed = if s == Runtime {
+            scale.pack(p, n, id)
+        } else if n == 1 {
+            scale.pack(p, 1, id)
+        } else {
+            scale.pack(p, 8, id)
+        }
+        bench.word(mut r, packed)
+        if n == 1 {
+            list.push(mut r.output, int.narrow(packed))
+        } else {
+            list.put_word_le(mut r.output, packed)
+        }
+        if r.check {
+            for i in 0u64 .. n {
+                let v: u8 = int.narrow((packed >> (8 * i)) & 255)
+                assert(v != 0)
+                r.selected += 1
+            }
+        }
+    }
+}
+
+fn dispatch(
+    mut t: seen.Table,
+    q: Request,
+    pass: u64,
+    p: scale.Plan,
+    n: u64,
+    s: Stage,
+    mut r: bench.Run,
+) {
+    match q {
+        Entry(id) => entry(mut t, id, pass, p, n, s, mut r),
+        Ignore => (),
+    }
+}
+
+fn apply(
+    mut t: seen.Table,
+    ids: List[u64],
+    plans: List[scale.Plan],
+    n: u64,
+    s: Stage,
+    mut r: bench.Run,
+) {
+    for id in ids {
+        if r.check {
+            r.accepted += 1
+        }
+        if s == Parse || s == Loop {
+            bench.word(mut r, id)
+        } else if s == Math || s == Select {
+            values(id, plans[id % 256], n, s, mut r)
+        } else {
+            for pass in 0u64 .. 2u64 {
+                if s == Tagged {
+                    let q: Request = if id == 0 {
+                        Ignore
+                    } else {
+                        Entry(id)
+                    }
+                    dispatch(mut t, q, pass, plans[id % 256], n, s, mut r)
+                } else {
+                    entry(mut t, id, pass, plans[id % 256], n, s, mut r)
+                }
+            }
+        }
+    }
+}
+
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+    let (a, rest) = bench.parts(name)
+    let (b, label) = bench.parts(rest)
+    let count = bench.number(a)
+    let n = bench.number(b)
+    assert((count == 1 || count == 16) && (n == 1 || n == 8))
+    let s = stage(label)
+    let mut t = seen.table(4096)
+    let mut buffers: List[Bytes] = list.with_capacity(256)
+    let mut plans: List[scale.Plan] = list.with_capacity(256)
+    let mut prepared: List[List[u64]] = list.with_capacity(256)
+    let mut scratch: List[u64] = list.with_capacity(count)
+    for i in 0u64 .. 256u64 {
+        list.push(mut buffers, framing.batch(i, count, i % 16 == 15))
+        list.push(mut plans, scale.plan(i))
+        let mut ids: List[u64] = list.with_capacity(count)
+        if s == Loop || s == Math || s == Select || s == Table {
+            if !framing.parse(buffers[i], mut r, mut ids, read) {
+                list.clear(mut ids)
+            }
+        }
+        list.push(mut prepared, take ids)
+    }
+    let start = host.mono_ns(clock)
+    if s == Standalone {
+        for i in 0u64 .. 256u64 {
+            let tick = if r.tails {
+                host.mono_ns(clock)
+            } else {
+                0u64
+            }
+            if !framing.parse(buffers[i], mut r, mut prepared[i], read) {
+                list.clear(mut prepared[i])
+            }
+            if r.tails {
+                list.push(mut r.raw, host.mono_ns(clock) - tick)
+            }
+        }
+    }
+    for i in 0u64 .. 256u64 {
+        let tick = if r.tails {
+            host.mono_ns(clock)
+        } else {
+            0u64
+        }
+        let short = i % 16 == 15
+        let before = if r.check && short {
+            Some(clone(t))
+        } else {
+            None
+        }
+        if s == Standalone || s == Loop || s == Math || s == Select || s == Table {
+            if list.is_empty(prepared[i]) {
+                bench.word(mut r, 3)
+            } else {
+                apply(mut t, prepared[i], plans, n, s, mut r)
+            }
+        } else {
+            list.clear(mut scratch)
+            let ok = framing.parse(buffers[i], mut r, mut scratch, read)
+            if r.check {
+                assert(ok != short)
+            }
+            if ok {
+                apply(mut t, scratch, plans, n, s, mut r)
+            } else {
+                bench.word(mut r, 3)
+            }
+        }
+        if let Some(old) = before {
+            assert(t == old)
+        }
+        if r.tails {
+            list.push(mut r.raw, host.mono_ns(clock) - tick)
+        }
+    }
+    r.ns = host.mono_ns(clock) - start
+    if r.check {
+        let total = 240 * count
+        let full = s == Fused || s == Runtime || s == Tagged || s == Standalone
+        assert(r.accepted == total)
+        assert(
+            r.duplicates
+                == (
+                    if full || s == Table {
+                        total
+                    } else {
+                        0u64
+                    }
+                ),
+        )
+        assert(
+            r.math
+                == (
+                    if full || s == Math {
+                        2 * total
+                    } else {
+                        0u64
+                    }
+                ),
+        )
+        assert(
+            r.selected
+                == (
+                    if full || s == Select {
+                        n * total
+                    } else {
+                        0u64
+                    }
+                ),
+        )
+        assert(list.len(r.output) == r.selected && t.used == r.duplicates && t.epoch == 1)
+    }
+    256
+}

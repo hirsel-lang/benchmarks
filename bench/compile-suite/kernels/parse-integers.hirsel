@@ -1,0 +1,29 @@
+/// `n` numbers of one to nineteen digits.
+fn decimals(n: u64) -> List[String] {
+    let mut out: List[String] = list.with_capacity(n)
+    for i in 0 .. n {
+        let digits: u32 = int.truncate(1 + support.mix(i ^ 0x9e3779b97f4a7c15) % 19)
+        let least = int.pow(10u64, digits - 1)
+        let span = int.pow(10u64, digits) - least
+        list.push(mut out, "\(least + support.mix(i) % span)")
+    }
+    out
+}
+
+fn total(texts: List[String]) -> u64 {
+    let mut sum: u64 = 0
+    for text in texts {
+        match (int.parse(text) : Result[u64, ParseError]) {
+            Ok(x) => {
+                sum = int.wrapping_add(sum, x)
+            },
+            Error(_) => {},
+        }
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let texts = decimals(support.size(argv, 200_000))
+    support.show(out, total(texts))
+}

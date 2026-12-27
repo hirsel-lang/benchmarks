@@ -1,0 +1,103 @@
+fn wait(input: Stdin) waits {
+    let mut gate: Bytes = list.with_capacity(1)
+    assert(result.unwrap(stdin.read(input, mut gate, Never)) == 1)
+}
+
+fn begin(input: Stdin, out: Stdout, clock: Clock) -> u64 waits {
+    result.unwrap(stdout.write(out, "READY\n"))
+    wait(input)
+    host.mono_ns(clock)
+}
+
+fn finish(input: Stdin, out: Stdout, clock: Clock, start: u64) waits {
+    let elapsed = host.mono_ns(clock) - start
+    result.unwrap(stdout.write(out, "STOP\n"))
+    wait(input)
+    result.unwrap(stdout.write(out, "DONE \(elapsed)\n"))
+}
+
+fn transfer(
+    mut reader: ReadHalf,
+    mut writer: WriteHalf,
+    tx: Bytes,
+    expected: Bytes,
+    mut rx: Bytes,
+    until: Until,
+) waits {
+    result.unwrap(std.net.send_all(mut writer, tx, b"", until))
+    list.clear(mut rx)
+    let Complete = result
+        .unwrap(std.net.read_exact_to(mut reader, mut rx, list.len(expected), until)) else {
+        fail("short TLS response")
+    }
+    assert(rx == expected)
+}
+
+pub fn main(
+    argv: Args,
+    input: Stdin,
+    out: Stdout,
+    clock: Clock,
+    d: Dir,
+    n: Net,
+) -> Result[(), Exit] waits {
+    let op = option.unwrap(args.get(argv, 0))
+    let handshake = op == "handshake"
+    assert(handshake || op == "get" || op == "put")
+    let suite: u16 = result.unwrap(int.parse(option.unwrap(args.get(argv, 1))))
+    let size: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 2))))
+    let count: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 3))))
+    let port: u16 = result.unwrap(int.parse(option.unwrap(args.get(argv, 4))))
+    assert(count > 0 && (!handshake || count == 1))
+    let mut roots: Bytes = []
+    let mut tx: Bytes = []
+    let mut expected: Bytes = []
+    result.unwrap(std.file.read(d, mut roots, "ca.pem"))
+    if !handshake {
+        result.unwrap(std.file.read(d, mut tx, "request"))
+        result.unwrap(std.file.read(d, mut expected, "response"))
+    }
+    let mut rx: Bytes = list.with_capacity(list.len(expected))
+    let until = At(clock, std.clock.deadline_after_ms(host.mono_ns(clock), 180000))
+    let socket = result.unwrap(host.connect(n, std.net.localhost(port), until))
+    let mut start = 0u64
+    if handshake {
+        start = begin(input, out, clock)
+    }
+    let (
+        take rd,
+        take wr,
+        evidence,
+    ) = result
+        .unwrap(tls.connect_profiled(
+        n,
+        take socket,
+        "localhost",
+        Roots(take roots),
+        [],
+        PublicWeb1,
+        until,
+    ))
+    if handshake {
+        finish(input, out, clock, start)
+    }
+    assert(
+        evidence.version == 772
+            && evidence.cipher == 4864 + suite
+            && !evidence.resumed
+            && !evidence.early_data,
+    )
+    if !handshake {
+        let mut reader = take rd
+        let mut writer = take wr
+        transfer(mut reader, mut writer, tx, expected, mut rx, until)
+        start = begin(input, out, clock)
+        for _i in 0u64 .. count {
+            transfer(mut reader, mut writer, tx, expected, mut rx, until)
+        }
+        finish(input, out, clock, start)
+    }
+    result
+        .unwrap(stdout.write(out, "RESULT \(count) \(size * count) 1 \(evidence.cipher - 4864)\n"))
+    Ok(())
+}

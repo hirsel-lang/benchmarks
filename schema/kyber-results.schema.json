@@ -1,0 +1,459 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hirsel-lang/benchmarks/schema/kyber-results.schema.json",
+  "title": "hirsel-kyber results v1",
+  "description": "One Kyber run (reylosql/kyber at a pinned commit) for the Hirsel subject. target/judge kyber is the enforcing validator: it refuses local_functional runs, single-host or turbo2-sam public runs, missing rates or metrics, lost writes, spurious updates, and any raw archive whose committed digest does not match. Tiers are never compared with each other or across machines.",
+  "type": "object",
+  "required": [
+    "schema",
+    "suite",
+    "upstream_repo",
+    "upstream_commit",
+    "evidence_tier",
+    "public_reportable",
+    "output_verified",
+    "validation_passed",
+    "refusal_reason",
+    "measured_at",
+    "harness",
+    "subject",
+    "environment",
+    "workloads",
+    "raw_archives",
+    "verification"
+  ],
+  "properties": {
+    "schema": {
+      "const": "hirsel-kyber/results/1"
+    },
+    "suite": {
+      "const": "kyber"
+    },
+    "upstream_repo": {
+      "const": "https://github.com/reylosql/kyber"
+    },
+    "upstream_commit": {
+      "const": "57afb854e19bf804e16a1bd00e59c75474cf68cb"
+    },
+    "evidence_tier": {
+      "enum": [
+        "hosted",
+        "self_hosted_paired"
+      ],
+      "description": "local_functional is a valid runner tier but is always refused here."
+    },
+    "public_reportable": {
+      "const": true
+    },
+    "output_verified": {
+      "const": true
+    },
+    "validation_passed": {
+      "const": true
+    },
+    "refusal_reason": {
+      "const": null
+    },
+    "measured_at": {
+      "type": "string",
+      "format": "date-time"
+    },
+    "harness": {
+      "type": "object",
+      "required": [
+        "repo",
+        "commit",
+        "dirty"
+      ],
+      "properties": {
+        "repo": {
+          "type": "string"
+        },
+        "commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "dirty": {
+          "const": false
+        }
+      }
+    },
+    "subject": {
+      "type": "object",
+      "required": [
+        "name",
+        "version",
+        "hirsel_commit",
+        "hirsel_bin_sha256",
+        "release"
+      ],
+      "properties": {
+        "name": {
+          "const": "hirsel"
+        },
+        "version": {
+          "type": "string"
+        },
+        "hirsel_commit": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{40}$"
+        },
+        "hirsel_bin_sha256": {
+          "type": "string",
+          "pattern": "^[0-9a-f]{64}$"
+        },
+        "release": {
+          "type": "object",
+          "required": [
+            "tag",
+            "source_commit"
+          ],
+          "properties": {
+            "tag": {
+              "type": "string"
+            },
+            "source_commit": {
+              "type": "string",
+              "pattern": "^[0-9a-f]{40}$"
+            }
+          },
+          "description": "source_commit equals hirsel_commit."
+        },
+        "sdk_runtime": {
+          "type": "string"
+        },
+        "node_version": {
+          "type": "string"
+        }
+      }
+    },
+    "environment": {
+      "type": "object",
+      "required": [
+        "topology",
+        "client_host",
+        "server_host",
+        "clock",
+        "durability",
+        "network",
+        "backpressure"
+      ],
+      "properties": {
+        "topology": {
+          "type": "string",
+          "not": {
+            "const": "single-host-loopback"
+          }
+        },
+        "client_host": {
+          "type": "object",
+          "required": [
+            "hostname",
+            "cpu_model",
+            "cpus",
+            "memory_bytes",
+            "kernel"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "not": {
+                "const": "turbo2-sam"
+              }
+            },
+            "cpu_model": {
+              "type": "string"
+            },
+            "cpus": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "memory_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "kernel": {
+              "type": "string"
+            }
+          }
+        },
+        "server_host": {
+          "type": "object",
+          "required": [
+            "hostname",
+            "cpu_model",
+            "cpus",
+            "memory_bytes",
+            "kernel"
+          ],
+          "properties": {
+            "hostname": {
+              "type": "string",
+              "not": {
+                "const": "turbo2-sam"
+              }
+            },
+            "cpu_model": {
+              "type": "string"
+            },
+            "cpus": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "memory_bytes": {
+              "type": "integer",
+              "minimum": 1
+            },
+            "kernel": {
+              "type": "string"
+            }
+          },
+          "description": "self_hosted_paired: hostname differs from client_host."
+        },
+        "clock": {
+          "type": "object",
+          "required": [
+            "source",
+            "shared_monotonic",
+            "separate_writer_reader_clients"
+          ],
+          "properties": {
+            "source": {
+              "type": "string"
+            },
+            "shared_monotonic": {
+              "const": true
+            },
+            "separate_writer_reader_clients": {
+              "const": true
+            }
+          }
+        },
+        "durability": {
+          "type": "object",
+          "required": [
+            "storage_backend",
+            "ack_contract",
+            "fsync_equivalent",
+            "synchronous_commit_equivalent"
+          ],
+          "properties": {
+            "storage_backend": {
+              "type": "string"
+            },
+            "ack_contract": {
+              "type": "string"
+            },
+            "fsync_equivalent": {
+              "const": "on"
+            },
+            "synchronous_commit_equivalent": {
+              "const": "on"
+            }
+          }
+        },
+        "network": {
+          "type": "object",
+          "required": [
+            "transport",
+            "tls",
+            "tcp_rtt_ms"
+          ],
+          "properties": {
+            "transport": {
+              "type": "string"
+            },
+            "tls": {
+              "type": "boolean",
+              "description": "true for hosted."
+            },
+            "tcp_rtt_ms": {
+              "type": "object",
+              "required": [
+                "samples",
+                "p50",
+                "p95"
+              ],
+              "properties": {
+                "samples": {
+                  "type": "integer",
+                  "minimum": 1
+                },
+                "min": {
+                  "type": "number"
+                },
+                "p50": {
+                  "type": "number"
+                },
+                "p95": {
+                  "type": "number"
+                }
+              }
+            }
+          }
+        },
+        "backpressure": {
+          "type": "object",
+          "required": [
+            "max_pending_default",
+            "max_pending_saturation",
+            "drop_policy"
+          ],
+          "properties": {
+            "max_pending_default": {
+              "const": 64
+            },
+            "max_pending_saturation": {
+              "const": 256
+            },
+            "drop_policy": {
+              "type": "string"
+            }
+          }
+        }
+      }
+    },
+    "workloads": {
+      "type": "object",
+      "additionalProperties": false,
+      "required": [
+        "leaderboard",
+        "rooms",
+        "multiwriter",
+        "saturation",
+        "wire_bandwidth",
+        "unwatched_overhead",
+        "contention"
+      ],
+      "properties": {
+        "leaderboard": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "isolated",
+            "scheduled",
+            "delivery_ceilings"
+          ],
+          "description": "delivery, rounds >= 5. isolated {writes>0, delivered==writes, repeated_snapshots 0, from_send_ms and write_reply_ms {p50,p95} elapsed, >= 0; reply_to_board_ms {p50,p95} a signed finite delta (an observer may see the result before the writer sees its reply, so it may be negative) with p50 <= p95 <= p99}; scheduled at rates 60,120,240,480,960,1920 {delivered_pct, updates_per_sec, from_send_ms.p50; 60 also hz60_intervals_hit_pct}; delivery_ceilings {gte_99_pct_rate, gte_95_pct_rate, gte_50_pct_rate} strings."
+        },
+        "rooms": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "rooms",
+            "writes",
+            "extra_snapshots",
+            "unaffected_room_spurious_updates",
+            "from_send_ms",
+            "write_reply_ms",
+            "reply_to_last_room_ms"
+          ],
+          "description": "join, rounds >= 5. rooms 1000, writes>0, extra_snapshots 0, unaffected_room_spurious_updates 0, from_send_ms / write_reply_ms {p50,p95,p99} elapsed, >= 0; reply_to_last_room_ms {p50,p95,p99} a signed finite delta (may be negative) with p50 <= p95 <= p99."
+        },
+        "multiwriter": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "writers",
+            "scheduled"
+          ],
+          "description": "contention, rounds >= 3. writers 8; scheduled at rates 240,480,960,1920."
+        },
+        "saturation": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "max_pending",
+            "writers_1",
+            "writers_8"
+          ],
+          "description": "saturation, rounds >= 3. max_pending 256; writers_1 and writers_8 non-empty, each entry with delivered_pct."
+        },
+        "wire_bandwidth": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "cells"
+          ],
+          "description": "bandwidth, rounds >= 3. cells demote:20, demote:100, demote:1000, rename:1000 each {writes>0, tcp_bytes_per_change>0, repeats 0, from_send_p50_ms}."
+        },
+        "unwatched_overhead": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "arms"
+          ],
+          "description": "overhead, rounds >= 3. arms hirsel-idle (active_queries 0) and hirsel-1000 (1000) each {spurious_notifications 0, isolated_p50_ms, isolated_p95_ms, sustained_writes_per_sec, sustained_p50_ms}; pg_plain_replica and pg_plain_logical present, null only with postgres_only_scope_note."
+        },
+        "contention": {
+          "type": "object",
+          "required": [
+            "rounds",
+            "concurrencies",
+            "arms"
+          ],
+          "description": "contention, rounds >= 3. concurrencies [1,8,32,64]; arms hirsel-plain (0) and hirsel-1000 (1000) each with \"1\",\"8\",\"32\",\"64\" {writes_per_sec, commit_p50_ms, commit_p95_ms}; pg_notify_trigger null with postgres_only_scope_note."
+        }
+      }
+    },
+    "raw_archives": {
+      "type": "array",
+      "minItems": 1,
+      "description": "One or more per workload; every path is repository-relative, committed, and matches sha256 and bytes.",
+      "items": {
+        "type": "object",
+        "required": [
+          "workload",
+          "path",
+          "sha256",
+          "bytes"
+        ],
+        "properties": {
+          "workload": {
+            "type": "string"
+          },
+          "path": {
+            "type": "string"
+          },
+          "sha256": {
+            "type": "string",
+            "pattern": "^[0-9a-f]{64}$"
+          },
+          "bytes": {
+            "type": "integer",
+            "minimum": 0
+          }
+        }
+      }
+    },
+    "verification": {
+      "type": "object",
+      "required": [
+        "verifier",
+        "cells_checked",
+        "invariants_checked",
+        "verified_at"
+      ],
+      "properties": {
+        "verifier": {
+          "const": "kyber/harness/verify.mjs"
+        },
+        "cells_checked": {
+          "type": "integer",
+          "minimum": 1
+        },
+        "invariants_checked": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "Superset of upstream_commit_pinned, evidence_tier_valid, clock_monotonic, final_write_delivered, zero_extra_snapshots, zero_spurious_unwatched_notifications, all_table_cells_match_raw_archives."
+        },
+        "verified_at": {
+          "type": "string",
+          "format": "date-time"
+        }
+      }
+    }
+  }
+}

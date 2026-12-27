@@ -1,0 +1,93 @@
+const N: u64 = 256
+
+const BLOCK: u64 = 16
+
+type Tile: cross {
+    start: u64,
+    left: List[f64],
+    columns: List[f64],
+}
+
+fn multiply(take tile: Tile) -> (u64, List[f64]) {
+    let mut values: List[f64] = list.with_capacity(N * BLOCK)
+    for i in 0 .. BLOCK {
+        for j in 0 .. N {
+            let mut sum: f64 = 0.0
+            for k in 0 .. N {
+                sum += tile.left[i * N + k] * tile.columns[j * N + k]
+            }
+            list.push(mut values, sum)
+        }
+    }
+    (tile.start, take values)
+}
+
+// For A[i,k] = (i²-k²)/N², expand the dot product independently.
+// N is a power of two and the integer intermediates fit exactly in f64.
+fn valid(start: u64, values: List[f64]) -> bool {
+    if list.len(values) != N * BLOCK {
+        return false
+    }
+    let mut second: f64 = 0.0
+    let mut fourth: f64 = 0.0
+    for k in 0 .. N {
+        let square: f64 = float.from_int(k * k)
+        second += square
+        fourth += square * square
+    }
+    for p in 0 .. list.len(values) {
+        let i = start + p / N
+        let j = p % N
+        let x: f64 = float.from_int(i * i)
+        let y: f64 = float.from_int(j * j)
+        let expected = ((x + y) * second - fourth - 256.0 * x * y) / 4294967296.0
+        if !float.eq(values[p], expected) {
+            return false
+        }
+    }
+    true
+}
+
+pub fn run(t: Tasks, rounds: u64, negative: bool) -> u64 waits {
+    let mut a: List[f64] = list.with_capacity(N * N)
+    for i in 0 .. N {
+        for j in 0 .. N {
+            let x: f64 = float.from_int(i * i)
+            let y: f64 = float.from_int(j * j)
+            list.push(mut a, (x - y) / 65536.0)
+        }
+    }
+    let mut cells = 0u64
+    for _ in 0 .. rounds {
+        let mut columns: List[f64] = list.with_capacity(N * N)
+        for j in 0 .. N {
+            for i in 0 .. N {
+                list.push(mut columns, a[i * N + j])
+            }
+        }
+        let mut jobs: List[Task[(u64, List[f64])]] = []
+        for b in 0 .. N / BLOCK {
+            let mut left: List[f64] = list.with_capacity(BLOCK * N)
+            list.append(mut left, list.slice(a, b * BLOCK * N, (b + 1) * BLOCK * N))
+            let tile = Tile(start: b * BLOCK, left: take left, columns: clone(columns))
+            list.push(
+                mut jobs,
+                result.unwrap(task.spawn_unit(t, bytes 2097152, take tile, multiply)),
+            )
+        }
+        let mut at = N
+        while let Some(take job) = list.pop(mut jobs) {
+            let (start, take block) = result.unwrap(task.join(take job))
+            at -= BLOCK
+            assert(start == at && valid(start, block))
+            if negative && start == 0 {
+                let mut altered = take block
+                altered[1] += 1.0
+                assert(!valid(start, altered))
+            }
+            cells += N * BLOCK
+        }
+        assert(at == 0)
+    }
+    cells
+}

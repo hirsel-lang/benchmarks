@@ -1,0 +1,47 @@
+{
+  "pins": "actor-churn/1",
+  "note": "Exact released versions. Each sha256 is of the artifact this harness downloaded from the listed URL (METHOD.md §4).",
+  "hirsel": {
+    "name": "hirsel",
+    "version": "0.5.0-pre",
+    "release": {"tag": "v0.5.0-pre", "source_commit": "af035575a7ffafa1f1fcf60aab77fff51a562dad", "prerelease": true},
+    "artifacts": [
+      {"url": "https://github.com/hirsel-lang/hirsel/releases/download/v0.5.0-pre/hirsel-v0.5.0-pre-x86_64-unknown-linux-gnu.tar.gz",
+       "sha256": "eda627f13d9bb66ce0e5259860417d7ba98df698ef327561aa5d0654db89bfeb"}
+    ]
+  },
+  "workerd": {
+    "name": "workerd",
+    "version": "1.20261223.1",
+    "artifacts": [
+      {"url": "https://registry.npmjs.org/workerd/-/workerd-1.20261223.1.tgz",
+       "sha256": "b61df598560671d0510ae5ad3c1e57d36ba81bf086090f84470017bc852aafa0"},
+      {"url": "https://registry.npmjs.org/@cloudflare/workerd-linux-64/-/workerd-linux-64-1.20261223.1.tgz",
+       "sha256": "b0504de2040bb5abfd552f88cfb60b7965bf5aef67dd013202c39aa7054e9285"}
+    ]
+  },
+  "rivet": {
+    "name": "rivetkit",
+    "version": "3.1.2",
+    "artifacts": [
+      {"url": "https://registry.npmjs.org/rivetkit/-/rivetkit-3.1.2.tgz",
+       "sha256": "d278d5ee5b7578e8fc533dfdcaa72a32c2af0585bbbd736ba915e0499a9b58fd"},
+      {"url": "https://registry.npmjs.org/@rivetkit/engine-cli/-/engine-cli-3.1.2.tgz",
+       "sha256": "183f90be0883d0bd119aa7cbea8f4acebed663c1355e0a3c44ecb91a0a4bc268"},
+      {"url": "https://registry.npmjs.org/@rivetkit/engine-cli-linux-x64-musl/-/engine-cli-linux-x64-musl-3.1.2.tgz",
+       "sha256": "e5c019a60755d1e0ce2d782093bc975f3fcb131de9061e5ff6723dacbe56c910"},
+      {"url": "https://registry.npmjs.org/@rivetkit/rivetkit-napi/-/rivetkit-napi-3.1.2.tgz",
+       "sha256": "9c70b49bf9f6c623e992cc51ee517f2a1404c6fdecb1ad8980f54bb06c3de9db"},
+      {"url": "https://registry.npmjs.org/@rivetkit/rivetkit-napi-linux-x64-gnu/-/rivetkit-napi-linux-x64-gnu-3.1.2.tgz",
+       "sha256": "5acfd22dd96013fa4c65e2186fce0104e1b79d0dd4231312525a0e5ddb295361"}
+    ]
+  },
+  "node": {
+    "name": "node",
+    "version": "24.23.0",
+    "artifacts": [
+      {"url": "https://nodejs.org/dist/v24.23.0/node-v24.23.0-linux-x64.tar.xz",
+       "sha256": "2fc22187ff0f84142061112bb34fa8e1f5161172f0735b8aa98ba45917fa2369"}
+    ]
+  }
+}

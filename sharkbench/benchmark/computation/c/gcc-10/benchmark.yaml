@@ -1,0 +1,7 @@
+language: C
+mode: GCC
+version:
+  - '10'
+  - '12'
+  - '14'
+  - '16'

@@ -1,0 +1,20 @@
+[package]
+name = "store-bench-oltp"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+libc = "0.2"
+redb = { path = "@REDB@" }
+heed = { version = "0.22", default-features = false }
+rocksdb = { version = "0.25.0", default-features = false, features = ["bindgen-runtime"] }
+rusqlite = { version = "0.44.0", features = ["bundled"] }
+postgres = "0.19"
+sha2 = "0.10"
+serde_json = "1"
+
+[profile.release]
+debug = 1

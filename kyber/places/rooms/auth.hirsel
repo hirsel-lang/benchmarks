@@ -1,0 +1,35 @@
+const LOCAL_ISSUER: u8 = 2u8
+
+const LOCAL_CREDENTIAL_MAX_LIFE_S: u64 = 3600u64
+
+pub const LOCAL_ISSUER_URL: String = "https://place.local.invalid"
+
+pub const LOCAL_AUDIENCE: String = "place-starter"
+
+// The local setup writes the public set separately from the CLI signing key.
+pub fn local_verifier(
+    directory: Dir,
+    clock: Clock,
+    errors: Stderr,
+) -> Result[jwtbind.PublicVerifier, Exit] waits {
+    let mut keys = string.new()
+    if let Error(_) = std.file.read_string_bounded(directory, mut keys, "public.jwks", 65536u64) {
+        let _ = stderr.write(
+            errors,
+            "Missing issuer/public.jwks. Run ./smoke.sh --init for local development.",
+        )
+        return Error(Exit(status: 2u8))
+    }
+    let mut issuer = jwtbind.issuer_defaults(
+        LOCAL_ISSUER_URL,
+        LOCAL_AUDIENCE,
+        LOCAL_ISSUER,
+        std.jwt.allow(EdDsa),
+    )
+    issuer.max_life_s = LOCAL_CREDENTIAL_MAX_LIFE_S
+    Ok(jwtbind.static_verifier(take issuer, keys, clock) ?=> |_| Exit(status: 2u8))
+}
+
+pub fn can_edit(caller: runner.Caller) -> bool {
+    caller.issuer == LOCAL_ISSUER && caller.subject == b"local"
+}

@@ -1,0 +1,105 @@
+// AWFY JavaScript list.js. All returned views refer to the original lists.
+type Element {
+    value: u64,
+    next: Option[Box[Element]]
+}
+
+fn make_list(size: u64) -> Result[Option[Box[Element]], Capacity] {
+    if size == 0 {
+        return Ok(None)
+    }
+    let rest = make_list(size - 1)?
+    let element = Element(value: size, next: take rest)
+    Ok(Some(box.new(take element)))
+}
+
+fn next(element: Element) -> Option[View[Element]] in element {
+    match element.next {
+        Some(node) => Some(view node),
+        None => None,
+    }
+}
+
+fn length(element: Element) -> u64 {
+    match element.next {
+        Some(rest) => 1 + length(rest),
+        None => 1,
+    }
+}
+
+fn shorter(x: Element, y: Element) -> bool {
+    let mut left = Some(view x)
+    let mut right = Some(view y)
+    while let Some(y_node) = right {
+        let Some(x_node) = left else {
+            return true
+        }
+        left = next(x_node)
+        right = next(y_node)
+    }
+    false
+}
+
+// An exhausted first list is not longer than the second, so that call answers its third list.
+fn tail(
+    lists: Lists,
+    x: View[Element] in lists,
+    y: View[Element] in lists,
+    z: View[Element] in lists,
+) -> View[Element] in lists {
+    if !shorter(y, x) {
+        return z
+    }
+    let a = match next(x) {
+        Some(rest) => tail(lists, rest, y, z),
+        None => z,
+    }
+    let b = match next(y) {
+        Some(rest) => tail(lists, rest, z, x),
+        None => x,
+    }
+    let c = match next(z) {
+        Some(rest) => tail(lists, rest, x, y),
+        None => y,
+    }
+    tail(lists, a, b, c)
+}
+
+type Lists {
+    x: Option[Box[Element]],
+    y: Option[Box[Element]],
+    z: Option[Box[Element]]
+}
+
+fn head(lists: Lists, which: u64) -> Option[View[Element]] in lists {
+    let list = match which {
+        0 => view lists.x,
+        1 => view lists.y,
+        _ => view lists.z,
+    }
+    match list {
+        Some(node) => Some(view node),
+        None => None,
+    }
+}
+
+fn answer(lists: Lists) -> Option[View[Element]] in lists {
+    let Some(x) = head(lists, 0) else {
+        return None
+    }
+    let Some(y) = head(lists, 1) else {
+        return None
+    }
+    let Some(z) = head(lists, 2) else {
+        return None
+    }
+    Some(tail(lists, x, y, z))
+}
+
+pub fn list_benchmark(first: u64) -> Result[u64, Capacity] {
+    let inputs = Lists(x: make_list(first)?, y: make_list(10)?, z: make_list(6)?)
+    match answer(inputs) {
+        Some(node) => Ok(length(node)),
+        None => Ok(0),
+    }
+}

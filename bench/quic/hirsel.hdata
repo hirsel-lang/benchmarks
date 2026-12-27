@@ -1,0 +1,20 @@
+pkg_v1.Package(
+    name: "local/bench_quic",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("batch.hirsel", "batch"), ("sender.hirsel", "sender")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "quic",
+            Published(
+                package: "hirsel.ai/quic",
+                major: 1,
+                root: "sha256:fb2b31c992391c97ef7b5b39129e9a871bb4d05587c4abdb10cf816b90f81a08",
+                locator: Store,
+                authority: [Net, Clock, Random, Secret],
+            ),
+        ),
+    ],
+)

@@ -1,0 +1,6 @@
+{
+  "alltypes_dictionary.parquet": "rows=2 id=2,1,0 bool_col=2,1,0 tinyint_col=2,1,0 smallint_col=2,1,0 int_col=2,1,0 bigint_col=2,10,0 float_col=2,1066192077,0 double_col=2,1076114227,858993459 date_string_col=2,16,96 string_col=2,2,97",
+  "alltypes_tiny_pages.parquet": "rows=7300 id=7300,26641350,0 bool_col=7300,3650,0 tinyint_col=7300,32850,0 smallint_col=7300,32850,0 int_col=7300,32850,0 bigint_col=7300,328500,0 float_col=7300,7117174996700,0 double_col=7300,7084291290410,11914239277060 date_string_col=7300,58400,352240 string_col=7300,7300,383250 year=7300,14669350,0 month=7300,47640,0",
+  "int32_with_null_pages.parquet": "rows=1000 int32_field=725,18446744061326297019,0",
+  "rle-dict-snappy-checksum.parquet": "rows=1000 long_field=1000,0,0 binary_field=1000,36000,99000"
+}

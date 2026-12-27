@@ -1,0 +1,16 @@
+[package]
+name = "store-bench-model"
+version = "0.0.0"
+edition = "2024"
+publish = false
+
+[workspace]
+
+[dependencies]
+# The version redb-bench resolves at the pinned commit (fastrand = "2.0.0" -> 2.x); the WyRand
+# stream is stable across 2.x and the Store Makefile records the resolved version.
+fastrand = "2"
+sha2 = "0.10"
+
+[profile.release]
+debug = 1

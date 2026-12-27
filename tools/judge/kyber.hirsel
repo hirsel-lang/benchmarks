@@ -1,0 +1,365 @@
+const WORK: Inline[
+    String,
+    7,
+] = [
+    "leaderboard",
+    "rooms",
+    "multiwriter",
+    "saturation",
+    "wire_bandwidth",
+    "unwatched_overhead",
+    "contention",
+]
+
+const FAMILY: Inline[
+    String,
+    7,
+] = ["delivery", "join", "contention", "saturation", "bandwidth", "overhead", "contention"]
+
+fn quantiles(obj: std.json.Json, field: String, signed: bool, tail: bool) -> bool {
+    let Some(q) = std.json.field(obj, field) else {
+        return false
+    }
+    let Ok(lo) = std.json.f64_field(q, "p50") else {
+        return false
+    }
+    let Ok(hi) = std.json.f64_field(q, "p95") else {
+        return false
+    }
+    if (!signed && lo < 0.0) || hi < lo {
+        return false
+    }
+    if !tail && !j.has(q, "p99") {
+        return true
+    }
+    let Ok(last) = std.json.f64_field(q, "p99") else {
+        return false
+    }
+    last >= hi
+}
+
+fn valid_host(host: std.json.Json) -> bool {
+    j.texts(host, ["hostname", "kernel", "cpu_model"])
+        && j.str(host, "hostname") != "turbo2-sam"
+        && j.nat(host, "cpus") > 0
+        && j.nat(host, "memory_bytes") > 0
+}
+
+fn file(root: Dir, doc: std.json.Json) -> String waits {
+    if j.str(doc, "schema") != "hirsel-kyber/results/1"
+        || j.str(doc, "suite") != "kyber"
+        || j.str(doc, "upstream_repo") != "https://github.com/reylosql/kyber"
+        || j.str(doc, "upstream_commit") != "57afb854e19bf804e16a1bd00e59c75474cf68cb" {
+        return "invalid schema or upstream"
+    }
+    let tier = j.str(doc, "evidence_tier")
+    if tier != "hosted" && tier != "self_hosted_paired" {
+        return "non-public tier \(tier)"
+    }
+    if !j.yes(doc, "public_reportable")
+        || !j.yes(doc, "output_verified")
+        || !j.yes(doc, "validation_passed")
+        || !j.has(doc, "refusal_reason")
+        || j.val(doc, "refusal_reason") != "null"
+        || result.is_err(std.time.parse_rfc3339(j.str(doc, "measured_at")))
+        || !j.present(doc, ["harness", "subject", "environment", "verification", "workloads"]) {
+        return "missing verified evidence"
+    }
+    let h = j.get(doc, "harness")
+    if !j.no(h, "dirty") || !j.hex(j.str(h, "commit"), 40) || j.str(h, "repo") == "" {
+        return "invalid harness"
+    }
+    let s = j.get(doc, "subject")
+    let Some(rel) = std.json.field(s, "release") else {
+        return "missing release"
+    }
+    if j.str(s, "name") != "hirsel"
+        || j.str(s, "version") == ""
+        || !j.hex(j.str(s, "hirsel_bin_sha256"), 64)
+        || !j.hex(j.str(s, "hirsel_commit"), 40)
+        || j.str(rel, "tag") == ""
+        || j.str(rel, "source_commit") != j.str(s, "hirsel_commit") {
+        return "invalid subject"
+    }
+    let env = j.get(doc, "environment")
+    if !j.present(
+        env,
+        ["client_host", "server_host", "clock", "network", "durability", "backpressure"],
+    ) {
+        return "incomplete environment"
+    }
+    let client = j.get(env, "client_host")
+    let server = j.get(env, "server_host")
+    let link = j.str(env, "topology")
+    if !valid_host(client)
+        || !valid_host(server)
+        || link == ""
+        || link == "single-host-loopback"
+        || j.str(client, "hostname") == j.str(server, "hostname") {
+        return "invalid pair or loopback"
+    }
+    let clock = j.get(env, "clock")
+    if j.str(clock, "source") == ""
+        || !j.yes(clock, "shared_monotonic")
+        || !j.yes(clock, "separate_writer_reader_clients") {
+        return "clock or clients"
+    }
+    let d = j.get(env, "durability")
+    if !j.texts(d, ["storage_backend", "ack_contract"])
+        || j.str(d, "fsync_equivalent") != "on"
+        || j.str(d, "synchronous_commit_equivalent") != "on" {
+        return "durability"
+    }
+    let net = j.get(env, "network")
+    if j.str(net, "transport") == ""
+        || (!j.yes(net, "tls") && (tier == "hosted" || !j.no(net, "tls")))
+        || !quantiles(net, "tcp_rtt_ms", false, false)
+        || j.nat(j.get(net, "tcp_rtt_ms"), "samples") == 0 {
+        return "network"
+    }
+    let bp = j.get(env, "backpressure")
+    if j.nat(bp, "max_pending_default") != 64
+        || j.nat(bp, "max_pending_saturation") != 256
+        || j.str(bp, "drop_policy") == "" {
+        return "backpressure"
+    }
+    let verification = j.get(doc, "verification")
+    if j.str(verification, "verifier") != "kyber/harness/verify.mjs"
+        || j.nat(verification, "cells_checked") == 0
+        || result.is_err(std.time.parse_rfc3339(j.str(verification, "verified_at")))
+        || !j.has(verification, "invariants_checked") {
+        return "verification"
+    }
+    for name in [
+        "upstream_commit_pinned",
+        "evidence_tier_valid",
+        "clock_monotonic",
+        "final_write_delivered",
+        "zero_extra_snapshots",
+        "zero_spurious_unwatched_notifications",
+        "all_table_cells_match_raw_archives",
+    ] {
+        if !j.includes(j.get(verification, "invariants_checked"), name) {
+            return "missing invariant \(name)"
+        }
+    }
+    for k in j.keys(j.get(doc, "workloads")) {
+        let mut found = false
+        for w in WORK {
+            if k == w {
+                found = true
+            }
+        }
+        if !found {
+            return "unknown workload"
+        }
+    }
+    if j.size(doc, "raw_archives") == 0 {
+        return "no raw archives"
+    }
+    let mut seen: List[String] = list.new()
+    for i in 0 .. j.size(doc, "raw_archives") {
+        let a = j.at(j.get(doc, "raw_archives"), i)
+        let path = j.str(a, "path")
+        let name = j.str(a, "workload")
+        if list.contains(seen, path) || name == "" || j.nat(a, "bytes") == 0 {
+            return "duplicate, unassigned or empty raw archive"
+        }
+        list.push(mut seen, string.from(path))
+        if !j.archive(root, path, a) {
+            return "missing or corrupt raw archive \(j.str(a,"path"))"
+        }
+    }
+    ""
+}
+
+fn percent(x: std.json.Json, k: String) -> bool {
+    j.num(x, k) >= 0.0 && j.num(x, k) <= 100.0
+}
+
+fn scheduled(w: std.json.Json, all: bool) -> bool {
+    let Some(cells) = std.json.field(w, "scheduled") else {
+        return false
+    }
+    for rate in ["60", "120", "240", "480", "960", "1920"] {
+        if !all && (rate == "60" || rate == "120") {
+            continue
+        }
+        let Some(c) = std.json.field(cells, rate) else {
+            return false
+        }
+        if !percent(c, "delivered_pct")
+            || j.num(c, "updates_per_sec") < 0.0
+            || !j.has(c, "from_send_ms")
+            || j.num(j.get(c, "from_send_ms"), "p50") < 0.0
+            || (
+                (j.has(j.get(c, "from_send_ms"), "p95") || j.has(j.get(c, "from_send_ms"), "p99"))
+                    && !quantiles(c, "from_send_ms", false, false)
+            )
+            || (rate == "60" && !percent(c, "hz60_intervals_hit_pct")) {
+            return false
+        }
+    }
+    true
+}
+
+fn pg(w: std.json.Json, arms: std.json.Json, key: String) -> bool {
+    j.has(arms, key)
+        && (
+            result.is_ok(std.json.object_field(arms, key))
+                || (j.val(arms, key) == "null" && j.str(w, "postgres_only_scope_note") != "")
+        )
+}
+
+fn workload(name: String, w: std.json.Json) -> bool {
+    if name == "leaderboard" {
+        let Some(iso) = std.json.field(w, "isolated") else {
+            return false
+        }
+        j.nat(iso, "writes") > 0
+            && j.nat(iso, "writes") == j.nat(iso, "delivered")
+            && j.val(iso, "repeated_snapshots") == "0"
+            && quantiles(iso, "from_send_ms", false, false)
+            && quantiles(iso, "write_reply_ms", false, false)
+            && quantiles(iso, "reply_to_board_ms", true, false)
+            && scheduled(w, true)
+            && j.has(w, "delivery_ceilings")
+            && j.texts(
+                j.get(w, "delivery_ceilings"),
+                ["gte_99_pct_rate", "gte_95_pct_rate", "gte_50_pct_rate"],
+            )
+    } else if name == "rooms" {
+        j.nat(w, "rooms") == 1000
+            && j.nat(w, "writes") > 0
+            && j.val(w, "extra_snapshots") == "0"
+            && j.val(w, "unaffected_room_spurious_updates") == "0"
+            && quantiles(w, "from_send_ms", false, true)
+            && quantiles(w, "write_reply_ms", false, true)
+            && quantiles(w, "reply_to_last_room_ms", true, true)
+    } else if name == "multiwriter" {
+        j.nat(w, "writers") == 8 && scheduled(w, false)
+    } else if name == "saturation" {
+        for k in ["writers_1", "writers_8"] {
+            let Some(ramp) = std.json.field(w, k) else {
+                return false
+            }
+            if list.len(j.keys(ramp)) == 0 {
+                return false
+            }
+            for rate in j.keys(ramp) {
+                if !percent(j.get(ramp, rate), "delivered_pct") {
+                    return false
+                }
+            }
+        }
+        j.nat(w, "max_pending") == 256
+    } else if name == "wire_bandwidth" {
+        let Some(cells) = std.json.field(w, "cells") else {
+            return false
+        }
+        for k in ["demote:20", "demote:100", "demote:1000", "rename:1000"] {
+            let Some(c) = std.json.field(cells, k) else {
+                return false
+            }
+            if j.nat(c, "writes") == 0
+                || j.num(c, "tcp_bytes_per_change") <= 0.0
+                || j.val(c, "repeats") != "0"
+                || j.num(c, "from_send_p50_ms") < 0.0 {
+                return false
+            }
+        }
+        true
+    } else {
+        let Some(arms) = std.json.field(w, "arms") else {
+            return false
+        }
+        if name == "unwatched_overhead" {
+            for (key, n) in [("hirsel-idle", "0"), ("hirsel-1000", "1000")] {
+                let Some(a) = std.json.field(arms, key) else {
+                    return false
+                }
+                if j.val(a, "active_queries") != n || j.val(a, "spurious_notifications") != "0" {
+                    return false
+                }
+                if j.num(a, "isolated_p50_ms") > j.num(a, "isolated_p95_ms") {
+                    return false
+                }
+                for k in [
+                    "isolated_p50_ms",
+                    "isolated_p95_ms",
+                    "sustained_writes_per_sec",
+                    "sustained_p50_ms",
+                ] {
+                    if j.num(a, k) < 0.0 {
+                        return false
+                    }
+                }
+            }
+            pg(w, arms, "pg_plain_replica") && pg(w, arms, "pg_plain_logical")
+        } else {
+            for (key, n) in [("hirsel-plain", "0"), ("hirsel-1000", "1000")] {
+                let Some(a) = std.json.field(arms, key) else {
+                    return false
+                }
+                for level in ["1", "8", "32", "64"] {
+                    let Some(c) = std.json.field(a, level) else {
+                        return false
+                    }
+                    if j.val(c, "active_queries") != n
+                        || j.num(c, "writes_per_sec") < 0.0
+                        || j.num(c, "commit_p50_ms") < 0.0
+                        || j.num(c, "commit_p95_ms") < j.num(c, "commit_p50_ms") {
+                        return false
+                    }
+                }
+            }
+            j.val(w, "concurrencies") == "[1,8,32,64]" && pg(w, arms, "pg_notify_trigger")
+        }
+    }
+}
+
+pub fn check(root: Dir, doc: std.json.Json) -> String waits {
+    let problem = file(root, doc)
+    let mut rows: List[String] = list.new()
+    let mut issues: List[String] = list.new()
+    if problem != "" {
+        list.push(mut issues, "{\"reason\":\(j.quote(problem))}")
+    } else {
+        let env = j.get(doc, "environment")
+        let tier = j.str(doc, "evidence_tier")
+        let pairing = j
+            .array([
+            j.quote(tier),
+            j.val(env, "topology"),
+            j.val(j.get(env, "client_host"), "hostname"),
+            j.val(j.get(env, "server_host"), "hostname"),
+        ])
+        for i in 0u64 .. 7 {
+            let name = string.from(WORK[i])
+            let group = j.quote("\(tier)/\(name)")
+            let n: u64 = if i < 2 {
+                5
+            } else {
+                3
+            }
+            let mut found = false
+            for k in 0 .. j.size(doc, "raw_archives") {
+                if j.str(j.at(j.get(doc, "raw_archives"), k), "workload") == name {
+                    found = true
+                }
+            }
+            if let Some(w) = std.json.field(j.get(doc, "workloads"), name) {
+                if found && j.nat(w, "rounds") >= n && workload(name, w) {
+                    list.push(
+                        mut rows, "{\"case\":\(group),\"group\":\(group),\"tier\":\(j.quote(tier)),\"workload\":\(j.quote(name)),\"family\":\(j.quote(FAMILY[i])),\"subject\":\"hirsel\",\"pairing\":\(pairing),\"metrics\":\(j.raw(w))}",
+                    )
+                    continue
+                }
+            }
+            list.push(
+                mut issues, "{\"group\":\(group),\"reason\":\"\(name) missing archive, rounds or valid workload evidence\"}",
+            )
+        }
+    }
+    "{\"green\":\(list.len(issues)==0),\"refusals\":\(j.array(issues)),\"rows\":\(j.array(rows))}"
+}

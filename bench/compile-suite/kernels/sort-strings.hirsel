@@ -1,0 +1,32 @@
+fn polynomial(sorted: List[String]) -> u64 {
+    let mut state: u64 = 0
+    for i in 0 .. list.len(sorted) {
+        for b in string.as_bytes(sorted[i]) {
+            state = int.wrapping_add(int.wrapping_mul(state, 31), int.widen(b))
+        }
+        if i + 1 < list.len(sorted) && sorted[i] > sorted[i + 1] {
+            state = int.wrapping_add(state, i + 1)
+        }
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let rounds = support.size(argv, 200)
+    let mut keys: List[String] = list.new()
+    for i in 0u64 .. 256u64 {
+        list.push(mut keys, "key_\(i * 2_654_435_761 % 1_000_003 + 1_000_000)")
+    }
+    let mut sum: u64 = 0
+    for _ in 0 .. rounds {
+        let mut round = clone(keys)
+        list.sort(
+            mut round,
+            fn(a: String, b: String) -> Order {
+                order.compare(a, b)
+            },
+        )
+        sum = int.wrapping_add(sum, polynomial(round))
+    }
+    support.show(out, sum)
+}

@@ -1,0 +1,304 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "http-service",
+  "title": "An HTTP service against its Go twin under one open-loop generator",
+  "requires": [
+    {
+      "name": "Go 1.22 or later, or the programs portable.py peers built",
+      "argv": [
+        "bash",
+        "-c",
+        "[[ -x {workload}/bin/load ]] && echo go ok || { go version >&2 && echo go ok; }"
+      ],
+      "expect": "go ok"
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/portable.py",
+      "prepare",
+      "{setup}",
+      "{toolchain}/hirsel"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "plaintext",
+      "samples": 3,
+      "timeout_s": 600,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "plaintext",
+            "hirsel",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "plaintext",
+            "go",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "knee_rps",
+          "unit": "1/s",
+          "better": "higher",
+          "path": "/knee_rps",
+          "from": "output"
+        },
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p50_ns",
+          "from": "output"
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p99_ns",
+          "from": "output"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "bulk-100k",
+      "samples": 3,
+      "timeout_s": 600,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "bulk-100k",
+            "hirsel",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "bulk-100k",
+            "go",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "knee_rps",
+          "unit": "1/s",
+          "better": "higher",
+          "path": "/knee_rps",
+          "from": "output"
+        },
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p50_ns",
+          "from": "output"
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p99_ns",
+          "from": "output"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "counter-fsync",
+      "samples": 3,
+      "timeout_s": 600,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "counter-fsync",
+            "hirsel",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "counter-fsync",
+            "go",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "knee_rps",
+          "unit": "1/s",
+          "better": "higher",
+          "path": "/knee_rps",
+          "from": "output"
+        },
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p50_ns",
+          "from": "output"
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p99_ns",
+          "from": "output"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "counter-group",
+      "samples": 3,
+      "timeout_s": 600,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "counter-group",
+            "hirsel",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "counter-group",
+            "go",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "knee_rps",
+          "unit": "1/s",
+          "better": "higher",
+          "path": "/knee_rps",
+          "from": "output"
+        },
+        {
+          "name": "p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p50_ns",
+          "from": "output"
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p99_ns",
+          "from": "output"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "soak-15m",
+      "samples": 1,
+      "timeout_s": 1200,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "soak-15m",
+            "hirsel",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "rss_growth",
+          "unit": "ratio",
+          "better": "lower",
+          "path": "/rss_growth",
+          "from": "output"
+        },
+        {
+          "name": "p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "path": "/p99_ns",
+          "from": "output"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true,
+          "/seconds": 900
+        }
+      }
+    }
+  ]
+}

@@ -1,0 +1,254 @@
+//! The Hirsel side of each case. usage: formats <case> <rounds>
+
+type Outcome {
+    got: u64,
+    ns: u64,
+    check: u64,
+}
+
+const ROOMY: u64 = 1073741824
+
+fn load(d: Dir, path: String) -> Bytes waits {
+    let mut raw: Bytes = list.new()
+    result.unwrap(std.file.read(d, mut raw, path))
+    take raw
+}
+
+fn total(b: Bytes) -> u64 {
+    let mut h = 0u64
+    for x in b {
+        h += int.widen(x)
+    }
+    h
+}
+
+fn weigh(b: Bytes, sums: bool) -> u64 {
+    if sums {
+        total(b)
+    } else {
+        list.len(b)
+    }
+}
+
+fn read_zip(data: Bytes, sums: bool) -> u64 waits {
+    let mut h = 0u64
+    result
+        .unwrap(archive.zip.read(
+        list.len(data),
+        archive.limits.defaults(),
+        0,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
+            Ok(clone(list.slice(data, at, at + n)))
+        },
+        scoped fn(event: archive.zip.Event) -> Result[(), archive.limits.Error] {
+            match event {
+                ZipEntry(item) => {
+                    h += weigh(item.name, sums)
+                },
+                ZipData(chunk) => {
+                    h += weigh(chunk, sums)
+                },
+            }
+            Ok(())
+        },
+    ))
+    h
+}
+
+fn read_tar(data: Bytes, sums: bool) -> u64 waits {
+    let mut h = 0u64
+    result
+        .unwrap(archive.tar.read(
+        list.len(data),
+        archive.limits.defaults(),
+        0,
+        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
+            Ok(clone(list.slice(data, at, at + n)))
+        },
+        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] {
+            match event {
+                TarEntry(item) => {
+                    h += weigh(item.name, sums)
+                },
+                TarData(chunk) => {
+                    h += weigh(chunk, sums)
+                },
+            }
+            Ok(())
+        },
+    ))
+    h
+}
+
+fn zips(data: Bytes, rounds: u64, clock: Clock) -> Outcome waits {
+    let check = read_zip(data, true)
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        got += read_zip(data, false)
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check)
+}
+
+fn tars(data: Bytes, rounds: u64, clock: Clock) -> Outcome waits {
+    let check = read_tar(data, true)
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        got += read_tar(data, false)
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check)
+}
+
+fn pack(values: List[u32], widths: List[u32], room: u64) -> Bytes {
+    let mut w = bitpack.writer_with_capacity(room)
+    for i in 0u64 .. list.len(values) {
+        result.unwrap(bitpack.write_bits(mut w, values[i], widths[i]))
+    }
+    bitpack.finish(take w)
+}
+
+fn bits(noise: Bytes, reads: bool, rounds: u64, clock: Clock) -> Outcome {
+    let n = list.len(noise) / 8
+    let mut values: List[u32] = list.with_capacity(n)
+    let mut widths: List[u32] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        let a: u32 = list.word_le(noise, 8 * i)
+        let b: u32 = list.word_le(noise, 8 * i + 4)
+        let width = 1 + (a & 31)
+        list.push(mut widths, width)
+        list.push(mut values, b >> (32 - width))
+    }
+    let packed = pack(values, widths, 4 * n)
+    let check = total(packed)
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        if reads {
+            let mut r = bitpack.reader(packed)
+            for width in widths {
+                got += int.widen(result.unwrap(bitpack.read_bits(mut r, width)))
+            }
+        } else {
+            got += list.len(pack(values, widths, 4 * n))
+        }
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check)
+}
+
+fn texts(name: String, noise: Bytes, rounds: u64, clock: Clock) -> Outcome {
+    let mut source: String = ""
+    match name {
+        "base64_decode" => std.base64.encode(mut source, noise),
+        "hex_decode" => std.hex.encode_to(mut source, noise),
+        _ => (),
+    }
+    let mut out: Bytes = list.with_capacity(2 * list.len(noise))
+    let mut words = string.with_capacity(2 * list.len(noise))
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        list.clear(mut out)
+        string.clear(mut words)
+        match name {
+            "base64_encode" => {
+                std.base64.encode(mut words, noise)
+                got += total(list.slice(string.as_bytes(words), 0, 64))
+            },
+            "hex_encode" => {
+                std.hex.encode_to(mut words, noise)
+                got += total(list.slice(string.as_bytes(words), 0, 64))
+            },
+            "base64_decode" => {
+                assert(std.base64.decode(mut out, string.as_bytes(source)))
+                got += total(list.slice(out, 0, 64))
+            },
+            _ => {
+                assert(std.hex.decode(mut out, string.as_bytes(source)))
+                got += total(list.slice(out, 0, 64))
+            },
+        }
+    }
+    let ns = host.mono_ns(clock) - t0
+    Outcome(got, ns, check: total(out) + total(string.as_bytes(words)))
+}
+
+type Entry {
+    id: u32,
+    amount: u64,
+    live: bool,
+    name: Bytes,
+}
+
+fn entry(mut r: scale.Reader) -> Result[Entry, scale.Error] {
+    let id: u32 = scale.read(mut r, scale.integer)?
+    let amount = scale.read(mut r, scale.compact)?
+    let live = scale.read(mut r, scale.boolean)?
+    let name = scale.read(mut r, scale.blob)?
+    Ok(Entry(id, amount, live, name: take name))
+}
+
+fn ints(mut r: scale.Reader) -> Result[List[u32], scale.Error] {
+    scale.sequence(mut r, scale.integer)
+}
+
+fn compacts(mut r: scale.Reader) -> Result[List[u64], scale.Error] {
+    scale.sequence(mut r, scale.compact)
+}
+
+fn entries(mut r: scale.Reader) -> Result[List[Entry], scale.Error] {
+    scale.sequence(mut r, entry)
+}
+
+fn scales(name: String, data: Bytes, rounds: u64, clock: Clock) -> Outcome {
+    let cap = scale.Limits(bytes_max: ROOMY, items: ROOMY, depth: 128)
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        match name {
+            "scale_ints" => {
+                for x in result.unwrap(scale.decode(data, cap, ints)) {
+                    got += int.widen(x)
+                }
+            },
+            "scale_compact" => {
+                for x in result.unwrap(scale.decode(data, cap, compacts)) {
+                    got = int.wrapping_add(got, x)
+                }
+            },
+            _ => {
+                for x in result.unwrap(scale.decode(data, cap, entries)) {
+                    got = int.wrapping_add(got, x.amount)
+                    got = int.wrapping_add(got, int.widen(x.id) + list.len(x.name))
+                    if x.live {
+                        got = int.wrapping_add(got, 1)
+                    }
+                }
+            },
+        }
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check: 0)
+}
+
+pub fn main(d: Dir, argv: Args, out: Stdout, clock: Clock) -> Result[(), String] waits {
+    let name = string.from(option.unwrap(args.get(argv, 0)))
+    let rounds: u64 = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 1)), 10))
+    let r = match name {
+        "zip_deflate" => zips(load(d, "deflate.zip"), rounds, clock),
+        "zip_big" => zips(load(d, "big.zip"), rounds, clock),
+        "zip_many" => zips(load(d, "many.zip"), rounds, clock),
+        "tar_big" => tars(load(d, "big.tar"), rounds, clock),
+        "tar_many" => tars(load(d, "many.tar"), rounds, clock),
+        "bits_write" => bits(load(d, "noise"), false, rounds, clock),
+        "bits_read" => bits(load(d, "noise"), true, rounds, clock),
+        "scale_ints" => scales(name, load(d, "ints.scale"), rounds, clock),
+        "scale_compact" => scales(name, load(d, "compact.scale"), rounds, clock),
+        "scale_records" => scales(name, load(d, "records.scale"), rounds, clock),
+        _ => texts(name, load(d, "noise"), rounds, clock),
+    }
+    result
+        .unwrap(stdout.write(
+        out, "{\"case\":\"\(name)\",\"rounds\":\(rounds),\"ns\":\(r.ns),\"got\":\"\(r.got)\",\"check\":\"\(r.check)\"}\n",
+    ))
+    Ok(())
+}

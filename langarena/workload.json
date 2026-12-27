@@ -1,0 +1,2488 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "arena",
+  "title": "LangArena tasks against upstream Rust",
+  "requires": [
+    {
+      "name": "Rust 1.99.0",
+      "argv": [
+        "bash",
+        "-c",
+        "RUSTUP_TOOLCHAIN=1.99.0 rustc --version"
+      ],
+      "expect": "rustc 1.99.0"
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "git",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/portable.py",
+      "setup",
+      "{toolchain}",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "Binarytrees-Obj",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Binarytrees::Obj"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Binarytrees::Obj"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Binarytrees-Arena",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Binarytrees::Arena"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Binarytrees::Arena"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Brainfuck-Array",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Brainfuck::Array"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Brainfuck::Array"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Brainfuck-Recursion",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Brainfuck::Recursion"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Brainfuck::Recursion"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Matmul-Single",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Matmul::Single"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Matmul::Single"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Matmul-T4",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Matmul::T4"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Matmul::T4"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Matmul-T8",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Matmul::T8"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Matmul::T8"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Matmul-T16",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Matmul::T16"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Matmul::T16"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Base64-Encode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Base64::Encode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Base64::Encode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Base64-Decode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Base64::Decode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Base64::Decode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Json-Generate",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Json::Generate"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Json::Generate"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Json-ParseDom",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Json::ParseDom"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Json::ParseDom"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Json-ParseMapping",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Json::ParseMapping"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Json::ParseMapping"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-Sieve",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::Sieve"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::Sieve"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-TextRaytracer",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::TextRaytracer"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::TextRaytracer"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-NeuralNet",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::NeuralNet"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::NeuralNet"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-CacheSimulation",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::CacheSimulation"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::CacheSimulation"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-GameOfLife",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::GameOfLife"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::GameOfLife"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Etc-Words",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Etc::Words"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Etc::Words"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Template-Parse",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Template::Parse"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Template::Parse"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Sort-Quick",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Sort::Quick"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Sort::Quick"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Sort-Merge",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Sort::Merge"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Sort::Merge"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Sort-Self",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Sort::Self"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Sort::Self"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Graph-BFS",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Graph::BFS"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Graph::BFS"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Graph-DFS",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Graph::DFS"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Graph::DFS"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Graph-AStar",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Graph::AStar"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Graph::AStar"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Hash-SHA256",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Hash::SHA256"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Hash::SHA256"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Hash-CRC32",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Hash::CRC32"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Hash::CRC32"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Calculator-Ast",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Calculator::Ast"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Calculator::Ast"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Calculator-Interpreter",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Calculator::Interpreter"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Calculator::Interpreter"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Maze-Generator",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Maze::Generator"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Maze::Generator"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Maze-BFS",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Maze::BFS"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Maze::BFS"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Maze-AStar",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Maze::AStar"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Maze::AStar"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "CLBG-Fannkuchredux",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "CLBG::Fannkuchredux"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "CLBG::Fannkuchredux"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "CLBG-Mandelbrot",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "CLBG::Mandelbrot"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "CLBG::Mandelbrot"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "CLBG-Nbody",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "CLBG::Nbody"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "CLBG::Nbody"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "CLBG-Spectralnorm",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "CLBG::Spectralnorm"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "CLBG::Spectralnorm"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-BWTEncode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::BWTEncode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::BWTEncode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-BWTDecode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::BWTDecode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::BWTDecode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-HuffEncode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::HuffEncode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::HuffEncode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-HuffDecode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::HuffDecode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::HuffDecode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-ArithEncode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::ArithEncode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::ArithEncode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-ArithDecode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::ArithDecode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::ArithDecode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-LZWEncode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::LZWEncode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::LZWEncode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Compress-LZWDecode",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Compress::LZWDecode"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Compress::LZWDecode"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Distance-Jaro",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Distance::Jaro"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Distance::Jaro"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
+      "id": "Distance-NGram",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Distance::NGram"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Distance::NGram"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    }
+  ]
+}

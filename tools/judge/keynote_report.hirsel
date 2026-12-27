@@ -1,0 +1,315 @@
+fn orders(rows: std.json.Json, h: std.json.Json) -> (String, bool, u64) {
+    let mut rounds: List[u64] = list.new()
+    for i in 0 .. j.len(rows) {
+        let n = j.nat(j.at(rows, i), "round")
+        if !list.contains(rounds, n) {
+            list.push(mut rounds, n)
+        }
+    }
+    list.sort_ordered(mut rounds)
+    let mut first: List[String] = list.new()
+    let mut rotated = list.len(rounds) > 1
+    let mut lines = string.new()
+    for n in 0 .. list.len(rounds) {
+        let rnd = rounds[n]
+        let mut positions: List[u64] = list.new()
+        let mut arms: Map[u64, String] = map.new()
+        for i in 0 .. j.len(rows) {
+            let r = j.at(rows, i)
+            if j.nat(r, "round") != rnd {
+                continue
+            }
+            let Ok(p) = std.json.u64_field(r, "position") else {
+                continue
+            }
+            if !map.contains(arms, p) {
+                list.push(mut positions, p)
+            }
+            map.insert(mut arms, p, j.str(r, "engine"))
+        }
+        list.sort_ordered(mut positions)
+        let mut order: List[String] = list.new()
+        for p in positions {
+            list.push(mut order, string.from(option.unwrap(map.get(arms, p))))
+        }
+        if n == 0 {
+            first = clone(order)
+            if list.len(first) < 2 || list.len(first) != j.size(h, "engines") {
+                rotated = false
+            }
+            for k in 0 .. j.size(h, "engines") {
+                if !list.contains(
+                    first,
+                    option.unwrap(std.json.as_text(j.at(j.get(h, "engines"), k))),
+                ) {
+                    rotated = false
+                }
+            }
+        }
+        if list.len(order) != list.len(first) {
+            rotated = false
+        }
+        for k in 0 .. list.len(order) {
+            if rotated && order[k] != first[(k + n) % list.len(first)] {
+                rotated = false
+            }
+        }
+        let text = if list.len(order) == 0 {
+            string.from("unknown")
+        } else {
+            joined(order, " → ")
+        }
+        string.push(mut lines, "- r\(rnd) · \(text)\n")
+    }
+    (take lines, rotated, list.len(rounds))
+}
+
+type Failure {
+    engine: String,
+    message: String,
+    count: u64
+}
+
+fn finish(mut s: String, rows: std.json.Json, h: std.json.Json, hash: String) -> bool {
+    let mut failures: List[Failure] = list.new()
+    let mut ids: Map[String, u64] = map.new()
+    let mut measured = false
+    let mut failed = string.new()
+    let mut dropped = string.new()
+    if j.has(h, "load_start") {
+        let ls = j.num(h, "load_start")
+        if !load_ok(ls) {
+            string.push(mut failed, "- host: load_start \(j.val(h, "load_start")) >= 0.25\n")
+        }
+    }
+    for i in 0 .. j.len(rows) {
+        let r = j.at(rows, i)
+        let e = j.str(r, "engine")
+        let prefix = "- \(e) r\(j.nat(r,"round")) \(j.str(r,"cell")):"
+        let problem = check(r, hash)
+        if !j.yes(r, "verify_ok") || problem != "" {
+            string.push(mut failed, "\(prefix) \(problem)\n")
+        }
+        if j.str(r, "cell") == "setup" {
+            continue
+        }
+        measured = true
+        if audit(r) != "PASS" {
+            let why = nested(r, "interference", "reason")
+            let reason = if why == "" {
+                string.from("no reason recorded")
+            } else {
+                take why
+            }
+            string.push(mut dropped, "\(prefix) interference gate \(audit(r)) (\(reason)).\n")
+        }
+        let Some(result) = std.json.field(r, "result") else {
+            continue
+        }
+        let Some(Obj(messages)) = std.json.field(result, "failures") else {
+            continue
+        }
+        for msg in messages {
+            let key = text.as_string(msg.key)
+            let id = "\(e) \(key)"
+            let count = j.nat(j.get(result, "failures"), key)
+            if let Some(k) = map.get(ids, id) {
+                failures[k].count += count
+            } else {
+                map.insert(mut ids, take id, list.len(failures))
+                list.push(
+                    mut failures,
+                    Failure(engine: string.from(e), message: string.from(key), count: count),
+                )
+            }
+        }
+    }
+    string.push(mut s, "\n## Failed transfers (counted, not dropped)\n\n")
+    list.sort_stable(
+        mut failures,
+        fn(a: Failure, b: Failure) -> Order {
+            order.compare(b.count, a.count)
+        },
+    )
+    for f in failures {
+        string.push(
+            mut s, "- \(f.engine): \(stats.grouped(float.from_int(f.count))) × `\(f.message)`\n",
+        )
+    }
+    if list.len(failures) == 0 {
+        string.push(mut s, "None.\n")
+    }
+    string.push(mut s, "\n## Failures and dropped rows (FR13)\n\n")
+    if failed != "" || dropped != "" {
+        string.push(mut s, failed)
+        string.push(mut s, dropped)
+        return false
+    }
+    if !measured {
+        string.push(mut s, "No measurement cells were recorded.\n");
+        return false
+    }
+    string.push(
+        mut s,
+        "Every recorded cell passed the oracle, the durability read-back and the interference gate.\n",
+    )
+    true
+}
+
+fn render(
+    rows: std.json.Json,
+    h: std.json.Json,
+    refs: std.json.Json,
+    base: std.json.Json,
+    peer: std.json.Json,
+) -> Result[(String, bool), String] {
+    let Some(module) = std.json.field(peer, "rust_module") else {
+        return Error("missing Rust peer pin")
+    }
+    let Some(contracts) = std.json.field(peer, "contracts") else {
+        return Error("missing durability contracts")
+    }
+    let pin = nested(module, "artifact", "keccak256")
+    if !j.hex(pin, 64) {
+        return Error("invalid Wasm digest")
+    }
+    let mut hash = string.from("0x")
+    for i in 0u64 .. 32 {
+        string.push(mut hash, string.slice(pin, 62 - i * 2, 64 - i * 2))
+    }
+    let mut seen: List[String] = list.new()
+    let mut fixed = false
+    let mut nominal = false
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let e = j.str(row, "engine")
+        if !list.contains(engines(), e) {
+            return Error("unknown engine \(e)")
+        }
+        if !list.contains(seen, e) {
+            list.push(mut seen, take e)
+        }
+        if j.nat(row, "rate") > 0 {
+            fixed = true
+        }
+        if verified(row, hash) {
+            let result = j.get(row, "result")
+            for k in 0 .. j.size(result, "timeSeries") {
+                if !j.has(j.at(j.get(result, "timeSeries"), k), "durationSec") {
+                    nominal = true
+                }
+            }
+        }
+    }
+    let mut s = "# keynote-2 (Tier 2a) — \(j.str(h,"stamp"))\n\n"
+    let (take lines, rotated, n) = orders(rows, h)
+    if !float.eq(j.num(h, "scale"), 1.0)
+        || j.num(h, "k2_seconds") < 300.0
+        || (fixed && j.nat(h, "rounds") != 3) {
+        string.push(mut s, "Diagnostic windows. ")
+    }
+    let prefix = if rotated {
+        "rotated rounds"
+    } else {
+        "rounds"
+    }
+    let noise = if j.num(h, "load_start") >= LOAD1_LIMIT {
+        " (noisy host: load_start >= 0.25, run cannot qualify)"
+    } else {
+        ""
+    }
+    string.push(
+        mut s, "\(n) \(prefix); \(general(j.num(h,"k2_seconds"))) s measured after \(general(j.num(h,"k2_warmup"))) s warmup per cell; 100,000 accounts at 1,000,000,000; server cpuset `\(field(h,"cpus"))` (MemoryMax \(field(h,"memory_max"))), bench client cpuset `\(field(h,"k2_client_cpus"))`. Method: METHOD.md §16. Load average at start \(show(h,"load_start",1))\(noise).\n\nRecorded engine order by round.\n\(lines)",
+    )
+    string.push(
+        mut s,
+        "\n## Durable-ack contracts (FR1)\n\n| Engine | Contract (verbatim source in METHOD.md §16.2) | Note |\n|---|---|---|\n",
+    )
+    let mut names: List[String] = list.new()
+    for e in engines() {
+        if !list.contains(seen, e) {
+            continue
+        }
+        let Some(c) = std.json.field(contracts, e) else {
+            return Error("missing contract for \(e)")
+        }
+        if j.len(c) != 2 {
+            return Error("invalid durability contract")
+        }
+        let contract = option.unwrap(std.json.as_text(j.at(c, 0)))
+        let note = option.unwrap(std.json.as_text(j.at(c, 1)))
+        string.push(mut s, "| \(e) | \(contract) | \(note) |\n")
+        list.push(mut names, string.from(e))
+    }
+    durability(mut s, rows)
+    readbacks(mut s, rows)
+    string.push(
+        mut s,
+        "\n## Results\n\nTPS divides in-window completions by the measured window. The table shows the mean of round TPS ± the population standard deviation of interval TPS, with the round range in parentheses. Each latency is the median of round HDR percentiles. The round details show in-window p99, max and completed counts, then successes after the window. Failed calls include timeouts. Server CPU covers all server cgroups and RSS is their peak sampled memory.current. Client CPU ≥ 90% of one core marks the row client-bound (†).\n\nOnly rounds with a passing interference verdict and verification enter the aggregates. Comparisons require all configured rounds for each arm.\n\n",
+    )
+    if nominal {
+        string.push(
+            mut s,
+            "These receipts include interval TPS sampled with a nominal one-second denominator.\n\n",
+        )
+    }
+    let all = cases(rows)
+    tables(mut s, rows, h, all, names, hash, false)
+    losses(mut s, rows, h, refs, base, hash, all)
+    tables(mut s, rows, h, all, names, hash, true)
+    let clean = finish(mut s, rows, h, hash)
+    Ok((take s, clean))
+}
+
+fn read_run(root: Dir, path: String) -> Result[(String, String), String] waits {
+    if path == "." {
+        return Ok((interference.read(root)?, j.read(root, "host.json")?))
+    }
+    let Ok(take d) = host.open_dir(root, path) else {
+        return Error("cannot open \(path)")
+    }
+    Ok((interference.read(d)?, j.read(d, "host.json")?))
+}
+
+pub fn report(
+    root: Dir,
+    manifest: String,
+    path: String,
+    baseline: String,
+) -> Result[(String, bool), String] waits {
+    let (take raw, take info) = read_run(root, path)?
+    let (take previous, take meta) = if baseline == "" {
+        ("[]", "{}")
+    } else {
+        read_run(root, baseline)?
+    }
+    region r {
+        let Ok(m) = std.json.parse(r, manifest) else {
+            return Error("expected Store manifest on stdin")
+        }
+        let Ok(rows) = std.json.parse(r, raw) else {
+            return Error("invalid rows")
+        }
+        let Ok(h) = std.json.parse(r, info) else {
+            return Error("invalid host.json")
+        }
+        let Ok(refs) = std.json.parse(r, previous) else {
+            return Error("invalid baseline")
+        }
+        let Ok(base) = std.json.parse(r, meta) else {
+            return Error("invalid baseline host")
+        }
+        if j.str(h, "stamp") == ""
+            || j.nat(h, "rounds") == 0
+            || (baseline != "" && (j.str(base, "stamp") == "" || j.nat(base, "rounds") == 0)) {
+            return Error("missing stamp or rounds")
+        }
+        let Some(peers) = std.json.field(m, "peers") else {
+            return Error("missing peers")
+        }
+        let Some(peer) = std.json.field(peers, "keynote2") else {
+            return Error("missing keynote2")
+        }
+        return render(rows, h, refs, base, peer)
+    }
+}

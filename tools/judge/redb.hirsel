@@ -1,0 +1,265 @@
+fn scaled(n: u64, scale: u64) -> u64 {
+    order.max(1u64, n / scale)
+}
+
+fn expected(scale: u64) -> u64 {
+    let count = scaled(5000000, scale)
+        + scaled(1000, scale)
+        + scaled(100, scale) * 1000
+        + scaled(50000, scale)
+    count - count / 2 + scaled(1000000, scale)
+}
+
+fn word(c: u8) -> bool {
+    int.is_ascii_alnum(c) || c == 95
+}
+
+pub fn verified(text: String, phrase: String) -> bool {
+    let mut at = 0u64
+    let raw = string.as_bytes(text)
+    loop {
+        let Some(i) = string.find(text, at, phrase) else {
+            return false
+        }
+        let end = i + string.byte_len(phrase)
+        if (i == 0 || !word(raw[i - 1])) && (end == list.len(raw) || !word(raw[end])) {
+            return true
+        }
+        at = end
+    }
+}
+
+fn joined(items: List[String], sep: String) -> String {
+    let mut text = string.new()
+    string.join(mut text, items, sep)
+    take text
+}
+
+fn final_count(row: std.json.Json) -> String {
+    let Some(state) = std.json.field(row, "final") else {
+        return "None"
+    }
+    if !j.has(state, "count") {
+        return "None"
+    }
+    j.val(state, "count")
+}
+
+fn short_hash(row: std.json.Json) -> String {
+    let Some(state) = std.json.field(row, "final") else {
+        return "None"
+    }
+    let hash = j.str(state, "fp1_sha256")
+    if !j.hex(hash, 64) {
+        return "invalid"
+    }
+    string.from(string.slice(hash, 0, 16))
+}
+
+fn compare_state(row: std.json.Json, model: std.json.Json, mut problems: List[String]) {
+    let actual = j.get(row, "final")
+    let want = j.get(model, "final")
+    let n = final_count(row)
+    let target = final_count(model)
+    if n != target {
+        list.push(mut problems, "count \(n) != model \(target)")
+    }
+    if !j.hex(j.str(actual, "fp1_sha256"), 64)
+        || j.str(actual, "fp1_sha256") != j.str(want, "fp1_sha256") {
+        list.push(mut problems, "fp1 \(short_hash(row)) != model \(short_hash(model))")
+    }
+    let count = expected(j.nat(row, "scale"))
+    if j.nat(want, "count") != count {
+        list.push(mut problems, "model count \(target) != closed form \(count)")
+    }
+}
+
+fn verify_store(row: std.json.Json, mut problems: List[String]) {
+    let Some(v) = std.json.field(row, "verify") else {
+        list.push(mut problems, "no store verify result");
+        return
+    }
+    for (
+        key,
+        label,
+        phrase,
+    ) in [
+        ("scrub", "store verify", "0 faults"),
+        ("release", "store verify --release", "0 problems"),
+    ] {
+        let Some(check) = std.json.field(v, key) else {
+            list.push(mut problems, "missing \(label)");
+            continue
+        }
+        let text = j.str(check, "stdout")
+        if j.val(check, "exit") != "0" || !verified(text, phrase) {
+            let msg = if text == "" {
+                j.str(check, "stderr")
+            } else {
+                clone(text)
+            }
+            list.push(mut problems, "\(label): \(msg)")
+        }
+    }
+    let count = final_count(row)
+    if count != "None" && j.val(v, "stats_rows") != count {
+        let value = j.val(v, "stats_rows")
+        list.push(mut problems, "store stats rows \(value) != \(count)")
+    }
+}
+
+fn phases_match(row: std.json.Json, model: std.json.Json, mut problems: List[String]) {
+    for i in 0 .. j.size(row, "states") {
+        let state = j.at(j.get(row, "states"), i)
+        let phase = j.str(state, "phase")
+        let mut found = false
+        for k in 0 .. j.size(model, "states") {
+            let want = j.at(j.get(model, "states"), k)
+            if j.str(want, "phase") == phase {
+                found = true
+                if j.val(state, "count") != j.val(want, "count")
+                    || !j.hex(j.str(state, "fp1_sha256"), 64)
+                    || j.str(state, "fp1_sha256") != j.str(want, "fp1_sha256") {
+                    list.push(mut problems, "phase \(phase): state differs from model")
+                }
+                break
+            }
+        }
+        if !found {
+            list.push(mut problems, "phase \(phase): no model state")
+        }
+    }
+}
+
+// Every read phase must hand back the model's rows in the model's order: one fold per reader,
+// sorted, because the threads of a phase finish in any order.
+fn reads_match(row: std.json.Json, model: std.json.Json, mut problems: List[String]) {
+    let want = j.get(model, "reads")
+    let phases = j.keys(want)
+    if list.len(phases) == 0 {
+        list.push(mut problems, "model has no reads")
+    }
+    for phase in phases {
+        let mut refused = false
+        for i in 0 .. j.size(row, "phases") {
+            let line = j.at(j.get(row, "phases"), i)
+            refused = refused || j.str(line, "phase") == phase && j.str(line, "kind") == "refused"
+        }
+        if !refused && j.val(j.get(row, "reads"), phase) != j.val(want, phase) {
+            list.push(mut problems, "\(phase): reads differ from model")
+        }
+    }
+}
+
+// The workload commits this many times in each phase, so a durable engine completes at least
+// as many durable writes or syncs there, whatever its settings say.
+fn synced(row: std.json.Json, mut problems: List[String]) {
+    let scale = j.nat(row, "scale")
+    for (name, floor) in [
+        ("individual writes", scaled(1000, scale)),
+        ("small batch writes", scaled(100, scale)),
+    ] {
+        let mut seen: Option[u64] = None
+        for i in 0 .. j.size(row, "io") {
+            let window = j.at(j.get(row, "io"), i)
+            if j.str(window, "phase") == name {
+                seen = Some(j.nat(window, "file_syncs"))
+            }
+        }
+        match seen {
+            Some(n) if n >= floor => (),
+            Some(n) => list.push(mut problems, "\(name): \(n) syncs for \(floor) durable commits"),
+            None => list.push(mut problems, "\(name): no sync count"),
+        }
+    }
+}
+
+fn check(rows: std.json.Json) -> Result[List[String], String] {
+    if j.len(rows) == 0 {
+        return Error("missing engine rows")
+    }
+    let mut models: Map[u64, u64] = map.new()
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let scale = j.nat(row, "scale")
+        if scale == 0 || j.str(row, "engine") == "" || !j.has(row, "round") {
+            return Error("invalid engine row")
+        }
+        if j.str(row, "engine") == "model" && final_count(row) != "None" {
+            map.insert(mut models, scale, i)
+        }
+    }
+    let mut results: List[String] = list.new()
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let mut problems: List[String] = list.new()
+        let status = j.val(row, "exit")
+        let scale = j.nat(row, "scale")
+        if status != "0" {
+            list.push(mut problems, "exit \(status)")
+        }
+        let has_final = final_count(row) != "None"
+        if !has_final {
+            list.push(mut problems, "no final state")
+        }
+        let hirsel = string.starts_with(j.str(row, "engine"), "hirsel")
+        if j.yes(row, "diag") && j.str(row, "engine") != "model" {
+            synced(row, mut problems)
+        }
+        if let Some(k) = map.get(models, scale) {
+            let model = j.at(rows, k)
+            if has_final {
+                compare_state(row, model, mut problems);
+                reads_match(row, model, mut problems)
+            }
+            if hirsel {
+                verify_store(row, mut problems);
+                phases_match(row, model, mut problems)
+            }
+        } else {
+            list.push(mut problems, "no model row at scale \(scale)")
+            if hirsel {
+                verify_store(row, mut problems)
+            }
+        }
+        list.push(mut results, joined(problems, "; "))
+    }
+    Ok(take results)
+}
+
+pub fn fingerprint(data: String) -> Result[(String, bool), String] {
+    let mut records: List[String] = list.new()
+    j.lines(mut records, data)
+    region r {
+        let Ok(rows) = std.json.parse(r, j.array(records)) else {
+            return Error("invalid raw rows")
+        }
+        let problems = check(rows)?
+        let mut passed = true
+        let mut report = string.new()
+        for i in 0 .. j.len(rows) {
+            let row = j.at(rows, i)
+            let engine = j.str(row, "engine")
+            let round = j.nat(row, "round")
+            let scale = j.nat(row, "scale")
+            let status = if problems[i] == "" {
+                "PASS"
+            } else {
+                "FAIL"
+            }
+            string.push(mut report, "\(status) \(engine)")
+            if string.byte_len(engine) < 11 {
+                string.push_repeat(mut report, " ", 11 - string.byte_len(engine))
+            }
+            string.push(
+                mut report, " r\(round) s\(scale) count=\(final_count(row)) fp1=\(short_hash(row))",
+            )
+            if problems[i] != "" {
+                passed = false
+                string.push(mut report, " :: \(problems[i])")
+            }
+            string.push(mut report, "\n")
+        }
+        return Ok((take report, passed))
+    }
+}

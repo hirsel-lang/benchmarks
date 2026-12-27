@@ -1,0 +1,190 @@
+fn filler(seed: String, n: u64) -> String {
+    let words = [
+        "ledger",
+        "settlement",
+        "payout",
+        "invoice",
+        "batch",
+        "transfer",
+        "account",
+        "routing",
+        "currency",
+        "balance",
+        "receipt",
+        "merchant",
+        "network",
+        "fee",
+        "window",
+        "report",
+    ]
+    let mut text = string.from(seed)
+    let mut at = string.byte_len(seed) % 16u64
+    while string.byte_len(text) < n {
+        string.push(mut text, " ")
+        string.push(mut text, words[at])
+        at = (at * 31u64 + 7u64) % 16u64
+    }
+    string.truncate(mut text, n)
+    take text
+}
+
+fn prompt(t: u64) -> String {
+    filler("Turn \(t): please read the settlement notes for batch \(t) and summarize", 200u64)
+}
+
+fn answer_text() -> String {
+    filler("Summary: the batch settled on time.", 300u64)
+}
+
+fn summary_text() -> String {
+    filler("Compaction summary: prior settlement batches reconciled.", 600u64)
+}
+
+type Seen: send = Request(u64, u64, bool) | Read
+
+type Sampling: send {
+    input: Stdin,
+    out: Stdout
+}
+
+type Seed: send {
+    sampling: Option[Sampling],
+    seen: Sender[Seen],
+    clock: Clock
+}
+
+type Grants: send {
+    sampling: Option[Sampling],
+    seen: Sender[Seen],
+    clock: Clock,
+    h: lash.Handles,
+    ctx: runner.TriggerContext
+}
+
+fn mint(s: Seed, h: lash.Handles, ctx: runner.TriggerContext) -> Result[Grants, Capacity] {
+    Ok(Grants(
+        sampling: clone(s.sampling),
+        seen: channel.sender(s.seen),
+        clock: s.clock,
+        h: clone(h),
+        ctx: runner.share_trigger_context(ctx),
+    ))
+}
+
+fn read_notes(g: Grants, take args: Bytes) -> Result[Bytes, lash.Fault] waits {
+    if args != b"{\"path\":\"docs/settlement-notes.txt\"}" {
+        return Error(BadArgs("read path"))
+    }
+    let _ = channel.send(g.seen, Read)
+    Ok(string.into_bytes(filler("Settlement notes v1.", 1200u64)))
+}
+
+fn model(
+    g: Grants,
+    take r: lash.Request,
+    mut _sink: Option[lash.preview.Source],
+) -> Result[lash.Answer, lash.ModelFault] waits {
+    let compact = list.len(r.tools) == 0u64
+    let m = lash.provider.Model(
+        dialect: Anthropic,
+        name: "claude-sonnet-4-6",
+        max_tokens: 4096u64,
+        cache_control: Off,
+        reasoning_enabled: None,
+    )
+    let body = lash.provider.body(m, r) ?=> |why| Rejected(clone(why))
+    let at = host.mono_ns(g.clock)
+    if let Some(s) = g.sampling {
+        checkpoint(s.input, s.out, "model")
+    }
+    let tokens = (string.byte_len(body) + 3u64) / 4u64
+    let _ = channel.send(g.seen, Request(at, tokens, compact))
+    if tokens > 200000u64 {
+        return Error(ContextExceeded("prompt is too long: \(tokens) tokens > 200000 maximum"))
+    }
+    let mut calls: List[lash.Call] = list.new()
+    let mut text = string.new()
+    let mut stop = "end_turn"
+    if compact {
+        text = summary_text()
+    } else if let ToolResult(_, Returned(_), p) = r.messages[list.len(r.messages) - 1u64] {
+        if p.error || p.text != filler("Settlement notes v1.", 1200u64) {
+            return Error(Rejected("unexpected read result"))
+        }
+        text = answer_text()
+    } else {
+        list.push(
+            mut calls,
+            lash.Call(
+                id: "read",
+                name: "read",
+                args: Inline(b"{\"path\":\"docs/settlement-notes.txt\"}"),
+            ),
+        )
+        stop = "tool_use"
+    }
+    Ok(lash.Answer(
+        text: take text,
+        calls: take calls,
+        stop: take stop,
+        layout: list.new(),
+        prefix: list.new(),
+        usage: lash.Usage(
+            input: tokens,
+            output: 64u64,
+            cache_read: 0u64,
+            cache_write: 0u64,
+            reasoning: 0u64,
+            known: true,
+            input_excludes_cache: false,
+        ),
+    ))
+}
+
+fn agent() -> lash.Agent[Grants, ()] {
+    let mut a = lash.agent("bench", lash.custom("claude-sonnet-4-6", code.describe(model)), ())
+    list.push(
+        mut a.tools,
+        lash.outside(
+            "read",
+            "Read a text file from the workspace and return its contents",
+            "{\"type\":\"object\",\"properties\":{\"path\":{\"type\":\"string\"}},\"required\":[\"path\"]}",
+            Once,
+            code.describe(read_notes),
+        ),
+    )
+    take a
+}
+
+fn wired() -> Result[lash.Wiring, lash.Refused] {
+    lash.wiring(code.describe(advance), code.describe(effect))
+}
+
+fn advance(
+    mut tx: store.Tx,
+    h: lash.Handles,
+    _caller: store.Caller,
+    take wake: runner.park.ParkId,
+) -> Result[(), lash.Refused] {
+    lash.advance_park(mut tx, h, agent(), wired()?, take wake)
+}
+
+fn effect(
+    g: Grants,
+    _caller: store.Caller,
+    take key: lash.EffectKey,
+) -> Result[lash.Worked, Capacity] waits {
+    lash.effect(g.ctx, g.h, g, take key, agent(), code.describe(settle), None)
+}
+
+fn settle(
+    mut tx: store.Tx,
+    h: lash.Handles,
+    a: runner.triggers.Attempt,
+    take m: lash.Settle,
+) -> Result[lash.Filed, store.Error] {
+    let Ok(w) = wired() else {
+        return Error(Missing("wiring"))
+    }
+    lash.settle(mut tx, h, agent(), w, a, take m)
+}

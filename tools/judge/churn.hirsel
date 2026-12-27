@@ -1,0 +1,706 @@
+type Attempt {
+    sent: Option[f64],
+    ack: Option[f64],
+    error: bool,
+}
+
+type Window {
+    lo: f64,
+    hi: f64,
+    hold: u64,
+    actors: u64,
+    slow: u64,
+}
+
+type Totals {
+    planned: u64,
+    never: u64,
+    errors: u64,
+    unacked: u64,
+    slow: u64,
+    latency: List[f64],
+    sent: List[f64],
+    cold: List[f64],
+    warm: List[f64],
+}
+
+fn metric(mut m: List[String], name: String, value: String, unit: String, note: String) {
+    let mut fields: List[String] = ["\"value\":\(value)", "\"unit\":\(j.quote(unit))"]
+    if note != "" {
+        j.field(mut fields, "note", j.quote(note))
+    }
+    j.field(mut m, name, j.object(fields))
+}
+
+fn pct(sorted: List[f64], rank: u64) -> String {
+    if list.len(sorted) == 0 {
+        return "null"
+    }
+    j.number(sorted[(rank * list.len(sorted) - 1) / 1000])
+}
+
+fn ratio(a: u64, b: u64) -> String {
+    if b == 0 {
+        return "null"
+    }
+    j.number(float.from_int(a) / float.from_int(b))
+}
+
+fn next_line(s: String, mut offset: u64) -> View[String] in s {
+    let (line, next) = option.unwrap(string.next_line(s, offset))
+    offset = next
+    string.trim_ascii(line)
+}
+
+fn optional(x: std.json.Json) -> Result[Option[f64], String] {
+    if let Null = x {
+        return Ok(None)
+    }
+    let Some(value) = std.json.as_f64(x) else {
+        return Error("invalid sample")
+    }
+    Ok(Some(value))
+}
+
+fn number(x: std.json.Json) -> Result[f64, String] {
+    let Some(value) = std.json.as_f64(x) else {
+        return Error("invalid number")
+    }
+    Ok(value)
+}
+
+fn natural(x: std.json.Json) -> Result[u64, String] {
+    let Some(value) = std.json.as_u64(x) else {
+        return Error("invalid count")
+    }
+    Ok(value)
+}
+
+fn in_hold(w: Window, t: f64) -> bool {
+    w.lo <= t && t < w.hi
+}
+
+fn writes(
+    data: String,
+    w: Window,
+    mut attempts: Map[(u64, u64), Attempt],
+    mut acked: u64,
+) -> Result[bool, String] {
+    let mut offset = 0u64
+    while offset < string.byte_len(data) {
+        let line = next_line(data, mut offset)
+        if line == "" {
+            continue
+        }
+        region r {
+            let Ok(x) = std.json.parse(r, line) else {
+                return Error("invalid write record")
+            }
+            if j.len(x) != 5 {
+                return Error("invalid write fields")
+            }
+            let id = (natural(j.at(x, 0))?, natural(j.at(x, 1))?)
+            let sent = optional(j.at(x, 2))?
+            let ack = optional(j.at(x, 3))?
+            let error = match j.at(x, 4) {
+                Null => false,
+                False | True | Num(..) | Str(..) | Arr(..) | Obj(..) => true
+            }
+            if let Some(t) = ack {
+                if !error && in_hold(w, t) {
+                    acked += 1
+                }
+            }
+            if map.contains(attempts, id) {
+                return Ok(false)
+            }
+            map.insert(mut attempts, id, Attempt(sent: sent, ack: ack, error: error))
+        }
+    }
+    Ok(true)
+}
+
+fn classify(
+    mut totals: Totals,
+    attempts: Map[(u64, u64), Attempt],
+    w: Window,
+    actor: u64,
+    k: u64,
+    t: f64,
+) {
+    if !in_hold(w, t) {
+        return
+    }
+    totals.planned += 1
+    let Some(row) = map.get(attempts, (actor, k)) else {
+        totals.never += 1;
+        return
+    }
+    let Some(sent) = row.sent else {
+        totals.never += 1;
+        return
+    }
+    if row.error {
+        totals.errors += 1;
+        return
+    }
+    let Some(ack) = row.ack else {
+        totals.unacked += 1;
+        return
+    }
+    let elapsed = ack - t
+    list.push(mut totals.latency, elapsed)
+    list.push(mut totals.sent, ack - sent)
+    if k == 0 {
+        list.push(mut totals.cold, elapsed)
+    } else {
+        list.push(mut totals.warm, elapsed)
+    }
+    if elapsed > float.from_int(w.slow) {
+        totals.slow += 1
+    }
+}
+
+fn planned(
+    mut m: List[String],
+    plan: String,
+    start: u64,
+    w: Window,
+    attempts: Map[(u64, u64), Attempt],
+) -> Result[(), String] {
+    let mut totals = Totals(
+        planned: 0,
+        never: 0,
+        errors: 0,
+        unacked: 0,
+        slow: 0,
+        latency: [],
+        sent: [],
+        cold: [],
+        warm: [],
+    )
+    let mut offset = start
+    while offset < string.byte_len(plan) {
+        let line = next_line(plan, mut offset)
+        if line == "" {
+            continue
+        }
+        region r {
+            let Ok(x) = std.json.parse(r, line) else {
+                return Error("invalid plan row")
+            }
+            if j.len(x) != 4 {
+                return Error("invalid actor lifetime")
+            }
+            let actor = natural(j.at(x, 0))?
+            let rows = j.at(x, 3)
+            let Some(n) = std.json.array_len(rows) else {
+                return Error("invalid planned writes")
+            }
+            for k in 0 .. n {
+                let row = j.at(rows, k)
+                if j.len(row) != 2 {
+                    return Error("invalid planned write")
+                }
+                classify(mut totals, attempts, w, actor, k, number(j.at(row, 0))?)
+            }
+        }
+    }
+    metric(mut m, "actors", "\(w.actors)", "actors", "")
+    metric(mut m, "planned_writes", "\(totals.planned)", "writes", "planned in the hold window")
+    metric(mut m, "writes_never_sent", "\(totals.never)", "writes", "")
+    metric(mut m, "writes_error", "\(totals.errors)", "writes", "")
+    metric(mut m, "writes_unacked", "\(totals.unacked)", "writes", "")
+    metric(mut m, "writes_slow", "\(totals.slow)", "writes", "")
+    let failed = totals.never + totals.errors + totals.unacked + totals.slow
+    metric(
+        mut m,
+        "failed_or_slow_fraction",
+        ratio(failed, totals.planned),
+        "fraction", "(never sent + error + unacked + planned-to-ack > \(w.slow) ms) / planned",
+    )
+    list.sort(mut totals.latency, float.total_order)
+    list.sort(mut totals.sent, float.total_order)
+    list.sort(mut totals.cold, float.total_order)
+    list.sort(mut totals.warm, float.total_order)
+    for (rank, name) in [(500u64, "p50"), (990u64, "p99"), (999u64, "p999")] {
+        metric(
+            mut m, "latency_\(name)_ms",
+            pct(totals.latency, rank),
+            "ms",
+            "planned send time to acknowledgement",
+        )
+        metric(
+            mut m, "send_latency_\(name)_ms",
+            pct(totals.sent, rank),
+            "ms",
+            "actual send to acknowledgement",
+        )
+    }
+    metric(mut m, "latency_max_ms", pct(totals.latency, 1000), "ms", "")
+    metric(
+        mut m,
+        "cold_first_write_p50_ms",
+        pct(totals.cold, 500),
+        "ms",
+        "write 0 of each fresh actor",
+    )
+    metric(
+        mut m,
+        "cold_first_write_p99_ms",
+        pct(totals.cold, 990),
+        "ms",
+        "write 0 of each fresh actor",
+    )
+    metric(mut m, "warm_write_p99_ms", pct(totals.warm, 990), "ms", "")
+    Ok(())
+}
+
+fn counters(mut m: List[String], data: String, w: Window, acked: u64) -> Result[(), String] {
+    region r {
+        let Ok(x) = std.json.parse(r, data) else {
+            return Error("invalid counters")
+        }
+        let n = natural(j.get(x, "writes"))?
+        let device = j.str(x, "device")
+        metric(mut m, "acks_in_hold", "\(acked)", "writes", "")
+        metric(mut m, "acks_per_second", ratio(acked * 1000, w.hold), "writes/s", "")
+        metric(
+            mut m,
+            "device_write_completions", "\(n)",
+            "writes", "whole-device \(device) counter",
+        )
+        metric(mut m, "acks_per_device_write", ratio(acked, n), "ratio", "")
+        metric(mut m, "place_cpu_percent", j.val(x, "place_cpu_percent"), "percent of one core", "")
+        let Ok(drivers) = std.json.array_field(x, "driver_cpu_percent") else {
+            return Error("missing driver counters")
+        }
+        let mut cpu: f64 = 0.0
+        for i in 0 .. j.len(drivers) {
+            cpu += number(j.at(drivers, i))?
+        }
+        metric(mut m, "loadgen_cpu_percent", j.number(cpu), "percent of one core", "")
+    }
+    Ok(())
+}
+
+fn memory(
+    mut m: List[String],
+    mut missing: List[String],
+    data: String,
+    w: Window,
+    required: bool,
+) -> Result[(), String] {
+    let mut offset = 0u64
+    let mut samples = 0u64
+    let mut valid = 0u64
+    let mut pss = 0u64
+    let mut rss = 0u64
+    let mut pmax = 0u64
+    let mut rmax = 0u64
+    while offset < string.byte_len(data) {
+        let line = next_line(data, mut offset)
+        if line == "" {
+            continue
+        }
+        region r {
+            let Ok(x) = std.json.parse(r, line) else {
+                return Error("invalid memory record")
+            }
+            if j.len(x) != 3 {
+                return Error("invalid memory fields")
+            }
+            if in_hold(w, number(j.at(x, 0))?) {
+                samples += 1
+                if let Some(a) = std.json.as_u64(j.at(x, 1)) {
+                    if let Some(b) = std.json.as_u64(j.at(x, 2)) {
+                        valid += 1
+                        pss += a
+                        rss += b
+                        pmax = order.max(pmax, a)
+                        rmax = order.max(rmax, b)
+                    }
+                }
+            }
+        }
+    }
+    if valid != samples {
+        list.push(mut missing, "a hold memory sample did not cover the subject process tree")
+    }
+    if valid > 0 {
+        metric(
+            mut m,
+            "pss_mean_bytes",
+            ratio(pss, valid),
+            "bytes",
+            "subject process tree, smaps_rollup",
+        )
+        metric(mut m, "pss_max_bytes", "\(pmax)", "bytes", "")
+        metric(mut m, "rss_mean_bytes", ratio(rss, valid), "bytes", "")
+        metric(mut m, "rss_max_bytes", "\(rmax)", "bytes", "")
+        metric(
+            mut m,
+            "pss_per_awake_actor_bytes",
+            j.number(float.from_int(pss) / float.from_int(valid) / float.from_int(w.actors)),
+            "bytes",
+            "mean PSS / awake actors, runtime baseline included",
+        )
+    }
+    if required && samples + 1 < w.hold / 5000 {
+        list.push(mut missing, "missing hold memory samples")
+    }
+    Ok(())
+}
+
+fn s3(mut m: List[String], run: std.json.Json, data: String, w: Window) -> bool {
+    let endpoint = j.str(j.get(run, "durability"), "object_store_endpoint")
+    let peers = j.get(run, "peers")
+    let mut pinned = false
+    for i in 0 .. j.len(peers) {
+        let p = j.at(peers, i)
+        if j.str(p, "name") == "minio" && j.size(p, "artifacts") > 0 {
+            pinned = true
+        }
+    }
+    if !pinned || endpoint == "" {
+        return false
+    }
+    region r {
+        let Ok(x) = std.json.parse(r, data) else {
+            return false
+        }
+        if endpoint != j.str(x, "endpoint") || !j.has(x, "requests") {
+            return false
+        }
+        let requests = j.get(x, "requests")
+        let keys = j.keys(requests)
+        if list.len(keys) == 0 {
+            return false
+        }
+        let mut cost: f64 = 0.0
+        let mut fields: List[String] = list.new()
+        for key in keys {
+            let Ok(n) = std.json.u64_field(requests, key) else {
+                return false
+            }
+            let (op, price): (String, f64) = match key {
+                "GET" => ("get", 0.0004 / 1000.0),
+                "HEAD" => ("head", 0.0004 / 1000.0),
+                "POST" => ("post", 0.005 / 1000.0),
+                "PUT" => ("put", 0.005 / 1000.0),
+                "LIST" => ("list", 0.005 / 1000.0),
+                "DELETE" => ("delete", 0.0),
+                _ => return false,
+            }
+            metric(mut fields, "s3_\(op)_requests", "\(n)", "requests", "over the hold")
+            cost += float.from_int(n) * price
+        }
+        for item in fields {
+            list.push(mut m, clone(item))
+        }
+        metric(
+            mut m,
+            "s3_request_cost_per_month_usd",
+            j.number(cost * 2628000.0 / (float.from_int(w.hold) / 1000.0)),
+            "USD",
+            "hold request counts projected to 730 h at S3 Standard list prices",
+        )
+    }
+    true
+}
+
+fn suffix(shards: u64, i: u64) -> String {
+    if shards == 1 {
+        return ""
+    }
+    ".\(i)"
+}
+
+fn lag(mut checks: List[String], data: String, suffix: String) -> Result[(), String] {
+    region r {
+        let Ok(x) = std.json.parse(r, data) else {
+            return Error("invalid lag")
+        }
+        let Ok(samples) = std.json.array_field(x, "samples_ms") else {
+            return Error("missing lag samples")
+        }
+        let mut values: List[f64] = list.new()
+        for i in 0 .. j.len(samples) {
+            list.push(mut values, number(j.at(samples, i))?)
+        }
+        list.sort(mut values, float.total_order)
+        let n = list.len(values)
+        for (rank, name, limit) in [(990u64, "p99", 20u64), (1000u64, "max", 250u64)] {
+            let pass = n > 0 && values[(rank * n - 1) / 1000] <= float.from_int(limit)
+            let mut value = pct(values, rank)
+            if let Some(short) = string.strip_suffix(value, ".0") {
+                let plain = string.from(short)
+                value = take plain
+            }
+            list.push(
+                mut checks, "{\"name\":\"loadgen\(suffix)_timer_lag_\(name)_ms\",\"value\":\(value),\"limit\":\(limit).0,\"pass\":\(pass)}",
+            )
+        }
+    }
+    Ok(())
+}
+
+fn retirements(
+    data: String,
+    w: Window,
+    mut requests: u64,
+    mut incomplete: u64,
+) -> Result[(), String] {
+    region r {
+        let Ok(rows) = std.json.parse(r, data) else {
+            return Error("invalid retirements")
+        }
+        let Some(n) = std.json.array_len(rows) else {
+            return Error("invalid retirement list")
+        }
+        for i in 0 .. n {
+            let row = j.at(rows, i)
+            if j.len(row) < 3 {
+                return Error("invalid retirement row")
+            }
+            if in_hold(w, number(j.at(row, 1))?) {
+                requests += 1
+                if let Null = j.at(row, 2) {
+                    incomplete += 1
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn window(header: String) -> Result[Window, String] {
+    region r {
+        let Ok(x) = std.json.parse(r, header) else {
+            return Error("invalid plan header")
+        }
+        let w = j.get(x, "workload")
+        let lo = natural(j.get(w, "ramp_ms"))? + natural(j.get(w, "settle_ms"))?
+        let hold = natural(j.get(w, "hold_ms"))?
+        let actors = natural(j.get(x, "actors"))?
+        if hold == 0 || actors == 0 {
+            return Error("empty hold or population")
+        }
+        return Ok(Window(
+            lo: float.from_int(lo),
+            hi: float.from_int(lo + hold),
+            hold: hold,
+            actors: actors,
+            slow: natural(j.get(w, "slow_ms"))?,
+        ))
+    }
+}
+
+fn metrics(
+    root: Dir,
+    run: std.json.Json,
+    files: List[String],
+    mut checks: List[String],
+    mut missing: List[String],
+) -> Result[String, String] waits {
+    let shards = if j.has(run, "loadgen_shards") {
+        j.nat(run, "loadgen_shards")
+    } else {
+        1u64
+    }
+    let mut complete = shards > 0 && list.contains(files, "plan.jsonl")
+    let mut retired = true
+    for i in 0 .. shards {
+        let s = suffix(shards, i)
+        if !list.contains(files, "writes\(s).jsonl") || !list.contains(files, "lag\(s).json") {
+            complete = false
+            break
+        }
+        if !list.contains(files, "retirements\(s).json") {
+            retired = false
+        }
+    }
+    if !complete {
+        list.push(mut missing, "timed evidence is incomplete")
+        return Ok("{}")
+    }
+    let plan = j.read(root, "plan.jsonl")?
+    let mut at = 0u64
+    let w = window(next_line(plan, mut at))?
+    let mut attempts: Map[(u64, u64), Attempt] = map.new()
+    let mut acked = 0u64
+    for i in 0 .. shards {
+        let s = suffix(shards, i)
+        if !writes(j.read(root, "writes\(s).jsonl")?, w, mut attempts, mut acked)? {
+            list.push(mut missing, "duplicate write ids")
+            return Ok("{}")
+        }
+    }
+    let mut m: List[String] = list.new()
+    planned(mut m, plan, at, w, attempts)?
+    if list.contains(files, "hold-counters.json") {
+        counters(mut m, j.read(root, "hold-counters.json")?, w, acked)?
+    }
+    let d = j.get(run, "durability")
+    let arm = j.str(d, "arm")
+    let mem = if list.contains(files, "mem.jsonl") {
+        j.read(root, "mem.jsonl")?
+    } else {
+        ""
+    }
+    memory(mut m, mut missing, mem, w, arm == "local-fsync" || arm == "object-store")?
+    if arm == "local-fsync" && !list.contains(files, j.str(d, "kill_drill")) {
+        list.push(mut missing, "verified local recovery transcript is missing")
+    }
+    let mut requests = 0u64
+    let mut incomplete = 0u64
+    for i in 0 .. shards {
+        let s = suffix(shards, i)
+        if retired {
+            retirements(j.read(root, "retirements\(s).json")?, w, mut requests, mut incomplete)?
+        }
+        lag(mut checks, j.read(root, "lag\(s).json")?, s)?
+    }
+    if retired {
+        metric(mut m, "retire_requests", "\(requests)", "actors", "")
+        metric(mut m, "retire_incomplete", "\(incomplete)", "actors", "")
+    }
+    if arm == "object-store" {
+        if !list.contains(files, "s3.json") || !s3(mut m, run, j.read(root, "s3.json")?, w) {
+            list.push(
+                mut missing,
+                "same-endpoint MinIO pin or hold request counts are missing or invalid",
+            )
+        }
+    }
+    Ok(j.object(m))
+}
+
+fn show(x: std.json.Json) -> String {
+    match x {
+        Null => "None",
+        True => "True",
+        False => "False",
+        Str(s) => string.from(text.as_string(s)),
+        Num(..) | Arr(..) | Obj(..) => j.raw(x),
+    }
+}
+
+fn reasons(
+    run: std.json.Json,
+    checks: List[String],
+    missing: List[String],
+) -> Result[List[String], String] {
+    let mut refused: List[String] = list.new()
+    for data in checks {
+        region r {
+            let Ok(c) = std.json.parse(r, data) else {
+                return Error("invalid gate check")
+            }
+            if !j.yes(c, "pass") {
+                let name = j.str(c, "name")
+                let a = j.get(c, "value")
+                let b = j.get(c, "limit")
+                let msg = if option.is_some(std.json.as_f64(a))
+                    && option.is_some(std.json.as_f64(b)) {
+                    "\(name)=\(show(a)) exceeds \(show(b))"
+                } else {
+                    "\(name)=\(show(a)) failed (required \(show(b)))"
+                }
+                list.push(mut refused, j.quote(msg))
+            }
+        }
+    }
+    for i in 0 .. j.size(run, "refusals") {
+        list.push(mut refused, j.raw(j.at(j.get(run, "refusals"), i)))
+    }
+    for reason in missing {
+        list.push(mut refused, j.quote(reason))
+    }
+    Ok(take refused)
+}
+
+fn evidence(root: Dir, path: String, prefix: String) -> Result[String, String] waits {
+    let (take hash, n) = j.file_digest(root, path)?
+    let label = j.quote("\(prefix)\(path)")
+    Ok("{\"path\":\(label),\"sha256\":\"\(hash)\",\"bytes\":\(n)}")
+}
+
+pub fn analyze(root: Dir, location: String) -> Result[String, String] waits {
+    let mut entries: List[std.dir.Entry] = list.new()
+    if result.is_err(std.dir.list(root, mut entries, None)) {
+        return Error("cannot list evidence")
+    }
+    let mut files: List[String] = list.new()
+    for e in entries {
+        if let File = e.kind {
+            if e.name != "receipt.json" {
+                list.push(mut files, clone(e.name))
+            }
+        }
+    }
+    let data = j.read(root, "run.json")?
+    region r {
+        let Ok(run) = std.json.parse(r, data) else {
+            return Error("invalid run metadata")
+        }
+        let base = j.str(run, "repo_root")
+        let mut prefix = string.new()
+        if base != "" && location != base {
+            let Some(relative) = string.strip_prefix(location, "\(base)/") else {
+                return Error("run outside repo_root")
+            }
+            if !std.path.is_valid(relative) {
+                return Error("invalid run location")
+            }
+            prefix = "\(relative)/"
+        }
+        let mut checks: List[String] = list.new()
+        let Ok(gate) = std.json.array_field(j.get(run, "gate"), "checks") else {
+            return Error("missing checks")
+        }
+        for i in 0 .. j.len(gate) {
+            list.push(mut checks, j.raw(j.at(gate, i)))
+        }
+        let mut missing: List[String] = list.new()
+        let results = metrics(root, run, files, mut checks, mut missing)?
+        let refused = reasons(run, checks, missing)?
+        let mut raw: List[String] = list.new()
+        for name in files {
+            list.push(mut raw, evidence(root, name, prefix)?)
+        }
+        let mut fields: List[String] = list.new()
+        j.field(mut fields, "schema", "\"hirsel-benchmarks/receipt/1\"")
+        j.field(mut fields, "suite", "\"actor-churn\"")
+        for key in [
+            "case",
+            "subject",
+            "peers",
+            "protocol",
+            "durability",
+            "host",
+            "reproduce",
+            "harness",
+            "measured_at",
+        ] {
+            if !j.has(run, key) {
+                return Error("missing \(key)")
+            }
+            j.field(mut fields, key, j.val(run, key))
+        }
+        j.field(mut fields, "gate", "{\"checks\":\(j.array(checks))}")
+        j.field(
+            mut fields,
+            "qualified",
+            if list.len(refused) == 0 {
+                "true"
+            } else {
+                "false"
+            },
+        )
+        j.field(mut fields, "refusals", j.array(refused))
+        j.field(mut fields, "metrics", results)
+        j.field(mut fields, "raw", j.array(raw))
+        return Ok(j.object(fields))
+    }
+}

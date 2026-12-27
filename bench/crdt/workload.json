@@ -1,0 +1,417 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "crdt",
+  "title": "Replaying recorded editing sessions into a text CRDT against Loro",
+  "requires": [
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "bash",
+      "{workload}/setup.sh",
+      "{workload}",
+      "{setup}",
+      "{toolchain}/hirsel",
+      "5ef0e9c1193292218ee2f8a6d4634c8a8bb9f714"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "automerge-paper-edit",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "automerge-paper.txt",
+            "edit"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "automerge-paper.txt",
+            "edit"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 259778,
+          "/scalars": 104852
+        }
+      }
+    },
+    {
+      "id": "automerge-paper-merge",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "automerge-paper.txt",
+            "merge"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "automerge-paper.txt",
+            "merge"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 259778,
+          "/scalars": 104852
+        }
+      }
+    },
+    {
+      "id": "seph-blog1-edit",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "seph-blog1.txt",
+            "edit"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "seph-blog1.txt",
+            "edit"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 137993,
+          "/scalars": 56769
+        }
+      }
+    },
+    {
+      "id": "seph-blog1-merge",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "seph-blog1.txt",
+            "merge"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "seph-blog1.txt",
+            "merge"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 137993,
+          "/scalars": 56769
+        }
+      }
+    },
+    {
+      "id": "rustcode-edit",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "rustcode.txt",
+            "edit"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "rustcode.txt",
+            "edit"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 40173,
+          "/scalars": 65218
+        }
+      }
+    },
+    {
+      "id": "rustcode-merge",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./hirsel-crdt",
+            "rustcode.txt",
+            "merge"
+          ]
+        },
+        {
+          "engine": "loro",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "env",
+            "-C",
+            "{setup}",
+            "./loro-replay",
+            "rustcode.txt",
+            "merge"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "replay_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/replay_ns"
+        },
+        {
+          "name": "encoded_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/encoded_bytes"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/equal": true,
+          "/edits": 40173,
+          "/scalars": 65218
+        }
+      }
+    }
+  ]
+}

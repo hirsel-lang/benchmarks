@@ -1,0 +1,235 @@
+const WANTED: String = "GGTATTTTAATTTATAGT"
+
+// Only headers reach the FASTA reader; sequence lines bypass it.
+const HEADER_LIMIT: u64 = 1048576
+
+fn code(letter: u8) -> u8 noalloc {
+    let pair = (letter >> 1) & 3
+    pair ^ (pair >> 1)
+}
+
+// The first index of byte at or after start, or the end of data.
+fn find(data: Bytes, start: u64, byte: u8) -> u64 noalloc {
+    match list.find_byte(data, start, list.len(data), byte) {
+        Some(at) => at,
+        None => list.len(data),
+    }
+}
+
+fn is_three(reader: records.Reader) -> bool {
+    let name = records.header(reader)
+    list.len(name) >= 5
+        && list.slice(name, 0, 5) == b"THREE"
+        && (list.len(name) == 5 || name[5] == b' ' || name[5] == b'\t')
+}
+
+fn read_three(input: Stdin, mut data: Bytes) waits {
+    let mut reader = records.reader(HEADER_LIMIT)
+    let mut buf: Bytes = list.with_capacity(1048576)
+    let mut selected = false
+    let mut line_start = true
+    let mut in_header = false
+    loop {
+        list.clear(mut buf)
+        let n = result.unwrap(stdin.read(input, mut buf, Never))
+        if n == 0 {
+            return
+        }
+        let mut at = 0u64
+        while at < n {
+            if in_header || (line_start && buf[at] == b'>') {
+                if selected {
+                    return
+                }
+                // Feed only header fragments to the FASTA reader, including
+                // the marker and line ending, even across buffer boundaries.
+                let lf = find(buf, at, b'\n')
+                let end = if lf < n {
+                    lf + 1
+                } else {
+                    n
+                }
+                let event = result.unwrap(records.next(mut reader, list.slice(buf, at, end)))
+                if let Header = event {
+                    selected = is_three(reader)
+                    reader = records.reader(HEADER_LIMIT)
+                }
+                in_header = lf == n
+                line_start = !in_header
+                at = end
+            } else if selected {
+                let lf = find(buf, at, b'\n')
+                let end = if lf > at && buf[lf - 1] == b'\r' {
+                    lf - 1
+                } else {
+                    lf
+                }
+                list.append(mut data, list.slice(buf, at, end))
+                line_start = lf < n
+                at = lf + 1
+            } else {
+                // Unselected records need no per-line parsing.
+                at = find(buf, at + 1, b'>')
+                line_start = buf[at - 1] == b'\n'
+            }
+        }
+    }
+}
+
+type Job: cross {
+    data: Shared[Bytes],
+    size: u64
+}
+
+// Bits 1 and 2 distinguish A, C, G and T in either case. Each set bit
+// identifies a starting position, so adjacent masks also count overlaps.
+fn bases(data: Bytes, at: u64) -> Inline[u64, 4] noalloc {
+    let v: Simd[u8, 32] = list.lanes(data, at)
+    let pair = v & simd.splat(6)
+    [
+        simd.bitmask(simd.eq(pair, simd.splat(0))),
+        simd.bitmask(simd.eq(pair, simd.splat(2))),
+        simd.bitmask(simd.eq(pair, simd.splat(6))),
+        simd.bitmask(simd.eq(pair, simd.splat(4))),
+    ]
+}
+
+fn frequencies_for(take job: Job) -> Inline[u64, 16] {
+    let mut counts: Inline[u64, 16] = [0; 16]
+    let data = list.slice(job.data, 0, list.len(job.data))
+    let mut at = 0u64
+    while list.len(data) - at >= 31 + job.size {
+        let first = bases(data, at)
+        if job.size == 1 {
+            for i in 0u64 .. 4 {
+                counts[i] += int.widen(int.count_ones(first[i]))
+            }
+        } else {
+            let second = bases(data, at + 1)
+            for i in 0u64 .. 4 {
+                for j in 0u64 .. 4 {
+                    counts[4 * i + j] += int.widen(int.count_ones(first[i] & second[j]))
+                }
+            }
+        }
+        at += 32
+    }
+    while at + job.size <= list.len(data) {
+        let first = code(data[at])
+        let key = if job.size == 1 {
+            first
+        } else {
+            (first << 2) | code(data[at + 1])
+        }
+        counts[key] += 1
+        at += 1
+    }
+    counts
+}
+
+fn occurrences(take job: Job) -> u64 {
+    let data = list.slice(job.data, 0, list.len(job.data))
+    let wanted = string.as_bytes(WANTED)
+    let mut hits = 0u64
+    let mut at = 0u64
+    // Intersect 32 candidate windows at once. Stop only when every
+    // candidate in the block has already mismatched.
+    while list.len(data) - at >= 31 + job.size {
+        let mut mask = 0xffffffffu64
+        let mut j = 0u64
+        while j < job.size && mask != 0 {
+            let v: Simd[u8, 32] = list.lanes(data, at + j)
+            mask = mask & simd.bitmask(simd.eq(v & simd.splat(6), simd.splat(wanted[j] & 6)))
+            j += 1
+        }
+        hits += int.widen(int.count_ones(mask))
+        at += 32
+    }
+    // Finish the last partial group with a packed rolling key.
+    let shape = result.unwrap(bitpack.rolling_key(2, int.narrow(job.size)))
+    let mut target = 0u64
+    for i in 0 .. job.size {
+        target = result.unwrap(bitpack.push_symbol(shape, target, code(wanted[i])))
+    }
+    let mut key = 0u64
+    for i in at .. list.len(data) {
+        key = result.unwrap(bitpack.push_symbol(shape, key, code(data[i])))
+        if i + 1 >= at + job.size && key == target {
+            hits += 1
+        }
+    }
+    hits
+}
+
+fn label(key: u64, size: u64) -> String {
+    let alphabet = string.as_bytes("ACGT")
+    let mut text: Bytes = list.new()
+    if size == 2 {
+        list.push(mut text, alphabet[key >> 2])
+    }
+    list.push(mut text, alphabet[key & 3])
+    result.unwrap(string.from_utf8(take text))
+}
+
+type Row {
+    key: u64,
+    count: u64,
+}
+
+fn frequencies(out: Stdout, table: Inline[u64, 16], length: u64, size: u64) waits {
+    let mut rows: List[Row] = list.new()
+    for key in 0 .. (1u64 << (2 * size)) {
+        let count = table[key]
+        if count > 0 {
+            list.push(mut rows, Row(key, count))
+        }
+    }
+    list.sort_stable(
+        mut rows,
+        fn(a: Row, b: Row) -> Order {
+            if a.count > b.count {
+                Less
+            } else if a.count < b.count {
+                Greater
+            } else {
+                Equal
+            }
+        },
+    )
+    for row in rows {
+        let total: f64 = float.from_int(length + 1 - size)
+        let count: f64 = float.from_int(row.count)
+        let percent = 100.0f64 * count / total
+        let text = label(row.key, size)
+        result.unwrap(stdout.write_line(out, "\(text) \(percent:.3f)"))
+    }
+    result.unwrap(stdout.write_line(out, ""))
+}
+
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+    // Reserve room for the full selected record without copying it as it grows.
+    let mut data: Bytes = list.with_capacity(128 * 1024 * 1024)
+    read_three(input, mut data)
+    let length = list.len(data)
+    let sequence = shared.new(take data)
+    let singles = Job(data: shared.share(sequence), size: 1)
+    let pairs = Job(data: shared.share(sequence), size: 2)
+    let one = result.unwrap(task.spawn_unit(tasks, bytes 65536, take singles, frequencies_for))
+    let two = result.unwrap(task.spawn_unit(tasks, bytes 65536, take pairs, frequencies_for))
+    let mut jobs: Deque[Task[u64]] = deque.new()
+    let sizes: Inline[u64, 5] = [3, 4, 6, 12, 18]
+    for size in sizes {
+        let job = Job(data: shared.share(sequence), size: size)
+        let h = result.unwrap(task.spawn_unit(tasks, bytes 65536, take job, occurrences))
+        deque.push_back(mut jobs, take h)
+    }
+    frequencies(out, result.unwrap(task.join(take one)), length, 1)
+    frequencies(out, result.unwrap(task.join(take two)), length, 2)
+    for size in sizes {
+        let h = option.unwrap(deque.pop_front(mut jobs))
+        let hits = result.unwrap(task.join(take h))
+        let text = string.slice(WANTED, 0, size)
+        result.unwrap(stdout.write_line(out, "\(hits)\t\(text)"))
+    }
+    Ok(())
+}

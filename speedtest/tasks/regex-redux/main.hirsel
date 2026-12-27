@@ -1,0 +1,77 @@
+fn replace(text: String, pattern: String, replacement: String, mut out: String) {
+    let re = result.unwrap(regex.new(pattern))
+    let mut cache = regex.cache(re)
+    regex.replace_into(re, mut cache, text, replacement, mut out)
+}
+
+type Sequence: shareable + cross {
+    text: String
+}
+
+type Scan: cross {
+    sequence: Shared[Sequence],
+    pattern: String
+}
+
+fn count_variant(take scan: Scan) -> u64 {
+    let re = result.unwrap(regex.new(scan.pattern))
+    let mut cache = regex.cache(re)
+    regex.count(re, mut cache, scan.sequence.text)
+}
+
+fn replaced_length(take sequence: Shared[Sequence]) -> u64 {
+    let n = string.byte_len(sequence.text)
+    // Only the two-byte alternatives can grow. Alternate two owned buffers.
+    let mut a = string.with_capacity(n + n / 2)
+    let mut b = string.with_capacity(n)
+    replace(sequence.text, "tHa[Nt]", "<4>", mut a)
+    replace(a, "aND|caN|Ha[DS]|WaS", "<3>", mut b)
+    replace(b, "a[NSt]|BY", "<2>", mut a)
+    replace(a, "<[^>]*>", "|", mut b)
+    replace(b, "\\|[^|][^|]*\\|", "-", mut a)
+    string.byte_len(a)
+}
+
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+    let mut data: Bytes = list.new()
+    std.io.read_all(input, mut data) ?=> |_| Exit(status: 1)
+    let text = string.from_utf8(take data) ?=> |_| Exit(status: 1)
+    let initial = string.byte_len(text)
+    let mut bases = string.with_capacity(initial)
+    replace(text, ">.*\\n|\\n", "", mut bases)
+    let cleaned = string.byte_len(bases)
+    let sequence = shared.new(Sequence(text: take bases))
+    let variants: Inline[
+        String,
+        9,
+    ] = [
+        "agggtaaa|tttaccct",
+        "[cgt]gggtaaa|tttaccc[acg]",
+        "a[act]ggtaaa|tttacc[agt]t",
+        "ag[act]gtaaa|tttac[agt]ct",
+        "agg[act]taaa|ttta[agt]cct",
+        "aggg[acg]aaa|ttt[cgt]ccct",
+        "agggt[cgt]aa|tt[acg]accct",
+        "agggta[cgt]a|t[acg]taccct",
+        "agggtaa[cgt]|[acg]ttaccct",
+    ]
+    let pipeline = result
+        .unwrap(task.spawn_unit(tasks, bytes 536870912, shared.share(sequence), replaced_length))
+    // Spawn in reverse order so popping the handles preserves the report order.
+    let mut scans: List[Task[u64]] = list.with_capacity(9)
+    for i in 0u64 .. 9 {
+        let scan = Scan(sequence: shared.share(sequence), pattern: string.from(variants[8 - i]))
+        let job = result.unwrap(task.spawn_unit(tasks, bytes 8388608, take scan, count_variant))
+        list.push(mut scans, take job)
+    }
+    let mut report = string.new()
+    for pattern in variants {
+        let job = option.unwrap(list.pop(mut scans))
+        let count = result.unwrap(task.join(take job))
+        string.push(mut report, "\(pattern) \(count)\n")
+    }
+    let final_size = result.unwrap(task.join(take pipeline))
+    string.push(mut report, "\n\(initial)\n\(cleaned)\n\(final_size)\n")
+    stdout.write(out, report) ?=> |_| Exit(status: 2)
+    Ok(())
+}

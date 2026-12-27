@@ -1,0 +1,196 @@
+fn local() -> runner.Caller {
+    store.Caller(issuer: 2u8, subject: b"local")
+}
+
+fn test_store(clock: Clock, random: Random) -> Result[(store.Db, Tables), store.Error] waits {
+    let options = store.writer_opening(Memory, 16777216u64, store.default_settings())
+    let mut db = result.unwrap(store.memory(clock, random, options))
+    let mut declaration = store.declare(db, Migrate)?
+    let tables = schema(mut declaration)?
+    let _ = store.seal(mut db, take declaration)?
+    Ok((take db, take tables))
+}
+
+// Use an independent fetch to obtain the exact encoded author key.
+fn reads_author(s: store.Snapshot, t: Tables, reads: List[store.Read], id: u32) -> bool {
+    let Seen(
+        point,
+    ) = result.unwrap(store.memory_look_scoped(
+        s,
+        None,
+        scoped fn(tx: store.Tx) -> bool {
+            let Some(_) = result.unwrap(store.fetch(tx, t.authors, id)) else {
+                return false
+            }
+            true
+        },
+    )) else {
+        fail("author lookup failed")
+    }
+    let Point(key) = view point.reads[0u64] else {
+        fail("expected a point lookup")
+    }
+    for read in reads {
+        if store.reads_key(read, key) {
+            return true
+        }
+    }
+    false
+}
+
+@test
+fn ordered_join_tracks_only_room_authors(
+    clock: Clock,
+    random: Random,
+) -> Result[(), store.Error] waits {
+    let (opened, t) = test_store(clock, random)?
+    let mut db = take opened
+    let Committed(_) = store.run(
+        mut db,
+        None,
+        t,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let _ = seed_authors(
+                mut tx,
+                h,
+                local(),
+                SeedAuthorsInput(
+                    rows: [
+                        SeedAuthorRow(id: 1, name: "Ann"),
+                        SeedAuthorRow(id: 2, name: "Bob"),
+                        SeedAuthorRow(id: 3, name: "Cid"),
+                    ],
+                ),
+            )?
+            let _ = seed_messages(
+                mut tx,
+                h,
+                local(),
+                SeedMessagesInput(
+                    rows: [
+                        SeedMessageRow(id: 4294967295, room: 7, author: 1, body: "last"),
+                        SeedMessageRow(id: 0, room: 8, author: 3, body: "elsewhere"),
+                        SeedMessageRow(id: 4, room: 7, author: 4, body: "missing author"),
+                        SeedMessageRow(id: 0, room: 7, author: 2, body: "first"),
+                    ],
+                ),
+            )?
+            Ok(())
+        },
+    )? else {
+        fail("seed failed")
+    }
+    let s = store.snapshot(db)
+    let Seen(room) = store.memory_look(
+        s,
+        None,
+        t,
+        fn(tx, h) -> List[JoinedMessage] {
+            let answer = result.unwrap(room_messages(tx, h, RoomQueryInput(room: 7)))
+            clone(answer.value)
+        },
+    )? else {
+        fail("join failed")
+    }
+    if list.len(room.value) != 2
+        || room.value[0].id != 0
+        || room.value[0].name != "Bob"
+        || room.value[0].body != "first"
+        || room.value[1].id != 4294967295
+        || room.value[1].name != "Ann"
+        || room.value[1].body != "last" {
+        fail("room join, bounds or ordering")
+    }
+    if !reads_author(s, t, room.reads, 1)
+        || !reads_author(s, t, room.reads, 2)
+        || reads_author(s, t, room.reads, 3)
+        || !reads_author(s, t, room.reads, 4) {
+        fail("join dependencies must include only the room's referenced authors")
+    }
+    let Committed(_) = store.run(
+        mut db,
+        None,
+        t,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let _ = rename_author(mut tx, h, local(), RenameAuthorInput(id: 1, name: "Alice"))?
+            let renamed = result.unwrap(room_messages(tx, h, RoomQueryInput(room: 7)))
+            if renamed.value[1].name != "Alice" {
+                fail("rename did not join")
+            }
+            let other = result.unwrap(room_messages(tx, h, RoomQueryInput(room: 8)))
+            if list.len(other.value) != 1 || other.value[0].name != "Cid" {
+                fail("unrelated room changed")
+            }
+            Ok(())
+        },
+    )? else {
+        fail("rename failed")
+    }
+    let Committed(_) = store.run(
+        mut db,
+        None,
+        t,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            if reset_rooms(mut tx, h, local(), ())? != 7 {
+                fail("wrong reset count")
+            }
+            let empty = result.unwrap(room_messages(tx, h, RoomQueryInput(room: 7)))
+            if list.len(empty.value) != 0 || reset_rooms(mut tx, h, local(), ())? != 0 {
+                fail("reset left rows")
+            }
+            Ok(())
+        },
+    )? else {
+        fail("reset failed")
+    }
+    store.close(take db)
+}
+
+@test
+fn independent_item_tables(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+    let (opened, t) = test_store(clock, random)?
+    let mut db = take opened
+    let Committed(_) = store.run(
+        mut db,
+        None,
+        t,
+        fn(mut tx, h) -> Result[(), BenchError] {
+            let _ = seed_unwatched(mut tx, h, local(), SeedUnwatchedInput(count: 2))?
+            let _ = update_unwatched(mut tx, h, local(), UpdateUnwatchedInput(id: 2, val: -12))?
+            let Some(row) = result.unwrap(store.fetch(tx, h.unwatched_items, 2)) else {
+                fail("missing item")
+            }
+            if row.val != -12 || string.byte_len(row.payload) != 64 {
+                fail("unwatched value or payload")
+            }
+            let _ = seed_watched_items(
+                mut tx,
+                h,
+                local(),
+                SeedWatchedInput(start_id: 3, count: 6, owners: 3),
+            )?
+            let bump = BumpWatchedInput(owner: 1, id: 8)
+            if bump_watched_item(mut tx, h, local(), clone(bump))? != 1
+                || bump_watched_item(mut tx, h, local(), take bump)? != 2 {
+                fail("increment lost")
+            }
+            let items = result.unwrap(owner_items(tx, h, OwnerItemsInput(owner: 1)))
+            if list.len(items.value) != 2
+                || items.value[0].id != 5
+                || items.value[0].val != 0
+                || items.value[1].id != 8
+                || items.value[1].val != 2 {
+                fail("owner scan")
+            }
+            if let Error(
+                NotFound,
+            ) = bump_watched_item(mut tx, h, local(), BumpWatchedInput(owner: 0, id: 8)) {} else {
+                fail("wrong owner accepted")
+            }
+            Ok(())
+        },
+    )? else {
+        fail("items transaction failed")
+    }
+    store.close(take db)
+}

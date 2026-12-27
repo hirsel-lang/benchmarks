@@ -1,0 +1,7 @@
+{
+  "name": "stack-bench-ecommerce-hirsel-reference",
+  "private": true,
+  "scripts": {
+    "start": "npm --prefix server run start"
+  }
+}

@@ -1,0 +1,21 @@
+pkg_v1.Package(
+    name: "local/bench_rtp",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("forward.hirsel", "forward")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        (
+            "rtp",
+            Published(
+                package: "hirsel.ai/rtp",
+                major: 1,
+                root: "sha256:5dc62a4f52ab7cd0f88cd3fc73a75da7338ad796e9a42ef6d0ddf23557aff912",
+                locator: Store,
+                authority: [],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("forward"))),
+)

@@ -1,0 +1,38 @@
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -109,6 +109,7 @@
+   // store-bench: upstream drops a failed operation after an optional log line. Count every
+   // failure by class so the run can report it (METHOD.md §16, FR11).
+   let failures: Record<string, number> = {};
++  let warmupCompletedTotal = 0;
+   let warmupFailures: Record<string, number> = {};
+   const noteFailure = (err: unknown) => {
+     const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
+@@ -786,6 +787,7 @@
+     console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
+     const w = await run(warmupSeconds, false, true);
+     console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
++    warmupCompletedTotal = w.completedTotal;
+     warmupFailures = failures;
+     hist.reset();
+     failures = {};
+@@ -915,7 +917,8 @@
+     completed_total: completedTotal,
+     ...(due ? { admitted } : {}),
+     failures,
+-    ...(onTransfer ? { warmup_failures: warmupFailures } : {}),
++    ...(onTransfer || process.env.SB_PROFILE_WINDOW === '1' ? { warmup_failures: warmupFailures } : {}),
++    ...(process.env.SB_PROFILE_WINDOW === '1' ? { warmup_completed_total: warmupCompletedTotal } : {}),
+     failed: Object.values(failures).reduce((a, b) => a + b, 0),
+     client_cpu_percent: clientCpuPercent,
+     hdr_base64: hdr.encodeIntoCompressedBase64(hist),
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -26,6 +26,7 @@
+   admitted?: number;
+   failures?: Record<string, number>;
+   failed?: number;
++  warmup_completed_total?: number;
+   warmup_failures?: Record<string, number>;
+   client_cpu_percent?: number;
+   hdr_base64?: string;

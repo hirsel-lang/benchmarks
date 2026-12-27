@@ -1,0 +1,356 @@
+{
+  "schema": "hirsel-cold-deploy/receipt/1",
+  "mode": "qualification",
+  "measured_at": "2026-12-14T14:00:00Z",
+  "exit_status": 0,
+  "error": null,
+  "pins": {
+    "baseline_commit": "b13b762726a22a54d8c83277798ce016af257f6a",
+    "source_commit": "6666666666666666666666666666666666666666",
+    "toolchain_version": "0.6.0-dev",
+    "toolchain_compiler_id": "1111111111111111111111111111111111111111111111111111111111111111",
+    "hirsel_sha256": "4444444444444444444444444444444444444444444444444444444444444444",
+    "benchmark_repo_commit": "5555555555555555555555555555555555555555",
+    "benchmark_repo_dirty": false,
+    "fixture": {
+      "name": "g33-packed-actor-hub",
+      "workload_dir": "actor-churn/apps/hirsel",
+      "permitted_children": 10000,
+      "pinned_actor": true,
+      "sealed_hub_secret": true,
+      "opt_level": "speed",
+      "source_digests": {
+        "actor/main.hirsel": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa",
+        "hub/main.hirsel": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+      },
+      "lock_digests": {
+        "actor/hirsel.lock": "cccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccccc",
+        "hub/hirsel.lock": "dddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddddd"
+      },
+      "stack_sha256": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee",
+      "hub_recipe": "3333333333333333333333333333333333333333333333333333333333333333",
+      "actor_recipe": "2222222222222222222222222222222222222222222222222222222222222222"
+    }
+  },
+  "machine": {
+    "hostname": "turbo",
+    "cpu_model": "AMD Ryzen 9 5950X 16-Core Processor",
+    "reference_cpu_model": "Ryzen 9 5950X",
+    "is_reference_host": true,
+    "cpus_total": 32,
+    "cpuset": "16-17",
+    "jobs": 2,
+    "kernel": "6.12.0",
+    "host_lease": {
+      "mode": "local-shield",
+      "lock_path": "/tmp/hirsel-ccd0.lock",
+      "lock_acquired": true,
+      "lock_wait_s": 0.001,
+      "load1_before": 0.42,
+      "restored": true
+    }
+  },
+  "cold_start": {
+    "caches_cleared": true,
+    "cleared_cache_paths": [
+      "/tmp/run/cache"
+    ],
+    "deploy_cache_files_before_deploy": 0,
+    "host_state_empty_before_start": true,
+    "preexisting_host_files": [],
+    "recipe_cache_isolated": true,
+    "recipe_cache_dir": "/tmp/recipes/recipe-cache",
+    "deploy_cache_dir": "/tmp/run/cache",
+    "app_native_objects_in_kit": [],
+    "app_native_objects_in_recipes": [],
+    "preflight_before_timing": false,
+    "remote_cache_hits": 0,
+    "warmed_compiler_workers": 0,
+    "sideloaded_artifacts": [],
+    "os_page_cache": {
+      "captured_at_utc": "2026-12-14T14:00:00Z",
+      "drop_caches_attempted": false,
+      "state": "ordinary_os_page_cache",
+      "meminfo_kib": {
+        "MemTotal": 65536000,
+        "Cached": 4096000,
+        "Buffers": 512000
+      },
+      "loadavg": [
+        0.42,
+        0.38,
+        0.35
+      ],
+      "psi": {}
+    }
+  },
+  "cgroup": {
+    "parent_cgroup": "/sys/fs/cgroup/user.slice/hirsel_cold_deploy_test.slice",
+    "measurement_method": "cgroup_v2_parent_aggregate",
+    "memory_max_bytes": 2147483648,
+    "swap_max_bytes": 0,
+    "effective_memory_max_bytes": 2147483648,
+    "effective_swap_max_bytes": 0,
+    "ancestry_verified": true,
+    "limits_verified_before_work": true,
+    "tighter_process_limits_preserved": true,
+    "peak_captured_through_smoke": true,
+    "aggregate_peak_bytes": 1400000000,
+    "events_before": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "events_after": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "events_delta": {
+      "low": 0,
+      "high": 0,
+      "max": 0,
+      "oom": 0,
+      "oom_kill": 0,
+      "oom_group_kill": 0
+    },
+    "participants": [
+      {
+        "role": "dev-launcher",
+        "pid": 1001,
+        "parent_cgroup": "/sys/fs/cgroup/user.slice/hirsel_cold_deploy_test.slice"
+      },
+      {
+        "role": "deploy",
+        "pid": 1002,
+        "parent_cgroup": "/sys/fs/cgroup/user.slice/hirsel_cold_deploy_test.slice"
+      }
+    ],
+    "escaping_pids": [],
+    "killed_participants": []
+  },
+  "clock": {
+    "clock_basis": "full_deploy_to_ready",
+    "deadline_s": 45.0,
+    "deploy_to_ready_s": 34.25,
+    "approval_deductions_s": 0.0,
+    "deferred_compilation_after_ready": false,
+    "marks": {
+      "deploy_begin_ns": 1000000000000,
+      "deploy_end_ns": 1011999000000,
+      "first_approval_begin_ns": 1012000000000,
+      "first_approval_end_ns": 1016000000000,
+      "final_approval_end_ns": 1033750000000,
+      "http_ready_ns": 1034250000000,
+      "smoke_begin_ns": 1034300000000,
+      "smoke_end_ns": 1034420000000
+    },
+    "diagnostic": {
+      "diagnostic_only": true,
+      "pre_decision_s": 12.0,
+      "decision_to_ready_s": 22.25,
+      "first_approval_s": 4.0,
+      "member_intervals_s": {
+        "actor": 4.0,
+        "hub": 18.25
+      },
+      "approval_rounds": 2
+    }
+  },
+  "supplemental_timings": {
+    "recipe_build_s": 14.5,
+    "source_to_ready_s": 48.75,
+    "isolated_receiver_s": 39.8,
+    "install_s": 112.4,
+    "kit_size_bytes": 420000000
+  },
+  "work_counters": {
+    "actor": {
+      "installed_object_reads": 30273,
+      "app_partitions_lowered": 2,
+      "std_lowered": 0
+    },
+    "hub": {
+      "installed_object_reads": 32555,
+      "app_partitions_lowered": 4,
+      "std_lowered": 0
+    },
+    "totals": {
+      "installed_object_reads": 62828,
+      "app_partitions_lowered": 6,
+      "std_lowered": 0,
+      "eligible_misses": 0,
+      "native_builds_completed": 2,
+      "actor_links": 1,
+      "hub_links": 1
+    }
+  },
+  "hit_provenance": {
+    "installed_library_reads": 62828,
+    "linked_module_hits": 1,
+    "trusted_compiler_domain": "local-installation-trusted-compiler",
+    "operator_domain_hits": 1,
+    "receiver_domain_hits": 1,
+    "remote_hits": 0,
+    "untrusted_hits": 0,
+    "application_work_positive": true
+  },
+  "assemblies": {
+    "actor": {
+      "compiler_id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "recipe_id": "2222222222222222222222222222222222222222222222222222222222222222",
+      "blocks": 2,
+      "merkle_root": "01d9f20f116e2160cf5af8fc93a5f0254c25b9f2d9236d9a27d17eccfafa31f1",
+      "module_digest": "e7e571edc88d9c42041141831bac6c79ac689aa07c0bc1d3f09c72b2fd9bac48",
+      "file_sha256": "678ed742b430aa3c2e6065a58fa9bf9ef7596a7b4f08a4fd12a27a012c3ccb46",
+      "size_bytes": 296,
+      "sections": {
+        "text": {
+          "size": 16,
+          "sha256": "bc1443a0d17aab2db1ea0302ef280717ac9a2f23355c5b649ea87d605430458d"
+        },
+        "data": {
+          "size": 8,
+          "sha256": "04abc8821a06e5a30937967d11ad10221cb5ac3b5273e434f1284ee87129a061"
+        },
+        "imports": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "text_fixups": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "data_fixups": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "entries": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "spans": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "names": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "CFI": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sites": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "path": "objects/modules/actor.mod",
+      "role": "actor",
+      "identity_verified": true
+    },
+    "hub": {
+      "compiler_id": "1111111111111111111111111111111111111111111111111111111111111111",
+      "recipe_id": "3333333333333333333333333333333333333333333333333333333333333333",
+      "blocks": 2,
+      "merkle_root": "ca777608a37d9597ed18802b303a2f34c142fd50631503e559293382a14f1835",
+      "module_digest": "2893fe396fe8a8180f63d6b531ae191d5a052617fcc753a140b7f7e74fd708c8",
+      "file_sha256": "49a810e8cb66339051f16864d81edb3c2cac4d8f6a682dcb8879550a9249dd17",
+      "size_bytes": 296,
+      "sections": {
+        "text": {
+          "size": 16,
+          "sha256": "5096f043e0a447557cd2ca843d65911aa67dfdd6883ab03bdb666c44a2753365"
+        },
+        "data": {
+          "size": 8,
+          "sha256": "04abc8821a06e5a30937967d11ad10221cb5ac3b5273e434f1284ee87129a061"
+        },
+        "imports": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "text_fixups": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "data_fixups": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "entries": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "spans": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "names": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "CFI": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        },
+        "sites": {
+          "size": 0,
+          "sha256": "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855"
+        }
+      },
+      "path": "objects/modules/hub.mod",
+      "role": "hub",
+      "identity_verified": true
+    }
+  },
+  "activation": {
+    "hub_generation": "gen-2",
+    "phase": "ready",
+    "http_status": 200,
+    "listen_addr": "127.0.0.1:41234",
+    "deploy_receipt_ok": true,
+    "matches_deploy_receipt": true,
+    "status_payload": {
+      "phase": "ready",
+      "generation": "gen-2"
+    }
+  },
+  "smoke": {
+    "passed": true,
+    "actor_key": "smoke-actor-1",
+    "host_header": "hub.churn.test",
+    "first_use_latency_s": 0.082,
+    "second_call_latency_s": 0.011,
+    "calls": [
+      {
+        "attempt": 1,
+        "expected_status": "created",
+        "http_status": 200,
+        "parsed_status": "created",
+        "base": "/actor/smoke-actor-1",
+        "body": "{\"status\": \"created\", \"base\": \"/actor/smoke-actor-1\"}",
+        "elapsed_s": 0.082
+      },
+      {
+        "attempt": 2,
+        "expected_status": "exists",
+        "http_status": 200,
+        "parsed_status": "exists",
+        "base": "/actor/smoke-actor-1",
+        "body": "{\"status\": \"exists\", \"base\": \"/actor/smoke-actor-1\"}",
+        "elapsed_s": 0.011
+      }
+    ]
+  },
+  "raw": [],
+  "qualified": true,
+  "refusals": []
+}

@@ -1,0 +1,105 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: store-bench <store-bench@localhost>
+Date: Thu, 26 Nov 2026 19:12:32 +0100
+Subject: [PATCH 2/8] Count failed operations, add a warmup window, p99.9, max,
+ mean, client CPU and the encoded HDR histogram
+
+---
+ src/core/runner.ts | 34 ++++++++++++++++++++++++++++++++++
+ src/core/types.ts  |  9 +++++++++
+ 2 files changed, 43 insertions(+)
+
+diff --git a/src/core/runner.ts b/src/core/runner.ts
+index c38aab3..9cecc21 100644
+--- a/src/core/runner.ts
++++ b/src/core/runner.ts
+@@ -85,6 +85,15 @@ export async function runOne({
+ 
+   const collisionTracker = makeCollisionTracker();
+ 
++  // store-bench: upstream drops a failed operation after an optional log line. Count every
++  // failure by class so the run can report it (METHOD.md §16, FR11).
++  let failures: Record<string, number> = {};
++  const noteFailure = (err: unknown) => {
++    const raw = err instanceof Error ? `${err.name}: ${err.message}` : String(err);
++    const key = raw.replace(/\d+/g, 'N').slice(0, 160);
++    failures[key] = (failures[key] ?? 0) + 1;
++  };
++
+   const hist = hdr.build({
+     lowestDiscernibleValue: 1,
+     highestTrackableValue: 10_000_000_000,
+@@ -243,6 +252,7 @@ export async function runOne({
+             );
+             ok = true;
+           } catch (err) {
++            noteFailure(err);
+             if (logErrors) {
+               const msg =
+                 err instanceof Error
+@@ -302,6 +312,7 @@ export async function runOne({
+               intervalCount++;
+             }
+           } catch (err) {
++            noteFailure(err);
+             if (logErrors) {
+               const msg =
+                 err instanceof Error
+@@ -370,10 +381,25 @@ export async function runOne({
+     return { start, completedWithinWindow, completedTotal, series };
+   };
+ 
++  // store-bench: an unmeasured warmup window first (WARMUP_SECONDS), then the measured one.
++  const warmupSeconds = Number(process.env.WARMUP_SECONDS ?? '0');
++  if (warmupSeconds > 0) {
++    console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
++    const w = await run(warmupSeconds);
++    console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
++    hist.reset();
++    failures = {};
++  }
++
+   console.log(`[${connector.name}] Starting workers for ${seconds}s run...`);
++  const cpuBefore = process.cpuUsage();
++  const wallBefore = performance.now();
+ 
+   const { start, completedWithinWindow, completedTotal, series } =
+     await run(seconds);
++  const cpu = process.cpuUsage(cpuBefore);
++  const clientCpuPercent =
++    ((cpu.user + cpu.system) / 1000 / (performance.now() - wallBefore)) * 100;
+ 
+   console.log(
+     `[${connector.name}] All workers finished (including in-flight ops)`,
+@@ -449,5 +475,13 @@ export async function runOne({
+     collision_count: c.collisions,
+     collision_rate: c.collisionRate,
+     timeSeries: series,
++    p999_ms: q(99.9),
++    max_ms: hist.maxValue / 1000,
++    mean_ms: hist.mean / 1000,
++    completed_total: completedTotal,
++    failures,
++    failed: Object.values(failures).reduce((a, b) => a + b, 0),
++    client_cpu_percent: clientCpuPercent,
++    hdr_base64: hdr.encodeIntoCompressedBase64(hist),
+   };
+ }
+diff --git a/src/core/types.ts b/src/core/types.ts
+index 22a1fe6..569b02e 100644
+--- a/src/core/types.ts
++++ b/src/core/types.ts
+@@ -17,4 +17,13 @@ export type RunResult = {
+   collision_count: number;
+   collision_rate: number;
+   timeSeries: TimeSeriesPoint[];
++  // store-bench additions (METHOD.md §16)
++  p999_ms?: number;
++  max_ms?: number;
++  mean_ms?: number;
++  completed_total?: number;
++  failures?: Record<string, number>;
++  failed?: number;
++  client_cpu_percent?: number;
++  hdr_base64?: string;
+ };

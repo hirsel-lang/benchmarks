@@ -1,0 +1,341 @@
+// One writer, one Directory. Each document is a row in its own named Store table.
+type Table {
+    name: String,
+    rows: List[String],
+}
+
+type Change {
+    table: store.Table[u64, String],
+    previous: u64,
+    rows: List[String],
+}
+
+type Request: send {
+    method: String,
+    expected: String,
+    body: String,
+    reply: Sender[(u16, String)],
+}
+
+type Client: send {
+    requests: Sender[Request],
+    auth: String,
+    path: String,
+}
+
+type Worker: send {
+    ready: Sender[()],
+    err: Stderr,
+    tasks: Tasks,
+    dir: Dir,
+    clock: Clock,
+    random: Random,
+    requests: Receiver[Request],
+}
+
+fn rows(input: String, mut cursor: std.json.Cursor) -> Result[List[Table], std.json.Error] {
+    std.json.record_of(
+        input,
+        mut cursor,
+        list.new(),
+        fn(
+            name: String,
+            text: String,
+            mut at: std.json.Cursor,
+            mut tables: List[Table],
+        ) -> Result[(), std.json.Error] {
+            if name == ""
+                || std.string.starts_with(name, "hirsel.")
+                || string.byte_len(name) > 128 {
+                return Error(Syntax(0))
+            }
+            for t in tables {
+                if t.name == name {
+                    return Error(Syntax(0))
+                }
+            }
+            let mut docs: List[String] = list.new()
+            std.json.list_of(
+                mut docs,
+                text,
+                mut at,
+                fn(s: String, mut c: std.json.Cursor) -> Result[String, std.json.Error] {
+                    let raw = std.json.read_raw(s, mut c)?
+                    if string.as_bytes(raw)[0] != b'{' {
+                        return Error(Syntax(0))
+                    }
+                    Ok(string.from(raw))
+                },
+            )?
+            list.push(mut tables, Table(name: string.from(name), rows: take docs))
+            Ok(())
+        },
+    )
+}
+
+fn execute(mut db: store.Db, req: Request) -> Result[(u16, String), store.Error] waits {
+    let snap = store.snapshot(db)
+    let version = store.version(snap)
+    let reader = store.reader(db)?
+    let names = store.catalog_entries(reader, snap)?
+    if req.method == "GET" {
+        let mut out = string.from("{\"version\":\(version),\"tables\":{")
+        let mut comma = false
+        for entry in names {
+            let t = store.table(mut db, entry.name, std.codec.key_u64(), std.codec.of_string())?
+            if comma {
+                string.push(mut out, ",")
+            }
+            comma = true
+            string.push(mut out, std.json.quote(entry.name))
+            string.push(mut out, ":[")
+            for i in 0 .. entry.rows {
+                let Some(take row) = store.get(reader, snap, t, i)? else {
+                    fail("missing row")
+                }
+                if i != 0 {
+                    string.push(mut out, ",")
+                }
+                string.push(mut out, row)
+            }
+            string.push(mut out, "]")
+        }
+        string.push(mut out, "}}")
+        return Ok((200, take out))
+    }
+    if req.expected != "\"\(version)\"" {
+        return Ok((412, string.from("null")))
+    }
+    if req.method == "DELETE" {
+        let mut clear = store.declare(db, Migrate)?
+        for entry in names {
+            store.former(mut clear, entry.name)?
+        }
+        let ticket = store.seal(mut db, take clear)?
+        store.durable(mut db, ticket)?
+        return Ok((200, string.from("true")))
+    }
+    let Ok(take tables) = std.json.decode(req.body, rows) else {
+        return Ok((400, string.from("null")))
+    }
+    // An interrupted schema addition leaves an empty table, never partial rows.
+    let mut added = false
+    for t in tables {
+        if !store.has_table(snap, t.name)? {
+            added = true
+        }
+    }
+    if added {
+        let mut schema = store.declare(db, Migrate)?
+        for entry in names {
+            let d: store.TableDecl[u64, String] = store.declare_table(mut schema, entry.name)?
+            let _ = store.finish(mut schema, take d)?
+        }
+        for t in tables {
+            if !store.has_table(snap, t.name)? {
+                let d: store.TableDecl[u64, String] = store.declare_table(mut schema, t.name)?
+                let _ = store.finish(mut schema, take d)?
+            }
+        }
+        let _ = store.seal(mut db, take schema)?
+    }
+    let mut changes: List[Change] = list.new()
+    for t in tables {
+        let mut previous = 0u64
+        for e in names {
+            if e.name == t.name {
+                previous = e.rows
+            }
+        }
+        let table = store.table(mut db, t.name, std.codec.key_u64(), std.codec.of_string())?
+        list.push(mut changes, Change(table: table, previous: previous, rows: clone(t.rows)))
+    }
+    let wrote = store.run(
+        mut db,
+        None,
+        changes,
+        fn(mut tx: store.Tx, edits: List[Change]) -> Result[(), store.Error] {
+            for change in edits {
+                let count = list.len(change.rows)
+                for i in 0 .. count {
+                    store.put(mut tx, change.table, i, clone(change.rows[i]))?
+                }
+                if count < change.previous {
+                    for i in count .. change.previous {
+                        let _ = store.delete(mut tx, change.table, i)?
+                    }
+                }
+            }
+            Ok(())
+        },
+    )?
+    let Committed(done) = wrote else {
+        return Ok((503, string.from("null")))
+    }
+    store.durable(mut db, done.ticket)?
+    Ok((200, string.from("true")))
+}
+
+fn serve_store(take w: Worker) waits {
+    let opening = store.writer_opening(Directory, 268435456, store.default_settings())
+    let Ok(take opened) = store.open(w.tasks, w.dir, w.clock, w.random, opening) else {
+        let _ = stderr.write(w.err, "store open failed\n")
+        return
+    }
+    let mut db = take opened
+    let _ = channel.send(w.ready, ())
+    while let Ok(take req) = channel.receive(w.requests) {
+        let answer = match execute(mut db, req) {
+            Ok(take response) => take response,
+            Error(e) => {
+                let _ = stderr.write(w.err, store.refusal_text(e))
+                (503u16, string.from("null"))
+            },
+        }
+        let _ = channel.send(req.reply, take answer)
+    }
+    result.unwrap(store.close(take db))
+}
+
+fn respond(
+    req: std.http.Request,
+    _scratch: Region,
+    mut responder: std.http.Responder,
+    state: Client,
+) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+    if std.http.target(req) != string.as_bytes(state.path)
+        || std.http.field(req, b"authorization") != Some(string.as_bytes(state.auth)) {
+        return Ok(Reply(std.http.response(403, b"null", true)?))
+    }
+    let mut body: Bytes = list.new()
+    if let Error(e) = std.http.read_body(mut responder, mut body) {
+        return Ok(Reply(std.http.response(e.status, b"null", true)?))
+    }
+    let Some(text) = string.view_utf8(body) else {
+        return Ok(Reply(std.http.response(400, b"null", true)?))
+    }
+    let expected = match std.http.field(req, b"if-match") {
+        Some(value) => match string.view_utf8(value) {
+            Some(v) => string.from(v),
+            None => string.new()
+        },
+        None => string.new(),
+    }
+    let (reply, result_rx): (Sender[(u16, String)], Receiver[(u16, String)]) = channel.new(1)
+    let Some(method) = string.view_utf8(std.http.method(req)) else {
+        return Ok(Reply(std.http.response(400, b"null", true)?))
+    }
+    let message = Request(
+        method: string.from(method),
+        expected: take expected,
+        body: string.from(text),
+        reply: take reply,
+    )
+    if let Error(_) = channel.send(state.requests, take message) {
+        return Ok(Reply(std.http.response(503, b"\"unavailable\"", true)?))
+    }
+    let Ok((status, take answer)) = channel.receive(result_rx) else {
+        return Ok(Reply(std.http.response(503, b"\"closed\"", true)?))
+    }
+    let mut response = std.http.response(status, string.into_bytes(take answer), true)?
+    std.http.header(mut response, b"content-type", b"application/json")?
+    Ok(Reply(take response))
+}
+
+pub fn main(
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+    dir: Dir,
+    random: Random,
+    vars: Env,
+) -> Result[(), Exit] waits {
+    let Ok(Some(auth)) = env.get(vars, "STORE_AUTH") else {
+        return Error(Exit(status: 2))
+    }
+    let Ok(Some(path)) = env.get(vars, "STORE_PATH") else {
+        return Error(Exit(status: 2))
+    }
+    let (requests, rx): (Sender[Request], Receiver[Request]) = channel.new(128)
+    let (ready, wait): (Sender[()], Receiver[()]) = channel.new(1)
+    let worker = task.spawn(
+        tasks,
+        bytes 536870912,
+        Worker(
+            ready: take ready,
+            err: err,
+            tasks: tasks,
+            clock: clock,
+            dir: dir,
+            random: random,
+            requests: take rx,
+        ),
+        serve_store,
+    )
+    if let Error(_) = channel.receive(wait) {
+        if let Error(Failed(take cs)) = task.join(take worker) {
+            fail_causes(take cs)
+        }
+        return Error(Exit(status: 1))
+    }
+    let cfg = std.http.Config(
+        sockets_max: 128,
+        http_max: 64,
+        upgrades_max: 0,
+        conns_max: 64,
+        ip_sockets_max: 64,
+        refuse_max: 4,
+        refuse_ms: 1000,
+        inbox_cap: 128,
+        head_max: 8192,
+        fields_max: 64,
+        pipeline_max: 8192,
+        body_inline: 4096,
+        body_max: 1048576,
+        out_cap: 8192,
+        handler_bytes: 12582912,
+        first_head_ms: 5000,
+        idle_ms: 60000,
+        head_ms: 10000,
+        body_ms: 30000,
+        handler_ms: 30000,
+        write_ms: 30000,
+        drain_ms: 2000,
+        linger_ms: 2000,
+        drain_max: 65536,
+        streams_max: 0,
+        state_max: 0,
+        reads_max: 0,
+        heartbeat_ms: 0,
+        lease: std.stream.DEFAULT_LEASE,
+    )
+    let ip = result.unwrap(std.net.parse_ip("127.0.0.1"))
+    let (listener, _address) = result.unwrap(host.listen(net, Addr(ip: ip, port: 6538), 64))
+    let mut routes: std.router.Builder[Client] = std.router.builder()
+    for m in ["GET", "PUT", "DELETE"] {
+        let mut route = std.router.raw(respond)
+        route.body_max = Some(1048576u64)
+        result.unwrap(std.router.add(mut routes, m, "/{path...}", take route))
+    }
+    let mut listeners: List[Listener] = list.new()
+    list.push(mut listeners, take listener)
+    let make: scoped[view] fn() -> Client = fn() -> Client {
+        Client(requests: channel.sender(requests), auth: string.from(auth), path: string.from(path))
+    }
+    let served = std.http.serve_with_factory(
+        take listeners,
+        clock,
+        tasks,
+        err,
+        take cfg,
+        result.unwrap(std.router.build(take routes)),
+        4096,
+        make,
+        None,
+    )
+    drop(take requests)
+    let _ = task.join(take worker)
+    served ?=> |_| Exit(status: 1)
+    Ok(())
+}

@@ -1,0 +1,82 @@
+fn churn_metric(doc: std.json.Json, key: String, expected: f64) {
+    let metric = j.get(j.get(doc, "metrics"), key)
+    assert(float.eq(j.num(metric, "value"), expected))
+}
+
+@test
+fn churn_evidence(root: Dir) -> Result[(), String] waits {
+    let scratch = result.unwrap(std.dir.create_dir_all(root, "target"))
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
+    let tree = result.unwrap(std.dir.create_temp(scratch, mut name))
+    let run =
+        "{\"case\":\"fixture\",\"subject\":{\"name\":\"x\",\"version\":\"0\"},\"peers\":[],\"protocol\":\"none\",\"durability\":{\"arm\":\"none\",\"ack_contract\":\"none\"},\"host\":{\"topology\":\"single-host\",\"nodes\":[]},\"gate\":{\"checks\":[{\"name\":\"load1\",\"value\":0.5,\"limit\":2,\"pass\":true}]},\"reproduce\":{\"command\":\"none\"},\"harness\":{},\"measured_at\":\"x\"}"
+    put(tree, "run.json", run)
+    region r {
+        let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+        assert(j.no(doc, "qualified") && j.val(doc, "metrics") == "{}")
+        assert(j.val(doc, "refusals") == "[\"timed evidence is incomplete\"]")
+    }
+    put(
+        tree,
+        "plan.jsonl",
+        "{\"actors\":3,\"workload\":{\"ramp_ms\":1000,\"settle_ms\":0,\"hold_ms\":1000,\"slow_ms\":1000}}\n[0,0,500,[[500,0],[1000,1],[1500,2]]]\n[1,1,1200,[[1200,3],[1999,4],[2000,5]]]\n[2,2,1100,[[1100,0]]]",
+    )
+    let writes =
+        "[0,0,500,1000,null]\n[0,1,1000,2000,null]\n[0,2,1600,2500.001,null]\n[1,0,1200,1300,null]\n[2,0,1100,null,\"closed\"]"
+    put(tree, "writes.jsonl", writes)
+    let mut lag = string.from("{\"samples_ms\":[")
+    for i in 0u64 .. 100 {
+        string.push(mut lag, "1,")
+    }
+    string.push(mut lag, "300]}")
+    put(tree, "lag.json", lag)
+    put(
+        tree,
+        "hold-counters.json",
+        "{\"device\":\"nvme0n1\",\"writes\":4,\"place_cpu_percent\":80,\"driver_cpu_percent\":[12,14]}",
+    )
+    region r {
+        let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+        churn_metric(doc, "planned_writes", 5.0)
+        churn_metric(doc, "writes_never_sent", 1.0)
+        churn_metric(doc, "writes_error", 1.0)
+        churn_metric(doc, "writes_unacked", 0.0)
+        churn_metric(doc, "writes_slow", 1.0)
+        churn_metric(doc, "failed_or_slow_fraction", 0.6)
+        churn_metric(doc, "latency_p50_ms", 1000.0)
+        churn_metric(doc, "cold_first_write_p50_ms", 100.0)
+        churn_metric(doc, "warm_write_p99_ms", 2500.001 - 1500.0)
+        churn_metric(doc, "acks_in_hold", 2.0)
+        churn_metric(doc, "acks_per_second", 2.0)
+        churn_metric(doc, "acks_per_device_write", 0.5)
+        churn_metric(doc, "place_cpu_percent", 80.0)
+        churn_metric(doc, "loadgen_cpu_percent", 26.0)
+        assert(j.no(doc, "qualified"))
+        assert(j.val(doc, "refusals") == "[\"loadgen_timer_lag_max_ms=300 exceeds 250.0\"]")
+    }
+    put(tree, "run.json", "{\"loadgen_shards\":2,\(string.slice(run,1,string.byte_len(run)))")
+    for i in 0u64 .. 2 {
+        put(tree, "writes.\(i).jsonl", writes)
+        put(tree, "lag.\(i).json", "{\"samples_ms\":[1]}")
+        put(tree, "retirements.\(i).json", "[[1,1000,5],[2,1200,null],[3,2000,null]]")
+    }
+    region r {
+        let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+        assert(
+            j.val(doc, "refusals") == "[\"duplicate write ids\"]" && j.val(doc, "metrics") == "{}",
+        )
+    }
+    put(tree, "writes.1.jsonl", "[1,1,1999,null,null]")
+    put(tree, "mem.jsonl", "[1000,12,30]\n[1600,12,28]\n[2000,1,1]")
+    region r {
+        let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+        assert(j.yes(doc, "qualified"))
+        churn_metric(doc, "writes_unacked", 1.0)
+        churn_metric(doc, "retire_requests", 4.0)
+        churn_metric(doc, "retire_incomplete", 2.0)
+        churn_metric(doc, "rss_mean_bytes", 29.0)
+        churn_metric(doc, "pss_per_awake_actor_bytes", 4.0)
+    }
+    result.unwrap(std.dir.remove_all(scratch, name))
+    Ok(())
+}

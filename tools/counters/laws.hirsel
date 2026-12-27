@@ -1,0 +1,42 @@
+@test
+fn linux_fields() {
+    assert(result.unwrap(main_ticks("101 (a ) name) S 1 2 3 4 5 6 7 8 9 10 41 13 14")) == 54)
+    assert(result.is_err(main_ticks("101 (a) S 1 2")))
+    assert(result.unwrap(usage("user_usec 1\nusage_usec 312\nsystem_usec 3\n")) == 312)
+    assert(result.is_err(usage("user_usec 7\n")))
+    assert(result.unwrap(column("  44  1 12 0    67  30\n", 4)) == 67)
+}
+
+@test
+fn percentages() {
+    let a = Sample(
+        unix_s: 1.0,
+        monotonic_s: 10.0,
+        nvme_writes: 5,
+        place_us: 3,
+        driver_us: [1, 2],
+        driver_main_ticks: [4, 0],
+    )
+    let b = Sample(
+        unix_s: 4.0,
+        monotonic_s: 12.0,
+        nvme_writes: 9,
+        place_us: 3000003,
+        driver_us: [500001, 200002],
+        driver_main_ticks: [54, 10],
+    )
+    let row = result.unwrap(reading(take a, take b, 100))
+    assert(row.writes == 4 && float.eq(row.place_cpu_percent, 150.0))
+    assert(float.eq(row.driver_cpu_percent[0], 25.0) && float.eq(row.driver_cpu_percent[1], 10.0))
+    assert(
+        float.eq(row.driver_main_cpu_percent[0], 25.0)
+            && float.eq(row.driver_main_cpu_percent[1], 5.0),
+    )
+    region r {
+        let doc = result.unwrap(std.json.parse(r, encode(row)))
+        assert(result.unwrap(std.json.u64_field(doc, "writes")) == 4)
+        let first = option.unwrap(std.json.field(doc, "start"))
+        assert(result.unwrap(std.json.u64_field(first, "nvme_writes")) == 5)
+    }
+    assert(result.is_err(delta(2, 1)))
+}

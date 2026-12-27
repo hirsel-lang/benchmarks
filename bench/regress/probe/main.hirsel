@@ -1,0 +1,44 @@
+fn number(argv: Args, i: u64) -> u64 {
+    result.unwrap(int.parse_uint(option.unwrap(args.get(argv, i)), 10))
+}
+
+pub fn main(argv: Args, out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] waits {
+    let what = option.unwrap(args.get(argv, 0))
+    if what == "noop" {
+        return Ok(())
+    }
+    let line = if what == "sha256" {
+        let api = option.unwrap(args.get(argv, 1))
+        let n = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 2)), 10))
+        let iters = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 3)), 10))
+        sha.run(api, n, iters, clock)
+    } else if what == "clock" {
+        kernel.clock("empty", number(argv, 1), clock, err)
+    } else if what == "limit" {
+        kernel.limit(number(argv, 1), number(argv, 2), clock, err)
+    } else {
+        fail("unknown probe")
+    }
+    result.unwrap(stdout.write(out, "\(line)\n"))
+    Ok(())
+}
+
+/// The same probes under the Tasks shell.
+pub fn tasks_main(
+    argv: Args,
+    out: Stdout,
+    err: Stderr,
+    clock: Clock,
+    tasks: Tasks,
+) -> Result[(), Exit] waits {
+    let what = option.unwrap(args.get(argv, 0))
+    let line = if what == "clock" {
+        kernel.clock("tasks", number(argv, 1), clock, err)
+    } else if what == "waiters" {
+        kernel.waiters(number(argv, 1), number(argv, 2), tasks, clock, err)
+    } else {
+        fail("unknown probe")
+    }
+    result.unwrap(stdout.write(out, "\(line)\n"))
+    Ok(())
+}

@@ -1,0 +1,18 @@
+pkg_v1.Package(
+    name: "local/pidigits",
+    version: "0.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    build: Some(Build(root_limit: Some(67108864))),
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("bigint", Published(
+            package: "hirsel.ai/bigint",
+            major: 1,
+            root: "sha256:1d0f919d387c55cde03c552ce12538d1312d9253eb4af506b9a6204fb566171a",
+            locator: Archive("../../vendor/bigint-1.1.0.hpkg"),
+            authority: [],
+        )),
+    ],
+)

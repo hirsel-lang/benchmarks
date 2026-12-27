@@ -1,0 +1,63 @@
+type Slot {
+    numbers: List[u64],
+    label: String,
+    left: List[u64],
+    right: List[u64],
+}
+
+const SLOTS: u64 = 256
+
+fn slot(step: u64) -> Slot {
+    let h = support.mix(step + 0x243f6a8885a308d3)
+    let n = match h & 3 {
+        0 | 1 => 4 + (h >> 2) % 29,
+        2 => 33 + (h >> 2) % 96,
+        _ => 129 + (h >> 2) % 128,
+    }
+    let mut numbers: List[u64] = list.with_capacity(n)
+    for k in 0 .. n {
+        list.push(mut numbers, h ^ (k * 0x9e3779b9))
+    }
+    let width = 8 + (h >> 12) % 57
+    let mut letters: Bytes = list.with_capacity(width)
+    for k in 0 .. width {
+        list.push(mut letters, b'a' + int.truncate(int.wrapping_add(h, k) & 15))
+    }
+    let label = match string.from_utf8(take letters) {
+        Ok(text) => text,
+        Error(_) => fail("the label is not UTF-8"),
+    }
+    Slot(
+        numbers: take numbers,
+        label: take label,
+        left: [h, h ^ step],
+        right: [int.wrapping_add(h, 1), step],
+    )
+}
+
+fn digest(s: Slot) -> u64 {
+    let n = list.len(s.numbers)
+    let width = string.byte_len(s.label)
+    let letters = string.as_bytes(s.label)
+    let numbers = s.numbers[0] ^ s.numbers[n / 2] ^ s.numbers[n - 1] ^ n
+    let label = width ^ (int.widen(letters[0]) << 8) ^ (int.widen(letters[width - 1]) << 16)
+    let pairs = s.left[0] ^ s.left[1] ^ s.right[0] ^ s.right[1]
+    int.wrapping_add(int.wrapping_add(numbers, label), pairs)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let steps = support.size(argv, 200_000)
+    let mut ring: List[Slot] = list.with_capacity(SLOTS)
+    for i in 0 .. SLOTS {
+        list.push(mut ring, slot(i))
+    }
+    let mut state = support.BASIS
+    for i in SLOTS .. SLOTS + steps {
+        state = support.chain(state, digest(ring[i % SLOTS]))
+        ring[i % SLOTS] = slot(i)
+    }
+    for s in ring {
+        state = support.chain(state, digest(s))
+    }
+    support.show(out, state)
+}

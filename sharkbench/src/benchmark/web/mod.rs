@@ -1,0 +1,307 @@
+use crate::benchmark::benchmark::run_benchmark;
+use crate::benchmark::runner::RunConfig;
+use crate::benchmark::task::WebTask;
+use crate::utils::copy_files;
+use crate::utils::docker_runner::StartMode;
+use crate::utils::docker_stats::DockerStatsReader;
+use crate::utils::http_load_tester::{
+    run_http_load_test, PendingValidationResponse, PreparedHttpRequest,
+};
+use crate::utils::percentile;
+use crate::utils::result_writer::write_result_to_file;
+use crate::utils::serialization::SerializedValue;
+use crate::utils::version_migrator::VersionMigrator;
+use crate::utils::work_dir;
+use serde::Deserialize;
+use std::collections::HashMap;
+use std::fs;
+use std::time::Duration;
+
+/// The benchmark and the web data source both run with host networking, so every request
+/// goes through loopback without docker-proxy, Docker bridge, NAT or DNS lookups.
+/// The benchmark listens on port 5001 and the web data source on port 5002.
+const COMPOSE_FILE: &str = r#"
+services:
+  benchmark:
+    build: .
+    container_name: benchmark
+    network_mode: host
+    deploy:
+      resources:
+        limits:
+          cpus: "1.0"
+"#;
+
+const BENCHMARK_PORT: u16 = 5001;
+const BENCHMARK_URL: &str = "http://127.0.0.1:5001";
+const DATA_SOURCE_RESET_URL: &str = "http://127.0.0.1:5002/reset";
+
+const DEFAULT_CONCURRENCY: usize = 32;
+
+pub fn benchmark_web(
+    task: &WebTask,
+    requests: &Vec<PreparedHttpRequest>,
+    stats_reader: &mut DockerStatsReader,
+    config: &RunConfig,
+) {
+    let meta_data = &task.meta_data;
+    let language_version = &task.language_version;
+    let framework_version = &task.framework_version;
+
+    let concurrency = match meta_data.concurrency {
+        Some(concurrency) => {
+            println!(
+                " -> Using concurrency = {} instead of default = {}",
+                concurrency, DEFAULT_CONCURRENCY
+            );
+            concurrency
+        }
+        None => DEFAULT_CONCURRENCY,
+    };
+
+    let src_dir = task.dir.path.as_str();
+    let dir = work_dir::prepare_work_dir(src_dir);
+
+    if let Some(copy_files) = &meta_data.copy {
+        copy_files::copy_files(src_dir, dir, &copy_files);
+    }
+
+    let mut version_migrations = Vec::with_capacity(2);
+
+    if meta_data.language_version.len() > 1 {
+        version_migrations.push(VersionMigrator::new(
+            dir,
+            meta_data.language_version_regex.clone(),
+            meta_data.language_version[0].clone(),
+            language_version.clone(),
+        ));
+    }
+
+    if meta_data.framework_version.len() > 1 {
+        // Also migrate the framework version
+        version_migrations.push(VersionMigrator::new(
+            dir,
+            meta_data.framework_version_regex.clone(),
+            meta_data.framework_version[0].clone(),
+            framework_version.clone(),
+        ));
+    }
+
+    #[rustfmt::skip]
+    let result = run_benchmark(
+        dir,
+        COMPOSE_FILE,
+        stats_reader,
+        &version_migrations,
+        match config.validate {
+            true => 0,
+            false => match meta_data.extended_warmup {
+                true => 5,
+                false => 1,
+            },
+        },
+        match config.validate {
+            true => 1,
+            false => 5,
+        },
+        StartMode::Detached { ready_port: Some(BENCHMARK_PORT) },
+        |_| {
+            let _ = reqwest::blocking::get(DATA_SOURCE_RESET_URL).expect("Failed to reset counter");
+
+            let result = run_http_load_test(
+                concurrency,
+                Duration::from_secs(match config.validate {
+                    true => 2,
+                    false => 15,
+                }),
+                requests,
+                response_validator,
+                config.verbose,
+            )?;
+
+            if let Ok(response) = reqwest::blocking::get(DATA_SOURCE_RESET_URL) {
+                let data_source_counter = response.text().expect("Failed to read counter").parse::<i32>().expect("Failed to parse counter");
+                if data_source_counter < result.latency_us.len() as i32 {
+                        panic!("Request count measured by data source: {}.
+Successful responses by framework: {}.
+Maybe some requests were not fired but cached responses were used?",
+                        data_source_counter, result.latency_us.len() as i32);
+                }
+            } else {
+                panic!("Failed to reset counter");
+            }
+
+            Ok(result)
+        },
+    );
+
+    work_dir::remove_work_dir();
+
+    if config.validate {
+        return;
+    }
+
+    #[rustfmt::skip]
+    write_result_to_file(
+        "result/web_result.csv",
+        &Vec::from([
+            ("language", meta_data.language.as_str()),
+            ("mode", meta_data.mode.as_str()),
+            ("version", language_version.as_str()),
+            ("framework", meta_data.framework.as_str()),
+            ("framework_stdlib", meta_data.framework_stdlib.to_string().as_str()),
+            ("framework_website", meta_data.framework_website.as_str()),
+            ("framework_flavor", meta_data.framework_flavor.as_str()),
+            ("framework_version", framework_version.as_str()),
+            ("concurrency", concurrency.to_string().as_str()),
+            ("path", task.dir.result_path().as_str()),
+        ]),
+        &Vec::from([
+            ("rps_median", percentile::p50(&result.http.rps).to_string().as_str()),
+            ("rps_p99", percentile::p99(&result.http.rps).to_string().as_str()),
+            ("latency_median", percentile::p50(&result.http.latency_us).to_string().as_str()),
+            ("latency_p99", percentile::p99(&result.http.latency_us).to_string().as_str()),
+            ("memory_median", result.memory_median.map(|bytes| bytes.to_string()).unwrap_or_default().as_str()),
+            ("memory_p99", result.memory_p99.map(|bytes| bytes.to_string()).unwrap_or_default().as_str()),
+            ("attempts", result.http.latency_us.len().to_string().as_str()),
+            ("errors", result.http.failures.to_string().as_str()),
+            ("build_time", result.build_time.to_string().as_str()),
+        ]),
+    )
+    .expect("Failed to write result to file");
+}
+
+/// Returns the requests sent to every web benchmark together with the expected responses.
+pub fn prepare_requests() -> Vec<PreparedHttpRequest> {
+    let data: HashMap<String, PeriodicTableElement> = load_data();
+    [
+        data.iter()
+            .map(|(k, v)| {
+                let url = format!(
+                    "{}/api/v1/periodic-table/element?symbol={}",
+                    BENCHMARK_URL, k
+                );
+                let expected_response = HashMap::from([
+                    (
+                        "name".to_string(),
+                        SerializedValue::StringValue(v.name.to_string()),
+                    ),
+                    (
+                        "number".to_string(),
+                        SerializedValue::IntValue(v.number as i32),
+                    ),
+                    (
+                        "group".to_string(),
+                        SerializedValue::IntValue(v.group as i32),
+                    ),
+                ]);
+
+                PreparedHttpRequest {
+                    url,
+                    expected_response,
+                }
+            })
+            .collect::<Vec<PreparedHttpRequest>>(),
+        data.iter()
+            .map(|(k, v)| {
+                let url = format!(
+                    "{}/api/v1/periodic-table/shells?symbol={}",
+                    BENCHMARK_URL, k
+                );
+                let expected_response = HashMap::from([(
+                    "shells".to_string(),
+                    SerializedValue::IntListValue(
+                        v.shells.iter().map(|v| *v as i32).collect::<Vec<i32>>(),
+                    ),
+                )]);
+
+                PreparedHttpRequest {
+                    url,
+                    expected_response,
+                }
+            })
+            .collect::<Vec<PreparedHttpRequest>>(),
+    ]
+    .concat()
+}
+
+#[derive(Deserialize)]
+struct PeriodicTableElement {
+    name: String,
+    number: u8,
+    group: u8,
+    shells: Vec<u8>,
+}
+
+fn load_data() -> HashMap<String, PeriodicTableElement> {
+    let data: String = fs::read_to_string("src/benchmark/web/data/static/data.json").unwrap();
+    let json: serde_json::Value = serde_json::from_str(data.as_str()).unwrap();
+
+    let mut elements: HashMap<String, PeriodicTableElement> = HashMap::new();
+
+    for (key, value) in json.as_object().unwrap() {
+        let element: PeriodicTableElement = serde_json::from_value(value.clone()).unwrap();
+        elements.insert(key.to_string(), element);
+    }
+
+    elements
+}
+
+fn response_validator(response: &PendingValidationResponse) -> Result<(), String> {
+    let json: serde_json::Value = {
+        match serde_json::from_str::<serde_json::Value>(&response.body) {
+            Ok(json) => json,
+            Err(_) => return Err(format!("Failed to parse JSON: {}", &response.body)),
+        }
+    };
+
+    for (key, expected_value) in response.expected_body {
+        let actual_value = json.get(key).ok_or(&format!(
+            r#"Expected "{key}": {expected_value} but this key does not exist"#,
+        ))?;
+        match expected_value {
+            SerializedValue::StringValue(v) => {
+                if actual_value.as_str().ok_or(&format!(
+                    r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                ))? != v
+                {
+                    return Err(format!(
+                        r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                    ));
+                }
+            }
+            SerializedValue::IntValue(v) => {
+                if actual_value.as_i64().ok_or(&format!(
+                    r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                ))? != *v as i64
+                {
+                    return Err(format!(
+                        r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                    ));
+                }
+            }
+            SerializedValue::IntListValue(v) => {
+                let actual_list = actual_value.as_array().ok_or(&format!(
+                    r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                ))?;
+                if actual_list.len() != v.len() {
+                    return Err(format!(
+                        r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                    ));
+                }
+                for (i, actual_value) in actual_list.iter().enumerate() {
+                    if actual_value.as_i64().ok_or(&format!(
+                        r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                    ))? != v[i] as i64
+                    {
+                        return Err(format!(
+                            r#"Expected "{key}": {expected_value} but got <{actual_value:?}>"#,
+                        ));
+                    }
+                }
+            }
+        }
+    }
+
+    Ok(())
+}

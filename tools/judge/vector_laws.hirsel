@@ -1,0 +1,37 @@
+fn run_row(engine: String, qps: u64, latency: u64, saturated: bool) -> String {
+    "{\"round\":1,\"engine\":\"\(engine)\",\"status\":\"ok\",\"maxrss_kib\":8192,\"phases\":[{\"ns\":3000000,\"index_bytes\":1024}],\"windows\":[{\"readers\":1,\"kind\":\"sweep\",\"width\":2,\"state\":\"base\",\"percent\":100,\"closed\":{\"recall_i8\":0.96},\"qps\":\(qps),\"hdr\":{\"saturated\":\(saturated),\"ops_by_type\":{\"all\":{\"latency_ns\":{\"p99\":\(latency)}}}}}]}"
+}
+
+@test
+fn vector_frontier() {
+    let source =
+        "{\"dataset\":\"fixture\",\"engines\":[\"hirsel-ivf\",\"usearch\"],\"rounds\":1,\"plan\":{\"rows\":100,\"dims\":8,\"queries\":10,\"clusters\":4,\"training_rows\":50,\"mutations\":10,\"closed_ops\":100,\"open_ops\":100},\"smoke\":true,\"source_ground_truth_recall\":1,\"rate\":100}"
+    region r {
+        let host = result.unwrap(std.json.parse(r, source))
+        for saturated in [true, false] {
+            let input = j
+                .array([
+                run_row("hirsel-ivf", 1000, 4000, false),
+                run_row("usearch", 2000, 1000, saturated),
+            ])
+            let rows = result.unwrap(std.json.parse(r, input))
+            let text = result.unwrap(render(host, rows))
+            assert(string.contains(
+                text,
+                "| 1 | hirsel-ivf | 1 | 1,000 (probes 2) | 1,000 (probes 2) | unreached |",
+            ))
+            assert(string.contains(text, "| probes 2 † |"))
+            assert(string.contains(
+                text,
+                "| recall ≥ 0.95 | QPS | 1,000 | usearch | 2,000 | 2.00× |",
+            ))
+            assert(
+                string.contains(
+                    text,
+                    "| recall ≥ 0.95 | open p99 | 4.0 µs | usearch | 1.0 µs | 4.00× |",
+                )
+                    != saturated,
+            )
+        }
+    }
+}

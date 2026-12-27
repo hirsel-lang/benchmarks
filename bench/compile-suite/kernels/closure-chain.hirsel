@@ -1,0 +1,38 @@
+fn pipeline[T, U, A](
+    xs: List[T],
+    take first: A,
+    keep: scoped fn(T) -> bool,
+    change: scoped fn(T) -> U,
+    join: scoped fn(A, U) -> A,
+) -> A {
+    let mut state = take first
+    for x in xs {
+        if keep(x) {
+            state = join(state, change(x))
+        }
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let n = support.size(argv, 500_000)
+    let least = support.size(argv, 500_000) - n + 16384
+    let factor = 0x9e3779b97f4a7c15 + least - 16384
+    let salt = 0xbf58476d1ce4e5b9 + least - 16384
+    let mut xs: List[u64] = list.with_capacity(n)
+    for i in 0 .. n {
+        list.push(mut xs, support.mix(i + 0x517cc1b7))
+    }
+    let digest = pipeline(
+        xs,
+        support.BASIS,
+        fn(x: u64) -> bool {
+            x & 0xffff >= least
+        },
+        fn(x: u64) -> u64 {
+            int.wrapping_mul(x, factor) ^ salt
+        },
+        support.chain,
+    )
+    support.show(out, digest)
+}

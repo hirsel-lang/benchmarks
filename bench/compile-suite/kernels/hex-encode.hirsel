@@ -1,0 +1,17 @@
+fn digest(raw: Bytes) -> u64 {
+    let text = std.hex.encode(raw)
+    let digits = string.as_bytes(text)
+    let n = list.len(digits)
+    let mut state = n
+    let mut at: u64 = 0
+    while at < n {
+        state = support.chain(state, int.widen(digits[at]))
+        at += 97
+    }
+    state
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let raw = support.noise(support.size(argv, 2_097_152))
+    support.show(out, digest(raw))
+}

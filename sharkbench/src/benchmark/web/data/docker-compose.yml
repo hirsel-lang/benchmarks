@@ -1,0 +1,5 @@
+services:
+  web-data-source:
+    build: .
+    container_name: web_data_source
+    network_mode: host

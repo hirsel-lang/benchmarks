@@ -1,0 +1,176 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "$id": "https://github.com/hirsel-lang/benchmarks/schema/receipt.schema.json",
+  "title": "hirsel-benchmarks receipt v1",
+  "description": "Evidence of one subject, case, host and run, including refused attempts. The renderer uses only qualified receipts named in an exact-release manifest.",
+  "type": "object",
+  "required": ["schema", "suite", "case", "subject", "peers", "host", "gate", "qualified", "refusals", "metrics", "reproduce", "raw", "harness", "measured_at"],
+  "additionalProperties": false,
+  "properties": {
+    "schema": {"const": "hirsel-benchmarks/receipt/1"},
+    "suite": {"type": "string", "description": "Top-level suite directory, e.g. actor-churn, store-bench, data-structures."},
+    "case": {"type": "string", "description": "Stable case id within the suite, e.g. churn/single-host/local-fsync/n=1000."},
+    "subject": {"$ref": "#/$defs/software", "description": "The system this row measures."},
+    "peers": {
+      "type": "array",
+      "description": "Every other pinned software artifact the row depended on (load generator runtime, object store, client libraries). Peer subjects of a comparison are separate receipts that share case and host.",
+      "items": {"$ref": "#/$defs/software"}
+    },
+    "protocol": {
+      "type": "string",
+      "description": "The observed wire protocol for completed network runs. A refusal may state the pinned client protocol and that no session was established."
+    },
+    "durability": {
+      "type": "object",
+      "description": "What an acknowledgement promised in this run, stated per subject and verified separately (kill drill).",
+      "required": ["arm", "ack_contract"],
+      "additionalProperties": false,
+      "properties": {
+        "arm": {"enum": ["local-fsync", "object-store", "memory", "none"]},
+        "ack_contract": {"type": "string"},
+        "object_store_endpoint": {"type": "string", "format": "uri", "description": "MinIO endpoint shared across matched object-store receipts."},
+        "kill_drill": {"type": ["string", "null"], "description": "Relative path of the kill-verification transcript, or null when not run."}
+      }
+    },
+    "host": {
+      "type": "object",
+      "required": ["topology", "nodes"],
+      "additionalProperties": false,
+      "properties": {
+        "topology": {"enum": ["single-host", "terraform-azure"]},
+        "nodes": {
+          "type": "array",
+          "minItems": 1,
+          "items": {
+            "type": "object",
+            "required": ["role", "cpu_model", "cpus", "memory_bytes", "kernel", "storage"],
+            "additionalProperties": true,
+            "properties": {
+              "role": {"type": "string"},
+              "name": {"type": "string"},
+              "instance_type": {"type": ["string", "null"]},
+              "cpu_model": {"type": "string"},
+              "cpus": {"type": "integer"},
+              "cpuset": {"type": ["string", "null"]},
+              "memory_bytes": {"type": "integer"},
+              "kernel": {"type": "string"},
+              "storage": {"type": "string"},
+              "filesystem": {"type": ["string", "null"]}
+            }
+          }
+        }
+      }
+    },
+    "gate": {
+      "type": "object",
+      "description": "Measured qualification readings. qualified is the conjunction of every check's pass.",
+      "required": ["checks"],
+      "additionalProperties": false,
+      "properties": {
+        "checks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["name", "value", "limit", "pass"],
+            "additionalProperties": false,
+            "properties": {
+              "name": {"type": "string"},
+              "value": {},
+              "limit": {},
+              "pass": {"type": "boolean"}
+            }
+          }
+        }
+      }
+    },
+    "qualified": {"type": "boolean"},
+    "refusals": {
+      "type": "array",
+      "description": "Why the row is not qualified, one entry per failed gate or missing artifact. Empty iff qualified.",
+      "items": {"type": "string"}
+    },
+    "metrics": {
+      "type": "object",
+      "description": "Named measurements. Each value carries its unit; the suite's METHOD.md defines every name.",
+      "additionalProperties": {
+        "type": "object",
+        "required": ["value", "unit"],
+        "additionalProperties": false,
+        "properties": {
+          "value": {"type": ["number", "null"]},
+          "unit": {"type": "string"},
+          "note": {"type": "string"}
+        }
+      }
+    },
+    "reproduce": {
+      "type": "object",
+      "required": ["command"],
+      "additionalProperties": false,
+      "properties": {
+        "command": {"type": "string", "description": "Exact command, run from the repository root at harness.commit."},
+        "requires": {"type": "array", "items": {"type": "string"}}
+      }
+    },
+    "raw": {
+      "type": "array",
+      "minItems": 1,
+      "items": {
+        "type": "object",
+        "required": ["path", "sha256", "bytes"],
+        "additionalProperties": false,
+        "properties": {
+          "path": {"type": "string", "description": "Repository-relative path of raw data, or a filename relative to the receipt directory."},
+          "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"},
+          "bytes": {"type": "integer"}
+        }
+      }
+    },
+    "harness": {
+      "type": "object",
+      "required": ["repo", "commit", "dirty"],
+      "additionalProperties": false,
+      "properties": {
+        "repo": {"type": "string"},
+        "commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+        "dirty": {"type": "boolean"}
+      }
+    },
+    "measured_at": {"type": "string", "format": "date-time"}
+  },
+  "$defs": {
+    "software": {
+      "type": "object",
+      "required": ["name", "version"],
+      "additionalProperties": false,
+      "properties": {
+        "name": {"type": "string"},
+        "version": {"type": "string", "description": "Exact released version or tag; never a range or a branch."},
+        "release": {
+          "type": ["object", "null"],
+          "description": "Present for the Hirsel subject: the tagged release it ran.",
+          "required": ["tag", "source_commit"],
+          "additionalProperties": false,
+          "properties": {
+            "tag": {"type": "string"},
+            "source_commit": {"type": "string", "pattern": "^[0-9a-f]{40}$"},
+            "prerelease": {"type": "boolean"}
+          }
+        },
+        "artifacts": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["url", "sha256"],
+            "additionalProperties": false,
+            "properties": {
+              "url": {"type": "string"},
+              "sha256": {"type": "string", "pattern": "^[0-9a-f]{64}$"}
+            }
+          }
+        },
+        "settings": {"type": "object", "description": "Non-default settings that change behaviour, verbatim."}
+      }
+    }
+  }
+}

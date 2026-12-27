@@ -1,0 +1,911 @@
+diff --git i/src/connectors/hirsel.ts w/src/connectors/hirsel.ts
+index 6b7bef6..cdfffeb 100644
+--- i/src/connectors/hirsel.ts
++++ w/src/connectors/hirsel.ts
+@@ -17,6 +17,7 @@ import type { RpcConnector } from '../core/connectors.ts';
+ 
+ type Runtime = Record<string, any>;
+ let runtime: Promise<Runtime> | null = null;
++let loadedRt: Runtime | null = null;
+ // Each Client gets a fresh state directory: a stored stream belongs to the Caller its
+ // credential mapped to, and every Client here draws a fresh random credential.
+ let opened = 0;
+@@ -28,7 +29,10 @@ function load(): Promise<Runtime> {
+   if (runtime === null) {
+     const parts = [m('client/live.js'), m('client/node.js'), m('main/entries.js')];
+     if (process.env.HIRSEL_STORAGE === 'matched') parts.push(m('client/memory.js'));
+-    runtime = Promise.all(parts).then((loaded) => Object.assign({}, ...loaded));
++    runtime = Promise.all(parts).then((loaded) => {
++      loadedRt = Object.assign({}, ...loaded);
++      return loadedRt;
++    });
+   }
+   return runtime;
+ }
+@@ -134,6 +138,36 @@ export default function hirsel(index = 0): RpcConnector & { totals(initial: bigi
+       delete worker.createWorker;
+       return worker;
+     },
++    registration() {
++      const w = client?.window;
++      const caller = client?.caller;
++      const transferWant = loadedRt?.want?.find((x: any) =>
++        new TextDecoder().decode(x.identity).includes('/main/transfer('),
++      );
++      const recovery = transferWant?.recovery?.tag === 'Some'
++        ? String(transferWant.recovery.value?.tag ?? 'unknown').toLowerCase()
++        : 'none';
++      return {
++        connector: 'hirsel',
++        activated: client?.state === 'Ready',
++        state: client?.state ?? null,
++        registered: caller != null,
++        caller_id: caller == null ? null : typeof caller === 'object' ? JSON.stringify(caller, big) : String(caller),
++        installation_id: client?.installationId !== undefined ? String(client.installationId) : null,
++        storage: mode,
++        null_place: nullPlace,
++        recovery,
++        url,
++        identity_target: loadedRt?.identity?.target ?? null,
++        identity_n_place: loadedRt?.identity?.n_place !== undefined ? String(loadedRt.identity.n_place) : null,
++        envelope: w ? {
++          epoch: String(w.epoch),
++          frame_max: w.frameMax,
++          item_max: w.itemMax,
++          argument_max: w.argumentMax,
++        } : null,
++      };
++    },
+   };
+   return conn as any;
+ }
+diff --git i/src/connectors/spacetimedb.ts w/src/connectors/spacetimedb.ts
+index e14c358..fac0d36 100644
+--- i/src/connectors/spacetimedb.ts
++++ w/src/connectors/spacetimedb.ts
+@@ -32,6 +32,8 @@ export function spacetimedb(
+ 
+   let ready: Deferred<void>;
+   let conn: mod.DbConnection;
++  let connectedIdentity: string | null = null;
++  let connectionId: string | null = null;
+ 
+   async function connectWithBindings() {
+     if (!url) throw new Error('STDB_URL not set');
+@@ -54,9 +56,14 @@ export function spacetimedb(
+       .withDatabaseName(moduleName)
+       .withCompression(stdbCompression)
+       .withConfirmedReads(stdbConfirmedReads)
+-      .onConnect((ctx) => {
++      .onConnect((ctx, identity) => {
+         console.log('[stdb] connected');
+         const conn = ctx;
++        connectedIdentity =
++          (identity as any)?.toHexString?.() ??
++          (ctx as any)?.identity?.toHexString?.() ??
++          (identity != null ? String(identity) : null);
++        connectionId = (ctx as any)?.connectionId?.toHexString?.() ?? null;
+ 
+         ready.resolve();
+ 
+@@ -251,5 +258,22 @@ export function spacetimedb(
+         `[spacetimedb] verify ok: accounts=${countBig} total_balance=${total} changed=${changed}`,
+       );
+     },
++    registration() {
++      return {
++        connector: 'spacetimedb',
++        activated: Boolean(connectedIdentity),
++        registered: Boolean(connectedIdentity),
++        identity: connectedIdentity,
++        connection_id: connectionId,
++        module: moduleName,
++        url: deriveWebsocketUrl(url),
++        compression: stdbCompression,
++        confirmed_reads: stdbConfirmedReads,
++        envelope: {
++          compression: stdbCompression,
++          confirmed_reads: stdbConfirmedReads,
++        },
++      };
++    },
+   };
+ }
+diff --git i/src/core/runner.ts w/src/core/runner.ts
+index ce5ba93..0c8b193 100644
+--- i/src/core/runner.ts
++++ w/src/core/runner.ts
+@@ -1,4 +1,5 @@
+ import hdr from 'hdr-histogram-js';
++import { createHash } from 'node:crypto';
+ import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+ import { setTimeout as delay } from 'node:timers/promises';
+ import { performance } from 'node:perf_hooks';
+@@ -8,16 +9,17 @@ import { RunResult } from './types.ts';
+ import { BaseConnector } from './connectors.ts';
+ import type { RunnerRuntimeConfig } from '../config.ts';
+ 
+-const ARRIVAL_DEPTH = 40;
+ const ARRIVAL_DEADLINE_MS = 15_000;
+ const ARRIVAL_RECORD_BYTES = 32; // hdr.py: intended, start, end, op as little-endian u64
++const DEFAULT_OP_SEED = 0x12345678;
+ 
+ function precomputeZipfTransferPairs(
+   accounts: number,
+   alpha: number,
+   count: number,
++  seed?: number,
+ ): { from: Uint32Array; to: Uint32Array; count: number } {
+-  const pick = zipfSampler(accounts, alpha);
++  const pick = zipfSampler(accounts, alpha, seed);
+   const from = new Uint32Array(count);
+   const to = new Uint32Array(count);
+ 
+@@ -30,6 +32,18 @@ function precomputeZipfTransferPairs(
+   return { from, to, count };
+ }
+ 
++function buildStageHistogram() {
++  return hdr.build({
++    lowestDiscernibleValue: 1,
++    highestTrackableValue: 10_000_000_000,
++    numberOfSignificantValueDigits: 3,
++  });
++}
++
++function recordUs(h: any, ms: number) {
++  h.recordValue(Math.max(1, Math.round(Math.max(0, ms) * 1e3)));
++}
++
+ async function withOpTimeout<T>(
+   promise: Promise<T>,
+   label: string,
+@@ -132,10 +146,19 @@ export async function runOne({
+   const precomputedPairs = precomputedTransferPairs;
+   const workerOffset = Number(process.env.SB_SPLIT_WORKER_OFFSET ?? 0);
+   const totalWorkers = Number(process.env.SB_SPLIT_TOTAL_WORKERS ?? concurrency);
++  const processIndex = Number(process.env.SB_PROCESS_INDEX ?? 0);
++  const processCount = Number(process.env.SB_PROCESS_COUNT ?? 1);
+   if (!Number.isInteger(workerOffset) || !Number.isInteger(totalWorkers) ||
+       workerOffset < 0 || workerOffset + concurrency > totalWorkers) {
+     throw new Error('invalid split worker range');
+   }
++  const r4Diagnostic = process.env.SB_R4_DIAGNOSTIC === '1';
++  const idleBaseline = process.env.SB_IDLE_BASELINE === '1';
++  const disjointStreams = process.env.SB_OP_STREAM_MODE === 'disjoint';
++  const opSeed = Number(process.env.SB_OP_SEED ?? DEFAULT_OP_SEED);
++  if (!Number.isInteger(opSeed)) {
++    throw new Error(`invalid SB_OP_SEED: ${process.env.SB_OP_SEED}`);
++  }
+ 
+   console.log(
+     `[${connector.name}] precomputing ${precomputedPairs} Zipf transfer pairs...`,
+@@ -145,6 +168,7 @@ export async function runOne({
+     accounts,
+     alpha,
+     precomputedPairs,
++    opSeed,
+   );
+   const precomputeElapsedMs = performance.now() - precomputeStart;
+   console.log(
+@@ -180,6 +204,59 @@ export async function runOne({
+     throw new Error('SB_ARRIVAL_SCHEDULE and SB_ARRIVAL_RECORDS must be set together');
+   }
+   const due = schedulePath ? readFileSync(schedulePath) : undefined;
++  const refillMode = idleBaseline
++    ? 'idle'
++    : due
++      ? 'scheduled'
++      : (process.env.SB_REFILL_MODE ?? 'stock');
++  if (!['stock', 'completion', 'scheduled', 'idle'].includes(refillMode)) {
++    throw new Error(`invalid SB_REFILL_MODE: ${refillMode}`);
++  }
++  const collectR4 = r4Diagnostic || idleBaseline || refillMode === 'completion' || Boolean(due);
++
++  const pairsPerWorkerGlobal = Math.max(1, Math.floor(transferPairs.count / totalWorkers));
++  const streamHash = createHash('sha256');
++  streamHash.update(JSON.stringify({
++    opSeed, alpha, accounts, workerOffset, concurrency, totalWorkers,
++    mode: disjointStreams ? 'disjoint' : 'stock',
++  }));
++  for (let i = 0; i < concurrency; i++) {
++    const baseIdx = (workerOffset + i) * pairsPerWorkerGlobal;
++    const sampleCount = Math.min(8, pairsPerWorkerGlobal);
++    for (let k = 0; k < sampleCount; k++) {
++      const idx = (baseIdx + k) % transferPairs.count;
++      streamHash.update(`:${transferPairs.from[idx]}->${transferPairs.to[idx]}`);
++    }
++  }
++  const workerRegs = workers.map((w, i) => {
++    const regFn = (w as any).registration;
++    const info = typeof regFn === 'function'
++      ? regFn.call(w)
++      : { connector: connector.name, activated: true, registered: true };
++    return { client_id: workerOffset + i, ...info };
++  });
++  if (r4Diagnostic) {
++    for (const w of workerRegs) {
++      if (w.activated !== true || w.registered !== true) {
++        throw new Error(`worker client_id=${w.client_id} failed activation/registration: ${JSON.stringify(w)}`);
++      }
++    }
++  }
++  const registration = {
++    pid: process.pid,
++    process_index: processIndex,
++    process_count: processCount,
++    worker_offset: workerOffset,
++    worker_count: concurrency,
++    total_workers: totalWorkers,
++    client_ids: Array.from({ length: concurrency }, (_, i) => workerOffset + i),
++    op_seed: opSeed,
++    op_stream_mode: disjointStreams ? 'disjoint' : 'stock',
++    stream_digest: streamHash.digest('hex'),
++    refill_mode: refillMode,
++    workers: workerRegs,
++  };
++
+   const arrivalCount = (due?.length ?? 0) / 8;
+   const warmupNs = Math.round(warmupSeconds * 1e9);
+   let firstMeasured = 0;
+@@ -189,18 +266,98 @@ export async function runOne({
+       firstMeasured++;
+     }
+   }
+-  const records = due ? Buffer.allocUnsafe((arrivalCount - firstMeasured) * ARRIVAL_RECORD_BYTES) : undefined;
++  const totalMeasuredArrivals = due ? arrivalCount - firstMeasured : 0;
++  const fullCycles = due ? Math.floor(totalMeasuredArrivals / totalWorkers) : 0;
++  const remArrivals = due ? totalMeasuredArrivals % totalWorkers : 0;
++  const processMeasuredArrivals = due
++    ? fullCycles * concurrency + Math.max(0, Math.min(remArrivals - workerOffset, concurrency))
++    : 0;
++  const records = due ? Buffer.allocUnsafe(processMeasuredArrivals * ARRIVAL_RECORD_BYTES) : undefined;
++  const arrivalDepth = PIPELINED ? MAX_INFLIGHT_PER_WORKER : 1;
+   // A deadline ends the wait. The connector call still owns its slot until it settles.
+-  const pending = new Uint8Array(concurrency);
++  const pending = new Uint16Array(concurrency);
++  const slotWaiters: Array<(() => void) | null> = Array.from({ length: concurrency }, () => null);
+   let admitted = 0;
++  const wsProbe = (globalThis as any).__k2WsProbe;
+ 
+   const run = async (seconds: number, markWindow = process.env.SB_PROFILE_WINDOW === "1", warmingUp = false) => {
+     const start = performance.now();
+     const endAt = start + seconds * 1000;
++    const trackMeasuredR4 = collectR4 && !warmingUp;
++    if (trackMeasuredR4) wsProbe?.resetWindow?.();
+     if (markWindow) markProfileWindow("start", start, endAt);
+ 
++    if (idleBaseline) {
++      const remaining = endAt - performance.now();
++      if (remaining > 0) await delay(remaining);
++      if (markWindow) markProfileWindow("drained", start, endAt);
++      const totalSlots = concurrency * (PIPELINED && Number.isFinite(MAX_INFLIGHT_PER_WORKER) ? MAX_INFLIGHT_PER_WORKER : 1);
++      return {
++        start,
++        completedWithinWindow: 0,
++        completedTotal: 0,
++        series: [],
++        slotOccupancy: { total_slots: totalSlots, mean_occupied: 0, utilization: 0, max_occupied: 0 },
++        drain: { debt_start: 0, acked_in_drain: 0, failed_in_drain: 0, debt_remaining: 0, duration_ms: 0 },
++        backlog: undefined,
++        stageHistograms: undefined,
++        wsStats: wsProbe ? wsProbe.snapshot() : undefined,
++      };
++    }
++
+     let completedWithinWindow = 0;
+     let completedTotal = 0;
++    let activeSlots = 0;
++    let slotAreaMs = 0;
++    let slotLastMs = start;
++    let slotMax = 0;
++    let ackedInDrain = 0;
++    let failedInDrain = 0;
++
++    const noteSlotDelta = (delta: number, now: number) => {
++      if (!trackMeasuredR4) return;
++      const from = Math.max(slotLastMs, start);
++      const to = Math.min(now, endAt);
++      if (to > from) slotAreaMs += activeSlots * (to - from);
++      slotLastMs = now;
++      activeSlots += delta;
++      if (now <= endAt && activeSlots > slotMax) slotMax = activeSlots;
++    };
++
++    const stageHists = trackMeasuredR4 ? {
++      planned_to_launch: buildStageHistogram(),
++      launch_to_dispatch: buildStageHistogram(),
++      dispatch_to_socket: buildStageHistogram(),
++      socket_to_receipt: buildStageHistogram(),
++      receipt_to_next_launch: buildStageHistogram(),
++      service: buildStageHistogram(),
++      end_to_end: buildStageHistogram(),
++    } : null;
++
++    const workerScheduleIndex = new Int32Array(concurrency);
++    const scheduleEnd = warmingUp ? firstMeasured : arrivalCount;
++    const scheduleOffset = warmingUp ? 0 : warmupNs;
++    for (let i = 0; i < concurrency; i++) {
++      workerScheduleIndex[i] = (warmingUp ? 0 : firstMeasured) + workerOffset + i;
++    }
++
++    const countWaitingBacklog = (now: number) => {
++      if (!due || warmingUp) return 0;
++      const elapsedNs = (now - start) * 1e6;
++      let waiting = 0;
++      for (let i = 0; i < concurrency; i++) {
++        let idx = workerScheduleIndex[i]!;
++        while (idx < scheduleEnd && Number(due.readBigUInt64LE(idx * 8)) - scheduleOffset <= elapsedNs) {
++          waiting++;
++          idx += totalWorkers;
++        }
++      }
++      return waiting;
++    };
++    let maxWaitingBacklog = 0;
++    const firstHalfBacklog: number[] = [];
++    const secondHalfBacklog: number[] = [];
++    const midWindow = start + seconds * 500;
+ 
+     // === per-second time-series tracking ===
+     const intervalMs = 1000;
+@@ -216,6 +373,12 @@ export async function runOne({
+     const recordInterval = (now: number) => {
+       const durationSec = (now - lastTick) / 1000;
+       if (durationSec <= 0) return;
++      if (due && !warmingUp) {
++        const waiting = countWaitingBacklog(now);
++        if (waiting > maxWaitingBacklog) maxWaitingBacklog = waiting;
++        if (now <= midWindow) firstHalfBacklog.push(waiting);
++        else secondHalfBacklog.push(waiting);
++      }
+       const samples = intervalCount;
+       series.push({
+         tSec: (now - start) / 1000,
+@@ -256,10 +419,16 @@ export async function runOne({
+         1,
+         Math.floor(transferPairs.count / totalWorkers),
+       );
+-      let pairIndex = (workerOffset + workerIndex) * pairsPerWorker;
++      const sliceStart = (workerOffset + workerIndex) * pairsPerWorker;
++      const sliceEnd = Math.min(transferPairs.count, sliceStart + pairsPerWorker);
++      let pairIndex = sliceStart;
+ 
+       const nextTransferPair = (): [number, number] => {
+-        if (pairIndex >= transferPairs.count) {
++        if (disjointStreams) {
++          if (pairIndex >= sliceEnd) {
++            pairIndex = sliceStart;
++          }
++        } else if (pairIndex >= transferPairs.count) {
+           pairIndex = 0;
+         }
+ 
+@@ -269,8 +438,141 @@ export async function runOne({
+         return [from, to];
+       };
+ 
++      const startSocketTrace = (call: Promise<unknown>, tDispatch: number) => {
++        if (!trackMeasuredR4) return () => tDispatch;
++        let socketMs: number | undefined;
++        if (wsProbe) {
++          wsProbe.onNextSend((t: number) => {
++            if (socketMs === undefined) socketMs = t;
++          });
++        } else {
++          socketMs = tDispatch;
++        }
++        void call;
++        return () => socketMs ?? tDispatch;
++      };
++
++      const runOneCall = async (
++        dynamicTimeout: number,
++        intendedNs: number | undefined,
++        prevReceiptMs: number | undefined,
++      ): Promise<number | undefined> => {
++        const [from, to] = nextTransferPair();
++        collisionTracker.begin(from);
++        collisionTracker.begin(to);
++        const t0 = performance.now();
++        let slotHeld = false;
++        try {
++          if (intendedNs !== undefined) {
++            dynamicTimeout = Math.ceil(start + intendedNs / 1e6 + ARRIVAL_DEADLINE_MS - t0);
++            if (t0 >= endAt || dynamicTimeout <= 0) return prevReceiptMs;
++            if (!warmingUp) admitted++;
++          }
++          const plannedMs = intendedNs === undefined
++            ? (prevReceiptMs ?? start)
++            : start + intendedNs / 1e6;
++          if (trackMeasuredR4 && stageHists) {
++            if (prevReceiptMs !== undefined) {
++              recordUs(stageHists.receipt_to_next_launch, t0 - prevReceiptMs);
++            }
++            recordUs(stageHists.planned_to_launch, t0 - plannedMs);
++          }
++          const seqBefore = trackMeasuredR4 && wsProbe ? wsProbe.seq() : 0;
++          let call = scenario(conn, from, to, 1);
++          const tDispatch = trackMeasuredR4 ? performance.now() : 0;
++          let getSocketMs: () => number;
++          if (trackMeasuredR4 && wsProbe && wsProbe.seq() > seqBefore) {
++            const stamp = wsProbe.lastSendMs();
++            getSocketMs = () => stamp;
++          } else {
++            getSocketMs = startSocketTrace(call, tDispatch);
++          }
++          if (trackMeasuredR4) {
++            noteSlotDelta(1, t0);
++            slotHeld = true;
++            call = call.finally(() => {
++              if (slotHeld) {
++                slotHeld = false;
++                noteSlotDelta(-1, performance.now());
++              }
++            });
++          }
++          if (intendedNs !== undefined) {
++            pending[workerIndex]++;
++            call = call.finally(() => {
++              pending[workerIndex]--;
++              const wake = slotWaiters[workerIndex];
++              if (wake && pending[workerIndex]! < arrivalDepth) {
++                slotWaiters[workerIndex] = null;
++                wake();
++              }
++            });
++          }
++          const label = `${connector.name} scenario ${from}->${to}`;
++          await withOpTimeout(
++            call,
++            label,
++            opTimeoutMs,
++            dynamicTimeout,
++          );
++          const t1 = performance.now();
++          if (intendedNs !== undefined) {
++            const startNs = Math.max(intendedNs, Math.round((t0 - start) * 1e6));
++            const endNs = Math.max(startNs, Math.round((t1 - start) * 1e6));
++            if (endNs - intendedNs > ARRIVAL_DEADLINE_MS * 1e6) {
++              throw new Error(`[runOne] ${label} timed out after ${ARRIVAL_DEADLINE_MS}ms`);
++            }
++            if (!warmingUp) {
++              const offset = completedTotal * ARRIVAL_RECORD_BYTES;
++              records!.writeBigUInt64LE(BigInt(intendedNs), offset);
++              records!.writeBigUInt64LE(BigInt(startNs), offset + 8);
++              records!.writeBigUInt64LE(BigInt(endNs), offset + 16);
++              records!.writeBigUInt64LE(0n, offset + 24); // one operation type, transfer
++            }
++          }
++          onTransfer?.(from, to);
++          completedTotal++;
++          if (trackMeasuredR4 && stageHists) {
++            const tSocket = Math.max(tDispatch, getSocketMs());
++            recordUs(stageHists.launch_to_dispatch, tDispatch - t0);
++            recordUs(stageHists.dispatch_to_socket, tSocket - tDispatch);
++            recordUs(stageHists.socket_to_receipt, t1 - tSocket);
++            recordUs(stageHists.service, t1 - t0);
++            recordUs(stageHists.end_to_end, t1 - plannedMs);
++          }
++          if (t1 <= endAt) {
++            completedWithinWindow++;
++            const intended = intendedNs === undefined ? t0 : start + intendedNs / 1e6;
++            const latencyUs = Math.max(1, Math.round((t1 - intended) * 1e3));
++            hist.recordValue(latencyUs);
++            intervalHist.recordValue(latencyUs);
++            intervalCount++;
++          } else if (trackMeasuredR4) {
++            ackedInDrain++;
++          }
++          return t1;
++        } catch (err) {
++          noteFailure(err);
++          if (trackMeasuredR4 && performance.now() > endAt) failedInDrain++;
++          if (logErrors) {
++            const msg =
++              err instanceof Error
++                ? `${err.name}: ${err.message}`
++                : String(err);
++            console.warn(
++              `[${connector.name}] Scenario failed for ${from} -> ${to}: ${msg}`,
++            );
++          }
++          return performance.now();
++        } finally {
++          collisionTracker.end(from);
++          collisionTracker.end(to);
++        }
++      };
++
+       // non-pipelined
+       if (!PIPELINED && !due) {
++        let prevReceiptMs: number | undefined;
+         while (true) {
+           const now = performance.now();
+           if (now >= endAt) break;
+@@ -281,148 +583,126 @@ export async function runOne({
+             Math.min(opTimeoutMs, timeLeft + tailSlackMs),
+           );
+ 
+-          const [from, to] = nextTransferPair();
+-
+-          collisionTracker.begin(from);
+-          collisionTracker.begin(to);
+-
+-          const t0 = performance.now();
+-          let ok = false;
+-          try {
+-            await withOpTimeout(
+-              scenario(conn, from, to, 1),
+-              `${connector.name} scenario ${from}->${to}`,
+-              opTimeoutMs,
+-              dynamicTimeout,
+-            );
+-            ok = true;
+-          } catch (err) {
+-            noteFailure(err);
+-            if (logErrors) {
+-              const msg =
+-                err instanceof Error
+-                  ? `${err.name}: ${err.message}`
+-                  : String(err);
+-              console.warn(
+-                `[${connector.name}] Scenario failed for ${from} -> ${to}: ${msg}`,
++          if (!trackMeasuredR4) {
++            const [from, to] = nextTransferPair();
++            collisionTracker.begin(from);
++            collisionTracker.begin(to);
++            const t0 = performance.now();
++            let ok = false;
++            try {
++              await withOpTimeout(
++                scenario(conn, from, to, 1),
++                `${connector.name} scenario ${from}->${to}`,
++                opTimeoutMs,
++                dynamicTimeout,
+               );
++              ok = true;
++            } catch (err) {
++              noteFailure(err);
++              if (logErrors) {
++                const msg =
++                  err instanceof Error
++                    ? `${err.name}: ${err.message}`
++                    : String(err);
++                console.warn(
++                  `[${connector.name}] Scenario failed for ${from} -> ${to}: ${msg}`,
++                );
++              }
++            } finally {
++              collisionTracker.end(from);
++              collisionTracker.end(to);
+             }
+-          } finally {
+-            collisionTracker.end(from);
+-            collisionTracker.end(to);
+-          }
+-
+-          const t1 = performance.now();
+-          if (ok) {
+-            onTransfer?.(from, to);
+-            completedTotal++;
+-            if (t1 <= endAt) {
+-              completedWithinWindow++;
+-              const latencyUs = Math.max(1, Math.round((t1 - t0) * 1e3));
+-              hist.recordValue(latencyUs);
+-              intervalHist.recordValue(latencyUs);
+-              intervalCount++;
++            const t1 = performance.now();
++            if (ok) {
++              onTransfer?.(from, to);
++              completedTotal++;
++              if (t1 <= endAt) {
++                completedWithinWindow++;
++                const latencyUs = Math.max(1, Math.round((t1 - t0) * 1e3));
++                hist.recordValue(latencyUs);
++                intervalHist.recordValue(latencyUs);
++                intervalCount++;
++              }
+             }
++          } else {
++            prevReceiptMs = await runOneCall(dynamicTimeout, undefined, prevReceiptMs);
+           }
+         }
+         signalWorkerReachedEnd();
+         return;
+       }
+ 
+-      // pipelined
++      // symmetric completion-driven refill (R4 diagnostic)
++      if (refillMode === 'completion' && PIPELINED && !due) {
++        const depth = Number.isFinite(MAX_INFLIGHT_PER_WORKER) ? MAX_INFLIGHT_PER_WORKER : 1;
++        let slotsReachedEnd = 0;
++        const slotLoop = async () => {
++          let prevReceiptMs: number | undefined;
++          while (true) {
++            const now = performance.now();
++            if (now >= endAt) break;
++            const timeLeft = endAt - now;
++            const dynamicTimeout = Math.max(
++              minOpTimeoutMs,
++              Math.min(opTimeoutMs, timeLeft + tailSlackMs),
++            );
++            prevReceiptMs = await runOneCall(dynamicTimeout, undefined, prevReceiptMs);
++          }
++          slotsReachedEnd++;
++          if (slotsReachedEnd === depth) {
++            signalWorkerReachedEnd();
++          }
++        };
++        await Promise.all(Array.from({ length: depth }, () => slotLoop()));
++        return;
++      }
++
++      // pipelined (stock closed-loop and scheduled-arrival)
+       const inflight = new Set<Promise<void>>();
+       const unlimitedInflight = !Number.isFinite(MAX_INFLIGHT_PER_WORKER);
++      let workerPrevReceiptMs: number | undefined;
+ 
+       const launchOp = (dynamicTimeout: number, intendedNs?: number) => {
+-        const [from, to] = nextTransferPair();
+-
+-        collisionTracker.begin(from);
+-        collisionTracker.begin(to);
+-
+-        const p = (async () => {
+-          const t0 = performance.now();
+-          try {
+-            if (intendedNs !== undefined) {
+-              dynamicTimeout = Math.ceil(start + intendedNs / 1e6 + ARRIVAL_DEADLINE_MS - t0);
+-              if (t0 >= endAt || dynamicTimeout <= 0) return;
+-              if (!warmingUp) admitted++;
+-            }
+-            let call = scenario(conn, from, to, 1);
+-            if (intendedNs !== undefined) {
+-              pending[workerIndex]++;
+-              call = call.finally(() => { pending[workerIndex]--; });
+-            }
+-            const label = `${connector.name} scenario ${from}->${to}`;
+-            await withOpTimeout(
+-              call,
+-              label,
+-              opTimeoutMs,
+-              dynamicTimeout,
+-            );
+-            const t1 = performance.now();
+-            if (intendedNs !== undefined) {
+-              const endNs = Math.round((t1 - start) * 1e6);
+-              if (endNs - intendedNs > ARRIVAL_DEADLINE_MS * 1e6) {
+-                throw new Error(`[runOne] ${label} timed out after ${ARRIVAL_DEADLINE_MS}ms`);
+-              }
+-              if (!warmingUp) {
+-                const offset = completedTotal * ARRIVAL_RECORD_BYTES;
+-                records!.writeBigUInt64LE(BigInt(intendedNs), offset);
+-                records!.writeBigUInt64LE(BigInt(Math.round((t0 - start) * 1e6)), offset + 8);
+-                records!.writeBigUInt64LE(BigInt(endNs), offset + 16);
+-                records!.writeBigUInt64LE(0n, offset + 24); // one operation type, transfer
+-              }
+-            }
+-            onTransfer?.(from, to);
+-            completedTotal++;
+-            if (t1 <= endAt) {
+-              completedWithinWindow++;
+-              const intended = intendedNs === undefined ? t0 : start + intendedNs / 1e6;
+-              const latencyUs = Math.max(1, Math.round((t1 - intended) * 1e3));
+-              hist.recordValue(latencyUs);
+-              intervalHist.recordValue(latencyUs);
+-              intervalCount++;
+-            }
+-          } catch (err) {
+-            noteFailure(err);
+-            if (logErrors) {
+-              const msg =
+-                err instanceof Error
+-                  ? `${err instanceof Error ? err.message : String(err)}`
+-                  : String(err);
+-              console.warn(
+-                `[${connector.name}] Scenario failed for ${from} -> ${to}: ${msg}`,
+-              );
+-            }
+-          } finally {
+-            collisionTracker.end(from);
+-            collisionTracker.end(to);
+-          }
+-        })();
+-
++        const p = runOneCall(dynamicTimeout, intendedNs, workerPrevReceiptMs).then((receiptMs) => {
++          if (receiptMs !== undefined) workerPrevReceiptMs = receiptMs;
++        });
+         inflight.add(p);
+         p.finally(() => {
+           inflight.delete(p);
+         });
+       };
+ 
+-      let index = (warmingUp ? 0 : firstMeasured) + workerIndex;
+-      const scheduleEnd = warmingUp ? firstMeasured : arrivalCount;
+-      const scheduleOffset = warmingUp ? 0 : warmupNs;
+       while (true) {
+         const now = performance.now();
+         if (now >= endAt) break;
+ 
+-        // Round-robin across workers. A full worker retries its next arrival in
+-        // order, preserving its intended time, until the window ends.
++        // Round-robin across global workers. A full worker waits for a slot completion,
++        // preserving its intended arrival time, until the window ends.
+         if (due) {
+-          const intendedNs = index < scheduleEnd ? Number(due.readBigUInt64LE(index * 8)) - scheduleOffset : undefined;
+-          const intended = intendedNs === undefined ? endAt : start + intendedNs / 1e6;
+-          if (now < intended || pending[workerIndex] >= ARRIVAL_DEPTH) {
+-            await new Promise((resolve) => setTimeout(resolve, Math.max(0, intended - now)));
++          const idx = workerScheduleIndex[workerIndex]!;
++          const intendedNs = idx < scheduleEnd ? Number(due.readBigUInt64LE(idx * 8)) - scheduleOffset : undefined;
++          const elapsedNs = (now - start) * 1e6;
++          if (intendedNs === undefined) {
++            const left = endAt - now;
++            if (left > 0) await new Promise((resolve) => setTimeout(resolve, left));
++          } else if (elapsedNs < intendedNs) {
++            const waitMs = Math.max(0, Math.min(endAt - now, (intendedNs - elapsedNs) / 1e6));
++            await new Promise((resolve) => setTimeout(resolve, waitMs));
++          } else if (pending[workerIndex]! >= arrivalDepth) {
++            const left = endAt - now;
++            await new Promise<void>((resolve) => {
++              let timer: NodeJS.Timeout | undefined;
++              const done = () => {
++                if (timer) clearTimeout(timer);
++                if (slotWaiters[workerIndex] === done) slotWaiters[workerIndex] = null;
++                resolve();
++              };
++              slotWaiters[workerIndex] = done;
++              timer = setTimeout(done, Math.max(1, left));
++            });
+           } else {
+             launchOp(ARRIVAL_DEADLINE_MS, intendedNs);
+-            index += concurrency;
++            workerScheduleIndex[workerIndex] = idx + totalWorkers;
+           }
+           continue;
+         }
+@@ -451,11 +731,20 @@ export async function runOne({
+       worker(i),
+     );
+ 
++    let drainDebtStart = 0;
++    let drainStartedMs = endAt;
++    let endWaitingBacklog = 0;
+     try {
+       // Wait for all workers to reach end of test window (before they wait for in-flight ops)
+       await testWindowEndPromise;
+ 
+       const testWindowEndTime = performance.now();
++      drainDebtStart = activeSlots;
++      drainStartedMs = testWindowEndTime;
++      if (due && !warmingUp) {
++        endWaitingBacklog = countWaitingBacklog(endAt);
++        if (endWaitingBacklog > maxWaitingBacklog) maxWaitingBacklog = endWaitingBacklog;
++      }
+       console.log(
+         `[${connector.name}] Test window ended at ${((testWindowEndTime - start) / 1000).toFixed(2)}s; waiting for in-flight operations...`,
+       );
+@@ -467,13 +756,54 @@ export async function runOne({
+       clearInterval(intervalTimer);
+     }
+ 
++    const drainFinishedMs = performance.now();
++    if (trackMeasuredR4) {
++      noteSlotDelta(0, endAt);
++    }
+     if (markWindow) markProfileWindow("drained", start, endAt);
+     recordInterval(endAt);
+-    return { start, completedWithinWindow, completedTotal, series };
++
++    const totalSlots = concurrency * (PIPELINED && Number.isFinite(MAX_INFLIGHT_PER_WORKER) ? MAX_INFLIGHT_PER_WORKER : 1);
++    const windowMs = seconds * 1000;
++    const meanOccupied = windowMs > 0 ? slotAreaMs / windowMs : 0;
++    const meanOf = (arr: number[]) => arr.length ? arr.reduce((a, b) => a + b, 0) / arr.length : null;
++    const encodedStages = stageHists
++      ? Object.fromEntries(
++          Object.entries(stageHists).map(([k, h]) => [k, hdr.encodeIntoCompressedBase64(h)]),
++        )
++      : undefined;
++
++    return {
++      start,
++      completedWithinWindow,
++      completedTotal,
++      series,
++      slotOccupancy: trackMeasuredR4 ? {
++        total_slots: totalSlots,
++        mean_occupied: meanOccupied,
++        utilization: totalSlots > 0 ? meanOccupied / totalSlots : 0,
++        max_occupied: slotMax,
++      } : undefined,
++      drain: trackMeasuredR4 ? {
++        debt_start: drainDebtStart,
++        acked_in_drain: ackedInDrain,
++        failed_in_drain: failedInDrain,
++        debt_remaining: activeSlots,
++        duration_ms: Math.max(0, drainFinishedMs - drainStartedMs),
++      } : undefined,
++      backlog: due && !warmingUp ? {
++        max_waiting: maxWaitingBacklog,
++        end_waiting: endWaitingBacklog,
++        first_half_mean: meanOf(firstHalfBacklog),
++        second_half_mean: meanOf(secondHalfBacklog),
++      } : undefined,
++      stageHistograms: encodedStages,
++      wsStats: trackMeasuredR4 && wsProbe ? wsProbe.snapshot() : undefined,
++    };
+   };
+ 
+   // store-bench: an unmeasured warmup window first (WARMUP_SECONDS), then the measured one.
+-  if (warmupSeconds > 0) {
++  if (warmupSeconds > 0 && !idleBaseline) {
+     console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
+     const w = await run(warmupSeconds, false, true);
+     console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
+@@ -499,8 +829,10 @@ export async function runOne({
+   const cpuBefore = process.cpuUsage();
+   const wallBefore = performance.now();
+ 
+-  const { start, completedWithinWindow, completedTotal, series } =
+-    await run(seconds);
++  const {
++    start, completedWithinWindow, completedTotal, series,
++    slotOccupancy, drain, backlog, stageHistograms, wsStats,
++  } = await run(seconds);
+   const cpu = process.cpuUsage(cpuBefore);
+   const clientCpuPercent =
+     ((cpu.user + cpu.system) / 1000 / (performance.now() - wallBefore)) * 100;
+@@ -593,5 +925,14 @@ export async function runOne({
+     failed: Object.values(failures).reduce((a, b) => a + b, 0),
+     client_cpu_percent: clientCpuPercent,
+     hdr_base64: hdr.encodeIntoCompressedBase64(hist),
++    ...(collectR4 ? {
++      registration,
++      slot_occupancy: slotOccupancy,
++      drain,
++      ...(backlog ? { backlog } : {}),
++      ...(stageHistograms ? { stage_histograms: stageHistograms } : {}),
++      ...(wsStats ? { ws_stats: wsStats } : {}),
++      ...(idleBaseline ? { idle_baseline: true } : {}),
++    } : {}),
+   };
+ }
+diff --git i/src/core/types.ts w/src/core/types.ts
+index aa53088..cdd147c 100644
+--- i/src/core/types.ts
++++ w/src/core/types.ts
+@@ -29,4 +29,32 @@ export type RunResult = {
+   warmup_failures?: Record<string, number>;
+   client_cpu_percent?: number;
+   hdr_base64?: string;
++  registration?: Record<string, unknown>;
++  slot_occupancy?: {
++    total_slots: number;
++    mean_occupied: number;
++    utilization: number;
++    max_occupied: number;
++  };
++  drain?: {
++    debt_start: number;
++    acked_in_drain: number;
++    failed_in_drain: number;
++    debt_remaining: number;
++    duration_ms: number;
++  };
++  backlog?: {
++    max_waiting: number;
++    end_waiting: number;
++    first_half_mean: number | null;
++    second_half_mean: number | null;
++  };
++  stage_histograms?: Record<string, string>;
++  ws_stats?: {
++    frames_sent: number;
++    bytes_sent: number;
++    frames_recv: number;
++    bytes_recv: number;
++  };
++  idle_baseline?: boolean;
+ };

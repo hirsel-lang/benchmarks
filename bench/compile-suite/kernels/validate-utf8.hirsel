@@ -1,0 +1,58 @@
+/// Three quarters ASCII, and one quarter characters of two, three and four bytes.
+fn mixed(n: u64) -> Bytes {
+    let mut out: Bytes = list.with_capacity(n)
+    let mut state: u64 = 0x3141592653589793
+    while list.len(out) + 16 <= n {
+        let r = support.next(mut state) >> 32
+        for k in 0u64 .. 12u64 {
+            list.push(mut out, b'a' + int.truncate((r + k * 5) % 26))
+        }
+        let low: u8 = int.truncate(r & 31)
+        let tail: Inline[u8, 4] = match r % 3 {
+            0 => [0xc3, 0xa0 + low, 0xc3, 0xa0 + int.truncate((r >> 5) & 31)],
+            1 => [0xe4, 0xb8, 0x80 + low, b' '],
+            _ => [0xf0, 0x9f, 0x98, 0x80 + low],
+        }
+        for b in tail {
+            list.push(mut out, b)
+        }
+    }
+    let rest = n - list.len(out)
+    list.fill(mut out, rest, b' ')
+    out
+}
+
+fn valid(data: Bytes) -> bool {
+    match std.utf8.validate(data) {
+        Ok(()) => true,
+        Error(_) => false,
+    }
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let good = mixed(support.size(argv, 16_777_216))
+    let bad: List[
+        Bytes,
+    ] = [
+        b"ok_prefix_\x80",
+        b"ok_prefix_\xc0\xaf",
+        b"ok_prefix_\xe0\x80\xaf",
+        b"ok_prefix_\xed\xa0\x80",
+        b"ok_prefix_\xf4\x90\x80\x80",
+        b"ok_prefix_\xc3",
+        b"ok_prefix_\xf0\x9f\x98",
+        b"ok_prefix_\xff",
+    ]
+    let mut refused: u64 = 0
+    for i in 0 .. list.len(bad) {
+        if !valid(bad[i]) {
+            refused = refused | (1 << i)
+        }
+    }
+    let length = if valid(good) {
+        list.len(good)
+    } else {
+        0
+    }
+    support.show(out, support.chain(support.chain(support.BASIS, length), refused))
+}

@@ -1,0 +1,59 @@
+const DEFAULT_LIMIT: i32 = 8000000
+
+fn is_prime(n: i32) -> bool noalloc {
+    if n < 2 {
+        return false
+    }
+    if n < 4 {
+        return true
+    }
+    if n % 2 == 0 || n % 3 == 0 {
+        return false
+    }
+    let mut i: i32 = 5
+    while i * i <= n {
+        if n % i == 0 || n % (i + 2) == 0 {
+            return false
+        }
+        i += 6
+    }
+    true
+}
+
+fn bench_primes(limit: i32) -> i64 noalloc {
+    let mut count: i64 = 0
+    let mut i: i32 = 2
+    while i < limit {
+        if is_prime(i) {
+            count += 1
+        }
+        i += 1
+    }
+    count
+}
+
+fn parse_i32_arg(argv: Args, idx: u64, default: i32) -> Result[i32, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[i32, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let limit = parse_i32_arg(argv, 0, DEFAULT_LIMIT)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_primes(limit)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("primes ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

@@ -1,0 +1,140 @@
+From 0000000000000000000000000000000000000000 Mon Sep 17 00:00:00 2001
+From: store-bench <store-bench@localhost>
+Date: Thu, 26 Nov 2026 19:12:32 +0100
+Subject: [PATCH 6/8] store-bench driver: seed, measured window, strict totals
+ oracle
+
+---
+ src/storebench.ts | 123 ++++++++++++++++++++++++++++++++++++++++++++++
+ 1 file changed, 123 insertions(+)
+ create mode 100644 src/storebench.ts
+
+diff --git a/src/storebench.ts b/src/storebench.ts
+new file mode 100644
+index 0000000..510e93a
+--- /dev/null
++++ b/src/storebench.ts
+@@ -0,0 +1,123 @@
++// store-bench driver for Tier 2a (store-bench METHOD.md §16). One process, one connector:
++//   tsx src/storebench.ts seed   seeds SEED_ACCOUNTS accounts at SEED_INITIAL_BALANCE, then prints
++//                                one JSON line {"seeded": totals} read on a fresh connection
++//   tsx src/storebench.ts run    one warmup + measured window (upstream runOne), then the strict
++//                                verify() oracle on a fresh connection opened after the
++//                                window, plus the server's retry counters and durability
++//                                read-back; writes one JSON object to SB_OUT.
++// Configuration is upstream's environment (config.ts getSharedRuntimeDefaults) plus
++// SB_CONNECTOR, SB_SECONDS, SB_CONCURRENCY, SB_ALPHA, SB_OUT, WARMUP_SECONDS and
++// SB_VERIFY_TIMEOUT_MS. VERIFY stays unset for the measured connections.
++import { writeFile } from 'node:fs/promises';
++import { CONNECTORS } from './connectors/index.ts';
++import { runOne } from './core/runner.ts';
++import { getSharedRuntimeDefaults, type ConnectorKey } from './config.ts';
++
++const phase = process.argv[2];
++const name = process.env.SB_CONNECTOR as ConnectorKey;
++const cfg = getSharedRuntimeDefaults();
++const initial = BigInt(cfg.initialBalance);
++const make = () => (CONNECTORS as any)[name](cfg);
++const big = (_: string, v: unknown) => (typeof v === 'bigint' ? v.toString() : v);
++
++function timeout<T>(p: Promise<T>, ms: number, label: string): Promise<T> {
++  let timer: NodeJS.Timeout;
++  return Promise.race([
++    p,
++    new Promise<never>((_, reject) => {
++      timer = setTimeout(() => reject(new Error(`${label} timed out after ${ms} ms`)), ms);
++    }),
++  ]).finally(() => clearTimeout(timer));
++}
++
++async function seed() {
++  const c = make();
++  await c.open();
++  if (name === 'hirsel') {
++    const batch = 10_000;
++    for (let start = 0; start < cfg.accounts; start += batch) {
++      await c.call('seed', { start, count: Math.min(batch, cfg.accounts - start), balance: initial });
++    }
++  } else if (name === 'convex') {
++    // Upstream init_convex.ts seeds through seed:seed_range in chunks of 7,000 but only logs a
++    // failure; here a failed chunk fails the seed.
++    const chunk = 7_000;
++    for (let start = 0; start < cfg.accounts; start += chunk) {
++      const res = await fetch(`${cfg.convexUrl}/api/mutation?format=json`, {
++        method: 'POST',
++        headers: { 'content-type': 'application/json' },
++        body: JSON.stringify({
++          path: 'seed:seed_range',
++          args: { start, count: Math.min(chunk, cfg.accounts - start), initial: Number(cfg.initialBalance) },
++        }),
++      });
++      const json: any = await res.json().catch(() => ({}));
++      if (!res.ok || json.status !== 'success') {
++        throw new Error(`convex seed:seed_range ${start}: ${json?.errorMessage ?? res.status}`);
++      }
++    }
++  } else {
++    await c.call('seed', { accounts: cfg.accounts, initialBalance: cfg.initialBalance });
++  }
++  await c.close();
++  // The runner checks these totals against the seed before any measured window.
++  console.log(JSON.stringify({ seeded: await totals() }, big));
++}
++
++async function totals() {
++  if (name === 'spacetimedb') process.env.VERIFY = '1';
++  const c = make();
++  await c.open();
++  try {
++    const t = typeof c.totals === 'function'
++      ? await c.totals(initial)
++      : await c.call('totals', { initial: initial.toString() });
++    const extra: Record<string, unknown> = {};
++    for (const rpc of ['stats', 'settings', 'pragmas']) {
++      if (typeof c.totals === 'function') break;
++      try {
++        extra[rpc] = await c.call(rpc);
++      } catch (err) {
++        extra[rpc] = { error: err instanceof Error ? err.message : String(err) };
++      }
++    }
++    return { totals: t, ...extra };
++  } finally {
++    await c.close();
++  }
++}
++
++async function run() {
++  if (process.env.VERIFY) throw new Error('VERIFY must be unset for the measured window');
++  const mod = await import(`./tests/test-1/${name}.ts`);
++  const result = await runOne({
++    connector: make(),
++    scenario: mod.default.run,
++    seconds: Number(process.env.SB_SECONDS),
++    concurrency: Number(process.env.SB_CONCURRENCY),
++    accounts: cfg.accounts,
++    alpha: Number(process.env.SB_ALPHA),
++    runtimeConfig: { ...cfg, verifyTransactions: false },
++  });
++  const verifyMs = Number(process.env.SB_VERIFY_TIMEOUT_MS ?? 600_000);
++  const t0 = performance.now();
++  let verify: unknown;
++  try {
++    verify = await timeout(totals(), verifyMs, 'verify');
++  } catch (err) {
++    verify = { error: err instanceof Error ? err.message : String(err) };
++  }
++  const out = {
++    connector: name, label: mod.default.label, accounts: cfg.accounts,
++    initial_balance: initial.toString(), pipelined: cfg.benchPipelined ?? false,
++    max_inflight_per_worker: cfg.maxInflightPerWorker ?? 1, pool_max: cfg.poolMax,
++    stdb_confirmed_reads: name === 'spacetimedb' ? cfg.stdbConfirmedReads : undefined,
++    result, verify, verify_ms: performance.now() - t0,
++  };
++  await writeFile(process.env.SB_OUT!, JSON.stringify(out, big, 1));
++}
++
++if (phase === 'seed') await seed();
++else if (phase === 'run') await run();
++else throw new Error(`usage: storebench.ts seed|run (got ${phase})`);
++process.exit(0);

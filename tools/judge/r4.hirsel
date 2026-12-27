@@ -1,0 +1,420 @@
+type Options = Map[String, String]
+
+fn opt(o: Options, key: String, default_value: String) -> String {
+    if let Some(v) = map.get(o, key) {
+        return string.from(v)
+    }
+    string.from(default_value)
+}
+
+fn num(o: Options, key: String, default_value: u64) -> Result[u64, String] {
+    let Some(s) = map.get(o, key) else {
+        return Ok(default_value)
+    }
+    let Ok(v): Result[u64, ParseError] = int.parse(s) else {
+        return Error("invalid \(key)")
+    }
+    Ok(v)
+}
+
+fn memory(s: String) -> Result[u64, String] {
+    let mut upper = string.new()
+    string.push_upper(mut upper, string.trim_ascii(s))
+    for (
+        suffix,
+        bits,
+    ) in [
+        ("GIB", 30u64),
+        ("GB", 30u64),
+        ("GI", 30u64),
+        ("G", 30u64),
+        ("MIB", 20u64),
+        ("MB", 20u64),
+        ("MI", 20u64),
+        ("M", 20u64),
+        ("KIB", 10u64),
+        ("KB", 10u64),
+        ("KI", 10u64),
+        ("K", 10u64),
+        ("B", 0u64),
+        ("", 0u64),
+    ] {
+        if let Some(raw) = string.strip_suffix(upper, suffix) {
+            let Ok(n): Result[u64, ParseError] = int.parse(raw) else {
+                return Error("invalid memory spec")
+            }
+            if n == 0 || n > (2147483648u64 >> bits) {
+                return Error("cap raise refused: expected 0 < memory <= 2 GiB")
+            }
+            return Ok(n << bits)
+        }
+    }
+    Error("invalid memory spec")
+}
+
+fn positive(s: String) -> Result[f64, String] {
+    let Ok(v) = std.float.parse64(string.trim_ascii(s)) else {
+        return Error("invalid rate")
+    }
+    if !std.float.is_finite(v) || v <= 0.0 {
+        return Error("rates must be finite and positive")
+    }
+    Ok(v)
+}
+
+fn rates(raw: String) -> Result[List[f64], String] {
+    let mut list_values: List[f64] = list.new()
+    let mut start = 0u64
+    for i in 0 .. string.byte_len(raw) + 1 {
+        if i == string.byte_len(raw) || string.as_bytes(raw)[i] == 44 {
+            let value = string.trim_ascii(string.slice(raw, start, i))
+            if value != "" {
+                list.push(mut list_values, positive(value)?)
+            }
+            start = i + 1
+        }
+    }
+    Ok(take list_values)
+}
+
+fn offered(o: Options, slice: bool) -> Result[(List[u64], String), String] {
+    let mut ladder: List[String] = list.new()
+    let mut seen: List[u64] = list.new()
+    let explicit = slice && opt(o, "--rates", "") != ""
+    let reference = if explicit {
+        0.0f64
+    } else {
+        positive(opt(o, "--sustainable-rate", ""))?
+    }
+    if !slice && !map.contains(o, "--no-idle") {
+        list.push(mut ladder, "{\"kind\":\"idle-baseline\",\"rate\":0,\"pct\":0.0}")
+    }
+    for by_pct in [true, false] {
+        if by_pct && explicit || !by_pct && slice && !explicit {
+            continue
+        }
+        let raw = if by_pct {
+            opt(
+                o,
+                "--pcts",
+                if slice {
+                    "25,50,80,95"
+                } else {
+                    "50,80,95"
+                },
+            )
+        } else {
+            opt(
+                o,
+                if slice {
+                    "--rates"
+                } else {
+                    "--extra-rates"
+                },
+                "",
+            )
+        }
+        let values = rates(raw)?
+        if explicit && list.len(values) != 4 {
+            return Error("expected four rates")
+        }
+        for value in values {
+            let amount = if by_pct {
+                reference * (value / 100.0)
+            } else {
+                value
+            }
+            let Ok(n): Result[u64, FloatError] = float.to_int(float.round_even(amount)) else {
+                return Error("invalid rate")
+            }
+            if !by_pct && n == 0 {
+                return Error("rate must be positive")
+            }
+            let rate = if n == 0 {
+                1u64
+            } else {
+                n
+            }
+            if list.contains(seen, rate) {
+                continue
+            }
+            list.push(mut seen, rate)
+            if !slice {
+                let pct = if by_pct {
+                    j.number(value)
+                } else {
+                    stats.fixed(100.0 * float.from_int(rate) / reference, 2)
+                }
+                list.push(
+                    mut ladder, "{\"kind\":\"scheduled\",\"rate\":\(rate),\"pct\":\(pct),\"sustainable_rate_ref\":\(j.number(reference))}",
+                )
+            }
+        }
+    }
+    if slice && list.len(seen) != 4 {
+        return Error("expected four distinct positive rates")
+    }
+    Ok((take seen, j.array(ladder)))
+}
+
+fn shell_arg(v: String) -> String {
+    let mut escaped = string.from("'")
+    string.push_replaced(mut escaped, v, "'", "'\\''")
+    string.push(mut escaped, "'")
+    take escaped
+}
+
+type Batch {
+    seconds: u64,
+    paths: List[String],
+    line: String,
+}
+
+fn empty() -> Batch {
+    Batch(seconds: 0, paths: list.new(), line: "bash store-bench/tools/keynote2_drain.sh")
+}
+
+fn flush(mut batch: Batch, mut batches: List[String], mut script: String) {
+    if list.is_empty(batch.paths) {
+        return
+    }
+    let id = list.len(batches)
+    let size = list.len(batch.paths)
+    list.push(
+        mut batches, "{\"batch_index\":\(id),\"cell_count\":\(size),\"est_seconds\":\(batch.seconds),\"cells\":\(j.array(batch.paths))}",
+    )
+    string.push(
+        mut script, "# Drain batch \(id) (\(size) cells, ~\(batch.seconds)s)\n\(batch.line)\n\n",
+    )
+    batch = empty()
+}
+
+fn slice_plan(o: Options) -> Result[String, String] {
+    let root = opt(o, "--out", "")
+    let overlay = opt(o, "--overlay", "")
+    let stdb = opt(o, "--stdb-bin", "")
+    let format = opt(o, "--format", "json")
+    if root == "" || overlay == "" || stdb == "" || (format != "json" && format != "shell") {
+        return Error("expected --out DIR --overlay MODULE --stdb-bin DIR [--format json|shell]")
+    }
+    let procs = num(o, "--processes", 1)?
+    let clients = num(o, "--clients", 32)?
+    let seconds = num(o, "--seconds", 60)?
+    let warmup = num(o, "--warmup", 15)?
+    if (procs != 1 && procs != 2 && procs != 4)
+        || clients == 0
+        || clients % procs != 0
+        || seconds == 0
+        || seconds > 850
+        || warmup > 850 - seconds {
+        return Error("invalid process split or cell exceeds lease budget")
+    }
+    let spec = opt(o, "--memory-max", "2G")
+    let cap = memory(spec)?
+    if cap % procs != 0 {
+        return Error("memory must divide evenly across processes")
+    }
+    let per = cap / procs
+    let limit = if per < 1073741824 {
+        1073741824u64
+    } else {
+        per
+    }
+    let twin = map.contains(o, "--include-identity-twin")
+    let (take rates, _) = offered(o, true)?
+    let mut rate_values: List[String] = list.new()
+    for v in rates {
+        list.push(mut rate_values, "\(v)")
+    }
+    let mut batch = empty()
+    let mut batches: List[String] = list.new()
+    let mut cells: List[String] = list.new()
+    let mut script = string.from("#!/usr/bin/env bash\nset -euo pipefail\n\n")
+    let mut post: List[String] = ["env", "-C", string.from(root), "r4", "summarize"]
+    for phase in ["scheduled_ladder", "refill_control", "transport_overlay_twin"] {
+        for arm in ["fair", "send-once", "spacetimedb"] {
+            if phase == "transport_overlay_twin" && arm == "spacetimedb" {
+                continue
+            }
+            let n = if phase == "scheduled_ladder" {
+                5u64
+            } else if phase == "refill_control" || twin {
+                2u64
+            } else {
+                1u64
+            }
+            for i in 0 .. n {
+                let mut extra = string.new()
+                let mut flags: List[String] = list.new()
+                let mut estimate = seconds + warmup + 50
+                let (take kind, take stem) = if phase == "scheduled_ladder" {
+                    if i == 0 {
+                        estimate = seconds + 45
+                        list.push(mut flags, "--idle-baseline")
+                        (string.from("idle-baseline"), string.from("a-idle"))
+                    } else {
+                        let rate = rates[i - 1]
+                        extra = ",\"rate\":\(rate)"
+                        flags = ["--rate", "\(rate)", "--arrival-seed", "20261128"]
+                        (string.from("scheduled"), "a-rate-\(rate)")
+                    }
+                } else if phase == "refill_control" {
+                    let refill = if i == 0 {
+                        "stock"
+                    } else {
+                        "completion"
+                    }
+                    extra = ",\"refill_mode\":\"\(refill)\""
+                    flags = ["--refill-mode", string.from(refill)]
+                    ("refill-\(refill)", "b-refill-\(refill)")
+                } else {
+                    extra = ",\"identity\":\(i==1)"
+                    flags = ["--r4-transport-overlay", string.from(overlay)]
+                    if i == 1 {
+                        list.push(mut flags, "--r4-overlay-identity")
+                        (string.from("overlay-identity"), string.from("c-overlay-identity"))
+                    } else {
+                        (string.from("overlay-timing"), string.from("c-overlay"))
+                    }
+                }
+                let rel = "raw/1c-\(stem)-\(arm)-p\(procs)"
+                let dir = "\(root)/\(rel)"
+                let mut cmd: List[
+                    String,
+                ] = [
+                    "python3",
+                    "store-bench/tools/keynote2_split.py",
+                    string.from(arm),
+                    "--out",
+                    string.from(dir),
+                    "--r4-diagnostic",
+                    "--strict-limits",
+                    "--memory-max",
+                    string.from(spec),
+                    "--cpus",
+                    "0-7,24-31",
+                    "--k2-client-cpus",
+                    "12-19,36-43",
+                    "--device",
+                    "nvme0n1",
+                    "--processes", "\(procs)",
+                    "--clients", "\(clients)",
+                    "--inflight",
+                    opt(o, "--inflight", "40"),
+                    "--seconds", "\(seconds)",
+                    "--warmup", "\(warmup)",
+                    "--op-seed",
+                    "305419896",
+                ]
+                if arm == "spacetimedb" {
+                    list.push(mut cmd, "--stdb-bin");
+                    list.push(mut cmd, string.from(stdb))
+                }
+                for flag in flags {
+                    list.push(mut cmd, string.from(flag))
+                }
+                if batch.seconds + estimate > 900 {
+                    flush(mut batch, mut batches, mut script)
+                }
+                if batch.seconds > 0 {
+                    string.push(mut batch.line, " --")
+                }
+                let mut argv: List[String] = list.new()
+                for word in cmd {
+                    string.push(mut batch.line, " \(shell_arg(word))");
+                    list.push(mut argv, j.quote(word))
+                }
+                batch.seconds += estimate
+                list.push(mut batch.paths, j.quote(dir))
+                list.push(mut post, string.from(rel))
+                list.push(
+                    mut cells, "{\"phase\":\"\(phase)\",\"kind\":\"\(kind)\",\"arm\":\"\(arm)\",\"out\":\(j.quote(dir)),\"est_seconds\":\(estimate),\"argv\":\(j.array(argv))\(extra)}",
+                )
+            }
+        }
+    }
+    flush(mut batch, mut batches, mut script)
+    list.push(mut post, "--out")
+    list.push(mut post, "SUMMARY.md")
+    string.push(
+        mut script,
+        "systemctl is-active --quiet kiln-executor.service\nPATH=\"$PWD/target:$PATH\"",
+    )
+    let mut argv: List[String] = list.new()
+    for word in post {
+        string.push(mut script, " \(shell_arg(word))");
+        list.push(mut argv, j.quote(word))
+    }
+    if format == "shell" {
+        return Ok(take script)
+    }
+    let caps = "{\"host_rule\":\"host-rules.md:35\",\"strict_limits\":true,\"cap_raises\":0,\"server_memory_max_bytes\":\(cap),\"client_memory_max_total_bytes\":\(cap),\"client_memory_per_process_bytes\":\(per),\"client_data_limit_per_process_bytes\":\(limit)}"
+    let lease =
+        "{\"drain_wrapper\":\"store-bench/tools/keynote2_drain.sh\",\"executor_service\":\"kiln-executor.service\",\"release_before_offline_summary\":true,\"note\":\"Run the offline summary only after every drain batch exits and kiln-executor.service is active. Put the staged target directory on PATH.\"}"
+    let offline = "{\"requires_executor_active\":true,\"summary_path\":\(j.quote("\(root)/SUMMARY.md")),\"argv\":\(j.array(argv))}"
+    Ok(
+        "{\"diagnostic_label\":\"r4-diagnostic\",\"slice\":\"R4-Slice-1C\",\"caps\":\(caps),\"lease_protocol\":\(lease),\"offered_rates\":\(j.array(rate_values)),\"arms\":[\"fair\",\"send-once\",\"spacetimedb\"],\"include_identity_twin\":\(twin),\"cell_count\":\(list.len(cells)),\"cells\":\(j.array(cells)),\"drain_batches\":\(j.array(batches)),\"offline_post_lease\":\(offline)}",
+    )
+}
+
+fn parse(a: Args, slice: bool) -> Result[Options, String] {
+    let mut options: Options = map.new()
+    let mut i = 1u64
+    let keys: List[String] = if slice {
+        [
+            "--out",
+            "--overlay",
+            "--stdb-bin",
+            "--rates",
+            "--sustainable-rate",
+            "--pcts",
+            "--include-identity-twin",
+            "--processes",
+            "--clients",
+            "--inflight",
+            "--seconds",
+            "--warmup",
+            "--memory-max",
+            "--format",
+        ]
+    } else {
+        ["--sustainable-rate", "--pcts", "--extra-rates", "--no-idle"]
+    }
+    while i < args.len(a) {
+        let key = option.unwrap(args.get(a, i))
+        if !list.contains(keys, key) || map.contains(options, key) {
+            return Error("invalid option \(key)")
+        }
+        i += 1
+        if key == "--include-identity-twin" || key == "--no-idle" {
+            map.insert(mut options, string.from(key), "yes")
+        } else {
+            let Some(v) = args.get(a, i) else {
+                return Error("missing value")
+            }
+            map.insert(mut options, string.from(key), string.from(v))
+            i += 1
+        }
+    }
+    Ok(take options)
+}
+
+pub fn main(d: Dir, a: Args, out: Stdout) -> Result[(), String] waits {
+    let Some(cmd) = args.get(a, 0) else {
+        return Error("expected plan-ladder, plan-slice-1c or summarize")
+    }
+    let text = if cmd == "plan-ladder" {
+        let (_, take rungs) = offered(parse(a, false)?, false)?
+        "{\"diagnostic_label\":\"r4-diagnostic\",\"rungs\":\(rungs)}"
+    } else if cmd == "plan-slice-1c" {
+        slice_plan(parse(a, true)?)?
+    } else if cmd == "summarize" {
+        summarize(d, a)?
+    } else {
+        return Error("unknown command")
+    }
+    if result.is_err(stdout.write_line(out, text)) {
+        return Error("stdout")
+    }
+    Ok(())
+}

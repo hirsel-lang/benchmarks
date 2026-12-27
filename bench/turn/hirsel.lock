@@ -1,0 +1,32 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("hirsel.ai/stun_ice@1", LockRow(
+            kind: Published(
+                version: "1.0.4",
+                root: "sha256:56a7a064d0df4edff474fb1304ee4072a6e0370e86d83a7b4d6a5ea037d55372",
+                source: Via("hirsel.ai/turn@1"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/turn@1", LockRow(
+            kind: Published(
+                version: "1.0.5",
+                root: "sha256:672e60617ccb036ac3a7035dda8f3fc7f5ba280491e7987a3fd3d35189da7128",
+                source: Store,
+            ),
+            edges: ["hirsel.ai/stun_ice@1", "std@1"],
+        )),
+        ("local/bench_turn@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: ".",
+            ),
+            edges: ["hirsel.ai/turn@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

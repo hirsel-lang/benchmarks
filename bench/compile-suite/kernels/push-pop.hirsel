@@ -1,0 +1,15 @@
+pub fn run(n: u64) -> u64 {
+    let mut xs: List[u64] = list.new()
+    for i in 0 .. n {
+        list.push(mut xs, i)
+    }
+    let mut sum: u64 = 0
+    while let Some(x) = list.pop(mut xs) {
+        sum += x
+    }
+    sum
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    support.show(out, run(support.size(argv, 4_000_000)))
+}

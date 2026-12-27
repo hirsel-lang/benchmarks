@@ -1,0 +1,54 @@
+// Sharkbench Computation benchmark: Leibniz formula for pi over stdin/stdout.
+
+fn calc_pi(iterations: u64) -> (f64, f64, f64) {
+    let mut pi: f64 = 0.0
+    let mut denominator: f64 = 1.0
+    let mut total_sum: f64 = 0.0
+    let mut alternating_sum: f64 = 0.0
+    let mut x: u64 = 0
+    while x < iterations {
+        if (x & 1) == 0 {
+            pi = pi + (1.0 / denominator)
+        } else {
+            pi = pi - (1.0 / denominator)
+        }
+        denominator = denominator + 2.0
+
+        total_sum = total_sum + pi
+        let rem = x % 3
+        if rem == 0 {
+            alternating_sum = alternating_sum + pi
+        } else if rem == 1 {
+            alternating_sum = alternating_sum - pi
+        } else {
+            alternating_sum = alternating_sum / 2.0
+        }
+        x += 1
+    }
+    (pi * 4.0, total_sum, alternating_sum)
+}
+
+pub fn main(i: Stdin, o: Stdout) -> Result[(), Exit] waits {
+    let mut lines = std.io.lines(Stdin(i), 256)
+    let mut out = std.io.out(o, 256)
+    let mut line = string.new()
+    let mut buf = string.with_capacity(128)
+    while result.unwrap(std.io.read_line(mut lines, mut line)) {
+        let trimmed = std.string.trim_ascii(line)
+        if string.byte_len(trimmed) == 0 {
+            continue
+        }
+        let iterations = result.unwrap(std.int.parse_uint(string.from(trimmed), 10u32))
+        let (pi, sum, custom) = calc_pi(iterations)
+        string.truncate(mut buf, 0)
+        std.float.push_f64(mut buf, pi)
+        string.push(mut buf, ";")
+        std.float.push_f64(mut buf, sum)
+        string.push(mut buf, ";")
+        std.float.push_f64(mut buf, custom)
+        string.push(mut buf, "\n")
+        result.unwrap(std.io.write(mut out, buf))
+        result.unwrap(std.io.flush(mut out))
+    }
+    Ok(())
+}

@@ -1,0 +1,37 @@
+@test
+fn exact_wave_and_identity() -> Result[(), String] {
+    for (
+        rounds,
+        want,
+    ) in [
+        (0u64, 136u64),
+        (64u64, 775165198865712977u64),
+        (640u64, 5530957477212872070u64),
+        (6400u64, 8544098401616310247u64),
+        (64000u64, 7717620291084393135u64),
+    ] {
+        let rows = compute(Work(start: 1, count: 16, grain: rounds))
+        assert(validate(rows, 16, rounds, 1, 0, 0) == Some(want))
+    }
+    let repeated: Batch = [answer(2, 0), answer(2, 0), answer(3, 0), answer(3, 0)]
+    assert(validate(repeated, 4, 0, 1, 0, 0) == None)
+    let swapped: Batch = [Answer(id: 1, value: 2, stage: 1), Answer(id: 2, value: 1, stage: 1)]
+    assert(validate(swapped, 2, 0, 1, 0, 0) == None)
+    let short: Batch = [Answer(id: 1, value: 1, stage: 7)]
+    assert(validate(short, 1, 0, 8, 0, 0) == None)
+    Ok(())
+}
+
+@test
+fn cross_unit_sequences(tasks: Tasks) -> Result[(), String] waits {
+    negative(tasks)
+    let rows = fan_in(tasks, 65, 0)
+    assert(validate(rows, 1040, 0, 1, 0, 0) == Some(541320u64))
+    let delivered = fan_out(tasks, 65, 0)
+    assert(validate(delivered, 1040, 0, 1, 0, 0) == Some(541320u64))
+    let stages = pipeline(tasks, 65, 64)
+    assert(option.is_some(validate(stages, 65, 64, 8, 0, 0)))
+    let leaves = forest(tasks, 1, 0)
+    assert(validate(leaves, 64, 0, 1, 0, 0) == Some(2080u64))
+    Ok(())
+}

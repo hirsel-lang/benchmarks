@@ -1,0 +1,427 @@
+type Interval {
+    start: f64,
+    end: f64,
+    duration: f64,
+    used: f64,
+    peak: f64,
+    inactive: bool,
+}
+
+type Logs {
+    outside: List[Interval],
+    pinned: List[Interval],
+    errors: bool,
+}
+
+fn available(root: Dir, name: String) -> Result[bool, String] waits {
+    match std.dir.stat(root, name) {
+        Ok(info) => match info.kind {
+            File => Ok(true),
+            Directory | Symlink | Other => Error("expected file \(name)")
+        },
+        Error(NotFound) => Ok(false),
+        Ok(..) | Error(NotFound | Denied | Exists | Closed | Other(..) | NoSpace) => Error("cannot stat \(name)"),
+    }
+}
+
+fn events(text: String) -> Result[String, String] {
+    let mut at = 0u64
+    let mut lines: List[String] = list.new()
+    while let Some((line, next)) = string.next_line(text, at) {
+        at = next
+        if string.trim_ascii(line) == "" {
+            continue
+        }
+        region r {
+            if result.is_err(std.json.parse(r, line)) {
+                if at == string.byte_len(text) && !string.ends_with(text, "\n") {
+                    break
+                }
+                return Error("invalid sampler record")
+            }
+        }
+        list.push(mut lines, string.from(line))
+    }
+    Ok(j.array(lines))
+}
+
+fn outside(doc: std.json.Json) -> Result[List[Interval], String] {
+    let mut rows: List[Interval] = list.new()
+    for i in 0 .. j.len(doc) {
+        let p = j.at(doc, i)
+        if j.str(p, "event") != "interval" {
+            continue
+        }
+        let Ok(end) = std.json.f64_field(p, "unix") else {
+            return Error("missing interval timestamp")
+        }
+        let Ok(duration) = std.json.f64_field(p, "duration_s") else {
+            return Error("missing interval duration")
+        }
+        let Ok(people) = std.json.array_field(p, "outside") else {
+            return Error("missing process samples")
+        }
+        let mut used: f64 = 0.0
+        let mut peak: f64 = 0.0
+        for k in 0 .. j.len(people) {
+            let cpu = j.num(j.at(people, k), "cpu_s")
+            if cpu < 0.0 {
+                return Error("invalid CPU sample")
+            }
+            used += cpu
+            if cpu > peak {
+                peak = cpu
+            }
+        }
+        list.push(
+            mut rows,
+            Interval(
+                start: end - duration,
+                end: end,
+                duration: duration,
+                used: used,
+                peak: peak,
+                inactive: j.yes(p, "executor_inactive"),
+            ),
+        )
+    }
+    Ok(take rows)
+}
+
+fn pinned(doc: std.json.Json, groups: std.json.Json) -> Result[List[Interval], String] {
+    if j.len(groups) == 0 {
+        return Ok([])
+    }
+    let Ok(boot) = std.json.f64_field(j.at(groups, 0), "boot_time_unix") else {
+        return Ok([])
+    }
+    let mut ids: List[String] = list.new()
+    for i in 1 .. j.len(groups) {
+        let record = j.at(groups, i)
+        let id = if j.str(record, "id") == "" {
+            j.val(record, "id")
+        } else {
+            j.str(record, "id")
+        }
+        list.push(mut ids, take id)
+    }
+    let mut rows: List[Interval] = list.new()
+    let mut lost = false
+    let mut at: f64 = 0.0
+    let mut previous: f64 = 0.0
+    let mut valid = false
+    let mut saved = false
+    for i in 0 .. j.len(doc) {
+        let event = j.at(doc, i)
+        let kind = j.str(event, "type")
+        if kind == "helper_error" {
+            lost = true;
+            continue
+        }
+        if kind == "printf" {
+            let text = j.str(event, "data")
+            let Some((marker, raw)) = string.split_once(text, " ") else {
+                continue
+            }
+            if marker != "pinned_cpu_probe_start" && marker != "pinned_cpu_interval" {
+                continue
+            }
+            let Ok(ns): Result[u64, ParseError] = int.parse(string.trim_ascii(raw)) else {
+                return Error("invalid pin timestamp")
+            }
+            previous = at
+            at = boot + float.from_int(ns) / 1000000000.0
+            valid = previous > 0.0 && !lost && marker == "pinned_cpu_interval"
+            lost = false
+            saved = false
+        }
+        if kind == "map" && valid {
+            let Some(data) = std.json.pointer(event, "/data/@scheduled") else {
+                continue
+            }
+            let Obj(_) = data else {
+                return Error("invalid pinned map")
+            }
+            let mut used = 0u64
+            for key in j.keys(data) {
+                let (id, _) = option.unwrap(string.next_split(key, 0, ","))
+                if !list.contains(ids, id) {
+                    let Ok(ns) = std.json.u64_field(data, key) else {
+                        return Error("invalid pinned duration")
+                    }
+                    used += ns
+                }
+            }
+            if saved {
+                list.truncate(mut rows, list.len(rows) - 1)
+            }
+            list.push(
+                mut rows,
+                Interval(
+                    start: previous,
+                    end: at,
+                    duration: at - previous,
+                    used: float.from_int(used) / 1000000000.0,
+                    peak: 0.0,
+                    inactive: true,
+                ),
+            )
+            saved = true
+        }
+    }
+    Ok(take rows)
+}
+
+fn logs(root: Dir) -> Result[Option[Logs], String] waits {
+    for name in [
+        "outside-cpu.jsonl",
+        "benchmark-cgroups.jsonl",
+        "pinned-cpu.jsonl",
+        "pinned-cpu.log",
+    ] {
+        if !available(root, "logs/\(name)")? {
+            return Ok(None)
+        }
+    }
+    let mut intervals: List[Interval] = list.new()
+    let mut pins: List[Interval] = list.new()
+    region r {
+        let Ok(data) = std.json.parse(r, events(j.read(root, "logs/outside-cpu.jsonl")?)?) else {
+            return Error("invalid outside logs")
+        }
+        intervals = outside(data)?
+    }
+    region r {
+        let Ok(
+            groups,
+        ) = std.json.parse(r, events(j.read(root, "logs/benchmark-cgroups.jsonl")?)?) else {
+            return Error("invalid group logs")
+        }
+        if j.len(groups) == 0 || j.val(j.at(groups, 0), "boot_time_unix") == "null" {
+            return Ok(None)
+        }
+        let Ok(data) = std.json.parse(r, events(j.read(root, "logs/pinned-cpu.jsonl")?)?) else {
+            return Error("invalid pinned logs")
+        }
+        pins = pinned(data, groups)?
+    }
+    let errors = string.trim_ascii(j.read(root, "logs/pinned-cpu.log")?) != ""
+    Ok(Some(Logs(outside: take intervals, pinned: take pins, errors: errors)))
+}
+
+fn result_row(mut fields: List[String], verdict: String, reason: String) -> String {
+    j.field(mut fields, "verdict", j.quote(verdict))
+    j.field(
+        mut fields,
+        "reason",
+        if reason == "" {
+            "null"
+        } else {
+            j.quote(reason)
+        },
+    )
+    j.object(fields)
+}
+
+fn gate(row: std.json.Json, data: Logs) -> String {
+    let mut fields: List[String] = list.new()
+    j.field(mut fields, "admission_load", j.val(row, "admission_load"))
+    j.field(mut fields, "raw_peak_load", j.val(row, "max_load"))
+    let admission = j.num(row, "admission_load")
+    let start = j.num(row, "cell_started_unix")
+    let end = j.num(row, "cell_finished_unix")
+    if admission < 0.0 || start < 0.0 || end <= start {
+        return result_row(mut fields, "unknown", "missing cell timestamps or admission load")
+    }
+    let mut valid = true
+    let mut inactive = true
+    let mut high: f64 = -1.0
+    let mut one: f64 = 0.0
+    let mut total: f64 = 0.0
+    let mut duration: f64 = 0.0
+    let mut last: f64 = -1.0
+    let mut covered = true
+    for p in data.outside {
+        if p.end <= start || p.start >= end {
+            continue
+        }
+        if !p.inactive {
+            inactive = false
+        }
+        if p.duration <= 0.0 || p.duration >= 12.0 {
+            valid = false
+        }
+        if last < 0.0 {
+            covered = p.start <= start
+        } else if p.end <= last || p.end - last >= 12.0 {
+            covered = false
+        }
+        last = p.end
+        total += p.used
+        duration += p.duration
+        if p.duration > 0.0 {
+            if p.used / p.duration > high {
+                high = p.used / p.duration
+            }
+            if p.peak / p.duration > one {
+                one = p.peak / p.duration
+            }
+        }
+    }
+    covered = covered && valid && last >= end
+    let mut lower: f64 = 0.0
+    let mut upper: f64 = 0.0
+    let mut pin_end: f64 = -1.0
+    for p in data.pinned {
+        if p.end <= start || p.start >= end {
+            continue
+        }
+        if p.duration <= 0.0
+            || p.duration >= 12.0
+            || (pin_end < 0.0 && p.start > start)
+            || (pin_end >= 0.0 && !float.eq(pin_end, p.start)) {
+            covered = false
+        }
+        pin_end = p.end
+        upper += p.used
+        if p.start >= start && p.end <= end {
+            lower += p.used
+        }
+    }
+    let bound = upper / (end - start)
+    j.field(
+        mut fields,
+        "outside_mean_cores",
+        if valid && duration > 0.0 {
+            j.number(total / duration)
+        } else {
+            "null"
+        },
+    )
+    j.field(
+        mut fields,
+        "outside_peak_cores",
+        if high >= 0.0 {
+            j.number(high)
+        } else {
+            "null"
+        },
+    )
+    j.field(mut fields, "peak_single_pid_cores", j.number(one))
+    j.field(
+        mut fields,
+        "pinned_outside_upper_cores",
+        if pin_end >= 0.0 {
+            j.number(bound)
+        } else {
+            "null"
+        },
+    )
+    if admission > 2.0 || !inactive {
+        return result_row(mut fields, "FAIL", "admission load above 2.0 or executor active")
+    }
+    if data.errors || !covered || pin_end < end {
+        return result_row(mut fields, "unknown", "incomplete outside CPU evidence")
+    }
+    if high > 0.5 || one > 0.25 {
+        return result_row(mut fields, "FAIL", "outside CPU exceeded the total or single-PID limit")
+    }
+    if bound <= 0.05 {
+        return result_row(mut fields, "PASS", "")
+    }
+    if lower / (end - start) > 0.05 {
+        return result_row(mut fields, "FAIL", "pinned outside CPU exceeded 0.05 cores")
+    }
+    result_row(mut fields, "unknown", "pinned outside CPU bounds straddle 0.05 cores")
+}
+
+fn key(x: std.json.Json) -> Result[String, String] {
+    if j.str(x, "engine") == ""
+        || j.str(x, "cell") == ""
+        || result.is_err(std.json.u64_field(x, "round")) {
+        return Error("invalid cell key")
+    }
+    Ok(j.array([j.val(x, "engine"), j.val(x, "round"), j.val(x, "cell")]))
+}
+
+pub fn read(root: Dir) -> Result[String, String] waits {
+    let text = j.jsonl(root, "raw.jsonl")?
+    let extra = if available(root, "interference.json")? {
+        j.read(root, "interference.json")?
+    } else {
+        "[]"
+    }
+    region r {
+        let Ok(rows) = std.json.parse(r, text) else {
+            return Error("invalid raw rows")
+        }
+        let Ok(audits) = std.json.parse(r, extra) else {
+            return Error("invalid interference sidecar")
+        }
+        let Some(n) = std.json.array_len(audits) else {
+            return Error("expected interference array")
+        }
+        let mut index: Map[String, u64] = map.new()
+        for i in 0 .. n {
+            let id = key(j.at(audits, i))?
+            if map.contains(index, id) {
+                return Error("duplicate sidecar cell")
+            }
+            map.insert(mut index, take id, i)
+        }
+        let mut seen: Map[String, bool] = map.new()
+        let mut results: List[String] = list.new()
+        let mut pending = false
+        let mut data: Option[Logs] = None
+        for i in 0 .. j.len(rows) {
+            let row = j.at(rows, i)
+            let id = key(row)?
+            if map.contains(seen, id) {
+                return Error("duplicate cell keys")
+            }
+            let mut audit = j.val(row, "interference")
+            let status = if let Some(embedded) = std.json.field(row, "interference") {
+                j.str(embedded, "verdict")
+            } else {
+                ""
+            }
+            if let Some(k) = map.get(index, id) {
+                let separate = j.at(audits, k)
+                let other = j.str(separate, "verdict")
+                if status != "" && other != "" && status != other {
+                    audit =
+                        "{\"verdict\":\"unknown\",\"reason\":\"conflicting interference verdicts\"}"
+                } else if status == "" {
+                    audit = if other != "" {
+                        j.raw(separate)
+                    } else {
+                        "null"
+                    }
+                }
+            } else if status == "" {
+                if !pending {
+                    data = logs(root)?;
+                    pending = true
+                }
+                audit = if let Some(log) = data {
+                    gate(row, log)
+                } else {
+                    "null"
+                }
+            }
+            if audit == "null" {
+                audit = "{\"verdict\":\"unknown\",\"reason\":\"no interference verdict recorded\"}"
+            }
+            let mut fields: List[String] = list.new()
+            for field in j.keys(row) {
+                if field != "interference" {
+                    j.field(mut fields, field, j.val(row, field))
+                }
+            }
+            j.field(mut fields, "interference", audit)
+            list.push(mut results, j.object(fields))
+            map.insert(mut seen, take id, true)
+        }
+        return Ok(j.array(results))
+    }
+}

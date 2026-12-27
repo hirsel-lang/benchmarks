@@ -1,0 +1,376 @@
+fn metric(
+    name: String,
+    scope: String,
+    unit: String,
+    total: f64,
+    acks: u64,
+    source: String,
+) -> String {
+    let mut fields: List[String] = list.new()
+    j.field(mut fields, "metric", j.quote(name))
+    j.field(mut fields, "scope", j.quote(scope))
+    j.field(mut fields, "unit", j.quote(unit))
+    j.field(mut fields, "total", j.number(total))
+    j.field(mut fields, "per_ack", j.number(total / float.from_int(acks)))
+    j.field(mut fields, "source", j.quote(source))
+    j.object(fields)
+}
+
+fn fixed(name: String, input: String) -> Result[String, String] {
+    region r {
+        let Ok(body) = std.json.parse(r, input) else {
+            return Error("invalid transfer counts")
+        }
+        balance(body)?
+        let mut rows: List[String] = list.new()
+        if j.has(body, "leader_instructions") {
+            let count = j.nat(body, "leader_instructions")
+            if count == 0 {
+                return Error("invalid leader instructions")
+            }
+            list.push(
+                mut rows,
+                metric(
+                    "User instructions",
+                    "Place leader",
+                    "instructions",
+                    float.from_int(count),
+                    CALLS,
+                    "transfer-counts.json",
+                ),
+            )
+        } else {
+            let contract = result.unwrap(std.json.parse(r, cohort()))
+            let failures = verdict(BODY, body, contract)?
+            if list.len(failures) > 0 {
+                return Error(j.array(failures))
+            }
+            let counts = j.get(body, "counts")
+            for key in j.keys(counts) {
+                list.push(
+                    mut rows,
+                    metric(
+                        key,
+                        "Fixed transfer cohort",
+                        "calls",
+                        j.num(counts, key),
+                        CALLS,
+                        "transfer-counts.json",
+                    ),
+                )
+            }
+        }
+        let mut fields: List[String] = list.new()
+        j.field(mut fields, "run", j.quote(name))
+        j.field(mut fields, "workload", j.quote(WORKLOAD))
+        j.field(mut fields, "acks", "\(CALLS)")
+        j.field(mut fields, "inflight", j.val(body, "inflight"))
+        j.field(mut fields, "rows", j.array(rows))
+        return Ok(j.object(fields))
+    }
+}
+
+fn unsigned(x: std.json.Json, key: String) -> Option[u64] {
+    if let Ok(value) = std.json.u64_field(x, key) {
+        return Some(value)
+    }
+    let Ok(value): Result[u64, ParseError] = int.parse(j.str(x, key)) else {
+        return None
+    }
+    Some(value)
+}
+
+fn verified(meta: std.json.Json, cell: std.json.Json) -> bool {
+    let Some(totals) = std.json.pointer(cell, "/verify/totals") else {
+        return false
+    }
+    let Some(result) = std.json.field(cell, "result") else {
+        return false
+    }
+    let acks = j.nat(result, "samples")
+    let total = j.nat(result, "completed_total")
+    acks > 0
+        && acks == j.nat(meta, "acks")
+        && acks <= total
+        && total == j.nat(meta, "completed_total")
+        && j.val(result, "failed") == "0"
+        && j.has(meta, "totals")
+        && j.canon(totals) == j.canon(j.get(meta, "totals"))
+        && unsigned(totals, "count") == Some(100000)
+        && unsigned(totals, "sum") == Some(100000000000000)
+        && option.is_some(unsigned(totals, "min"))
+        && option.unwrap_or(unsigned(totals, "changed"), 0) > 0
+}
+
+fn columns(line: String) -> Result[List[String], String] {
+    let mut fields: List[String] = list.new()
+    let mut start = 0u64
+    let mut at = 0u64
+    let mut quoted = false
+    let mut field = string.new()
+    while at < string.byte_len(line) {
+        let b = string.as_bytes(line)[at]
+        if b == 34 {
+            string.push(mut field, string.slice(line, start, at))
+            if quoted && at + 1 < string.byte_len(line) && string.as_bytes(line)[at + 1] == 34 {
+                string.push(mut field, "\"")
+                at += 1
+            } else {
+                quoted = !quoted
+            }
+            start = at + 1
+        } else if b == 44 && !quoted {
+            string.push(mut field, string.slice(line, start, at))
+            list.push(mut fields, take field)
+            field = string.new()
+            start = at + 1
+        }
+        at += 1
+    }
+    if quoted {
+        return Error("unterminated perf field")
+    }
+    string.push(mut field, string.slice(line, start, at))
+    list.push(mut fields, take field)
+    Ok(take fields)
+}
+
+fn perf(
+    mut rows: List[String],
+    text: String,
+    source: String,
+    pid: String,
+    acks: u64,
+) -> Result[(), String] {
+    let trace = source == "place-trace.csv"
+    let leader = source != "node-stat.csv"
+    let scope = if leader {
+        "Place leader"
+    } else {
+        "Node process"
+    }
+    let mut seen: List[String] = list.new()
+    let mut at = 0u64
+    let mut measured = false
+    while let Some((line, next)) = string.next_line(text, at) {
+        at = next
+        if string.trim_ascii(line) == "" || string.starts_with(line, "#") {
+            continue
+        }
+        let row = columns(line)?
+        let start = if leader {
+            1u64
+        } else {
+            0u64
+        }
+        if leader && !string.ends_with(row[0], "-\(pid)") {
+            continue
+        }
+        if list.len(row) < start + 5 {
+            return Error("incomplete perf row")
+        }
+        let event = view row[start + 2]
+        let (name, unit, scale): (String, String, f64) = match event {
+            "task-clock" => ("CPU time", "µs", 1000.0),
+            "instructions:u" => ("User instructions", "instructions", 1.0),
+            "instructions:k" => ("Kernel instructions", "instructions", 1.0),
+            "cycles:u" => ("User cycles", "cycles", 1.0),
+            "cycles:k" => ("Kernel cycles", "cycles", 1.0),
+            _ => if trace {
+                (clone(event), "events", 1.0)
+            } else {
+                continue
+            },
+        }
+        if string.starts_with(row[start], "<") {
+            continue
+        }
+        let Ok(n) = float.parse64(string.trim_ascii(row[start])) else {
+            return Error("invalid perf value")
+        }
+        let Ok(active) = float.parse64(string.trim_ascii(row[start + 4])) else {
+            return Error("invalid activity")
+        }
+        if list.contains(seen, event)
+            || !float.is_finite(n)
+            || n < 0.0
+            || !float.eq(active, 100.0) {
+            return Error("\(source): invalid or inactive \(event)")
+        }
+        if event == "instructions:u" && n > 0.0 {
+            measured = true
+        }
+        list.push(mut seen, clone(event))
+        list.push(mut rows, metric(name, scope, unit, n * scale, acks, source))
+    }
+    if leader && !trace && !measured {
+        return Error("no active leader user-instruction counter")
+    }
+    Ok(())
+}
+
+fn receipt(d: Dir, name: String) -> Result[String, String] waits {
+    let mut entries: List[std.dir.Entry] = list.new()
+    if result.is_err(std.dir.list(d, mut entries, None)) {
+        return Error("cannot list receipt files")
+    }
+    let mut files: List[String] = list.new()
+    for entry in entries {
+        if let File = entry.kind {
+            list.push(mut files, clone(entry.name))
+        }
+    }
+    if !list.contains(files, "meta.json") && list.contains(files, "transfer-counts.json") {
+        return fixed(name, j.read(d, "transfer-counts.json")?)
+    }
+    let raw = j.read(d, "meta.json")?
+    let evidence = j.read(d, "cell.json")?
+    region r {
+        let Ok(meta) = std.json.parse(r, raw) else {
+            return Error("invalid meta.json")
+        }
+        let Ok(cell) = std.json.parse(r, evidence) else {
+            return Error("invalid cell.json")
+        }
+        if !verified(meta, cell) {
+            return Error("no nonempty oracle-clean acknowledgement window")
+        }
+        let acks = j.nat(meta, "acks")
+        let drain = j.nat(meta, "completed_total") - acks
+        let mut rows: List[String] = list.new()
+        for source in ["place-stat.csv", "place-trace.csv", "node-stat.csv"] {
+            if list.contains(files, source) {
+                perf(mut rows, j.read(d, source)?, source, j.val(meta, "pid"), acks)?
+            }
+        }
+        if list.len(rows) == 0 {
+            return Error("no counters aligned to the verified acknowledgement window")
+        }
+        let mut fields: List[String] = list.new()
+        j.field(mut fields, "run", j.quote(name))
+        j.field(mut fields, "acks", "\(acks)")
+        j.field(mut fields, "drain_acks", "\(drain)")
+        j.field(mut fields, "inflight", j.val(meta, "inflight"))
+        j.field(mut fields, "window_s", j.val(meta, "wall_s"))
+        j.field(mut fields, "rows", j.array(rows))
+        if list.contains(files, "journal.txt") {
+            j.field(
+                mut fields,
+                "post_run_journal_snapshot",
+                j.quote(string.trim(j.read(d, "journal.txt")?)),
+            )
+        }
+        return Ok(j.object(fields))
+    }
+}
+
+fn leader(sample: std.json.Json) -> Result[f64, String] {
+    let mut measured: Option[f64] = None
+    for i in 0 .. j.size(sample, "rows") {
+        let row = j.at(j.get(sample, "rows"), i)
+        if j.str(row, "scope") == "Place leader" && j.str(row, "metric") == "User instructions" {
+            if option.is_some(measured) {
+                return Error("duplicate leader counter")
+            }
+            measured = Some(j.num(row, "per_ack"))
+        }
+    }
+    let Some(v) = measured else {
+        return Error("no leader counter")
+    }
+    if v <= 0.0 {
+        return Error("invalid leader counter")
+    }
+    Ok(v)
+}
+
+fn controls(root: Dir, paths: List[String]) -> Result[String, String] waits {
+    if list.len(paths) != 6 {
+        return Error("supply exactly three interleaved A/A pairs per cell")
+    }
+    let mut seen: List[u64] = list.new()
+    let mut identity = string.new()
+    let mut inflight = string.new()
+    let mut counts: List[f64] = list.new()
+    let mut values: List[String] = list.new()
+    let mut ratios: List[String] = list.new()
+    for path in paths {
+        let Ok(info) = std.dir.stat(root, path) else {
+            return Error("cannot stat \(path)")
+        }
+        if list.contains(seen, info.inode) {
+            return Error("\(path): reused control")
+        }
+        list.push(mut seen, info.inode)
+        let Ok(d) = std.dir.narrow(root, path) else {
+            return Error("cannot open \(path)")
+        }
+        let raw = receipt(d, std.path.name(path))?
+        let meta = j.read(d, "aa.json")?
+        region r {
+            let Ok(arm) = std.json.parse(r, meta) else {
+                return Error("invalid aa.json")
+            }
+            let Some(id) = std.json.field(arm, "identity") else {
+                return Error("missing identity")
+            }
+            let key = j.canon(id)
+            let sample = result.unwrap(std.json.parse(r, raw))
+            let cell = j.val(sample, "inflight")
+            if list.contains(["null", "false", "0", "\"\"", "{}", "[]"], key)
+                || cell == "null"
+                || (identity != "" && (identity != key || inflight != cell)) {
+                return Error("\(path): control identity or cell changed")
+            }
+            identity = take key
+            inflight = take cell
+            let n = leader(sample)?
+            list.push(mut counts, n)
+            list.push(mut values, j.number(n))
+            if list.len(counts) % 2 == 0 {
+                list.push(mut ratios, j.number(n / counts[list.len(counts) - 2]))
+            }
+        }
+    }
+    list.sort(mut counts, float.total_order)
+    let spread = 100.0 * (counts[5] - counts[0]) / ((counts[2] + counts[3]) / 2.0)
+    let mut fields: List[String] = list.new()
+    j.field(mut fields, "inflight", inflight)
+    j.field(mut fields, "instructions_per_ack", j.array(values))
+    j.field(mut fields, "paired_ratios", j.array(ratios))
+    j.field(mut fields, "range_pct", j.number(spread))
+    j.field(mut fields, "below_half_percent", "\(spread < 0.5)")
+    Ok(j.object(fields))
+}
+
+fn receipts(root: Dir, a: Args) -> Result[String, String] waits {
+    if args.len(a) < 2 {
+        return Error("supply ledger runs or three --aa pairs")
+    }
+    if args.get(a, 1) == Some("--aa") {
+        let mut paths: List[String] = list.new()
+        for i in 1 .. args.len(a) {
+            let path = option.unwrap(args.get(a, i))
+            if i % 3 == 1 {
+                if path != "--aa" {
+                    return Error("expected --aa pair")
+                }
+            } else {
+                list.push(mut paths, string.from(path))
+            }
+        }
+        if args.len(a) != 10 {
+            return Error("expected three --aa pairs")
+        }
+        return controls(root, paths)
+    }
+    let mut results: List[String] = list.new()
+    for i in 1 .. args.len(a) {
+        let path = option.unwrap(args.get(a, i))
+        let Ok(d) = std.dir.narrow(root, path) else {
+            return Error("cannot open \(path)")
+        }
+        list.push(mut results, receipt(d, std.path.name(path))?)
+    }
+    Ok(j.array(results))
+}

@@ -1,0 +1,13 @@
+language: JavaScript
+mode: Node.js
+version:
+  - '16'
+  - '18'
+  - '20'
+  - '22'
+  - '24'
+framework: Fastify
+framework_website: https://fastify.dev
+framework_flavor: Default
+framework_version:
+  - '4'

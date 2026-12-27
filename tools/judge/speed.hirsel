@@ -1,0 +1,1006 @@
+type Row {
+    group: String,
+    tid: String,
+    sid: String,
+    ms: List[f64],
+    seq: List[u64],
+    median: f64,
+    low: f64,
+    high: f64,
+    rss: u64,
+    artifact: String,
+    shared: String,
+    rust: f64,
+    vx: f64,
+    refused: bool,
+    extra: String,
+}
+
+type Report {
+    rows: List[Row],
+    problems: List[String],
+    warnings: List[String],
+    backends: List[String],
+}
+
+fn backend(s: String) -> bool {
+    string.starts_with(s, "hirsel-")
+}
+
+fn control(s: String) -> bool {
+    s == "vx" || s == "rust"
+}
+
+fn external(s: String) -> bool {
+    if s == "rust-parity" {
+        return true
+    }
+    for peer in pins.PEERS {
+        if peer == s {
+            return true
+        }
+    }
+    false
+}
+
+fn nullable(s: String) -> String {
+    if s == "" {
+        "null"
+    } else {
+        j.quote(s)
+    }
+}
+
+fn refuse(mut v: Report, group: String, tid: String, sid: String, why: String) {
+    let name = if tid == "" {
+        "null"
+    } else {
+        j.quote("\(group)/\(tid)")
+    }
+    list.push(
+        mut v
+            .problems, "{\"group\":\(nullable(group)),\"case\":\(name),\"subject\":\(nullable(sid)),\"reason\":\(j.quote(why))}",
+    )
+}
+
+fn find(xs: std.json.Json, group: String, id: String) -> u64 {
+    for i in 0 .. j.len(xs) {
+        let item = j.at(xs, i)
+        if j.str(item, "id") == id && (group == "" || j.str(item, "group") == group) {
+            return i
+        }
+    }
+    j.len(xs)
+}
+
+const LOAD1_LIMIT: f64 = 0.25
+
+/// A timed benchmark host must be quiet (`load1_before < 0.25`) and not a reserved host.
+fn timed_host(host: std.json.Json) -> bool {
+    let name = j.str(host, "hostname")
+    let load1 = j.num(host, "load1_before")
+    name != ""
+        && name != "bb03"
+        && name != "bazelbox-03"
+        && name != "turbo2-sam"
+        && load1 >= 0.0
+        && load1 < LOAD1_LIMIT
+}
+
+fn projection(x: std.json.Json, fields: List[String]) -> String {
+    let mut pairs: List[String] = list.new()
+    for k in fields {
+        j.field(mut pairs, k, j.val(x, k))
+    }
+    j.object(pairs)
+}
+
+pub fn competition(doc: std.json.Json) -> String {
+    let mut parts: List[String] = list.new()
+    j.field(
+        mut parts,
+        "host",
+        projection(
+            j.get(doc, "host"),
+            [
+                "hostname",
+                "cpu_model",
+                "cpus",
+                "memory_bytes",
+                "kernel",
+                "arch",
+                "governor",
+                "pinned_cpus",
+            ],
+        ),
+    )
+    j.field(
+        mut parts,
+        "rounds",
+        projection(j.get(doc, "rounds"), ["warmup", "measured", "order", "stopping_rule"]),
+    )
+    j.field(mut parts, "timing_boundary", j.val(doc, "timing_boundary"))
+    j.field(mut parts, "upstream", j.val(doc, "upstream"))
+    let subjects = j.get(doc, "subjects")
+    for p in pins.PEERS {
+        let i = find(subjects, "", p)
+        if i < j.len(subjects) {
+            j.field(
+                mut parts,
+                p,
+                projection(
+                    j.at(subjects, i),
+                    [
+                        "available",
+                        "version",
+                        "commit",
+                        "binary_sha256",
+                        "flags",
+                        "flags_by_group",
+                        "flags_by_task",
+                        "runtime_sha256",
+                        "runtime_options",
+                    ],
+                ),
+            )
+        }
+    }
+    region r {
+        let parsed = result.unwrap(std.json.parse(r, j.object(parts)))
+        let key = j.canon(parsed)
+        let hash = j.digest(key)
+        string.from(string.slice(hash, 0, 16))
+    }
+}
+
+fn file(doc: std.json.Json, specs: std.json.Json, mut v: Report) -> String {
+    if j.str(doc, "schema") != "hirsel-speedtest/results/1" {
+        return "wrong schema"
+    }
+    if j.str(doc, "profile") != "full" {
+        return "oracle or incomplete profile"
+    }
+    if j.str(doc, "timing_boundary") != "process_launch" {
+        return "missing or incompatible timing_boundary"
+    }
+    for k in ["harness", "host", "rounds", "subjects", "tasks", "upstream"] {
+        if !j.has(doc, k) {
+            return "missing \(k)"
+        }
+    }
+    let source = j.get(doc, "upstream")
+    if j.str(source, "commit") != "4daebb56d36606e16f4969b088f144f420bd98e6"
+        || j.str(source, "repo") != "https://github.com/vx-lang/SpeedTest"
+        || list.len(j.keys(source)) != 2 {
+        return "wrong upstream"
+    }
+    let h = j.get(doc, "harness")
+    if !j.hex(j.str(h, "commit"), 40)
+        || j.str(h, "repo") == ""
+        || !j.no(h, "dirty")
+        || result.is_err(std.time.parse_rfc3339(j.str(doc, "measured_at"))) {
+        return "missing harness provenance or dirty checkout"
+    }
+    let host = j.get(doc, "host")
+    if !timed_host(host) || j.nat(host, "memory_bytes") == 0 || !j.has(host, "pinned_cpus") {
+        return "host reserved or incomplete"
+    }
+    for k in ["arch", "cpu_model", "kernel"] {
+        if j.str(host, k) == "" {
+            return "host.\(k) missing"
+        }
+    }
+    for group in [pins.GAME, pins.BENCH] {
+        let cpus = j.get(host, "pinned_cpus")
+        let n: u64 = if group == pins.GAME {
+            4
+        } else {
+            1
+        }
+        if j.size(cpus, group) != n {
+            return "pinned_cpus count"
+        }
+        let xs = j.get(cpus, group)
+        let mut seen: List[u64] = list.new()
+        for i in 0 .. n {
+            let Some(cpu) = std.json.as_u64(j.at(xs, i)) else {
+                return "invalid CPU"
+            }
+            if cpu >= j.nat(host, "cpus") || list.contains(seen, cpu) {
+                return "duplicate or offline CPU"
+            }
+            list.push(mut seen, cpu)
+        }
+    }
+    let rounds = j.get(doc, "rounds")
+    let order = j.str(rounds, "order")
+    if (order != "alternating" && order != "rotated")
+        || j.nat(rounds, "measured") < 3
+        || result.is_err(std.json.u64_field(rounds, "warmup"))
+        || (j.has(rounds, "stopping_rule") && j.str(rounds, "stopping_rule") != "fixed") {
+        return "invalid rounds"
+    }
+    if let Some(sel) = std.json.field(doc, "selection") {
+        if j.str(sel, "kind") != "partial" && j.str(sel, "kind") != "complete" {
+            return "invalid selection"
+        }
+    }
+    let tasks = j.get(doc, "tasks")
+    for i in 0 .. j.len(tasks) {
+        let t = j.at(tasks, i)
+        let g = j.str(t, "group")
+        let id = j.str(t, "id")
+        if !j.has(specs, g) || !j.has(j.get(specs, g), id) || find(tasks, g, id) != i {
+            return "duplicate or unknown task"
+        }
+    }
+    let subjects = j.get(doc, "subjects")
+    for i in 0 .. j.len(subjects) {
+        let sub = j.at(subjects, i)
+        let sid = j.str(sub, "id")
+        if (!external(sid) && !backend(sid)) || find(subjects, "", sid) != i {
+            return "unknown or duplicate subject"
+        }
+        if sid == "hirsel-direct" {
+            let args: List[String] = ["--release", "--frozen", "--offline", "--no-debug-bundle"]
+            let n = j.size(sub, "flags")
+            if j.str(sub, "backend") != "direct" || (n != 4 && n != 6) {
+                return "missing Direct release flags"
+            }
+            let flags = j.get(sub, "flags")
+            for k in 0 .. list.len(args) {
+                if j.raw(j.at(flags, k)) != j.quote(args[k]) {
+                    return "wrong Direct flags"
+                }
+            }
+            if n == 6 && j.raw(j.at(flags, 4)) != j.quote("--package-store") {
+                return "unexpected Direct flags"
+            }
+        }
+        if backend(sid) {
+            list.push(mut v.backends, string.from(sid))
+        }
+        if j.yes(sub, "available") && j.str(sub, "hostname") != j.str(host, "hostname") {
+            return "compared subjects never mix hosts"
+        }
+    }
+    list.sort_ordered(mut v.backends)
+    if list.len(v.backends) == 0 {
+        return "no Hirsel backend"
+    }
+    if let Some(pb) = std.json.field(doc, "peer_baseline") {
+        if j.str(pb, "schema") != "hirsel-speedtest/peer-baseline/1"
+            || !j.hex(j.str(pb, "sha256"), 64)
+            || result.is_err(std.time.parse_rfc3339(j.str(pb, "measured_at")))
+            || j.str(pb, "competition") != competition(doc)
+            || !j.has(pb, "host")
+            || !timed_host(j.get(pb, "host")) {
+            return "invalid peer baseline or competition drift"
+        }
+        for k in [
+            "hostname",
+            "cpu_model",
+            "cpus",
+            "memory_bytes",
+            "kernel",
+            "arch",
+            "governor",
+            "pinned_cpus",
+        ] {
+            if j.val(j.get(pb, "host"), k) != j.val(host, k) {
+                return "baseline host drift"
+            }
+        }
+        let mut ids: List[String] = list.new()
+        if j.size(pb, "subjects") == 0 {
+            return "missing baseline subjects"
+        }
+        for i in 0 .. j.size(pb, "subjects") {
+            let Some(id) = std.json.as_text(j.at(j.get(pb, "subjects"), i)) else {
+                return "invalid baseline subject"
+            }
+            if !external(id)
+                || list.contains(ids, id)
+                || find(subjects, "", id) == j.len(subjects) {
+                return "invalid baseline subject"
+            }
+            list.push(mut ids, string.from(id))
+        }
+    }
+    ""
+}
+
+fn subject(s: std.json.Json, sid: String) -> String {
+    if !j.yes(s, "available") {
+        return "\(sid) unavailable: \(j.str(s,"missing_reason"))"
+    }
+    if j.str(s, "version") == ""
+        || !j.hex(j.str(s, "binary_sha256"), 64)
+        || result.is_err(std.json.array_field(s, "flags")) {
+        return "\(sid) missing build provenance"
+    }
+    if (control(sid) || backend(sid)) && j.str(s, "commit") == "" {
+        return "missing commit"
+    }
+    if backend(sid) {
+        let Some(rel) = std.json.field(s, "release") else {
+            return "missing release"
+        }
+        if j.str(rel, "tag") == ""
+            || !j.hex(j.str(s, "commit"), 40)
+            || j.str(rel, "source_commit") != j.str(s, "commit") {
+            return "release differs from compiler"
+        }
+    }
+    ""
+}
+
+fn matches(t: std.json.Json, spec: std.json.Json) -> bool {
+    for k in j.keys(spec) {
+        if j.has(t, k) {
+            if j.canon(j.get(t, k)) != j.canon(j.get(spec, k)) {
+                return false
+            }
+        } else if j.val(spec, k) != "null" {
+            return false
+        }
+    }
+    j.str(spec, "validation_mode") != "pbm" || j.str(t, "rounding_caveat") != ""
+}
+
+fn optional_bytes(row: std.json.Json, key: String) -> String {
+    if result.is_ok(std.json.u64_field(row, key)) {
+        j.val(row, key)
+    } else {
+        "null"
+    }
+}
+
+fn sample(t: std.json.Json, sid: String, n: u64) -> Result[Row, String] {
+    let Some(results) = std.json.field(t, "results") else {
+        return Error("missing results")
+    }
+    let Some(row) = std.json.field(results, sid) else {
+        return Error("missing result")
+    }
+    if j.str(row, "status") != "pass" || !j.yes(row, "output_verified") {
+        return Error("status \(j.str(row,"status")): \(j.str(row,"refusal_reason"))")
+    }
+    if !j.hex(j.str(row, "binary_sha256"), 64) || j.size(row, "samples") != n {
+        return Error("missing binary_sha256 or samples")
+    }
+    let mode = j.str(t, "validation_mode")
+    let field = if mode == "checksum" {
+        "checksum"
+    } else {
+        "output_sha256"
+    }
+    let oracle = j.val(row, field)
+    let mut extra = string.new()
+    if mode == "pbm" {
+        let diff = j.nat(row, "bytes_different_from_c")
+        if result.is_err(std.json.u64_field(row, "bytes_different_from_c"))
+            || diff > 32000
+            || !j.hex(j.str(row, field), 64)
+            || (diff == 0) != (j.str(row, field) == j.str(t, "reference_sha256"))
+            || j.str(row, "small_output_sha256")
+                != j.str(j.get(t, "small_check"), "expected_sha256")
+            || j.str(row, "pbm_header") != j.str(t, "pbm_header")
+            || j.nat(row, "output_bytes") != 32000015 {
+            return Error("invalid PBM output or rounding evidence")
+        }
+        extra = ",\"output_sha256\":\(oracle),\"bytes_different_from_c\":\(diff),\"small_check\":\"n=200 exact against upstream 200_out\",\"rounding_caveat\":\(j.val(t,"rounding_caveat"))"
+    } else if oracle != j.val(t, "expected_\(mode)") {
+        return Error("output does not match the pinned oracle")
+    }
+    let mut ms: List[f64] = list.new()
+    let mut seq: List[u64] = list.new()
+    let mut sorted: List[f64] = list.new()
+    for _ in 0 .. n {
+        list.push(mut ms, 0.0);
+        list.push(mut seq, 0)
+    }
+    let mut rss: u64 = 0
+    let mut known = true
+    for i in 0 .. n {
+        let s = j.at(j.get(row, "samples"), i)
+        let r = j.nat(s, "round")
+        let m = j.num(s, "ms")
+        if r == 0
+            || r > n
+            || ms[r - 1] > 0.0
+            || m <= 0.0
+            || result.is_err(std.json.u64_field(s, "seq")) {
+            return Error("invalid round, seq or ms")
+        }
+        if j.has(s, "load1") {
+            let l1 = j.num(s, "load1")
+            if l1 < 0.0 || l1 >= LOAD1_LIMIT {
+                return Error("round \(r) host load1 \(j.val(s, "load1")) >= 0.25")
+            }
+        }
+        if j.val(s, field) != oracle
+            || (
+                mode == "pbm"
+                    && j.val(s, "bytes_different_from_c") != j.val(row, "bytes_different_from_c")
+            ) {
+            return Error("round \(r) output does not match the pinned oracle")
+        }
+        ms[r - 1] = m
+        seq[r - 1] = j.nat(s, "seq")
+        list.push(mut sorted, m)
+        let peak = j.nat(s, "max_rss_kb")
+        if peak == 0 {
+            known = false
+        }
+        if peak > rss {
+            rss = peak
+        }
+    }
+    let mid = stats.median(mut sorted)
+    for (k, m) in [("median_ms", mid), ("min_ms", sorted[0]), ("max_ms", sorted[n - 1])] {
+        if float.abs(j.num(row, k) - m) > 0.001 {
+            return Error("\(k) \(j.val(row,k)) differs from its samples")
+        }
+    }
+    Ok(Row(
+        group: j.str(t, "group"),
+        tid: j.str(t, "id"),
+        sid: string.from(sid),
+        ms: take ms,
+        seq: take seq,
+        median: mid,
+        low: sorted[0],
+        high: sorted[n - 1],
+        rss: if known {
+            rss
+        } else {
+            0
+        },
+        artifact: optional_bytes(row, "binary_bytes"),
+        shared: optional_bytes(row, "shared_runtime_bytes"),
+        rust: 0.0,
+        vx: 0.0,
+        refused: false,
+        extra: take extra,
+    ))
+}
+
+fn cached(doc: std.json.Json, sid: String) -> bool {
+    let Some(pb) = std.json.field(doc, "peer_baseline") else {
+        return false
+    }
+    for i in 0 .. j.size(pb, "subjects") {
+        if j.raw(j.at(j.get(pb, "subjects"), i)) == j.quote(sid) {
+            return true
+        }
+    }
+    false
+}
+
+// Peer baselines and current runs each have an independent sequence space.
+// Preserve the entire partition of tasks into processes in every round.
+fn ordered(rows: List[Row], group: String, doc: std.json.Json, old: bool) -> bool {
+    let rounds = j.get(doc, "rounds")
+    let mut indices: List[u64] = list.new()
+    for i in 0 .. list.len(rows) {
+        if rows[i].group == group && cached(doc, rows[i].sid) == old {
+            list.push(mut indices, i)
+        }
+    }
+    if list.len(indices) == 0 {
+        return true
+    }
+    let mut prev: u64 = 0
+    let mut base: List[u64] = list.new()
+    for r in 0 .. j.nat(rounds, "measured") {
+        let mut order: List[(u64, u64)] = list.new()
+        for i in indices {
+            list.push(mut order, (rows[i].seq[r], i))
+        }
+        list.sort_ordered(mut order)
+        if r > 0 && order[0].0 <= prev {
+            return false
+        }
+        prev = order[list.len(order) - 1].0
+        let mut slots: List[u64] = list.new()
+        for k in 0 .. list.len(order) {
+            let (s, i) = order[k]
+            if k > 0 && s == order[k - 1].0 {
+                if rows[i].sid != rows[order[k - 1].1].sid {
+                    return false
+                }
+            } else {
+                list.push(mut slots, i)
+            }
+            if r > 0 {
+                for b in base {
+                    if (s == rows[b].seq[r]) != (rows[i].seq[0] == rows[b].seq[0]) {
+                        return false
+                    }
+                }
+            }
+        }
+        if r == 0 {
+            base = take slots;
+            continue
+        }
+        let count = list.len(base)
+        if list.len(slots) != count {
+            return false
+        }
+        let mut offset: u64 = 0
+        while offset < count && base[offset] != slots[0] {
+            offset += 1
+        }
+        for k in 0 .. count {
+            let want = if j.str(rounds, "order") == "rotated" {
+                (offset + k) % count
+            } else if r % 2 == 0 {
+                k
+            } else {
+                count - 1 - k
+            }
+            if slots[k] != base[want] {
+                return false
+            }
+        }
+    }
+    true
+}
+
+fn index(rows: List[Row], group: String, tid: String, sid: String) -> u64 {
+    for i in 0 .. list.len(rows) {
+        let row = view rows[i]
+        if !row.refused && row.group == group && row.tid == tid && row.sid == sid {
+            return i
+        }
+    }
+    list.len(rows)
+}
+
+fn mid(rows: List[Row], group: String, tid: String, sid: String) -> f64 {
+    let i = index(rows, group, tid, sid)
+    if i == list.len(rows) {
+        0.0
+    } else {
+        rows[i].median
+    }
+}
+
+fn collect(doc: std.json.Json, group: String, specs: std.json.Json, mut v: Report) {
+    let tasks = j.get(doc, "tasks")
+    let subjects = j.get(doc, "subjects")
+    let rounds = j.get(doc, "rounds")
+    let start = list.len(v.rows)
+    let mut ids: List[String] = list.new()
+    for i in 0 .. j.len(subjects) {
+        let s = j.at(subjects, i)
+        let id = j.str(s, "id")
+        if group == pins.BENCH && !control(id) && id != "rust-parity" && !backend(id) {
+            continue
+        }
+        let reason = subject(s, id)
+        if reason != "" {
+            refuse(mut v, group, "", id, reason)
+        } else {
+            list.push(mut ids, string.from(id))
+        }
+    }
+    for id in ["rust", "vx"] {
+        if find(subjects, "", id) == j.len(subjects) {
+            refuse(mut v, group, "", id, "\(id) missing")
+        }
+    }
+    list.sort_ordered(mut ids)
+    for tid in j.keys(specs) {
+        let i = find(tasks, group, tid)
+        if i == j.len(tasks) {
+            refuse(mut v, group, tid, "", "missing task");
+            continue
+        }
+        let t = j.at(tasks, i)
+        if !matches(t, j.get(specs, tid)) {
+            refuse(mut v, group, tid, "", "input or pinned oracle differs");
+            continue
+        }
+        for sid in ids {
+            match sample(t, sid, j.nat(rounds, "measured")) {
+                Ok(take row) => list.push(mut v.rows, take row),
+                Error(take why) => refuse(mut v, group, tid, sid, why),
+            }
+        }
+    }
+    if !ordered(v.rows, group, doc, false) || !ordered(v.rows, group, doc, true) {
+        let why = if j.str(rounds, "order") == "rotated" {
+            "is not a rotation"
+        } else {
+            "does not alternate the order of round 1"
+        }
+        refuse(mut v, group, "", "", why)
+        list.truncate(mut v.rows, start)
+        return
+    }
+    let end = list.len(v.rows)
+    for tid in j.keys(specs) {
+        let rust = mid(v.rows, group, tid, "rust")
+        let vx = mid(v.rows, group, tid, "vx")
+        let anomaly = group == pins.BENCH && tid == "fib" && vx > 0.0 && rust >= 100.0 * vx
+        if anomaly {
+            list.push(
+                mut v.warnings,
+                j.quote("unresolved fib(43) optimization anomaly (Rust/Vx >= 100)"),
+            )
+        }
+        for i in start .. end {
+            if v.rows[i].tid != tid {
+                continue
+            }
+            let sid = string.from(v.rows[i].sid)
+            let row = j.get(j.get(j.at(tasks, find(tasks, group, tid)), "results"), sid)
+            for (p, m) in [("rust", rust), ("vx", vx)] {
+                let key = "ratio_vs_\(p)"
+                let ratio = if m > 0.0 {
+                    v.rows[i].median / m
+                } else {
+                    0.0
+                }
+                if j.val(row, key) != "null"
+                    && (m <= 0.0 || float.abs(j.num(row, key) - ratio) > 0.001 * ratio) {
+                    refuse(
+                        mut v,
+                        group,
+                        tid,
+                        sid, "\(key) \(j.val(row,key)) differs from the medians",
+                    )
+                    v.rows[i].refused = true
+                }
+                if p == "rust" {
+                    v.rows[i].rust = ratio
+                } else {
+                    v.rows[i].vx = ratio
+                }
+            }
+        }
+        let no_rust = mid(v.rows, group, tid, "rust") <= 0.0
+        let no_vx = mid(v.rows, group, tid, "vx") <= 0.0
+        for i in start .. end {
+            if v.rows[i].tid == tid {
+                if no_rust {
+                    v.rows[i].refused = true
+                }
+                if no_vx || anomaly {
+                    v.rows[i].vx = 0.0
+                }
+                if anomaly && v.rows[i].sid == "vx" {
+                    v.rows[i].rust = 0.0
+                }
+            }
+        }
+    }
+    for i in start .. end {
+        if !v.rows[i].refused && backend(v.rows[i].sid) {
+            return
+        }
+    }
+    list.truncate(mut v.rows, start)
+}
+
+fn ratio(m: f64) -> String {
+    if m > 0.0 {
+        j.number(m)
+    } else {
+        "null"
+    }
+}
+
+fn costs(row: Row) -> String {
+    let peak = if row.rss > 0 {
+        "\(row.rss)"
+    } else {
+        "null"
+    }
+    "\"max_rss_kb\":\(peak),\"artifact_bytes\":\(row.artifact),\"shared_runtime_bytes\":\(row.shared)"
+}
+
+fn render(row: Row) -> String {
+    let mut values: List[String] = list.new()
+    for m in row.ms {
+        list.push(mut values, j.number(m))
+    }
+    let name = j.quote("\(row.group)/\(row.tid)")
+    let mut s = "{\"case\":\(name),\"group\":\(j.quote(row.group)),\"task\":\(j.quote(row.tid)),\"subject\":\(j.quote(row.sid)),"
+    string.push(
+        mut s, "\"median_ms\":\(j.number(row.median)),\"min_ms\":\(j.number(row.low)),\"max_ms\":\(j.number(row.high)),",
+    )
+    string.push(
+        mut s, "\"samples_ms\":\(j.array(values)),\"ratio_vs_rust\":\(ratio(row.rust)),\"ratio_vs_vx\":\(ratio(row.vx)),\(costs(row))\(row.extra)}",
+    )
+    take s
+}
+
+fn resampled(row: Row, picks: List[u64], mut scratch: List[f64]) -> f64 {
+    if row.low >= row.high {
+        return row.low
+    }
+    list.clear(mut scratch)
+    for k in picks {
+        list.push(mut scratch, row.ms[k])
+    }
+    stats.median(mut scratch)
+}
+
+fn interval(rows: List[Row], h: u64, peers: List[u64]) -> (f64, f64) {
+    let n = list.len(rows[h].ms)
+    let mut seed: u64 = 20261219
+    for b in string.as_bytes(rows[h].tid) {
+        seed = (seed * 257 + int.widen(b)) % 4294967291
+    }
+    let mut rng = std.rand.new(20261219, seed)
+    let mut distribution: List[f64] = list.with_capacity(2000)
+    let mut scratch: List[f64] = list.with_capacity(n)
+    let mut picks: List[u64] = list.with_capacity(n)
+    for _ in 0u64 .. 2000 {
+        list.clear(mut picks)
+        for _ in 0 .. n {
+            list.push(mut picks, std.rand.below(mut rng, n))
+        }
+        let a = resampled(rows[h], picks, mut scratch)
+        let mut b = resampled(rows[peers[0]], picks, mut scratch)
+        for i in 1 .. list.len(peers) {
+            let t = resampled(rows[peers[i]], picks, mut scratch)
+            if t < b {
+                b = t
+            }
+        }
+        list.push(mut distribution, a / b)
+    }
+    list.sort(mut distribution, float.total_order)
+    (distribution[50], distribution[1949])
+}
+
+fn classify(lo: f64, hi: f64) -> String {
+    if hi < 0.99 {
+        "win"
+    } else if lo > 1.01 {
+        "loss"
+    } else if lo >= 0.99 && hi <= 1.01 {
+        "tie"
+    } else {
+        "inconclusive"
+    }
+}
+
+fn fastest(rows: List[Row], subjects: std.json.Json, tid: String, sid: String) -> (String, f64) {
+    let h = index(rows, pins.GAME, tid, sid)
+    if h == list.len(rows) {
+        return ("{\"claim\":false,\"reasons\":[\"no verified result\"]}", 0.0)
+    }
+    let mut peers: List[u64] = list.new()
+    let mut names: List[String] = list.new()
+    let mut reasons: List[String] = list.new()
+    let mut rank: u64 = 1
+    let mut best = list.len(rows)
+    for k in 0u64 .. 8 {
+        let p = string.from(pins.PEERS[k])
+        let i = index(rows, pins.GAME, tid, p)
+        if i == list.len(rows) {
+            let at = find(subjects, "", p)
+            let why = if at == j.len(subjects) {
+                "not in this receipt"
+            } else if !j.yes(j.at(subjects, at), "available") {
+                "unavailable: \(j.str(j.at(subjects,at),"missing_reason"))"
+            } else {
+                "withheld"
+            }
+            list.push(mut reasons, j.quote("\(pins.LABELS[k]) \(why)"))
+        } else {
+            if rows[i].median < rows[h].median {
+                rank += 1
+            }
+            if best == list.len(rows) || rows[i].median < rows[best].median {
+                best = i
+            }
+            list.push(mut peers, i)
+            list.push(mut names, j.quote(p))
+        }
+    }
+    let claim = list.len(reasons) == 0
+    let mut out = "{\"claim\":\(claim),\"reasons\":\(j.array(reasons)),\"peers_verified\":\(j.array(names))"
+    if list.len(peers) == 0 {
+        return ("\(out)}", 0.0)
+    }
+    let a = view rows[h]
+    let b = view rows[best]
+    let x = a.median / b.median
+    let (lo, hi) = interval(rows, h, peers)
+    let direction = if x < 1.0 {
+        "less time"
+    } else if x > 1.0 {
+        "more time"
+    } else {
+        "same time"
+    }
+    string.push(
+        mut out, ",\"peer\":\(j.quote(b.sid)),\"ratio\":\(j.number(x)),\"median_rank\":\(rank),\"field\":\(1+list.len(peers)),\"direction\":\(j.quote(direction)),\"percent\":\(j.number(100.0*(x-1.0)))",
+    )
+    string.push(
+        mut out, ",\"hirsel_ms\":\(j.number(a.median)),\"peer_ms\":\(j.number(b.median)),\"hirsel_costs\":{\(costs(a))},\"peer_costs\":{\(costs(b))}",
+    )
+    string.push(mut out, ",\"ratio_vs_rust\":\(ratio(a.rust)),\"ratio_vs_vx\":\(ratio(a.vx))")
+    if !claim {
+        string.push(mut out, ",\"ci95\":null,\"classification\":null")
+    }
+    let prefix = if claim {
+        ""
+    } else {
+        "diagnostic_"
+    }
+    string.push(
+        mut out, ",\"\(prefix)ci95\":[\(j.number(lo)),\(j.number(hi))],\"\(prefix)classification\":\(j.quote(classify(lo,hi)))}",
+    )
+    (
+        take out,
+        if claim {
+            x
+        } else {
+            0.0
+        },
+    )
+}
+
+fn geo(log_sum: f64, n: u64) -> String {
+    j.number(float.exp(log_sum / float.from_int(n)))
+}
+
+fn group_summary(v: Report, group: String, specs: std.json.Json, partial: bool) -> String {
+    let mut scores: List[String] = list.new()
+    let mut incomplete: List[String] = list.new()
+    let mut shown: List[String] = list.new()
+    let ids = j.keys(specs)
+    let n = list.len(ids)
+    for sid in v.backends {
+        let mut rust: f64 = 0.0
+        let mut vx: f64 = 0.0
+        let mut complete_vx = true
+        let mut missing: List[String] = list.new()
+        for id in ids {
+            let i = index(v.rows, group, id, sid)
+            if i == list.len(v.rows) {
+                list.push(mut missing, j.quote(id));
+                continue
+            }
+            if !list.contains(shown, id) {
+                list.push(mut shown, string.from(id))
+            }
+            rust += float.ln(v.rows[i].rust)
+            if v.rows[i].vx > 0.0 {
+                vx += float.ln(v.rows[i].vx)
+            } else {
+                complete_vx = false
+            }
+        }
+        if list.len(missing) > 0 {
+            j.field(mut incomplete, sid, j.array(missing))
+        } else if !partial {
+            let value = if !complete_vx {
+                "null"
+            } else {
+                geo(vx, n)
+            }
+            j.field(
+                mut scores,
+                sid, "{\"tasks\":\(n),\"geomean_ratio_vs_rust\":\(geo(rust,n)),\"geomean_ratio_vs_vx\":\(value)}",
+            )
+        }
+    }
+    "{\"tasks_total\":\(n),\"tasks_reported\":\(list.len(shown)),\"scores\":\(j.object(scores)),\"incomplete\":\(j.object(incomplete))}"
+}
+
+pub fn partial(doc: std.json.Json) -> bool {
+    j.has(doc, "selection") && j.str(j.get(doc, "selection"), "kind") == "partial"
+}
+
+pub fn check(doc: std.json.Json) -> String {
+    region r {
+        let specs = result.unwrap(std.json.parse(r, pins.catalog()))
+        let mut v = Report(rows: [], problems: [], warnings: [], backends: [])
+        let problem = file(doc, specs, mut v)
+        if problem != "" {
+            refuse(mut v, "", "", "", problem)
+        }
+        let mut groups: List[String] = list.new()
+        for g in [pins.GAME, pins.BENCH] {
+            if problem == "" {
+                collect(doc, g, j.get(specs, g), mut v)
+            }
+            j.field(mut groups, g, group_summary(v, g, j.get(specs, g), partial(doc)))
+        }
+        let mut rows: List[String] = list.new()
+        for row in v.rows {
+            if !row.refused {
+                list.push(mut rows, render(row))
+            }
+        }
+        let mut backends: List[String] = list.new()
+        let mut trend: List[String] = list.new()
+        let mut vx = string.from("{\"available\":false,\"missing_reason\":null}")
+        let mut peers: List[String] = list.new()
+        let mut represented: List[String] = list.new()
+        for p in pins.PEERS {
+            list.push(mut peers, j.quote(p))
+            if let Some(subs) = std.json.field(doc, "subjects") {
+                if find(subs, "", p) < j.len(subs) {
+                    list.push(mut represented, j.quote(p))
+                }
+            }
+        }
+        let selection = if partial(doc) {
+            "partial"
+        } else {
+            "complete"
+        }
+        let mut status = string.from("partial")
+        if let Some(subs) = std.json.field(doc, "subjects") {
+            let i = find(subs, "", "vx")
+            if i < j.len(subs) {
+                vx = projection(j.at(subs, i), ["available", "missing_reason"])
+            }
+            for sid in v.backends {
+                let mut entries: List[String] = list.new()
+                let mut reasons: List[String] = list.new()
+                let mut log_sum: f64 = 0.0
+                let mut claims: u64 = 0
+                for tid in j.keys(j.get(specs, pins.GAME)) {
+                    let (take entry, x) = fastest(v.rows, subs, tid, sid)
+                    j.field(mut entries, tid, entry)
+                    if x > 0.0 {
+                        claims += 1;
+                        log_sum += float.ln(x)
+                    }
+                }
+                if partial(doc) {
+                    list.push(mut reasons, j.quote("targeted partial run"))
+                }
+                if claims != 10 {
+                    list.push(mut reasons, j.quote("\(claims) of 10 complete claims"))
+                }
+                let score = if list.len(reasons) == 0 {
+                    status = "complete";
+                    geo(log_sum, 10)
+                } else {
+                    "null"
+                }
+                j.field(
+                    mut backends,
+                    sid, "{\"claims\":\(claims),\"score\":\(score),\"score_refusals\":\(j.array(reasons)),\"tasks\":\(j.object(entries))}",
+                )
+                let sub = j.at(subs, find(subs, "", sid))
+                let tag = if j.has(sub, "release") {
+                    j.val(j.get(sub, "release"), "tag")
+                } else {
+                    "null"
+                }
+                j.field(
+                    mut trend,
+                    sid, "{\"backend\":\(j.quote(sid)),\"compiler_commit\":\(j.val(sub,"commit")),\"release\":\(tag),\"fastest_peer_score\":\(score)}",
+                )
+            }
+        }
+        let green = list.len(v.problems) == 0 && list.len(rows) > 0
+        let id = if problem == "" {
+            j.quote(competition(doc))
+        } else {
+            "null"
+        }
+        let mut info = "{\"competition\":\(id),\"external\":\(j.array(represented)),\"backends\":\(j.object(trend))"
+        if let Some(pb) = std.json.field(doc, "peer_baseline") {
+            string.push(mut info, ",\"peer_baseline_measured_at\":\(j.val(pb,"measured_at"))")
+        }
+        let mut out = "{\"green\":\(green),\"refusals\":\(j.array(v.problems)),\"rows\":\(j.array(rows)),\"summary\":{\"peers\":{\"vx\":\(vx)},\"warnings\":\(j.array(v.warnings)),\"timing_boundary\":\(j.val(doc,"timing_boundary")),"
+        string.push(
+            mut out, "\"groups\":\(j.object(groups)),\"trend\":\(info)},\"fastest_peer\":{\"selection\":\(j.quote(selection)),\"external\":\(j.array(peers)),\"status\":\(j.quote(status)),\"band\":[0.99,1.01],\"bootstrap\":{\"seed\":20261219,\"resamples\":2000,\"level\":0.95,\"rng\":\"pcg\"},\"backends\":\(j.object(backends))}}}",
+        )
+        take out
+    }
+}

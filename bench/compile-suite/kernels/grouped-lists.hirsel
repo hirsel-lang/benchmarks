@@ -1,0 +1,72 @@
+fn symbols(n: u64) -> List[String] {
+    let mut out: List[String] = list.with_capacity(n)
+    for i in 0 .. n {
+        let h = support.mix(i + 777)
+        let mut name = "sym_\(i)"
+        if h % 8 > 0 {
+            string.push(mut name, "_")
+            for k in 0 .. h % 8 {
+                if let Some(letter) = char.from_u32(97 + int.truncate((h >> (k * 4)) & 15)) {
+                    string.push_char(mut name, letter)
+                }
+            }
+        }
+        list.push(mut out, take name)
+    }
+    out
+}
+
+fn grouped(names: List[String], n: u64) -> Map[String, List[u64]] {
+    let mut groups: Map[String, List[u64]] = map.new()
+    for i in 0 .. n {
+        let name = view names[support.mix(i) % list.len(names)]
+        let x = support.mix(i + 0x9e3779b9)
+        let added = map.update(
+            mut groups,
+            name,
+            fn(mut group: List[u64]) {
+                list.push(mut group, x)
+                if i % 8 == 0 {
+                    group[0] = int.wrapping_add(group[0], x)
+                }
+            },
+        )
+        if option.is_none(added) {
+            map.insert(
+                mut groups,
+                clone(name),
+                [
+                    if i % 8 == 0 {
+                        int.wrapping_add(x, x)
+                    } else {
+                        x
+                    },
+                ],
+            )
+        }
+    }
+    groups
+}
+
+fn sorted_digest(mut group: List[u64]) -> u64 {
+    list.sort_ordered(mut group)
+    let n = list.len(group)
+    let mut sum: u64 = 0
+    for x in group {
+        sum = int.wrapping_add(sum, x)
+    }
+    let ends = support.chain(support.chain(n, group[0]), group[n / 2])
+    support.chain(ends, group[n - 1] ^ sum)
+}
+
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+    let names = symbols(2000)
+    let mut groups = grouped(names, support.size(argv, 200_000))
+    let mut state = support.BASIS
+    for i in 0 .. list.len(names) {
+        if let Some(group) = map.update(mut groups, names[i], sorted_digest) {
+            state = support.chain(state, i ^ group)
+        }
+    }
+    support.show(out, state)
+}

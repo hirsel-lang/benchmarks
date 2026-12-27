@@ -1,0 +1,15 @@
+{
+  "workload": "actor-churn/1",
+  "lifetime_ms": 60000,
+  "write_interval_ms": 10000,
+  "write_jitter_fraction": 0.2,
+  "rows_per_actor": 16,
+  "payload_bytes": 64,
+  "ramp_ms": 60000,
+  "settle_ms": 120000,
+  "hold_ms": 300000,
+  "slow_ms": 1000,
+  "seed": 20261204,
+  "single_host_levels": [1000, 2000, 5000, 10000],
+  "azure_levels": {"6": [1024, 2000, 5000, 10000], "12": [15000, 20000], "24": [25000, 50000]}
+}

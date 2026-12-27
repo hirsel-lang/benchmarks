@@ -1,0 +1,163 @@
+fn pair(id: String, body: String) -> String {
+    "[\(j.quote(id)),\(j.quote(body))]"
+}
+
+fn beir(line: String, documents: bool) -> Result[String, String] {
+    region r {
+        let Ok(row) = std.json.parse(r, line) else {
+            return Error("invalid BEIR row")
+        }
+        let id = if let Ok(take text) = std.json.text_field(row, "_id") {
+            take text
+        } else {
+            j.val(row, "_id")
+        }
+        if id == "null" || !j.has(row, "text") {
+            return Error("missing BEIR column")
+        }
+        let body = j.str(row, "text")
+        if !documents {
+            return Ok(pair(id, body))
+        }
+        let joined = "\(j.str(row,"title")) \(body)"
+        return Ok(pair(id, string.trim(joined)))
+    }
+}
+
+fn passage(line: String) -> Result[String, String] {
+    let Some((id, body)) = string.split_once(line, "\t") else {
+        return Error("invalid passage")
+    }
+    Ok(pair(id, body))
+}
+
+fn judgments(text: String, marco: bool) -> Result[String, String] {
+    let mut at = 0u64
+    let mut pairs: List[(String, String)] = list.new()
+    let mut scores: Map[(String, String), i64] = map.new()
+    while let Some((raw, next)) = string.next_line(text, at) {
+        let line = if let Some(s) = string.strip_suffix(raw, "\r") {
+            s
+        } else {
+            raw
+        }
+        if at == 0 && !marco {
+            if line != "query-id\tcorpus-id\tscore" {
+                return Error("unexpected BEIR qrels header")
+            }
+            at = next
+            continue
+        }
+        at = next
+        let Some((q, tail)) = string.split_once(line, "\t") else {
+            return Error("invalid qrel")
+        }
+        let fields = if marco {
+            let Some((_, rest)) = string.split_once(tail, "\t") else {
+                return Error("invalid MS MARCO qrel")
+            }
+            rest
+        } else {
+            tail
+        }
+        let Some((doc, score)) = string.split_once(fields, "\t") else {
+            return Error("invalid qrel")
+        }
+        let Ok(value): Result[i64, ParseError] = int.parse(score) else {
+            return Error("invalid grade")
+        }
+        let key = (string.from(q), string.from(doc))
+        let prev = if let Some(v) = map.get(scores, key) {
+            v
+        } else {
+            0i64
+        }
+        if !map.contains(scores, key) {
+            list.push(mut pairs, clone(key))
+        }
+        map.insert(mut scores, take key, order.max(prev, value))
+    }
+    if at == 0 && !marco {
+        return Error("missing BEIR header")
+    }
+    let mut rows: List[String] = list.new()
+    for key in pairs {
+        let score = option.unwrap(map.get(scores, key))
+        list.push(mut rows, "[\(j.quote(key.0)),\(j.quote(key.1)),\(score)]")
+    }
+    Ok(j.array(rows))
+}
+
+pub fn run(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+    let Some(mode) = args.get(a, 1) else {
+        return Error("expected corpus input mode")
+    }
+    if mode == "beir-qrels" || mode == "marco-qrels" {
+        let mut data: Bytes = list.new()
+        std.io.read_all(input, mut data) ?=> |_| "cannot read qrels"
+        let Ok(take text) = string.from_utf8(take data) else {
+            return Error("invalid qrels encoding")
+        }
+        let rows = judgments(text, mode == "marco-qrels")?
+        stdout.write_line(out, rows) ?=> |_| "stdout"
+        return Ok(())
+    }
+    let documents = mode == "marco-docs"
+    if (!documents && args.len(a) != 2)
+        || (
+            mode != "beir-docs" && mode != "beir-queries" && mode != "marco-queries" && !documents
+        ) {
+        return Error("invalid corpus input mode")
+    }
+    let mut limit = 0u64
+    let mut digest = std.sha256.start()
+    if documents {
+        if args.len(a) != 4 {
+            return Error("expected prefix count and SHA-256")
+        }
+        let Ok(count): Result[u64, ParseError] = int.parse(option.unwrap(args.get(a, 2))) else {
+            return Error("invalid prefix count")
+        }
+        limit = count
+    }
+    let mut reader = std.io.buffered_input(Stdin(input), 65536)
+    let mut writer = std.io.out(out, 65536)
+    let mut row = 0u64
+    while !documents || row < limit {
+        let mut raw: Bytes = list.new()
+        let Ok(more) = std.io.read_until_lf(mut reader, mut raw) else {
+            return Error("cannot read input")
+        }
+        if !more {
+            break
+        }
+        if documents {
+            std.sha256.add(mut digest, raw, 0, list.len(raw))
+        }
+        let Ok(take line) = string.from_utf8(take raw) else {
+            return Error("invalid UTF-8")
+        }
+        let mut end = string.byte_len(line)
+        while end > 0
+            && (string.as_bytes(line)[end - 1] == 10 || string.as_bytes(line)[end - 1] == 13) {
+            end -= 1
+        }
+        let text = string.slice(line, 0, end)
+        let record = if documents || mode == "marco-queries" {
+            passage(text)?
+        } else {
+            beir(text, mode == "beir-docs")?
+        }
+        std.io.write_line(mut writer, record) ?=> |_| "stdout"
+        row += 1
+    }
+    if documents
+        && (
+            row != limit
+                || std.sha256.hex_of(std.sha256.finish(digest)) != option.unwrap(args.get(a, 3))
+        ) {
+        return Error("MS MARCO collection prefix differs from pin")
+    }
+    std.io.flush(mut writer) ?=> |_| "stdout"
+    Ok(())
+}

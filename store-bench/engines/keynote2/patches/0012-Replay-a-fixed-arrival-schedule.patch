@@ -1,0 +1,186 @@
+diff --git i/src/core/runner.ts w/src/core/runner.ts
+index 2dd11a5..6a96b7d 100644
+--- i/src/core/runner.ts
++++ w/src/core/runner.ts
+@@ -1,4 +1,5 @@
+ import hdr from 'hdr-histogram-js';
++import { readFileSync, writeFileSync } from 'node:fs';
+ import { performance } from 'node:perf_hooks';
+ import { pickTwoDistinct, zipfSampler } from './zipf.ts';
+ import { makeCollisionTracker } from './collision_tracker.ts';
+@@ -6,6 +7,10 @@ import { RunResult } from './types.ts';
+ import { BaseConnector } from './connectors.ts';
+ import type { RunnerRuntimeConfig } from '../config.ts';
+ 
++const ARRIVAL_DEPTH = 40;
++const ARRIVAL_DEADLINE_MS = 15_000;
++const ARRIVAL_RECORD_BYTES = 32; // hdr.py: intended, start, end, op as little-endian u64
++
+ function precomputeZipfTransferPairs(
+   accounts: number,
+   alpha: number,
+@@ -156,7 +161,28 @@ export async function runOne({
+       observed_monotonic_ns: process.hrtime.bigint().toString(),
+     }));
+   };
+-  const run = async (seconds: number, markWindow = process.env.SB_PROFILE_WINDOW === "1") => {
++  const warmupSeconds = Number(process.env.WARMUP_SECONDS ?? '0');
++  const schedulePath = process.env.SB_ARRIVAL_SCHEDULE;
++  const recordsPath = process.env.SB_ARRIVAL_RECORDS;
++  if (Boolean(schedulePath) !== Boolean(recordsPath)) {
++    throw new Error('SB_ARRIVAL_SCHEDULE and SB_ARRIVAL_RECORDS must be set together');
++  }
++  const due = schedulePath ? readFileSync(schedulePath) : undefined;
++  const arrivalCount = (due?.length ?? 0) / 8;
++  const warmupNs = Math.round(warmupSeconds * 1e9);
++  let firstMeasured = 0;
++  if (due) {
++    if (!Number.isInteger(arrivalCount)) throw new Error('Incomplete arrival schedule timestamp');
++    while (firstMeasured < arrivalCount && Number(due.readBigUInt64LE(firstMeasured * 8)) < warmupNs) {
++      firstMeasured++;
++    }
++  }
++  const records = due ? Buffer.allocUnsafe((arrivalCount - firstMeasured) * ARRIVAL_RECORD_BYTES) : undefined;
++  // A deadline ends the wait. The connector call still owns its slot until it settles.
++  const pending = new Uint8Array(concurrency);
++  let admitted = 0;
++
++  const run = async (seconds: number, markWindow = process.env.SB_PROFILE_WINDOW === "1", warmingUp = false) => {
+     const start = performance.now();
+     const endAt = start + seconds * 1000;
+     if (markWindow) markProfileWindow("start", start, endAt);
+@@ -232,7 +258,7 @@ export async function runOne({
+       };
+ 
+       // non-pipelined
+-      if (!PIPELINED) {
++      if (!PIPELINED && !due) {
+         while (true) {
+           const now = performance.now();
+           if (now >= endAt) break;
+@@ -294,7 +320,7 @@ export async function runOne({
+       const inflight = new Set<Promise<void>>();
+       const unlimitedInflight = !Number.isFinite(MAX_INFLIGHT_PER_WORKER);
+ 
+-      const launchOp = (dynamicTimeout: number) => {
++      const launchOp = (dynamicTimeout: number, intendedNs?: number) => {
+         const [from, to] = nextTransferPair();
+ 
+         collisionTracker.begin(from);
+@@ -303,17 +329,42 @@ export async function runOne({
+         const p = (async () => {
+           const t0 = performance.now();
+           try {
++            if (intendedNs !== undefined) {
++              dynamicTimeout = Math.ceil(start + intendedNs / 1e6 + ARRIVAL_DEADLINE_MS - t0);
++              if (t0 >= endAt || dynamicTimeout <= 0) return;
++              if (!warmingUp) admitted++;
++            }
++            let call = scenario(conn, from, to, 1);
++            if (intendedNs !== undefined) {
++              pending[workerIndex]++;
++              call = call.finally(() => { pending[workerIndex]--; });
++            }
++            const label = `${connector.name} scenario ${from}->${to}`;
+             await withOpTimeout(
+-              scenario(conn, from, to, 1),
+-              `${connector.name} scenario ${from}->${to}`,
++              call,
++              label,
+               opTimeoutMs,
+               dynamicTimeout,
+             );
+             const t1 = performance.now();
++            if (intendedNs !== undefined) {
++              const endNs = Math.round((t1 - start) * 1e6);
++              if (endNs - intendedNs > ARRIVAL_DEADLINE_MS * 1e6) {
++                throw new Error(`[runOne] ${label} timed out after ${ARRIVAL_DEADLINE_MS}ms`);
++              }
++              if (!warmingUp) {
++                const offset = completedTotal * ARRIVAL_RECORD_BYTES;
++                records!.writeBigUInt64LE(BigInt(intendedNs), offset);
++                records!.writeBigUInt64LE(BigInt(Math.round((t0 - start) * 1e6)), offset + 8);
++                records!.writeBigUInt64LE(BigInt(endNs), offset + 16);
++                records!.writeBigUInt64LE(0n, offset + 24); // one operation type, transfer
++              }
++            }
+             completedTotal++;
+             if (t1 <= endAt) {
+               completedWithinWindow++;
+-              const latencyUs = Math.max(1, Math.round((t1 - t0) * 1e3));
++              const intended = intendedNs === undefined ? t0 : start + intendedNs / 1e6;
++              const latencyUs = Math.max(1, Math.round((t1 - intended) * 1e3));
+               hist.recordValue(latencyUs);
+               intervalHist.recordValue(latencyUs);
+               intervalCount++;
+@@ -341,10 +392,27 @@ export async function runOne({
+         });
+       };
+ 
++      let index = (warmingUp ? 0 : firstMeasured) + workerIndex;
++      const scheduleEnd = warmingUp ? firstMeasured : arrivalCount;
++      const scheduleOffset = warmingUp ? 0 : warmupNs;
+       while (true) {
+         const now = performance.now();
+         if (now >= endAt) break;
+ 
++        // Round-robin across workers. A full worker retries its next arrival in
++        // order, preserving its intended time, until the window ends.
++        if (due) {
++          const intendedNs = index < scheduleEnd ? Number(due.readBigUInt64LE(index * 8)) - scheduleOffset : undefined;
++          const intended = intendedNs === undefined ? endAt : start + intendedNs / 1e6;
++          if (now < intended || pending[workerIndex] >= ARRIVAL_DEPTH) {
++            await new Promise((resolve) => setTimeout(resolve, Math.max(0, intended - now)));
++          } else {
++            launchOp(ARRIVAL_DEADLINE_MS, intendedNs);
++            index += concurrency;
++          }
++          continue;
++        }
++
+         const timeLeft = endAt - now;
+         const dynamicTimeout = Math.max(
+           minOpTimeoutMs,
+@@ -391,10 +459,9 @@ export async function runOne({
+   };
+ 
+   // store-bench: an unmeasured warmup window first (WARMUP_SECONDS), then the measured one.
+-  const warmupSeconds = Number(process.env.WARMUP_SECONDS ?? '0');
+   if (warmupSeconds > 0) {
+     console.log(`[${connector.name}] Warmup ${warmupSeconds}s (not measured)...`);
+-    const w = await run(warmupSeconds, false);
++    const w = await run(warmupSeconds, false, true);
+     console.log(`[${connector.name}] Warmup completed ${w.completedWithinWindow} ops`);
+     hist.reset();
+     failures = {};
+@@ -456,6 +523,10 @@ export async function runOne({
+     opTimeoutMs,
+   );
+ 
++  if (recordsPath && records) {
++    writeFileSync(recordsPath, records.subarray(0, completedTotal * ARRIVAL_RECORD_BYTES));
++  }
++
+   const q = (p: number) => hist.getValueAtPercentile(p) / 1000;
+ 
+   const c = collisionTracker.stats();
+@@ -488,6 +559,7 @@ export async function runOne({
+     max_ms: hist.maxValue / 1000,
+     mean_ms: hist.mean / 1000,
+     completed_total: completedTotal,
++    ...(due ? { admitted } : {}),
+     failures,
+     failed: Object.values(failures).reduce((a, b) => a + b, 0),
+     client_cpu_percent: clientCpuPercent,
+diff --git i/src/core/types.ts w/src/core/types.ts
+index 0b2a6f9..3ae1353 100644
+--- i/src/core/types.ts
++++ w/src/core/types.ts
+@@ -23,6 +23,7 @@ export type RunResult = {
+   max_ms?: number;
+   mean_ms?: number;
+   completed_total?: number;
++  admitted?: number;
+   failures?: Record<string, number>;
+   failed?: number;
+   client_cpu_percent?: number;

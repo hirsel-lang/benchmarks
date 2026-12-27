@@ -1,0 +1,430 @@
+// parquet-bench results judge (parquet-bench/METHOD.md §6).
+//
+// Green only when the document is a publishable baseline: a benchmark
+// host, binaries unchanged since the build, the exact prepared
+// datasets, the full peer x op x compression x dataset x worker matrix, every
+// cell's statistics recomputed from its raw samples, and every cell's sums
+// equal to the MANIFEST oracle (reads directly; writes through both the
+// PyArrow and the Hirsel read-back). Sums are compared as exact u64s, never
+// through canonical JSON, whose numbers are f64.
+
+const PEERS: Inline[String, 5] = ["hirsel", "rust", "polars", "duckdb", "pyarrow"]
+
+const OPS: Inline[String, 5] = ["full", "proj", "pred", "ramwrite", "streamwrite"]
+
+const COMPS: Inline[String, 2] = ["zstd", "plain"]
+
+const SETS: Inline[String, 3] = ["taxi", "hits", "lineitem"]
+
+const PHASES: Inline[(String, String), 3] = [("full", "rmem"), ("full", "fetch"), ("ramwrite", "wmem")]
+
+const LOAD1_LIMIT: f64 = 0.25
+
+fn load_ok(v: f64) -> bool {
+    v >= 0.0 && v < LOAD1_LIMIT
+}
+
+fn word(x: std.json.Json, i: u64) -> Option[u64] {
+    let Some(v) = std.json.array_get(x, i) else {
+        return None
+    }
+    std.json.as_u64(v)
+}
+
+// "" when `got` equals the oracle cell exactly: rows, column set and triples.
+fn parity(got: std.json.Json, want: std.json.Json) -> String {
+    let Some(rows) = std.json.field(got, "rows") else {
+        return "no sums"
+    }
+    let Some(n) = std.json.as_u64(rows) else {
+        return "rows not a u64"
+    }
+    if n != j.nat(want, "rows") {
+        return "rows \(n) != oracle \(j.nat(want, "rows"))"
+    }
+    let Some(gc) = std.json.field(got, "cols") else {
+        return "no column sums"
+    }
+    let wc = j.get(want, "cols")
+    let names = j.keys(wc)
+    if list.len(j.keys(gc)) != list.len(names) {
+        return "column set differs"
+    }
+    for name in names {
+        let Some(a) = std.json.field(gc, name) else {
+            return "\(name) missing"
+        }
+        let b = j.get(wc, name)
+        if j.len(a) != 3 {
+            return "\(name) not a triple"
+        }
+        for i in 0u64 .. 3 {
+            let Some(x) = word(a, i) else {
+                return "\(name)[\(i)] not a u64"
+            }
+            let Some(y) = word(b, i) else {
+                return "oracle \(name)[\(i)] not a u64"
+            }
+            if x != y {
+                return "\(name)[\(i)] \(x) != oracle \(y)"
+            }
+        }
+    }
+    ""
+}
+
+fn samples(xs: std.json.Json) -> List[f64] {
+    let mut v: List[f64] = list.with_capacity(j.len(xs))
+    for i in 0 .. j.len(xs) {
+        let Some(n) = word(xs, i) else {
+            return list.new()
+        }
+        list.push(mut v, float.from_int(n) / 1000000.0)
+    }
+    list.sort(mut v, float.total_order)
+    take v
+}
+
+// Linear interpolation between closest ranks (numpy's default), pct in 0..=100.
+fn rank(v: List[f64], pct: u64) -> f64 {
+    let k = (list.len(v) - 1) * pct
+    let lo = k / 100
+    let hi = order.min(lo + 1, list.len(v) - 1)
+    v[lo] + (v[hi] - v[lo]) * float.from_int(k % 100) / 100.0
+}
+
+fn close(a: f64, b: f64) -> bool {
+    float.abs(a - b) <= 0.000001 * (1.0 + float.abs(b))
+}
+
+// "" when the run evidence is sound: sample counts and recomputed statistics.
+fn timed(c: std.json.Json, warm: u64, iters: u64) -> String {
+    if !j.yes(c, "ok") {
+        return "failed: \(j.str(c, "error"))"
+    }
+    if j.size(c, "warm_ns") != warm || j.size(c, "ns") != iters {
+        return "expected \(warm) warm and \(iters) timed iterations"
+    }
+    let v = samples(j.get(c, "ns"))
+    if list.len(v) != iters {
+        return "samples not u64 nanoseconds"
+    }
+    let Some(s) = std.json.field(c, "stats") else {
+        return "no stats"
+    }
+    let p25 = rank(v, 25)
+    let p75 = rank(v, 75)
+    if !close(j.num(s, "median_ms"), rank(v, 50))
+        || !close(j.num(s, "p25_ms"), p25)
+        || !close(j.num(s, "p75_ms"), p75)
+        || !close(j.num(s, "iqr_ms"), p75 - p25)
+        || !close(j.num(s, "p95_ms"), rank(v, 95))
+        || !close(j.num(s, "max_ms"), v[iters - 1]) {
+        return "stats do not match the samples"
+    }
+    if j.num(c, "rss_mib") <= 0.0 || j.str(c, "mask") == "" {
+        return "no peak RSS or CPU mask"
+    }
+    let Ok(l1) = std.json.f64_field(c, "load1") else {
+        return "missing load1"
+    }
+    if !load_ok(l1) {
+        return "host load1 \(j.val(c, "load1")) >= 0.25"
+    }
+    ""
+}
+
+fn cell(c: std.json.Json, warm: u64, iters: u64, oracle: std.json.Json) -> String {
+    let why = timed(c, warm, iters)
+    if why != "" {
+        return why
+    }
+    let op = j.str(c, "op")
+    if op == "ramwrite" || op == "streamwrite" {
+        let Some(w) = std.json.field(c, "written") else {
+            return "no read-back of the written file"
+        }
+        if j.nat(w, "bytes") == 0 {
+            return "empty output"
+        }
+        let full = j.get(oracle, "full")
+        let Some(pa) = std.json.field(w, "pyarrow_sums") else {
+            return "pyarrow read-back failed: \(j.str(w, "pyarrow_error"))"
+        }
+        let Some(hs) = std.json.field(w, "hirsel_sums") else {
+            return "hirsel read-back failed: \(j.str(w, "hirsel_error"))"
+        }
+        let a = parity(pa, full)
+        if a != "" {
+            return "pyarrow read-back: \(a)"
+        }
+        let b = parity(hs, full)
+        if b != "" {
+            return "hirsel read-back: \(b)"
+        }
+        return ""
+    }
+    let Some(want) = std.json.field(oracle, op) else {
+        return "unknown op \(op)"
+    }
+    let Some(got) = std.json.field(c, "sums") else {
+        return "no sums"
+    }
+    parity(got, want)
+}
+
+fn phase(c: std.json.Json, warm: u64, iters: u64, oracle: std.json.Json) -> String {
+    let why = timed(c, warm, iters)
+    if why != "" {
+        return why
+    }
+    let ph = j.str(c, "phase")
+    if ph == "rmem" {
+        let Some(got) = std.json.field(c, "sums") else {
+            return "no sums"
+        }
+        return parity(got, j.get(oracle, "full"))
+    }
+    if ph == "fetch" && j.nat(c, "fetched") == 0 || ph == "wmem" && j.nat(c, "wrote") == 0 {
+        return "no bytes moved"
+    }
+    ""
+}
+
+fn dataset(m: std.json.Json, name: String) -> Option[View[std.json.Json]] in m {
+    let sets = j.get(m, "datasets")
+    for i in 0 .. j.len(sets) {
+        if j.str(j.at(sets, i), "name") == name {
+            return Some(j.at(sets, i))
+        }
+    }
+    None
+}
+
+fn covers(cfg: std.json.Json, key: String, want: List[String]) -> bool {
+    let Some(xs) = std.json.field(cfg, key) else {
+        return false
+    }
+    for w in want {
+        if !j.includes(xs, w) {
+            return false
+        }
+    }
+    true
+}
+
+fn workers(cfg: std.json.Json) -> List[u64] {
+    let mut ws: List[u64] = list.new()
+    let Some(xs) = std.json.field(cfg, "workers") else {
+        return take ws
+    }
+    for i in 0 .. j.len(xs) {
+        if let Some(w) = word(xs, i) {
+            list.push(mut ws, w)
+        }
+    }
+    take ws
+}
+
+fn binary(bins: std.json.Json, name: String) -> bool {
+    let Some(b) = std.json.field(bins, name) else {
+        return false
+    }
+    j.hex(j.str(b, "sha256"), 64) && j.str(b, "sha256") == j.str(b, "built_sha256")
+}
+
+// "" when the document may be judged cell by cell.
+fn file(doc: std.json.Json, m: std.json.Json) -> String {
+    if j.str(doc, "schema") != "parquet-bench/results/v1" {
+        return "invalid schema"
+    }
+    if !j.yes(doc, "publishable") || j.size(doc, "refusals") != 0 {
+        return "not a publishable run"
+    }
+    if !j.present(doc, ["config", "identity", "cells", "phases"]) {
+        return "incomplete document"
+    }
+    let cfg = j.get(doc, "config")
+    if j.nat(cfg, "warm") < 1 || j.nat(cfg, "iters") < 7 {
+        return "needs >= 1 warm and >= 7 timed iterations"
+    }
+    if !covers(cfg, "peers", ["hirsel", "rust", "polars", "duckdb", "pyarrow"])
+        || !covers(cfg, "ops", ["full", "proj", "pred", "ramwrite", "streamwrite"])
+        || !covers(cfg, "comps", ["zstd", "plain"])
+        || !covers(cfg, "datasets", ["taxi", "hits", "lineitem"])
+        || list.len(workers(cfg)) == 0 {
+        return "incomplete matrix"
+    }
+    let id = j.get(doc, "identity")
+    if !j.present(id, ["binaries", "datasets", "loadavg_start", "build", "python_packages"])
+        || !j.texts(id, ["host", "kernel", "lscpu", "topology", "started", "finished"]) {
+        return "incomplete identity"
+    }
+    let host = j.str(id, "host")
+    if host == "turbo2-sam" {
+        return "host \(host) is not a benchmark host"
+    }
+    let la = j.get(id, "loadavg_start")
+    let Some(first_load) = std.json.array_get(la, 0) else {
+        return "missing loadavg_start[0]"
+    }
+    let Some(l1_start) = std.json.as_f64(first_load) else {
+        return "invalid loadavg_start[0]"
+    }
+    if !load_ok(l1_start) {
+        return "host loadavg_start[0] \(j.raw(first_load)) >= 0.25"
+    }
+    if !j.hex(j.str(id, "bench_commit"), 40) || !j.no(id, "bench_dirty") {
+        return "harness commit missing or dirty"
+    }
+    let bins = j.get(id, "binaries")
+    if !binary(bins, "rust") {
+        return "rust binary unbound or changed"
+    }
+    for w in workers(cfg) {
+        if !binary(bins, "hirsel-w\(w)") {
+            return "hirsel-w\(w) binary unbound or changed"
+        }
+    }
+    let shas = j.get(id, "datasets")
+    for name in SETS {
+        let Some(ds) = dataset(m, name) else {
+            return "MANIFEST lacks \(name)"
+        }
+        for comp in COMPS {
+            let want = j.str(j.get(j.get(ds, "prepared"), comp), "sha256")
+            if !j.hex(want, 64) || j.str(shas, "\(name)-\(comp)") != want {
+                return "\(name)-\(comp) is not the MANIFEST file"
+            }
+        }
+    }
+    ""
+}
+
+fn declared(cfg: std.json.Json, key: String, v: String) -> bool {
+    j.includes(j.get(cfg, key), v)
+}
+
+fn refuse(mut issues: List[String], case: String, why: String) {
+    list.push(mut issues, "{\"case\":\(j.quote(case)),\"reason\":\(j.quote(why))}")
+}
+
+fn row(c: std.json.Json, case: String) -> String {
+    let v = samples(j.get(c, "ns"))
+    let p25 = rank(v, 25)
+    let p75 = rank(v, 75)
+    let mut xs: List[String] = list.new()
+    j.field(mut xs, "case", j.quote(case))
+    for k in ["dataset", "comp", "op", "peer", "phase"] {
+        if j.has(c, k) {
+            j.field(mut xs, k, j.quote(j.str(c, k)))
+        }
+    }
+    j.field(mut xs, "w", "\(j.nat(c, "w"))")
+    j.field(mut xs, "median_ms", j.number(rank(v, 50)))
+    j.field(mut xs, "iqr_ms", j.number(p75 - p25))
+    j.field(mut xs, "p95_ms", j.number(rank(v, 95)))
+    j.field(mut xs, "max_ms", j.number(v[list.len(v) - 1]))
+    j.field(mut xs, "rss_mib", j.number(j.num(c, "rss_mib")))
+    if j.has(c, "written") {
+        j.field(mut xs, "bytes", "\(j.nat(j.get(c, "written"), "bytes"))")
+    }
+    j.object(xs)
+}
+
+fn judge(mut issues: List[String], mut rows: List[String], doc: std.json.Json, m: std.json.Json) {
+    if j.str(doc, "schema") != "parquet-bench/results/v1"
+        || !j.present(doc, ["config", "identity", "cells", "phases"]) {
+        refuse(mut issues, "document", "invalid schema or incomplete document")
+        return
+    }
+    // Document refusals do not stop the cell checks: a smoke run still gets
+    // its parity and statistics judged.
+    let problem = file(doc, m)
+    if problem != "" {
+        refuse(mut issues, "document", problem)
+    }
+    let cfg = j.get(doc, "config")
+    let warm = j.nat(cfg, "warm")
+    let iters = j.nat(cfg, "iters")
+    let mut seen: List[String] = list.new()
+    for (field, label) in [("cells", "peer"), ("phases", "phase")] {
+        let xs = j.get(doc, field)
+        for i in 0 .. j.len(xs) {
+            let c = j.at(xs, i)
+            let name = j.str(c, "dataset")
+            let case = "\(name)/\(j.str(c, "comp"))/\(j.str(c, "op"))/\(j.str(c, label))/w\(j.nat(c, "w"))"
+            if list.contains(seen, case) {
+                refuse(mut issues, case, "duplicate cell")
+                continue
+            }
+            list.push(mut seen, clone(case))
+            let Some(ds) = dataset(m, name) else {
+                refuse(mut issues, case, "unknown dataset")
+                continue
+            }
+            let oracle = j.get(ds, "oracle")
+            let why = if label == "peer" {
+                cell(c, warm, iters, oracle)
+            } else {
+                phase(c, warm, iters, oracle)
+            }
+            if why != "" {
+                refuse(mut issues, case, why)
+            } else {
+                list.push(mut rows, row(c, case))
+            }
+        }
+    }
+    // Missing cells of the declared matrix; file() refuses a partial matrix.
+    for name in SETS {
+        if !declared(cfg, "datasets", name) {
+            continue
+        }
+        for comp in COMPS {
+            if !declared(cfg, "comps", comp) {
+                continue
+            }
+            for w in workers(cfg) {
+                for op in OPS {
+                    if !declared(cfg, "ops", op) {
+                        continue
+                    }
+                    for peer in PEERS {
+                        if !declared(cfg, "peers", peer) {
+                            continue
+                        }
+                        let case = "\(name)/\(comp)/\(op)/\(peer)/w\(w)"
+                        if !list.contains(seen, case) {
+                            refuse(mut issues, case, "missing cell")
+                        }
+                    }
+                }
+                for (op, ph) in PHASES {
+                    if !declared(cfg, "ops", op) || !declared(cfg, "peers", "hirsel") {
+                        continue
+                    }
+                    let case = "\(name)/\(comp)/\(op)/\(ph)/w\(w)"
+                    if !list.contains(seen, case) {
+                        refuse(mut issues, case, "missing phase cell")
+                    }
+                }
+            }
+        }
+    }
+}
+
+pub fn check(root: Dir, doc: std.json.Json) -> String waits {
+    let mut issues: List[String] = list.new()
+    let mut rows: List[String] = list.new()
+    match j.read(root, "parquet-bench/datasets/MANIFEST.json") {
+        Ok(text) => region r {
+            match std.json.parse(r, text) {
+                Ok(m) => judge(mut issues, mut rows, doc, m),
+                Error(_) => refuse(mut issues, "manifest", "invalid MANIFEST.json"),
+            }
+        },
+        Error(e) => refuse(mut issues, "manifest", e),
+    }
+    "{\"green\":\(list.len(issues)==0),\"refusals\":\(j.array(issues)),\"rows\":\(j.array(rows))}"
+}

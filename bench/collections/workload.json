@@ -1,0 +1,2218 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "collections",
+  "title": "The hirsel.ai/collections package against C",
+  "requires": [
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-r",
+      "{workload}/hirsel",
+      "{setup}/source"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" fetch . --locked",
+      "fetch",
+      "{setup}/source/traces",
+      "{toolchain}/hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "build",
+      "{setup}/source/traces",
+      "{toolchain}/hirsel",
+      "{setup}/traces-hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "build",
+      "{setup}/source/heap",
+      "{toolchain}/hirsel",
+      "{setup}/heap-hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "build",
+      "{setup}/source/dlist",
+      "{toolchain}/hirsel",
+      "{setup}/dlist-hirsel"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "build",
+      "{setup}/source/radix",
+      "{toolchain}/hirsel",
+      "{setup}/radix-hirsel"
+    ],
+    [
+      "gcc",
+      "-std=gnu17",
+      "-O3",
+      "-march=x86-64-v3",
+      "-flto",
+      "-Wall",
+      "-I{workload}/../../data-structures/benchmarks/heap/solutions/gemini-4-neon_high/c",
+      "{workload}/../../data-structures/benchmarks/heap/lang/c/driver.c",
+      "{workload}/../../data-structures/benchmarks/heap/solutions/gemini-4-neon_high/c/heap.c",
+      "-o",
+      "{setup}/heap-c"
+    ],
+    [
+      "gcc",
+      "-std=gnu17",
+      "-O3",
+      "-march=x86-64-v3",
+      "-flto",
+      "-Wall",
+      "-I{workload}/../../data-structures/benchmarks/dlist/solutions/gemini-4-neon_high/c",
+      "{workload}/../../data-structures/benchmarks/dlist/lang/c/driver.c",
+      "{workload}/../../data-structures/benchmarks/dlist/solutions/gemini-4-neon_high/c/dlist.c",
+      "-o",
+      "{setup}/dlist-c"
+    ],
+    [
+      "gcc",
+      "-std=gnu17",
+      "-O3",
+      "-march=x86-64-v3",
+      "-flto",
+      "-Wall",
+      "-I{workload}/../../data-structures/benchmarks/radix/solutions/gemini-4-neon_high/c",
+      "{workload}/../../data-structures/benchmarks/radix/lang/c/driver.c",
+      "{workload}/../../data-structures/benchmarks/radix/solutions/gemini-4-neon_high/c/radix.c",
+      "-o",
+      "{setup}/radix-c"
+    ],
+    [
+      "gcc",
+      "-std=gnu17",
+      "-O3",
+      "-march=x86-64-v3",
+      "-flto",
+      "-Wall",
+      "-I{workload}/../../data-structures/benchmarks/heap/solutions/gemini-4-neon_high/c",
+      "-I{workload}/../../data-structures/benchmarks/dlist/solutions/gemini-4-neon_high/c",
+      "-I{workload}/../../data-structures/benchmarks/radix/solutions/gemini-4-neon_high/c",
+      "{workload}/peer.c",
+      "{workload}/../../data-structures/benchmarks/heap/solutions/gemini-4-neon_high/c/heap.c",
+      "{workload}/../../data-structures/benchmarks/dlist/solutions/gemini-4-neon_high/c/dlist.c",
+      "{workload}/../../data-structures/benchmarks/radix/solutions/gemini-4-neon_high/c/radix.c",
+      "-o",
+      "{setup}/traces-c"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "traces-ring_window",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "ring_window",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "ring_window",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "ring_window",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-ring_bursts",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "ring_bursts",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "ring_bursts",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "ring_bursts",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-ring_index",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "ring_index",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "ring_index",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "ring_index",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-bitset_random",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "bitset_random",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "bitset_random",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "bitset_random",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-bitset_walk",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "bitset_walk",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "bitset_walk",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "bitset_walk",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-bitset_algebra",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "bitset_algebra",
+            "30000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "bitset_algebra",
+            "30000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "bitset_algebra",
+          "/n": 30000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-lru_cache",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "lru_cache",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "lru_cache",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "lru_cache",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-lru_evict",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "lru_evict",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "lru_evict",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "lru_evict",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-intern_build",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "intern_build",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "intern_build",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "intern_build",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-intern_lookup",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "intern_lookup",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "intern_lookup",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "intern_lookup",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-hold_heap",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "hold_heap",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "hold_heap",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hold_heap",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-hold_dlist",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "hold_dlist",
+            "6000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "hold_dlist",
+            "6000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hold_dlist",
+          "/n": 6000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "traces-hold_radix",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-hirsel",
+            "hold_radix",
+            "2000000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/traces-c",
+            "hold_radix",
+            "2000000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hold_radix",
+          "/n": 2000000
+        },
+        "same": [
+          "/ops",
+          "/checksum"
+        ]
+      }
+    },
+    {
+      "id": "heap-push_random",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "push_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "push_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "push_random",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-push_descending",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "push_descending",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "push_descending",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "push_descending",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-build",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "build",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "build",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "build",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-pop_all",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "pop_all",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "pop_all",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "pop_all",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-hold",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "hold",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "hold",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "hold",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-replace",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "replace",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "replace",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "replace",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-merge",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "merge",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "merge",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "merge",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-top_k",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "top_k",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "top_k",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "top_k",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-sort_blocks",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "sort_blocks",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "sort_blocks",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "sort_blocks",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "heap-mixed",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-hirsel",
+            "mixed",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/heap-c",
+            "mixed",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "mixed",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-push_back",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "push_back",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "push_back",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "push_back",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-insert_random",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "insert_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "insert_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "insert_random",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-traverse",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "traverse",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "traverse",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "traverse",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-traverse_sequential",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "traverse_sequential",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "traverse_sequential",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "traverse_sequential",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-remove_random",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "remove_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "remove_random",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "remove_random",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-move_to_front",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "move_to_front",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "move_to_front",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "move_to_front",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-queue",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "queue",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "queue",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "queue",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-josephus",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "josephus",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "josephus",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "josephus",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-deque",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "deque",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "deque",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "deque",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "dlist-mixed",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-hirsel",
+            "mixed",
+            "1000000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/dlist-c",
+            "mixed",
+            "1000000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "mixed",
+          "/n": 1000000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-insert",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "insert",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "insert",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "insert",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-get_hit",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "get_hit",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "get_hit",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "get_hit",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-get_miss",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "get_miss",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "get_miss",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "get_miss",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-longest_prefix",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "longest_prefix",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "longest_prefix",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "longest_prefix",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-remove",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "remove",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "remove",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "remove",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    },
+    {
+      "id": "radix-churn",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-hirsel",
+            "churn",
+            "200000",
+            "1",
+            "1"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/radix-c",
+            "churn",
+            "200000",
+            "1",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "churn",
+          "/n": 200000,
+          "/warmup": false
+        },
+        "same": [
+          "/ops",
+          "/checksum",
+          "/verify"
+        ]
+      }
+    }
+  ]
+}

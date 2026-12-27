@@ -1,0 +1,26 @@
+pkg_v1.Package(
+    name: "local/k_nucleotide",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("records", Published(
+            package: "hirsel.ai/fasta",
+            major: 1,
+            root: "sha256:9779fb180ac11f4501e414e93e1a8a339314dab886e16c21a50687ddcf632336",
+            locator: Archive("../../vendor/fasta-1.1.0.hpkg"),
+            authority: [],
+        )),
+        ("bitpack", Published(
+            package: "hirsel.ai/bitpack",
+            major: 1,
+            root: "sha256:b6d1d3d7d874d5b52da18e06d1849a47140833cc071ba9ae295b9b292e9f1eb5",
+            locator: Archive("../../vendor/bitpack-1.1.0.hpkg"),
+            authority: [],
+        )),
+    ],
+    program: Some(Program(grants: Some([Stdin, Stdout, Tasks]))),
+    build: Some(Build(root_limit: Some(536870912))),
+)

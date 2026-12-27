@@ -1,0 +1,212 @@
+const DEFAULT_ROUNDS: u64 = 2000
+
+const DEFAULT_TOKENS: u64 = 4096
+
+const TEXT_SEED: u64 = 521288629
+
+const DIGITS1_U8: Inline[
+    u8,
+    16,
+] = [48u8, 49u8, 50u8, 51u8, 52u8, 53u8, 54u8, 55u8, 56u8, 57u8, 48u8, 48u8, 48u8, 48u8, 48u8, 48u8]
+
+const DIGITS2_U64: Inline[u64, 128] = make_digits2_u64()
+
+const LEN_BASE: Inline[u64, 64] = make_len_base()
+
+const POW10: Inline[
+    u64,
+    16,
+] = [
+    0u64,
+    10u64,
+    100u64,
+    1000u64,
+    10000u64,
+    100000u64,
+    1000000u64,
+    10000000u64,
+    100000000u64,
+    1000000000u64,
+    0u64,
+    0u64,
+    0u64,
+    0u64,
+    0u64,
+    0u64,
+]
+
+fn make_digits2_u64() -> Inline[u64, 128] noalloc {
+    let mut table: Inline[u64, 128] = [0u64; 128]
+    for i in 0u64 .. 100 {
+        let hi: u64 = 48u64 + i / 10
+        let lo: u64 = 48u64 + i % 10
+        table[i] = hi | (lo << 8u64)
+    }
+    table
+}
+
+fn make_len_base() -> Inline[u64, 64] noalloc {
+    let mut table: Inline[u64, 64] = [1u64; 64]
+    for lz in 32u64 .. 64 {
+        let mut v: u64 = 1u64 << (63u64 - lz)
+        let mut d: u64 = 1
+        while v >= 10u64 {
+            v = v / 10u64
+            d += 1
+        }
+        table[lz] = d
+    }
+    table
+}
+
+fn bench_text(rounds: u64, tokens: u64) -> i64 {
+    if rounds == 0 || tokens == 0 {
+        return 0
+    }
+    let cap = tokens * 12 + 16
+    let mut buf: Bytes = list.with_capacity(cap)
+    list.fill(mut buf, cap, 0u8)
+    let mut x: u64 = TEXT_SEED
+    let mut total: u64 = 0
+    let mut sum_pos: u64 = 0
+    let mut sum_neg: u64 = 0
+    for _ in 0u64 .. rounds {
+        let mut pos: u64 = 0
+        for _ in 0u64 .. tokens {
+            x = (x ^ (x << 13u64)) & 0xFFFFFFFFu64
+            x = x ^ (x >> 17u64)
+            x = (x ^ (x << 5u64)) & 0xFFFFFFFFu64
+            let shift: u64 = (x & 7u64) << 2u64
+            let mag: u64 = (x >> 4u64) >> shift
+            let has_sign: u64 = (x >> 3u64) & 1u64
+            let non_zero: u64 = if mag != 0u64 {
+                1u64
+            } else {
+                0u64
+            }
+            buf[pos] = 45u8
+            pos += has_sign & non_zero
+            let lz: u64 = int.widen(int.leading_zeros(mag | 1u64)) & 63u64
+            let approx = LEN_BASE[lz]
+            let d = approx
+                + if mag >= POW10[approx & 15u64] {
+                    1u64
+                } else {
+                    0u64
+                }
+            let hi: u64 = (mag * 2882303762u64) >> 58u64
+            let lo8: u64 = mag - hi * 100000000u64
+            let a: u64 = (lo8 * 109951163u64) >> 40u64
+            let b: u64 = lo8 - a * 10000u64
+            let a_hi: u64 = (a * 5243u64) >> 19u64
+            let a_lo: u64 = a - a_hi * 100u64
+            let b_hi: u64 = (b * 5243u64) >> 19u64
+            let b_lo: u64 = b - b_hi * 100u64
+            let w8: u64 = DIGITS2_U64[a_hi & 127u64]
+                | (DIGITS2_U64[a_lo & 127u64] << 16u64)
+                | (DIGITS2_U64[b_hi & 127u64] << 32u64)
+                | (DIGITS2_U64[b_lo & 127u64] << 48u64)
+            let is9: u64 = if d == 9u64 {
+                1u64
+            } else {
+                0u64
+            }
+            buf[pos] = DIGITS1_U8[hi & 15u64]
+            let shift_bits = ((8u64 - (d - is9)) << 3u64) & 63u64
+            list.set_word_le(mut buf, pos + is9, w8 >> shift_bits)
+            pos += d
+            buf[pos] = 32u8
+            pos += 1u64
+        }
+        let n = pos - 1u64
+        total += n
+        let mut j: u64 = 0
+        while j < n {
+            let w0: u64 = list.word_le(buf, j)
+            let w1: u64 = list.word_le(buf, j + 8u64)
+            let is_minus: u64 = if (w0 & 0xFFu64) == 45u64 {
+                1u64
+            } else {
+                0u64
+            }
+            let w: u64 = if is_minus != 0u64 {
+                (w0 >> 8u64) | (w1 << 56u64)
+            } else {
+                w0
+            }
+            let b8: u64 = (
+                if is_minus != 0u64 {
+                    w1 >> 8u64
+                } else {
+                    w1
+                }
+            )
+                & 0xFFu64
+            let non_digit = (w & 0x1010101010101010u64) ^ 0x1010101010101010u64
+            let len: u64 = int.widen(int.trailing_zeros(non_digit)) >> 3u64
+            let shift_bits = ((8u64 - len) << 3u64) & 63u64
+            let aligned = (w & 0x0F0F0F0F0F0F0F0Fu64) << shift_bits
+            let pairs = (aligned & 0x00FF00FF00FF00FFu64) * 10u64
+                + ((aligned >> 8u64) & 0x00FF00FF00FF00FFu64)
+            let quads = (pairs & 0x0000FFFF0000FFFFu64) * 100u64
+                + ((pairs >> 16u64) & 0x0000FFFF0000FFFFu64)
+            let mut val: u64 = (quads & 0xFFFFu64) * 10000u64 + (quads >> 32u64)
+            let is_len8: u64 = if non_digit == 0u64 {
+                1u64
+            } else {
+                0u64
+            }
+            let has_9th: u64 = is_len8 & ((b8 >> 4u64) & 1u64)
+            let val9 = val * 10u64 + (b8 & 15u64)
+            val = if has_9th != 0u64 {
+                val9
+            } else {
+                val
+            }
+            sum_pos += if is_minus == 0u64 {
+                val
+            } else {
+                0u64
+            }
+            sum_neg += if is_minus != 0u64 {
+                val
+            } else {
+                0u64
+            }
+            j = j + is_minus + len + has_9th + 1u64
+        }
+    }
+    let abs_sum = if sum_pos >= sum_neg {
+        sum_pos - sum_neg
+    } else {
+        sum_neg - sum_pos
+    }
+    int.truncate(total + abs_sum)
+}
+
+fn parse_u64_arg(argv: Args, idx: u64, default: u64) -> Result[u64, Exit] {
+    match args.get(argv, idx) {
+        None => Ok(default),
+        Some(raw) => match (int.parse(raw) : Result[u64, ParseError]) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+    }
+}
+
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+    let rounds = parse_u64_arg(argv, 0, DEFAULT_ROUNDS)?
+    let tokens = parse_u64_arg(argv, 1, DEFAULT_TOKENS)?
+    let t0 = host.mono_ns(clk)
+    let checksum = bench_text(rounds, tokens)
+    let elapsed_ns = host.mono_ns(clk) - t0
+    let secs: f64 = (float.from_int(elapsed_ns) : f64) / 1000000000.0
+    let mut line = string.from("text ")
+    string.push(mut line, "\(checksum) ")
+    std.float.push_fixed64(mut line, secs, 3)
+    string.push(mut line, "\n")
+    match stdout.write(out, line) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}

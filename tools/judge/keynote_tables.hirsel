@@ -1,0 +1,267 @@
+fn sum(d: std.json.Json, key: String) -> f64 {
+    let Some(xs) = std.json.field(d, key) else {
+        return 0.0
+    }
+    let mut total: f64 = 0.0
+    for i in 0 .. j.len(xs) {
+        total += option.unwrap(std.json.as_f64(j.at(xs, i)))
+    }
+    total
+}
+
+fn memory(amount: f64) -> String {
+    if amount <= 0.0 {
+        return "—"
+    }
+    if amount >= 1073741824.0 {
+        return "\(stats.fixed(amount/1073741824.0,2)) GiB"
+    }
+    "\(stats.fixed(amount/1048576.0,0)) MiB"
+}
+
+fn detail(row: std.json.Json) -> String {
+    let prefix = "| \(j.str(row,"engine")) | \(j.nat(row,"round")) | \(audit(row)) |"
+    let Some(r) = std.json.field(row, "result") else {
+        return "\(prefix) — | — | — | — | — | — |"
+    }
+    let n = j.num(r, "samples")
+    let total = j.num(r, "completed_total")
+    let p = if n > 0.0 {
+        show(r, "p99_ms", 3)
+    } else {
+        string.from("—")
+    }
+    let max = if n > 0.0 {
+        show(r, "max_ms", 3)
+    } else {
+        string.from("—")
+    }
+    let tail = if n < 0.0 || total < 0.0 {
+        string.from("—")
+    } else {
+        stats.grouped(total - n)
+    }
+    let mut timeouts = string.from("—")
+    if let Some(failures) = std.json.field(r, "failures") {
+        if let Obj(_) = failures {
+            let mut count = 0u64
+            for key in j.keys(failures) {
+                if string.contains(key, "[runOne]") && string.contains(key, "timed out after") {
+                    count += j.nat(failures, key)
+                }
+            }
+            timeouts = stats.grouped(float.from_int(count))
+        }
+    }
+    "\(prefix) \(p) | \(max) | \(stats.decimal(n,0)) | \(tail) | \(show(r,"failed",0)) | \(timeouts) |"
+}
+
+fn aggregate(rows: std.json.Json, ids: List[u64], engine: String) -> String {
+    let n = list.len(ids)
+    if n == 0 {
+        return "| \(engine) | dropped (see round details) | | | | | | | | | 0 |"
+    }
+    let mut tps: List[f64] = list.new()
+    let mut cpus: List[f64] = list.new()
+    let mut rss: f64 = 0.0
+    let mut client: f64 = 0.0
+    let mut failed = 0u64
+    let mut retries: f64 = -1.0
+    let mut total: f64 = 0.0
+    let mut count: f64 = 0.0
+    let mut mean: f64 = 0.0
+    let mut m2: f64 = 0.0
+    for i in ids {
+        let row = j.at(rows, i)
+        let r = j.get(row, "result")
+        total += j.num(r, "tps")
+        list.push(mut tps, j.num(r, "tps"))
+        failed += j.nat(r, "failed")
+        if j.num(row, "retries") >= 0.0 {
+            if retries < 0.0 {
+                retries = 0.0
+            }
+            retries += j.num(row, "retries")
+        }
+        list.push(mut cpus, 100.0 * sum(row, "server_cpu_s") / j.num(row, "wall_s"))
+        let peak = sum(row, "server_mem_peak")
+        if peak > rss {
+            rss = peak
+        }
+        if j.num(r, "client_cpu_percent") > client {
+            client = j.num(r, "client_cpu_percent")
+        }
+        if let Some(series) = std.json.field(r, "timeSeries") {
+            for k in 0 .. j.len(series) {
+                let x = j.num(j.at(series, k), "tps")
+                count += 1.0
+                let delta = x - mean
+                mean += delta / count
+                m2 += delta * (x - mean)
+            }
+        }
+    }
+    list.sort(mut tps, float.total_order)
+    let sd = if count > 0.0 {
+        float.sqrt(m2 / count)
+    } else {
+        0.0f64
+    }
+    let mut line = "| \(label(engine)) | \(stats.grouped(total/float.from_int(n))) ± \(stats.grouped(sd))"
+    if n > 1 {
+        string.push(mut line, " (\(stats.grouped(tps[0]))–\(stats.grouped(tps[n-1])))")
+    }
+    for k in ["p50_ms", "p99_ms", "p999_ms"] {
+        let lat = if tps[0] <= 0.0 {
+            string.from("—")
+        } else {
+            stats.fixed(median(rows, ids, k), 2)
+        }
+        string.push(mut line, " | \(lat)")
+    }
+    let retries_display = if retries < 0.0 {
+        string.from("—")
+    } else {
+        stats.fixed(retries, 0)
+    }
+    let marker = if client >= 90.0 {
+        " †"
+    } else {
+        ""
+    }
+    string.push(
+        mut line, " | \(failed) | \(retries_display) | \(stats.fixed(stats.median(mut cpus),0)) | \(memory(rss)) | \(stats.fixed(client,0))\(marker) | \(n) |",
+    )
+    take line
+}
+
+fn fixed_line(engine: String, rows: std.json.Json, ids: List[u64], middle: bool) -> String {
+    let row = j.at(rows, ids[0])
+    let mut line = string.new()
+    let mut offered: f64 = 0.0
+    let mut acked: f64 = 0.0
+    for key in ["offered", "admitted", "acked", "unsent", "acked_in_drain", "p50", "p99", "p999"] {
+        let latency = string.starts_with(key, "p")
+        let mut vals: List[f64] = list.new()
+        for i in ids {
+            let m = j.get(j.at(rows, i), "fixed_arrival")
+            let value = if latency {
+                j.num(j.get(m, "latency_ns"), key)
+            } else {
+                j.num(m, key)
+            }
+            // All finite values are bounded by the 15 second deadline.
+            list.push(
+                mut vals,
+                if value < 0.0 {
+                    16000000000.0
+                } else {
+                    value
+                },
+            )
+        }
+        let v = stats.median(mut vals)
+        if key == "offered" {
+            offered = v
+        }
+        if key == "acked" {
+            acked = v
+        }
+        let text = if !latency {
+            stats.grouped(v)
+        } else if v > 15000000000.0 {
+            string.from("—")
+        } else {
+            stats.decimal(v / 1000000.0, 3)
+        }
+        string.push(mut line, " \(text) |")
+    }
+    let saturated = if middle {
+        acked < 0.95 * offered
+    } else {
+        j.yes(j.get(row, "fixed_arrival"), "saturated")
+    }
+    let sat = if saturated {
+        " SAT"
+    } else {
+        ""
+    }
+    let round = if middle {
+        string.from("median")
+    } else {
+        "r\(j.nat(row,"round"))"
+    }
+    let verdict = if middle {
+        string.new()
+    } else {
+        audit(row)
+    }
+    "| \(label(engine)) | \(round)\(sat) |\(line) \(verdict) |"
+}
+
+fn tables(
+    mut s: String,
+    rows: std.json.Json,
+    host: std.json.Json,
+    all: List[Case],
+    names: List[String],
+    hash: String,
+    fixed: bool,
+) {
+    let mut printed = false
+    let mut sorted = clone(names)
+    list.sort_ordered(mut sorted)
+    for c in all {
+        if (c.rate > 0) != fixed {
+            continue
+        }
+        if fixed {
+            if !printed {
+                string.push(
+                    mut s,
+                    "\n## Fixed arrivals\n\nIntended-to-ack percentiles include drain acknowledgements within 15 s. A dash in a recorded percentile means infinity. SAT means fewer than 95% of offered arrivals were acknowledged. Medians require all three qualified rounds.\n",
+                )
+                printed = true
+            }
+            string.push(
+                mut s, "\n### α = \(general(c.alpha)), \(stats.grouped(float.from_int(c.rate))) arrivals/s, \(c.clients) clients\n\n| Engine | Round | Offered | Admitted | Acked | Unsent | Drain acks | p50 ms | p99 ms | p99.9 ms | Interference |\n|---|---|---:|---:|---:|---:|---:|---:|---:|---:|---|\n",
+            )
+            for middle in [true, false] {
+                for e in sorted {
+                    let ids = attempts(rows, c.key, e, hash, middle, true)
+                    if middle {
+                        if j.nat(host, "rounds") == 3 && complete(rows, ids, 3) {
+                            string.push(mut s, "\(fixed_line(e,rows,ids,true))\n")
+                        }
+                    } else {
+                        for i in ids {
+                            string.push(mut s, "\(fixed_line(e,rows,[i],false))\n")
+                        }
+                    }
+                }
+            }
+        } else {
+            let mode = if c.inflight == "off" {
+                string.from("off")
+            } else {
+                "\(c.inflight) in flight/worker"
+            }
+            string.push(
+                mut s, "### α = \(general(c.alpha)), pipelining \(mode), \(c.clients) clients\n\n| Engine | TPS | p50 ms | p99 ms | p99.9 ms | failed | retries | server CPU % | server RSS | client CPU % | rounds |\n|---|---|---|---|---|---|---|---|---|---|---|\n",
+            )
+            for e in names {
+                string.push(mut s, "\(aggregate(rows,attempts(rows,c.key,e,hash,true,false),e))\n")
+            }
+            string.push(
+                mut s,
+                "\n| Engine | Round | Interference | p99 ms | Max ms | Completed in window | Tail completions | Failed calls | Timeouts |\n|---|---|---|---|---|---|---|---|---|\n",
+            )
+            for e in names {
+                for i in attempts(rows, c.key, e, hash, false, false) {
+                    string.push(mut s, "\(detail(j.at(rows,i)))\n")
+                }
+            }
+            string.push(mut s, "\n")
+        }
+    }
+}

@@ -1,0 +1,92 @@
+@test
+fn comparison_rounds() {
+    region r {
+        let current = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"stamp\":\"today\",\"rounds\":2,\"load_start\":0.24,\"engines\":[\"hirsel\",\"node-sqlite-full\"]}",
+        ))
+        let noisy_host = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"stamp\":\"today\",\"rounds\":2,\"load_start\":0.25,\"engines\":[\"hirsel\"]}",
+        ))
+        let high_load_host = result
+            .unwrap(std.json.parse(
+            r,
+            "{\"stamp\":\"today\",\"rounds\":2,\"load_start\":11.67,\"engines\":[\"hirsel\"]}",
+        ))
+        let old = result.unwrap(std.json.parse(r, "{\"stamp\":\"yesterday\",\"rounds\":1}"))
+        let h_rb = "\"readback\":{\"store\":\"/tmp/hirsel-store\",\"client_storage\":\"node\",\"ok\":true}"
+        let first =
+            "{\"engine\":\"hirsel\",\"position\":0,\"round\":0,\"cell\":\"a0-off-c32\",\"alpha\":0,\"inflight\":\"off\",\"clients\":32,\"load_before\":0.24,\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\(h_rb),\"result\":{\"tps\":100,\"p99_ms\":4}}"
+        let second =
+            "{\"engine\":\"hirsel\",\"position\":1,\"round\":1,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\(h_rb),\"result\":{\"tps\":120,\"p99_ms\":2}}"
+        let peer =
+            "{\"engine\":\"node-sqlite-full\",\"position\":1,\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"sqlite_pragmas\":{\"synchronous\":2,\"journal_mode\":\"wal\"}},\"result\":{\"tps\":220,\"p99_ms\":1}}"
+        let dropped =
+            "{\"engine\":\"node-sqlite-full\",\"position\":0,\"round\":1,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"FAIL\"},\"verify_ok\":true}"
+        let rows = result.unwrap(std.json.parse(r, "[\(first),\(second),\(peer),\(dropped)]"))
+        let refs = result.unwrap(std.json.parse(r, "[\(peer)]"))
+        let (_, rotated, rounds) = orders(rows, current)
+        assert(rotated && rounds == 2)
+        let mut report = string.new()
+        losses(mut report, rows, current, refs, current, "", cases(rows))
+        assert(string.contains(report, "No case had complete"))
+        losses(mut report, rows, current, refs, old, "", cases(rows))
+        assert(string.contains(
+            report,
+            "| tps | 110.00 | node-sqlite-full 220.00 | 2.0× | historical baseline: yesterday |",
+        ))
+        assert(!finish(mut report, rows, current, ""))
+        assert(string.contains(report, "interference gate FAIL"))
+
+        // Hirsel rows MUST enforce durability read-back (no hirsel* bypass).
+        let no_rb = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(no_rb, ""), "durability read-back: missing evidence"))
+        let wrong_storage = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel-matched\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"store\":\"/tmp/s\",\"client_storage\":\"memory\",\"ok\":true},\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(wrong_storage, ""), "durability read-back"))
+        let bad_reopen = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel-matched\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"store\":\"/tmp/s\",\"client_storage\":\"matched\",\"ok\":true,\"round_crash_reopen\":{\"ok\":false}},\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(bad_reopen, ""), "crash reopen failed"))
+        let ok_false = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"store\":\"/tmp/s\",\"client_storage\":\"node\",\"ok\":false},\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(ok_false, ""), "hirsel readback failed"))
+        let empty_store = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"store\":\"\",\"client_storage\":\"node\",\"ok\":true},\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(empty_store, ""), "durability read-back"))
+        let good_reopen = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel-matched\",\"round\":0,\"cell\":\"a0-off-c32\",\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\"readback\":{\"store\":\"/tmp/s\",\"client_storage\":\"matched\",\"ok\":true,\"round_crash_reopen\":{\"ok\":true}},\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(check(good_reopen, "") == "")
+
+        // Load gate: 0.24 passes; 0.25 and 11.67 fail at both row and host level.
+        let clean_rows = result.unwrap(std.json.parse(r, "[\(first)]"))
+        let mut clean_rep = string.new()
+        assert(finish(mut clean_rep, clean_rows, current, ""))
+        let mut noisy_rep = string.new()
+        assert(!finish(mut noisy_rep, clean_rows, noisy_host, ""))
+        assert(string.contains(noisy_rep, "load_start 0.25 >= 0.25"))
+        let mut high_rep = string.new()
+        assert(!finish(mut high_rep, clean_rows, high_load_host, ""))
+        assert(string.contains(high_rep, "load_start 11.67 >= 0.25"))
+        let noisy_row = result.unwrap(std.json.parse(
+            r,
+            "{\"engine\":\"hirsel\",\"round\":0,\"cell\":\"a0-off-c32\",\"load_before\":0.25,\"interference\":{\"verdict\":\"PASS\"},\"verify_ok\":true,\(h_rb),\"result\":{\"tps\":100,\"p99_ms\":4}}",
+        ))
+        assert(string.contains(check(noisy_row, ""), "host load gate"))
+    }
+}

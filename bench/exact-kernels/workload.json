@@ -1,0 +1,619 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "exact-kernels",
+  "title": "Float and integer kernels against the same operations in GCC and Rust",
+  "requires": [
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    },
+    {
+      "name": "Rust",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-r",
+      "{workload}/hirsel",
+      "{setup}/source"
+    ],
+    [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "build",
+      "{setup}/source",
+      "{toolchain}/hirsel",
+      "{setup}/hirsel"
+    ],
+    [
+      "gcc",
+      "-std=gnu11",
+      "-O3",
+      "-march=x86-64-v2",
+      "-ffp-contract=off",
+      "-fno-math-errno",
+      "{workload}/peer.c",
+      "-o",
+      "{setup}/gcc-v2",
+      "-lm"
+    ],
+    [
+      "gcc",
+      "-std=gnu11",
+      "-O3",
+      "-march=x86-64-v3",
+      "-ffp-contract=off",
+      "-fno-math-errno",
+      "{workload}/peer.c",
+      "-o",
+      "{setup}/gcc-v3",
+      "-lm"
+    ],
+    [
+      "rustc",
+      "--edition",
+      "2021",
+      "-C",
+      "opt-level=3",
+      "-C",
+      "codegen-units=1",
+      "-C",
+      "panic=abort",
+      "-C",
+      "target-cpu=x86-64-v2",
+      "{workload}/peer.rs",
+      "-o",
+      "{setup}/rust-v2"
+    ],
+    [
+      "rustc",
+      "--edition",
+      "2021",
+      "-C",
+      "opt-level=3",
+      "-C",
+      "codegen-units=1",
+      "-C",
+      "panic=abort",
+      "-C",
+      "target-cpu=x86-64-v3",
+      "{workload}/peer.rs",
+      "-o",
+      "{setup}/rust-v3"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "nbody",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "nbody",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "nbody",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "nbody",
+            "50000",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "nbody-simd",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "nbody-simd",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v3",
+            "nbody-simd",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v3",
+            "nbody-simd",
+            "50000",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "mandelbrot",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "mandelbrot",
+            "400",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "mandelbrot",
+            "400",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "mandelbrot",
+            "400",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "mandelbrot-simd",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "mandelbrot-simd",
+            "400",
+            "4"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v3",
+            "mandelbrot-simd",
+            "400",
+            "4"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v3",
+            "mandelbrot-simd",
+            "400",
+            "4"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "spectral-norm",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "spectral-norm",
+            "200",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "spectral-norm",
+            "200",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "spectral-norm",
+            "200",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "spectral-norm-simd",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "spectral-norm-simd",
+            "200",
+            "4"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v3",
+            "spectral-norm-simd",
+            "200",
+            "4"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v3",
+            "spectral-norm-simd",
+            "200",
+            "4"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "fannkuch",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "fannkuch",
+            "9",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "fannkuch",
+            "9",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "fannkuch",
+            "9",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "row4",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "row4",
+            "4096",
+            "100"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "row4",
+            "4096",
+            "100"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "row4",
+            "4096",
+            "100"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "row8",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/hirsel",
+            "row8",
+            "4096",
+            "50"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/gcc-v2",
+            "row8",
+            "4096",
+            "50"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "2",
+            "{setup}/rust-v2",
+            "row8",
+            "4096",
+            "50"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    }
+  ]
+}

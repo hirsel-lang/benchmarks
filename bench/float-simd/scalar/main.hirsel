@@ -1,0 +1,105 @@
+fn filled(n: u64, x: f64) -> List[f64] {
+    let mut xs: List[f64] = list.with_capacity(n)
+    list.fill(mut xs, n, x)
+    take xs
+}
+
+fn before(a: u64, b: u64) -> Order {
+    if a < b {
+        Less
+    } else if a > b {
+        Greater
+    } else {
+        Equal
+    }
+}
+
+fn median(take xs: List[u64], reps: u64) -> f64 {
+    list.sort(mut xs, before)
+    let ns: f64 = float.from_int(xs[list.len(xs) / 2])
+    let n: f64 = float.from_int(reps)
+    ns / n
+}
+
+const TRIALS: u64 = 31
+
+const GEMM_REPS: u64 = 128
+
+const FFT_REPS: u64 = 512
+
+const SCORE_REPS: u64 = 16384
+
+/// Prints the median nanoseconds of one call of each kernel. Each call follows a store to its
+/// input, so no call can reuse the last one's answer, and every trial checks every output word.
+pub fn main(clock: Clock, out: Stdout) -> Result[(), Exit] waits {
+    let n = 32u64
+    let h = 512u64
+    let mut a = filled(n * n, 0.5)
+    let b = filled(n * n, 0.25)
+    let wr = filled(h, 0.5)
+    let wi = filled(h, -0.25)
+    let mut c = filled(n * n, 0.0)
+    let mut fft = filled(4 * h, 0.0)
+    let mut x: List[f32] = list.new()
+    let mut y: List[f32] = list.new()
+    list.fill(mut x, 385, 0.5f32)
+    list.fill(mut y, 385, 0.25f32)
+    let mut gemm_ns: List[u64] = list.new()
+    let mut fft_ns: List[u64] = list.new()
+    let mut dot_ns: List[u64] = list.new()
+    let mut l2_ns: List[u64] = list.new()
+    for trial in 0u64 .. TRIALS + 1 {
+        list.clear(mut c)
+        list.fill(mut c, n * n, 0.0)
+        list.clear(mut fft)
+        list.fill(mut fft, 4 * h, 0.0)
+        let start = host.mono_ns(clock)
+        for r in 0u64 .. GEMM_REPS {
+            a[r] = 0.5
+            kernels.gemm(a, b, mut c, n)
+        }
+        let t1 = host.mono_ns(clock)
+        for r in 0u64 .. FFT_REPS {
+            a[r] = 0.5
+            kernels.fft(a, b, wr, wi, mut fft, h)
+        }
+        let t2 = host.mono_ns(clock)
+        let mut dot = 0.0f32
+        for r in 0u64 .. SCORE_REPS {
+            x[r % 385] = 0.5f32
+            dot = kernels.score(x, y, false)
+        }
+        let t3 = host.mono_ns(clock)
+        let mut l2 = 0.0f32
+        for r in 0u64 .. SCORE_REPS {
+            x[r % 385] = 0.5f32
+            l2 = kernels.score(x, y, true)
+        }
+        let end = host.mono_ns(clock)
+        for v in c {
+            if float.to_bits64(v) != float.to_bits64(4.0) {
+                return Error(Exit(status: 1))
+            }
+        }
+        let expected: Inline[f64, 4] = [0.8125, 0.1875, 0.25, 0.25]
+        for j in 0 .. 4 * h {
+            if float.to_bits64(fft[j]) != float.to_bits64(expected[j / h]) {
+                return Error(Exit(status: 2))
+            }
+        }
+        if float.to_bits32(dot) != float.to_bits32(48.125f32)
+            || float.to_bits32(l2) != float.to_bits32(-24.0625f32) {
+            return Error(Exit(status: 3))
+        }
+        if trial > 0 {
+            list.push(mut gemm_ns, t1 - start)
+            list.push(mut fft_ns, t2 - t1)
+            list.push(mut dot_ns, t3 - t2)
+            list.push(mut l2_ns, end - t3)
+        }
+    }
+    let line =
+        "{\"ok\":1,\"gemm_ns\":\(median(take gemm_ns, GEMM_REPS)),\"fft_ns\":\(median(take fft_ns, FFT_REPS)),\"dot_ns\":\(median(take dot_ns, SCORE_REPS)),\"l2_ns\":\(median(take l2_ns, SCORE_REPS))}\n"
+    let _ = stdout.write(out, line)
+    Ok(())
+}

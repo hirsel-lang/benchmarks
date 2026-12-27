@@ -1,0 +1,263 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "primes-build",
+  "title": "Building the primes program cold, unchanged and after one edit",
+  "requires": [
+    {
+      "name": "clang with C23 constexpr",
+      "argv": [
+        "bash",
+        "-c",
+        "c=$(command -v clang-21 || echo clang); echo 'constexpr int a = 1; int main(){return a-1;}' | $c -std=c23 -x c -fsyntax-only - && echo clang ok"
+      ],
+      "expect": "clang ok"
+    },
+    {
+      "name": "Rust 1.98.1",
+      "argv": [
+        "bash",
+        "-c",
+        "RUSTUP_TOOLCHAIN=1.98.1 rustc --version"
+      ],
+      "expect": "rustc 1.98.1"
+    },
+    {
+      "name": "Python 3",
+      "argv": [
+        "python3",
+        "--version"
+      ],
+      "expect": "Python 3."
+    },
+    {
+      "name": "git",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version"
+    }
+  ],
+  "setup": [
+    [
+      "python3",
+      "-B",
+      "{workload}/controls.py",
+      "prepare",
+      "{setup}",
+      "{toolchain}/hirsel"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "cold",
+      "samples": 5,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "hirsel",
+            "cold"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "rust",
+            "cold"
+          ]
+        },
+        {
+          "engine": "clang",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "clang",
+            "cold"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "build_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/build_ns"
+        },
+        {
+          "name": "image_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/image_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/edited": 0
+        },
+        "same": [
+          "/primes"
+        ]
+      }
+    },
+    {
+      "id": "noop",
+      "samples": 5,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "hirsel",
+            "noop"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "rust",
+            "noop"
+          ]
+        },
+        {
+          "engine": "clang",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "clang",
+            "noop"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "build_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/build_ns"
+        },
+        {
+          "name": "image_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/image_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/edited": 0
+        },
+        "same": [
+          "/primes"
+        ]
+      }
+    },
+    {
+      "id": "edit",
+      "samples": 5,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "hirsel",
+            "edit"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "rust",
+            "edit"
+          ]
+        },
+        {
+          "engine": "clang",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/controls.py",
+            "step",
+            "{setup}",
+            "{toolchain}/hirsel",
+            "clang",
+            "edit"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "build_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/build_ns"
+        },
+        {
+          "name": "image_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/image_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/edited": 1
+        },
+        "same": [
+          "/primes"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,215 @@
+fn bucket(engine: String, file: std.json.Json) -> String {
+    let name = j.str(file, "file")
+    let n = string.byte_len(name)
+    if string.starts_with(engine, "hirsel") && string.starts_with(name, "j-") {
+        let end = string.ends_with(name, ".end")
+        let stop = if end {
+            n - 4
+        } else {
+            n
+        }
+        if stop <= 2 {
+            return "other"
+        }
+        for i in 2 .. stop {
+            let b = string.as_bytes(name)[i]
+            if b < 48 || b > 57 {
+                return "other"
+            }
+        }
+        if end {
+            return "end"
+        }
+        return "segment"
+    }
+    if string.ends_with(engine, "-pg") && j.str(file, "parent") == "pg_wal" && n == 24 {
+        for b in string.as_bytes(name) {
+            if !(b >= 48 && b <= 57 || b >= 65 && b <= 70) {
+                return "other"
+            }
+        }
+        return "segment"
+    }
+    if (string.starts_with(engine, "node-sqlite") || engine == "convex")
+        && (string.ends_with(name, "-wal") || string.ends_with(name, "-journal")) {
+        return "segment"
+    }
+    if engine == "spacetimedb" && string.ends_with(name, ".stdb.log") {
+        return "segment"
+    }
+    "other"
+}
+
+fn completions(p: std.json.Json, e: String, class: String, op: String) -> String {
+    if j.has(p, "durability_counter") {
+        return show(j.get(j.get(p, "durability_counts"), class), op, 0)
+    }
+    let files = j.get(p, "durability_by_file")
+    let mut count = 0u64
+    for i in 0 .. j.len(files) {
+        let f = j.at(files, i)
+        if j.str(f, "operation") == op && bucket(e, f) == class {
+            count += j.nat(f, "count")
+        }
+    }
+    stats.grouped(float.from_int(count))
+}
+
+type Probe {
+    engine: String,
+    round: u64,
+    name: String,
+    row: u64,
+    key: String
+}
+
+fn durability(mut s: String, rows: std.json.Json) {
+    let counter = "ext4-completed-durability-v1"
+    let mut probes: List[Probe] = list.new()
+    let mut seen: List[String] = list.new()
+    for i in 0 .. j.len(rows) {
+        let r = j.at(rows, i)
+        for key in ["probe", "cell_probe"] {
+            let Some(Obj(fields)) = std.json.field(r, key) else {
+                continue
+            }
+            if seq.len(fields) == 0 {
+                continue
+            }
+            let e = j.str(r, "engine")
+            let rnd = j.nat(r, "round")
+            let name = if key == "probe" {
+                string.from("round")
+            } else {
+                j.str(r, "cell")
+            }
+            let id = "\(e) \(rnd) \(name)"
+            if list.contains(seen, id) {
+                continue
+            }
+            list.push(mut seen, take id)
+            list.push(
+                mut probes,
+                Probe(engine: take e, round: rnd, name: take name, row: i, key: string.from(key)),
+            )
+        }
+    }
+    list.sort_stable(
+        mut probes,
+        fn(a: Probe, b: Probe) -> Order {
+            std.order.then(
+                order.compare(a.engine, b.engine),
+                std.order.then(order.compare(a.round, b.round), order.compare(a.name, b.name)),
+            )
+        },
+    )
+    let mut current = string.new()
+    let mut legacy = string.new()
+    for probe in probes {
+        let p = j.get(j.at(rows, probe.row), probe.key)
+        let prefix = "| \(probe.engine) | \(probe.round) | \(probe.name) |"
+        if j.str(p, "durability_counter") == counter
+            || (!j.has(p, "durability_counter") && j.has(p, "durability_by_file")) {
+            for op in ["write", "sync"] {
+                let identity = if op == "write" {
+                    "synchronous write completion"
+                } else {
+                    "explicit sync completion"
+                }
+                string.push(mut current, "\(prefix) \(identity) | \(show(p,"acks",0)) |")
+                for class in ["segment", "end", "other"] {
+                    string.push(mut current, " \(completions(p,probe.engine,class,op)) |")
+                }
+                string.push(mut current, "\n")
+            }
+        } else {
+            for key in ["file_syncs", "file_syncs_per_1k_acks", "journal_completions_per_1k_acks"] {
+                if j.has(p, key) {
+                    let digits = if key == "file_syncs" {
+                        0u64
+                    } else {
+                        2u64
+                    }
+                    string.push(mut legacy, "\(prefix) `\(key)` | \(show(p,key,digits)) |\n")
+                }
+            }
+        }
+    }
+    string.push(mut s, "\n## Durability probe counts (FR3)\n\n")
+    if current != "" {
+        string.push(
+            mut s, "Counter `\(counter)`. Counts cover the separate probe window.\n\n| Engine | Round | Probe | Operation | Acks | Segment | END | Other |\n|---|---|---|---|---|---|---|---|\n\(current)",
+        )
+        if legacy != "" {
+            string.push(mut s, "\n")
+        }
+    }
+    if legacy != "" {
+        string.push(
+            mut s, "Legacy receipts retain their original counter names.\n\n| Engine | Round | Probe | Legacy counter | Recorded value |\n|---|---|---|---|---|\n\(legacy)",
+        )
+    } else if current == "" {
+        string.push(mut s, "No durability counters recorded.\n")
+    }
+}
+
+fn readbacks(mut s: String, rows: std.json.Json) {
+    string.push(mut s, "\n## Durability read-backs (FR1)\n\n")
+    let mut seen: List[String] = list.new()
+    let mut rust = string.new()
+    for i in 0 .. j.len(rows) {
+        let row = j.at(rows, i)
+        let e = j.str(row, "engine")
+        let Some(rb) = std.json.field(row, "readback") else {
+            continue
+        }
+        if list.contains(seen, e) || list.len(j.keys(rb)) == 0 {
+            continue
+        }
+        if e == "spacetimedb" {
+            if j.str(row, "cell") == "setup" || !j.has(rb, "attestation") || !has_result(row) {
+                continue
+            }
+            let a = j.get(rb, "attestation")
+            let sha = if let Some(source) = std.json.field(rb, "provenance") {
+                nested(source, "artifact", "sha256")
+            } else {
+                string.from("unknown")
+            }
+            let mut ts: List[String] = list.new()
+            for k in 0 .. j.size(rb, "transport") {
+                let t = j.at(j.get(rb, "transport"), k)
+                list.push(
+                    mut ts, "`\(j.str(t,"protocol"))` \(j.val(t,"query")) ×\(j.nat(t,"connections"))",
+                )
+            }
+            rust = "- **spacetimedb**: upstream Rust module, host type \(field(a,"host_type")), loaded program `\(field(a,"program_hash"))` (Keccak-256 of the published artifact sha256 `\(sha)`); transport \(joined(ts,"; "))\n"
+        } else if let Some(pg) = std.json.field(rb, "pg_settings") {
+            let mut settings: List[String] = list.new()
+            for key in [
+                "server_version",
+                "fsync",
+                "synchronous_commit",
+                "full_page_writes",
+                "wal_sync_method",
+                "default_transaction_isolation",
+                "transaction_isolation",
+            ] {
+                list.push(mut settings, "`\(key)=\(field(pg,key))`")
+            }
+            string.push(mut s, "- **\(e)**: \(joined(settings,", "))\n")
+        } else if let Some(p) = std.json.field(rb, "sqlite_pragmas") {
+            string.push(
+                mut s, "- **\(e)**: `SQLITE_MODE=\(field(rb,"sqlite_mode_env"))` read back `journal_mode=\(field(p,"journal_mode"))`, `synchronous=\(field(p,"synchronous"))` = **\(field(rb,"synchronous_label"))**, SQLite \(field(p,"sqlite_version"))\n",
+            )
+        } else if j.has(rb, "journal_mode_from_header") {
+            string.push(
+                mut s, "- **convex**: database header file-format bytes \(j.val(rb,"file_format_write_read")) = \(field(rb,"journal_mode_from_header")); `synchronous` is per connection and unset in source (SQLite default FULL)\n",
+            )
+        } else if string.starts_with(e, "hirsel") {
+            string.push(mut s, "- **\(e)**: client Storage `\(field(rb,"client_storage"))`\n")
+        }
+        list.push(mut seen, take e)
+    }
+    string.push(mut s, rust)
+}

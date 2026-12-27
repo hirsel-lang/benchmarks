@@ -1,0 +1,21 @@
+pub fn allocate(
+    mut state: u64,
+    mut m: foreign.GuestMemory,
+    n: u32,
+    alignment: u32,
+    base: u32,
+    input: u32,
+    resume: u32,
+    previous: u32,
+) -> u64 {
+    assert(n == 64 && alignment == 8 && base == 128 && input == 0 && resume == 0 && previous == 0)
+    let offset = 128 + state
+    state += 64
+    assert(offset + 64 <= foreign.guest_size(m))
+    offset
+}
+
+pub fn transform(mut m: foreign.GuestMemory, at: u32) -> u64 {
+    assert(at == 64)
+    foreign.load_u64(m, at) ^ foreign.load_u64(m, 0)
+}

@@ -1,0 +1,424 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "git-client",
+  "title": "The Hirsel Git client against stock Git 2.53 on the same repositories",
+  "requires": [
+    {
+      "name": "Git 2.53",
+      "argv": [
+        "git",
+        "--version"
+      ],
+      "expect": "git version 2.53."
+    },
+    {
+      "name": "GNU make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "bash",
+      "{workload}/setup.sh",
+      "{workload}",
+      "{setup}",
+      "{toolchain}/hirsel",
+      "abfa6382ba19a8d81a33c80a31e810f86ec234f3"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "cat-file",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "cat-file",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "cat-file",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns",
+          "per": "/count"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "batch-check",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "batch-check",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "batch-check",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "object_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns",
+          "per": "/count"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "diff",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "diff",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "diff",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "diff-each",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "diff-each",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "diff-each",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "process_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns",
+          "per": "/count"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "fetch",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "fetch",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "fetch",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "index-pack-large",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "index-pack-large",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "index-pack-large",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    },
+    {
+      "id": "receive-large",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel-git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "receive-large",
+            "hirsel-git",
+            "{setup}"
+          ]
+        },
+        {
+          "engine": "git",
+          "argv": [
+            "taskset",
+            "-c",
+            "2,4",
+            "bash",
+            "{workload}/row.sh",
+            "receive-large",
+            "git",
+            "{setup}"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "same": [
+          "/answer"
+        ]
+      }
+    }
+  ]
+}

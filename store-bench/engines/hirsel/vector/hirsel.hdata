@@ -1,0 +1,22 @@
+pkg_v1.Package(
+    name: "local/store_bench_vector",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+        (
+            "vector",
+            Published(
+                package: "hirsel.ai/vector",
+                major: 1,
+                root: "sha256:1a25dd66c5f97048200debed2b57e94d79a58e7de90b13c519a9e695239a1b9c",
+                locator: Archive("vendor/vector-1.0.2.hpkg"),
+                authority: [Dir, Clock, Random, Tasks],
+            ),
+        ),
+    ],
+    program: Some(Program(module: Some("main"))),
+)

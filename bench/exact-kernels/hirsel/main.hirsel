@@ -1,0 +1,392 @@
+// The Hirsel side of peer.c and peer.rs: KERNEL SIZE REPS. The three do the same operations in
+// the same order, so `answer` holds the same bits in every language. Prints the median
+// nanoseconds of one repetition.
+const TRIALS: u64 = 15
+
+fn start() -> Inline[f64, 35] {
+    let mut b: Inline[
+        f64,
+        35,
+    ] = [
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        0.0,
+        1.0,
+        4.841431442464721,
+        -1.1603200440274284,
+        -0.10362204447112311,
+        0.001660076642744037,
+        0.007699011184197404,
+        -0.0000690460016972063,
+        0.0009547919384243266,
+        8.34336671824458,
+        4.124798564124305,
+        -0.4035234171143214,
+        -0.002767425107268624,
+        0.004998528012349172,
+        0.000023041729757376393,
+        0.0002858859806661308,
+        12.894369562139131,
+        -15.111151401698631,
+        -0.22330757889265573,
+        0.002964601375647616,
+        0.0023784717395948095,
+        -0.000029658956854023756,
+        0.00004366244043351563,
+        15.379697114850917,
+        -25.919314609987964,
+        0.17925877295037118,
+        0.0026806777249038932,
+        0.001628241700382423,
+        -0.00009515922545197159,
+        0.000051513890204661145,
+    ]
+    for i in 0u64 .. 5 {
+        for k in 3u64 .. 6 {
+            b[i * 7 + k] = b[i * 7 + k] * 365.24
+        }
+        b[i * 7 + 6] = b[i * 7 + 6] * 39.47841760435743
+    }
+    b
+}
+
+fn mix(h: u64, x: u64) -> u64 noalloc {
+    int.wrapping_mul(h ^ x, 1099511628211)
+}
+
+fn folded(xs: Inline[f64, 30]) -> u64 {
+    let mut h = 14695981039346656037u64
+    for x in xs {
+        h = mix(h, float.to_bits64(x))
+    }
+    h
+}
+
+fn filled[T: plain](n: u64, x: T) -> List[T] {
+    let mut xs: List[T] = list.new()
+    list.fill(mut xs, n, x)
+    xs
+}
+
+fn mandelbrot(n: u64) -> u64 noalloc {
+    let scale = 2.0 / (float.from_int(n) : f64)
+    let mut inside = 0u64
+    for y in 0u64 .. n {
+        let ci = scale * (float.from_int(y) : f64) - 1.0
+        for x in 0u64 .. n {
+            let cr = scale * (float.from_int(x) : f64) - 1.5
+            let mut r = 0.0f64
+            let mut i = 0.0f64
+            let mut left = 50u64
+            while left > 0 && r * r + i * i <= 4.0 {
+                let ri = r * i
+                r = r * r - i * i + cr
+                i = ri + ri + ci
+                left -= 1
+            }
+            if left == 0 && r * r + i * i <= 4.0 {
+                inside += 1
+            }
+        }
+    }
+    inside
+}
+
+fn mandelbrot_packet(cols: List[f64], n: u64) -> u64 noalloc {
+    let scale = 2.0 / (float.from_int(n) : f64)
+    let limit: Simd[f64, 4] = simd.splat(4.0)
+    let mut inside = 0u64
+    for y in 0u64 .. n {
+        let ci: Simd[f64, 4] = simd.splat(scale * (float.from_int(y) : f64) - 1.0)
+        let mut x = 0u64
+        while x < n {
+            let c0: Simd[f64, 4] = list.lanes(cols, x)
+            let c1: Simd[f64, 4] = list.lanes(cols, x + 4)
+            let mut r0: Simd[f64, 4] = simd.splat(0.0)
+            let mut r1 = r0
+            let mut i0 = r0
+            let mut i1 = r0
+            let mut bits = 255u64
+            let mut left = 50u64
+            while left > 0 && bits != 0 {
+                for _ in 0u64 .. 5 {
+                    let q0 = simd.mul(r0, i0)
+                    let q1 = simd.mul(r1, i1)
+                    r0 = simd.add(simd.sub(simd.mul(r0, r0), simd.mul(i0, i0)), c0)
+                    r1 = simd.add(simd.sub(simd.mul(r1, r1), simd.mul(i1, i1)), c1)
+                    i0 = simd.add(simd.add(q0, q0), ci)
+                    i1 = simd.add(simd.add(q1, q1), ci)
+                }
+                let m0 = simd.add(simd.mul(r0, r0), simd.mul(i0, i0))
+                let m1 = simd.add(simd.mul(r1, r1), simd.mul(i1, i1))
+                bits = simd.bitmask(simd.le(m0, limit)) | (simd.bitmask(simd.le(m1, limit)) << 4)
+                left -= 5
+            }
+            inside += (int.widen(int.count_ones(bits)) : u64)
+            x += 8
+        }
+    }
+    inside
+}
+
+fn times(v: List[f64], mut out: List[f64], n: u64, transpose: bool) noalloc {
+    for i in 0u64 .. n {
+        let mut sum = 0.0f64
+        for j in 0u64 .. n {
+            let k = i + j
+            let at = if transpose {
+                j
+            } else {
+                i
+            }
+            let d: f64 = float.from_int(k * (k + 1) / 2 + at + 1)
+            sum += v[j] / d
+        }
+        out[i] = sum
+    }
+}
+
+fn times_packet(tri: List[f64], v: List[f64], mut out: List[f64], n: u64, transpose: bool) noalloc {
+    for i in 0u64 .. n {
+        let fi: f64 = float.from_int(i)
+        let (from, plus) = if transpose {
+            (i + 1, -fi)
+        } else {
+            (i, fi + 1.0)
+        }
+        let add: Simd[f64, 4] = simd.splat(plus)
+        let base = list.slice(tri, from, from + n)
+        let mut lo: Simd[f64, 4] = simd.splat(0.0)
+        let mut hi = lo
+        let mut j = 0u64
+        while j < n {
+            let a: Simd[f64, 4] = list.lanes(base, j)
+            let b: Simd[f64, 4] = list.lanes(base, j + 4)
+            let x: Simd[f64, 4] = list.lanes(v, j)
+            let y: Simd[f64, 4] = list.lanes(v, j + 4)
+            lo = simd.add(lo, simd.div(x, simd.add(a, add)))
+            hi = simd.add(hi, simd.div(y, simd.add(b, add)))
+            j += 8
+        }
+        let s = simd.add(lo, hi)
+        out[i] = simd.extract(s, 0) + simd.extract(s, 1) + simd.extract(s, 2) + simd.extract(s, 3)
+    }
+}
+
+fn spectral(tri: List[f64], n: u64, packet: bool) -> u64 {
+    let mut u = filled(n, 1.0f64)
+    let mut v = filled(n, 0.0f64)
+    let mut t = filled(n, 0.0f64)
+    for _ in 0u64 .. 10 {
+        if packet {
+            times_packet(tri, u, mut t, n, false)
+            times_packet(tri, t, mut v, n, true)
+            times_packet(tri, v, mut t, n, false)
+            times_packet(tri, t, mut u, n, true)
+        } else {
+            times(u, mut t, n, false)
+            times(t, mut v, n, true)
+            times(v, mut t, n, false)
+            times(t, mut u, n, true)
+        }
+    }
+    let mut uv = 0.0f64
+    let mut vv = 0.0f64
+    for i in 0u64 .. n {
+        uv += u[i] * v[i]
+        vv += v[i] * v[i]
+    }
+    float.to_bits64(float.sqrt(uv / vv))
+}
+
+fn fannkuch(n: u64) -> u64 {
+    let mut perm1: List[u32] = list.new()
+    for i in 0u64 .. n {
+        list.push(mut perm1, int.truncate(i))
+    }
+    let mut perm = filled(n, 0u32)
+    let mut count = filled(n, 0u32)
+    let mut most = 0u64
+    let mut check = 0u64
+    let mut turn = 0u64
+    let mut r = n
+    loop {
+        while r != 1 {
+            count[r - 1] = int.truncate(r)
+            r -= 1
+        }
+        for i in 0u64 .. n {
+            perm[i] = perm1[i]
+        }
+        let mut flips = 0u64
+        loop {
+            let k: u64 = int.widen(perm[0])
+            if k == 0 {
+                break
+            }
+            let mut i = 0u64
+            let mut j = k
+            while i < j {
+                let x = perm[i]
+                perm[i] = perm[j]
+                perm[j] = x
+                i += 1
+                j -= 1
+            }
+            flips += 1
+        }
+        if flips > most {
+            most = flips
+        }
+        check = if turn % 2 == 0 {
+            int.wrapping_add(check, flips)
+        } else {
+            int.wrapping_sub(check, flips)
+        }
+        loop {
+            if r == n {
+                return int.wrapping_add(int.wrapping_mul(check, 1000), most)
+            }
+            let first = perm1[0]
+            for i in 0u64 .. r {
+                perm1[i] = perm1[i + 1]
+            }
+            perm1[r] = first
+            count[r] -= 1
+            if count[r] > 0 {
+                break
+            }
+            r += 1
+        }
+        turn += 1
+    }
+}
+
+/// The longest-common-subsequence row update of a line diff, `words` words to a row.
+fn lcs_rows(masks: List[u64], mut rows: List[u64], lines: u64, words: u64) noalloc {
+    let mut row = lines
+    while row > 0 {
+        row -= 1
+        let id = row * 7 % 64
+        let mut carry = 0u64
+        for w in 0u64 .. words {
+            let open = ~rows[(row + 1) * words + w]
+            let hit = open & masks[id * words + w]
+            let sum = int.wrapping_add(open, hit)
+            let next = int.wrapping_add(sum, carry)
+            carry = if sum < open || next < sum {
+                1
+            } else {
+                0
+            }
+            rows[row * words + w] = ~(next | open & ~hit)
+        }
+    }
+}
+
+type Setup {
+    cols: List[f64],
+    tri: List[f64],
+    masks: List[u64],
+    rows: List[u64],
+    begin: Inline[f64, 35]
+}
+
+fn prepare(kernel: String, n: u64) -> Setup {
+    let mut s = Setup(
+        cols: list.new(),
+        tri: list.new(),
+        masks: list.new(),
+        rows: list.new(),
+        begin: start(),
+    )
+    if kernel == "mandelbrot-simd" {
+        let scale = 2.0 / (float.from_int(n) : f64)
+        for x in 0u64 .. n {
+            list.push(mut s.cols, scale * (float.from_int(x) : f64) - 1.5)
+        }
+    } else if kernel == "spectral-norm-simd" {
+        for k in 0u64 .. 2 * n + 8 {
+            let x: f64 = float.from_int(k)
+            list.push(mut s.tri, x * (x + 1.0) * 0.5)
+        }
+    } else if kernel == "row4" || kernel == "row8" {
+        let mut x = 88172645463325252u64
+        for _ in 0u64 .. 512 {
+            x = x ^ (x << 13)
+            x = x ^ (x >> 7)
+            x = x ^ (x << 17)
+            list.push(mut s.masks, x)
+        }
+        s.rows = filled((n + 1) * 8, 0u64)
+    }
+    take s
+}
+
+fn once(mut s: Setup, kernel: String, n: u64) -> Option[u64] {
+    if kernel == "nbody" {
+        Some(folded(nbody.scalar(s.begin, n)))
+    } else if kernel == "nbody-simd" {
+        Some(folded(nbody.packet(s.begin, n)))
+    } else if kernel == "mandelbrot" {
+        Some(mandelbrot(n))
+    } else if kernel == "mandelbrot-simd" {
+        Some(mandelbrot_packet(s.cols, n))
+    } else if kernel == "spectral-norm" {
+        Some(spectral(s.tri, n, false))
+    } else if kernel == "spectral-norm-simd" {
+        Some(spectral(s.tri, n, true))
+    } else if kernel == "fannkuch" {
+        Some(fannkuch(n))
+    } else if kernel == "row4" || kernel == "row8" {
+        let words = if kernel == "row4" {
+            4u64
+        } else {
+            8u64
+        }
+        lcs_rows(s.masks, mut s.rows, n, words)
+        let mut h = 14695981039346656037u64
+        for w in 0u64 .. words {
+            h = mix(h, s.rows[w])
+        }
+        Some(h)
+    } else {
+        None
+    }
+}
+
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), Exit] waits {
+    let (
+        Some(kernel),
+        Some(size),
+        Some(times),
+    ) = (args.get(argv, 0), args.get(argv, 1), args.get(argv, 2)) else {
+        return Error(Exit(status: 2))
+    }
+    let n: u64 = result.unwrap(int.parse(size))
+    let reps: u64 = result.unwrap(int.parse(times))
+    let mut s = prepare(kernel, n)
+    let mut took: List[u64] = list.new()
+    let mut answer: Option[u64] = None
+    for _ in 0u64 .. TRIALS {
+        let from = host.mono_ns(clock)
+        for _ in 0u64 .. reps {
+            let got = once(mut s, kernel, n)
+            if option.is_none(got) || (option.is_some(answer) && got != answer) {
+                return Error(Exit(status: 3))
+            }
+            answer = got
+        }
+        list.push(mut took, host.mono_ns(clock) - from)
+    }
+    list.sort_ordered(mut took)
+    let ns = took[TRIALS / 2] / reps
+    result
+        .unwrap(stdout.write(
+        out, "{\"answer\":\"\(option.unwrap(answer))\",\"kernel_ns\":\(ns)}\n",
+    ))
+    Ok(())
+}
