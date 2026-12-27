@@ -557,7 +557,7 @@ fn brief(text: String) -> String {
         std.string.rsplit_once(text, "----------\n"),
     ) {
         (Some((head, _)), Some((_, tail))) => "\(head)\(tail)",
-        _ => clone(text),
+        (None | Some(..), None | Some(..)) => clone(text),
     }
 }
 

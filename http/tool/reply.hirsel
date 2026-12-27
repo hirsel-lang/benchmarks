@@ -19,7 +19,7 @@ pub fn test_name(t: Test) -> String {
 pub fn kinds(t: Test) -> u64 {
     match t {
         Turning => 8,
-        _ => 1,
+        Plaintext | Json | Still => 1,
     }
 }
 
@@ -46,7 +46,7 @@ fn wanted(t: Test, kind: u64) -> Option[String] {
     match t {
         Still => Some(variant(STILL)),
         Turning => Some(variant(kind)),
-        _ => None,
+        Plaintext | Json => None,
     }
 }
 
@@ -54,7 +54,7 @@ fn wanted(t: Test, kind: u64) -> Option[String] {
 pub fn pipeline(t: Test) -> u64 {
     match t {
         Plaintext => 16,
-        _ => 1,
+        Json | Still | Turning => 1,
     }
 }
 
@@ -106,7 +106,7 @@ fn date(value: Bytes, now_ms: u64) -> Option[u64] noalloc {
 fn typed(test: Test, value: Bytes) -> bool {
     let kind = match test {
         Json => "application/json",
-        _ => "text/plain",
+        Plaintext | Still | Turning => "text/plain",
     }
     for suffix in ["", ";charset=utf-8", "; charset=utf-8", ";charset=UTF-8", "; charset=UTF-8"] {
         if value == string.as_bytes("\(kind)\(suffix)") {
@@ -122,7 +122,7 @@ fn answers(test: Test, body: Bytes) -> bool noalloc {
     match test {
         Json => body == b"{\"message\":\"Hello, World!\"}"
             || body == b"{\"message\":\"Hello, World!\"}\n",
-        _ => body == b"Hello, World!",
+        Plaintext | Still | Turning => body == b"Hello, World!",
     }
 }
 
@@ -132,7 +132,7 @@ fn parse(mut s: Seen, b: Bytes, kind_asked: u64, now_ms: u64) -> Found {
     match std.http1.response(b, mut h) {
         Partial => return Partial,
         Complete => {},
-        _ => return Broken,
+        std.http1.Bad | std.http1.TooLarge => return Broken,
     }
     let mut length: Option[u64] = None
     let mut kind = 0u64
@@ -241,7 +241,8 @@ pub fn next(mut s: Seen, b: Bytes, at: u64, kind_asked: u64, now_ms: u64) -> Fou
     }
     match parse(mut s, list.slice(b, at, list.len(b)), kind_asked, now_ms) {
         Whole(verdict, end) => Whole(verdict: verdict, end: at + end),
-        take other => take other,
+        Partial => Partial,
+        Broken => Broken,
     }
 }
 

@@ -130,7 +130,8 @@ pub fn missed(r: Report) -> Option[String] {
         // A closed loop has no objective for its latency, but every reply has to be right.
         return match faulty(r) {
             None if r.measured.correct == 0 => Some("no correct reply"),
-            why => why,
+            None => None,
+            Some(take why) => Some(take why),
         }
     }
     if r.measured.wrong > 0 || r.warm.wrong > 0 || r.unasked > 0 {
@@ -141,7 +142,7 @@ pub fn missed(r: Report) -> Option[String] {
     }
     match r.p99_ns {
         Some(ns) if ns <= P99_NS => None,
-        _ => Some("p99 over 10 ms"),
+        None | Some(..) => Some("p99 over 10 ms"),
     }
 }
 

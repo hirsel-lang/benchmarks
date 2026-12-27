@@ -242,7 +242,14 @@ fn net_word(e: NetError) -> String {
         TimedOut => "timed out",
         InUse => "no free local port",
         Other(n) => "error \(n)",
-        _ => "not reachable",
+        Denied
+            | Unreachable
+            | Aborted
+            | Tls(..)
+            | BoundNotListening(..)
+            | Oversize(..)
+            | Exhausted
+            | NoSpace => "not reachable",
     }
 }
 

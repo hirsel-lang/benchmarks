@@ -241,7 +241,10 @@ fn check_rows(
                     say(j.host, "ok control \(what): \(why)")?
                     continue
                 },
-                _ => return Error("\(what): sessions were not expected here: update `resumes`"),
+                None
+                    | Some(
+                        ..,
+                    ) => return Error("\(what): sessions were not expected here: update `resumes`"),
             }
         }
         // Without a limit on speed, only what the connections and the replies were counts.

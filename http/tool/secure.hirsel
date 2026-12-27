@@ -207,7 +207,18 @@ fn server_hello(b: Bytes) -> Option[Chosen] {
 fn trouble(e: NetError) -> Trouble {
     match e {
         TimedOut => Slow,
-        _ => Lost,
+        Denied
+            | Refused
+            | Unreachable
+            | InUse
+            | Reset
+            | Aborted
+            | Other(..)
+            | Tls(..)
+            | BoundNotListening(..)
+            | Oversize(..)
+            | Exhausted
+            | NoSpace => Lost,
     }
 }
 
@@ -438,7 +449,10 @@ pub fn secure(
         ) if chosen
             .resumed => tls.handshake_psk(profile, early, Client, take share, chosen.share, hash)
             ?=> |_| Unlike("a useless key share"),
-        _ => schedule.tls13(profile, Client, take share, chosen.share, hash)
+        None
+            | Some(
+                ..,
+            ) => schedule.tls13(profile, Client, take share, chosen.share, hash)
             ?=> |_| Unlike("a useless key share"),
     }
     let protocol = authenticated(mut w, mut t, keys, pin, chosen.resumed, until)?
@@ -586,6 +600,6 @@ pub fn read(
 pub fn ready(s: Secure) -> bool {
     match std.tls_record.next_record(s.raw, s.at, true, false) {
         Ok(Some(_)) => true,
-        _ => false,
+        Ok(None | Some(..)) | Error(..) => false,
     }
 }

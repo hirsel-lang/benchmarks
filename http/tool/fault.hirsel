@@ -53,7 +53,19 @@ fn variants(f: Fault, n: u64) -> List[String] {
         Swapped if n < 2 => [variant(1 - n)],
         OtherEnd if n == 3 => ["\(string.slice(variant(3), 0, string.byte_len(variant(3)) - 1))x"],
         TwoVariants if n == 3 => [variant(3), variant(3)],
-        _ => [variant(n)],
+        main.Sound
+            | main.WrongByte
+            | main.ShortBody
+            | main.WrongHeader
+            | main.OldProtocol
+            | main.StaleDate
+            | main.Dropped
+            | main.Refusing
+            | main.Stale
+            | main.Swapped
+            | main.OtherEnd
+            | main.TwoVariants
+            | main.Reordered => [variant(n)],
     }
 }
 
@@ -62,7 +74,15 @@ pub fn faulty_variants(f: Fault) -> u64 {
     match f {
         Swapped => 2,
         Stale | OtherEnd | TwoVariants => 1,
-        _ => 0,
+        main.Sound
+            | main.WrongByte
+            | main.ShortBody
+            | main.WrongHeader
+            | main.OldProtocol
+            | main.StaleDate
+            | main.Dropped
+            | main.Refusing
+            | main.Reordered => 0,
     }
 }
 
@@ -108,7 +128,7 @@ fn reply(test: Test, f: Fault, extra: String, wall_ms: u64) -> Bytes {
     }
     let (kind, body) = match test {
         Json => ("application/json", "{\"message\":\"Hello, World!\"}"),
-        _ => ("text/plain", "Hello, World!"),
+        main.Plaintext | main.Still | main.Turning => ("text/plain", "Hello, World!"),
     }
     let kind = if f == WrongHeader {
         "text/html"

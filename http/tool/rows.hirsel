@@ -35,7 +35,7 @@ fn row(protocol: Protocol, test: Test, shape: Shape) -> Row {
         connections: CONNECTIONS,
         pipeline: match protocol {
             Plain | Http1 => pipeline(test),
-            _ => 1,
+            main.Http2 | main.Http3 => 1,
         },
         streams: 1,
         guess: if kept {
@@ -71,7 +71,7 @@ fn varied(p: Protocol) -> List[Row] {
     let mut found: List[Row] = list.new()
     let shapes: List[(u64, u64)] = match p {
         Plain | Http1 => [(32, 1)],
-        _ => [(16, 1), (16, 32)],
+        main.Http2 | main.Http3 => [(16, 1), (16, 32)],
     }
     for (connections, streams) in shapes {
         for test in [Still, Turning] {
@@ -101,7 +101,13 @@ pub fn rows(suite: Suite, p: Protocol) -> List[Row] {
             row(p, Json, Fresh),
             row(p, Json, Resuming),
         ],
-        _ => [many_streams(p), row(p, Json, Kept), row(p, Json, Fresh), row(p, Json, Resuming)],
+        main.Http2
+            | main.Http3 => [
+            many_streams(p),
+            row(p, Json, Kept),
+            row(p, Json, Fresh),
+            row(p, Json, Resuming),
+        ],
     }
 }
 
@@ -127,7 +133,7 @@ pub fn row_name(r: Row) -> String {
             Kept if r.pipeline < pipeline(r.test) => "\(test) single",
             Kept if r.connections > CONNECTIONS => "\(test) \(r.connections) connections",
             Kept => test,
-            _ => "\(test) new connections",
+            main.Fresh | main.Resuming => "\(test) new connections",
         }
     }
     let how = match r.shape {

@@ -476,7 +476,10 @@ fn no_lines(l: Lane) -> Lines {
 fn run_any(take l: Lane) -> Tally waits {
     match (l.spec.protocol, l.spec.shape) {
         (Http2 | Http3, Kept) => run_streams(take l),
-        _ => run_lane(take l),
+        (
+            main.Plain | main.Http1 | main.Http2 | main.Http3,
+            main.Kept | main.Fresh | main.Resuming
+        ) => run_lane(take l),
     }
 }
 
@@ -671,7 +674,7 @@ fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) 
     let found = ask(mut k, l.spec.test)
     let mut alive = match found {
         Ok(Some(_)) => true,
-        _ => false,
+        Ok(None | Some(..)) | Error(..) => false,
     }
     while alive && list.is_empty(done) && host.mono_ns(l.clock) < due + GIVE_UP {
         match hear(l, mut k, mut check, mut done, due + GIVE_UP) {
@@ -680,7 +683,7 @@ fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) 
                 unlike(mut t, why)
                 alive = false
             },
-            Error(_) => {
+            Error(main.Slow | main.Lost) => {
                 alive = false
             },
         }
@@ -1115,7 +1118,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
     let start = host.mono_ns(h.clock)
         + match s.protocol {
             Plain => SECOND / 2,
-            _ => 2 * SECOND,
+            main.Http1 | main.Http2 | main.Http3 => 2 * SECOND,
         }
     let unit_bytes = (s.connections / s.units + 1) * lane_bytes(s) + 31 * LANE_BYTES
     let mut shares: List[Task[Tally]] = list.new()
@@ -1188,7 +1191,7 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         generator_wait_ms: (waited_after - waited_before) / MS,
         server_cpu_ms: match (server_before, server_after) {
             (Some(a), Some(b)) => Some((b - a) * 10),
-            _ => None,
+            (None | Some(..), None | Some(..)) => None,
         },
     ))
 }

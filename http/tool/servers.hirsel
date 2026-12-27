@@ -7,7 +7,7 @@ pub fn servers(suite: Suite, p: Protocol, axum: bool) -> List[Server] {
     match p {
         Plain if axum && suite == Tests => [Hirsel, Go, H2o, Axum],
         Http3 => [Hirsel, H2o],
-        _ => [Hirsel, Go, H2o],
+        main.Plain | main.Http1 | main.Http2 => [Hirsel, Go, H2o],
     }
 }
 
@@ -38,7 +38,7 @@ pub fn server_name(s: Server) -> String {
 pub fn port_of(s: Server, port: u16) -> u16 {
     match s {
         Axum => 8000,
-        _ => port,
+        main.Hirsel | main.Go | main.H2o => port,
     }
 }
 
@@ -129,7 +129,7 @@ fn arguments(
         ],
         (
             Hirsel,
-            _
+            main.Http1 | main.Http2 | main.Http3
         ) => [
             "--volume", "\(here)/target/tls-server:/server:ro",
             "--workdir",
