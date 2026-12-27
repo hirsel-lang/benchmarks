@@ -28,9 +28,10 @@ fn recv_ws_event(
 ) -> std.websocket.Event waits {
     loop {
         if pos < list.len(buf) {
-            match std.websocket.next(mut dec, buf, mut pos) {
-                Need => (),
-                take ev => return take ev,
+            let event = std.websocket.next(mut dec, buf, mut pos)
+            if let Need = event {
+            } else {
+                return take event
             }
         }
         list.clear(mut buf)
@@ -75,7 +76,11 @@ fn fragmented_multiframe_text_and_binary_with_1byte_trickle() {
             Text(take p) => {
                 got_txt = take p
             },
-            _ => fail("unexpected event during fragmented decode"),
+            std.websocket.Ping(..)
+                | std.websocket.Pong(..)
+                | std.websocket.Closed(..)
+                | std.websocket.Reject(..)
+                | std.websocket.Ended => fail("unexpected event during fragmented decode"),
         }
     }
     assert(got_bin == b"alpha-beta-gamma")

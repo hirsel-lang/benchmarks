@@ -30,9 +30,8 @@ fn zlib_compress(raw: Bytes) -> Bytes {
     let mut out: Bytes = list.with_capacity(list.len(raw) + 64)
     let step = std.flate.encode_step(mut enc, mut out, raw, 0, list.len(raw))
     assert(step.consumed == list.len(raw))
-    match std.flate.finish_step(mut enc, mut out).stop {
-        Done() => (),
-        _ => assert(false),
+    let Done() = std.flate.finish_step(mut enc, mut out).stop else {
+        fail("the encoder did not finish")
     }
     take out
 }
@@ -235,9 +234,8 @@ fn qoi_channels_and_colorspaces() {
 
     let info_lin = result.unwrap(image_core.image.probe(qoi_rgb_lin, limits()))
     assert(info_lin.width == 2 && info_lin.height == 1 && !info_lin.has_alpha)
-    match info_lin.color_space {
-        Coded(_) => (),
-        _ => assert(false),
+    let Coded(_) = info_lin.color_space else {
+        fail("expected a linear color space")
     }
     let dec_rgb = result.unwrap(image_core.image.decode_qoi(qoi_rgb_lin, limits()))
     let want_rgb: Bytes = [100, 150, 200, 255, 100, 150, 200, 255]
@@ -252,15 +250,13 @@ fn qoi_channels_and_colorspaces() {
 
     let info_srgb = result.unwrap(image_core.image.probe(enc_srgb, limits()))
     assert(info_srgb.has_alpha)
-    match info_srgb.color_space {
-        Srgb => (),
-        _ => assert(false),
+    let Srgb = info_srgb.color_space else {
+        fail("expected sRGB")
     }
     let info_enc_lin = result.unwrap(image_core.image.probe(enc_lin, limits()))
     assert(info_enc_lin.has_alpha)
-    match info_enc_lin.color_space {
-        Coded(_) => (),
-        _ => assert(false),
+    let Coded(_) = info_enc_lin.color_space else {
+        fail("expected a linear color space")
     }
     assert(result.unwrap(image_core.image.decode_qoi(enc_srgb, limits())).rgba == raster.rgba)
     assert(result.unwrap(image_core.image.decode_qoi(enc_lin, limits())).rgba == raster.rgba)

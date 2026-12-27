@@ -57,7 +57,7 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
                     }
                 }
             },
-            _ => return Error("unexpected entry"),
+            Symlink | Other => return Error("unexpected entry"),
         }
         list.push(mut members, take m)
         list.push(mut bodies, take data)
@@ -155,7 +155,7 @@ fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
                                 active = true
                             }
                         },
-                        _ => return Error(Unsupported),
+                        archive.limits.SymbolicLink => return Error(Unsupported),
                     }
                 },
                 TarData(chunk) => {

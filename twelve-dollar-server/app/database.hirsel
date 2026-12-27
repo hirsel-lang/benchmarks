@@ -167,7 +167,7 @@ fn write_answer(
                 },
             },
             Like(_, _) => Liked(r.changes == 0),
-            _ => Missing,
+            Ping | Feed | Post(..) => Missing,
         },
     }
 }
@@ -216,7 +216,7 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
                     parameters,
                 )
             },
-            _ => fail("expected a write"),
+            Ping | Feed | Post(..) => fail("expected a write"),
         }
     }
     match sqlite.run_batch(mut store.writes, 16 * count) {
@@ -230,7 +230,7 @@ fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
                 let job = jobs[i]
                 let now = match job.work {
                     Create(_, _) => view times[created],
-                    _ => "",
+                    Ping | Feed | Post(..) | Like(..) => "",
                 }
                 answer(
                     job.reply,
@@ -279,7 +279,7 @@ fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits 
         if queued > 0 && queued + 1 < batch {
             match first.work {
                 Like(_, _) | Create(_, _) => std.clock.sleep_ns(clock, 250_000),
-                _ => {},
+                Ping | Feed | Post(..) => {},
             }
         }
         let mut writes: List[Job] = list.new()
@@ -290,7 +290,7 @@ fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits 
                 Ping => answer(job.reply, ping(mut store)),
                 Feed => answer(job.reply, feed(mut store)),
                 Post(id) => answer(job.reply, post(mut store, id)),
-                _ => list.push(mut writes, take job),
+                Create(..) | Like(..) => list.push(mut writes, take job),
             }
             taken += 1
             next = if taken < batch {

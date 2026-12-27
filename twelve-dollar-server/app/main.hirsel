@@ -64,7 +64,10 @@ fn health(
             std.json.builder_field_str(mut b, "error", message)
             503
         },
-        _ => return internal(),
+        database.Document(..)
+            | database.Missing
+            | database.Created(..)
+            | database.Liked(..) => return internal(),
     }
     std.json.end_object(mut b)
     json(status, string.into_bytes(std.json.finish_builder(take b)))
@@ -73,7 +76,11 @@ fn health(
 fn feed(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply waits {
     match ask(c, Feed) {
         Document(take body) => json(200, take body),
-        _ => internal(),
+        database.Alive
+            | database.Missing
+            | database.Created(..)
+            | database.Liked(..)
+            | database.Failed(..) => internal(),
     }
 }
 
@@ -93,7 +100,10 @@ fn read_post(
     match ask(c, Post(id)) {
         Document(take body) => json(200, take body),
         Missing => refuse(404, "post not found"),
-        _ => internal(),
+        database.Alive
+            | database.Created(..)
+            | database.Liked(..)
+            | database.Failed(..) => internal(),
     }
 }
 
@@ -147,7 +157,7 @@ fn create(
     }
     let body = match token.member(text, "body") {
         Ok(Text(take t)) => take t,
-        Ok(_) => return refuse(400, "body is required"),
+        Ok(token.Absent | token.Number(..) | token.Other) => return refuse(400, "body is required"),
         Error(_) => return refuse(400, "malformed JSON body"),
     }
     let trimmed = std.string.trim(body)
@@ -179,7 +189,11 @@ fn create(
             string.push(mut response, ",\"like_count\":0}}")
             json(201, string.into_bytes(take response))
         },
-        _ => internal(),
+        database.Alive
+            | database.Document(..)
+            | database.Missing
+            | database.Liked(..)
+            | database.Failed(..) => internal(),
     }
 }
 
@@ -210,7 +224,10 @@ fn like(req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client
             )
         },
         Missing => refuse(404, "post not found"),
-        _ => internal(),
+        database.Alive
+            | database.Document(..)
+            | database.Created(..)
+            | database.Failed(..) => internal(),
     }
 }
 
@@ -256,7 +273,7 @@ fn config(l: limits.Limits) -> std.http.Config {
 fn variable(e: Env, name: String, fallback: String) -> String {
     match env.get(e, name) {
         Ok(Some(value)) => string.from(value),
-        _ => string.from(fallback),
+        Ok(None | Some(..)) | Error(..) => string.from(fallback),
     }
 }
 

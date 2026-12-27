@@ -32,7 +32,7 @@ fn exchange(n: Net, addr: Addr, until: Until) -> Bytes waits {
             Ok(sent) if sent > 0 => {
                 at += sent
             },
-            _ => return take got,
+            Ok(..) | Error(..) => return take got,
         }
     }
     while let Ok(size) = host.recv_bounded(mut input, mut got, 4096, until) {

@@ -49,7 +49,7 @@ fn run(host_exec: HostExec, program: String, args: List[String]) -> Result[Bytes
     let data = read_all(take out)?
     match exec.wait(mut child, Never) {
         Ok(Exited(0)) => Ok(take data),
-        _ => Error("\(program) failed"),
+        Ok(Exited(..) | Signalled(..)) | Error(..) => Error("\(program) failed"),
     }
 }
 

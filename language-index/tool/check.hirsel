@@ -27,7 +27,7 @@ fn count_before(text: String, words: String) -> Result[u64, String] {
     }
     let from = match std.string.rfind(before, " ") {
         Some(at) if at >= start => at + 1,
-        _ => start,
+        None | Some(..) => start,
     }
     let count: u64 = int.parse(string.slice(before, from, end)) ?=> |_| "unreadable summary"
     Ok(count)

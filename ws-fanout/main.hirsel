@@ -16,7 +16,7 @@ fn upgrade(mut listener: Listener) -> Result[(ReadHalf, WriteHalf, Bytes), Exit]
                 std.net.send_all(mut w, reply, b"", Never) ?=> |_| Exit(status: 3)
                 return Ok((take r, take w, clone(list.slice(head, end, list.len(head)))))
             },
-            _ => break,
+            std.websocket.Revision(..) | std.websocket.Refused(..) => break,
         }
     }
     Error(Exit(status: 4))

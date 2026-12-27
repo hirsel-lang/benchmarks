@@ -188,13 +188,11 @@ fn rfc8259_subnormal_negative_zero_exponent_and_bigint_numbers() {
 
     // Overflow to infinity and invalid number grammar MUST be rejected
     region r {
-        match std.json.parse(r, "1e309") {
-            Error(NotFinite(_)) => (),
-            _ => fail("expected NotFinite for 1e309"),
+        let Error(NotFinite(_)) = std.json.parse(r, "1e309") else {
+            fail("expected NotFinite for 1e309")
         }
-        match std.json.parse(r, "-1e309") {
-            Error(NotFinite(_)) => (),
-            _ => fail("expected NotFinite for -1e309"),
+        let Error(NotFinite(_)) = std.json.parse(r, "-1e309") else {
+            fail("expected NotFinite for -1e309")
         }
     }
     let bad_nums: List[String] = [
@@ -252,9 +250,8 @@ fn rfc8259_deep_nesting_and_depth_limit() {
         string.push(mut arr_over, "]")
     }
     region r {
-        match std.json.parse(r, arr_over) {
-            Error(Depth) => (),
-            _ => fail("expected Depth error for 129 nested arrays"),
+        let Error(Depth) = std.json.parse(r, arr_over) else {
+            fail("expected Depth error for 129 nested arrays")
         }
     }
 
@@ -267,9 +264,8 @@ fn rfc8259_deep_nesting_and_depth_limit() {
         string.push(mut obj_over, "}")
     }
     region r {
-        match std.json.parse(r, obj_over) {
-            Error(Depth) => (),
-            _ => fail("expected Depth error for 129 nested objects"),
+        let Error(Depth) = std.json.parse(r, obj_over) else {
+            fail("expected Depth error for 129 nested objects")
         }
     }
 }

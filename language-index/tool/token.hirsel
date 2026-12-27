@@ -31,7 +31,7 @@ fn ends_statement(tokens: List[Token]) -> bool {
         Some(Sign(":")) => false,
         Some(Open) => false,
         Some(Close) => false,
-        Some(_) => true,
+        Some(Number(..) | Name(..) | Sign(..)) => true,
     }
 }
 
@@ -41,7 +41,7 @@ fn sign_token(style: Style, sign: String) -> Token {
     match (style, sign) {
         (Indented, "//") => Sign("/"),
         (Indented, "//=") => Sign("/="),
-        _ => Sign(clone(sign)),
+        (Braces | Indented, _) => Sign(clone(sign)),
     }
 }
 
@@ -49,7 +49,7 @@ fn word_token(style: Style, word: String) -> Token {
     match (style, word) {
         (Indented, "and") => Sign("&&"),
         (Indented, "or") => Sign("||"),
-        _ => Name(clone(word)),
+        (Braces | Indented, _) => Name(clone(word)),
     }
 }
 

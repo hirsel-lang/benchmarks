@@ -91,18 +91,17 @@ fn expect(mut r: Reader, t: Token) -> Result[(), String] {
 }
 
 fn name(mut r: Reader) -> Result[String, String] {
-    let found = match list.get(r.tokens, r.at) {
-        Some(Name(found)) => clone(found),
-        other => return Error("expected a name, found \(describe(other))"),
+    let Some(Name(found)) = list.get(r.tokens, r.at) else {
+        return Error("expected a name, found \(describe(list.get(r.tokens, r.at)))")
     }
+    let found = clone(found)
     r.at += 1
     Ok(take found)
 }
 
 fn number(mut r: Reader) -> Result[i64, String] {
-    let found = match list.get(r.tokens, r.at) {
-        Some(Number(found)) => found,
-        other => return Error("expected a number, found \(describe(other))"),
+    let Some(Number(found)) = list.get(r.tokens, r.at) else {
+        return Error("expected a number, found \(describe(list.get(r.tokens, r.at)))")
     }
     r.at += 1
     Ok(found)
@@ -178,7 +177,10 @@ fn length_name(style: Style) -> String {
 fn operator(r: Reader) -> Option[String] {
     match list.get(r.tokens, r.at) {
         Some(Sign(sign)) if level(sign) > 0 => Some(clone(sign)),
-        _ => None,
+        None
+            | Some(
+                main.Number(..) | main.Name(..) | main.Sign(..) | main.Open | main.Close | main.End,
+            ) => None,
     }
 }
 

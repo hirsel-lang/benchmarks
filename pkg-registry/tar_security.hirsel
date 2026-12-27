@@ -100,7 +100,7 @@ pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String),
                 list.push(mut names, clone(clean))
                 map.insert(mut is_dir_map, take clean, false)
             },
-            _ => return Error("unsupported entry kind in \(entry.name)"),
+            Symlink | Other => return Error("unsupported entry kind in \(entry.name)"),
         }
     }
     std.list.sort_strings(mut names)
@@ -208,7 +208,7 @@ pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String]
                             cur_name = take clean
                             cur_size = m.size
                         },
-                        _ => {
+                        archive.limits.SymbolicLink => {
                             err_msg = "refused non-regular tar entry (symlink/hardlink/special): \(clean)"
                             failed = true
                             return Error(Unsupported)

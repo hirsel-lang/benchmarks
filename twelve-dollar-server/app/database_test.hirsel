@@ -47,53 +47,53 @@ fn mixed_write_batch(
         Job(work: Like(1, 2), reply: take to),
     ]
     commit(mut store, clock, take jobs)
-    match result.unwrap(channel.try_receive(replies)) {
-        Missing => {},
-        _ => fail("later creation changed an earlier like"),
+    let Missing = result.unwrap(channel.try_receive(replies)) else {
+        fail("later creation changed an earlier like")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Created(1, when) if string.byte_len(when) > 0 => {},
-        _ => fail("missing post or timestamp"),
+    let Created(1, when) = result.unwrap(channel.try_receive(replies)) else {
+        fail("missing post or timestamp")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Failed(message) if message == "FOREIGN KEY constraint failed" => {},
-        _ => fail("missing user was mistaken for a missing post"),
+    if string.byte_len(when) == 0 {
+        fail("missing post or timestamp")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Liked(false) => {},
-        _ => fail("first like failed"),
+    let Failed(message) = result.unwrap(channel.try_receive(replies)) else {
+        fail("missing user was mistaken for a missing post")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Failed(message) if message == "FOREIGN KEY constraint failed" => {},
-        _ => fail("failed insert reused the previous post id"),
+    if message != "FOREIGN KEY constraint failed" {
+        fail("missing user was mistaken for a missing post")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Liked(true) => {},
-        _ => fail("duplicate like changed the post"),
+    let Liked(false) = result.unwrap(channel.try_receive(replies)) else {
+        fail("first like failed")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Created(2, _) => {},
-        _ => fail("second post got the wrong id"),
+    let Failed(message) = result.unwrap(channel.try_receive(replies)) else {
+        fail("failed insert reused the previous post id")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Liked(false) => {},
-        _ => fail("like after second post failed"),
+    if message != "FOREIGN KEY constraint failed" {
+        fail("failed insert reused the previous post id")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Missing => {},
-        _ => fail("missing post accepted"),
+    let Liked(true) = result.unwrap(channel.try_receive(replies)) else {
+        fail("duplicate like changed the post")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Failed(message) if message == "FOREIGN KEY constraint failed" => {},
-        _ => fail("missing user accepted"),
+    let Created(2, _) = result.unwrap(channel.try_receive(replies)) else {
+        fail("second post got the wrong id")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Missing => {},
-        _ => fail("missing post must take precedence"),
+    let Liked(false) = result.unwrap(channel.try_receive(replies)) else {
+        fail("like after second post failed")
     }
-    match result.unwrap(channel.try_receive(replies)) {
-        Liked(true) => {},
-        _ => fail("duplicate after a failed like"),
+    let Missing = result.unwrap(channel.try_receive(replies)) else {
+        fail("missing post accepted")
+    }
+    let Failed(message) = result.unwrap(channel.try_receive(replies)) else {
+        fail("missing user accepted")
+    }
+    if message != "FOREIGN KEY constraint failed" {
+        fail("missing user accepted")
+    }
+    let Missing = result.unwrap(channel.try_receive(replies)) else {
+        fail("missing post must take precedence")
+    }
+    let Liked(true) = result.unwrap(channel.try_receive(replies)) else {
+        fail("duplicate after a failed like")
     }
     let mut reader = sqlite.open(f, d, "writes.db")?
     let mut check = sqlite.prepare(

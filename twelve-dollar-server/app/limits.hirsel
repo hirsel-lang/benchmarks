@@ -53,7 +53,7 @@ fn value(s: Setting, text: String) -> Result[u64, String] {
     let parsed: Result[u64, ParseError] = int.parse(text)
     match parsed {
         Ok(n) if n >= 1 && n <= s.max => Ok(n),
-        _ => Error(wanted(s)),
+        Ok(..) | Error(..) => Error(wanted(s)),
     }
 }
 
