@@ -14,7 +14,7 @@ pkg_v1.Package(
                 locator: Git(
                     url: "https://github.com/hirsel-lang/dns",
                     rev: "e8ee945b74dc6a5ea8327d5c576d751945e43f23",
-                    reference: Some("refs/heads/next-seed"),
+                    reference: Some("refs/heads/main"),
                 ),
                 authority: [],
             ),
