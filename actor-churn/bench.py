@@ -28,8 +28,9 @@ import subject as hirsel_subject
 import sync_trace
 
 PINS = json.loads((HERE / "pins.json").read_text())
-EXECUTOR = "kiln-executor.service"
+TEST_SUPERVISOR = "hirsel-test-supervisor.service"
 LOCK = Path("/workspace/tmp/box.lock")
+LOCK_WAIT_S = 10 * 60
 MEM_PERIOD_S = 5
 PROTOCOL = {
     "hirsel": "Hirsel Runner WebSocket via generated TypeScript SDK",
@@ -120,15 +121,13 @@ def sample_memory(unit, start_ms, out, stop):
                 for pid in scope_pids(unit):
                     try:
                         stats = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
-                    except ProcessLookupError:
+                        pss += next(int(l.split()[1]) for l in stats if l.startswith("Pss:")) * 1024
+                        rss += next(int(l.split()[1]) for l in stats if l.startswith("Rss:")) * 1024
+                    except (FileNotFoundError, PermissionError, ProcessLookupError, StopIteration):
                         continue
-                    except FileNotFoundError:
-                        continue
-                    pss += next(int(l.split()[1]) for l in stats if l.startswith("Pss:")) * 1024
-                    rss += next(int(l.split()[1]) for l in stats if l.startswith("Rss:")) * 1024
                 entry = [t, pss or None, rss or None]
-            except (OSError, StopIteration, subprocess.SubprocessError) as e:
-                entry = [t, None, None, str(e)]
+            except (OSError, subprocess.SubprocessError):
+                entry = [t, None, None]
             f.write(json.dumps(entry) + "\n")
             f.flush()
 
@@ -418,33 +417,40 @@ def wait_for_drivers(subject, drivers, deadline):
         time.sleep(1)
 
 
-def wait_for_executor():
-    invocation = cmd("systemctl", "show", "-p", "InvocationID", "--value", EXECUTOR)
-    result = subprocess.run(
-        ["sudo", "-n", "journalctl", "--no-pager", "-o", "cat",
-         f"_SYSTEMD_INVOCATION_ID={invocation}",
-         "--grep=Worker registered with scheduler|Executing command", "--lines=1"],
-        capture_output=True, text=True, timeout=10,
-    )
-    return result.returncode == 0 and bool(result.stdout.strip())
-
-
-def executor_subprocesses(allow_inactive=False):
-    cg = cmd("systemctl", "show", "-p", "ControlGroup", "--value", EXECUTOR)
+def service_subprocesses(unit):
+    """Return child processes of a shared service without changing that service."""
+    cg = cmd("systemctl", "show", "-p", "ControlGroup", "--value", unit)
     if not cg or cg == "/":
-        if allow_inactive:
-            return set()
-        raise RuntimeError("executor cgroup is unavailable")
+        return set()
     root = Path("/sys/fs/cgroup") / cg.lstrip("/")
-    pid = cmd("systemctl", "show", "-p", "MainPID", "--value", EXECUTOR)
-    executing = set()
+    main_pid = cmd("systemctl", "show", "-p", "MainPID", "--value", unit)
+    pids = set()
     for procs in root.rglob("cgroup.procs"):
         try:
-            executing.update(procs.read_text().split())
+            pids.update(procs.read_text().split())
         except OSError:
             continue
-    executing.discard(pid)
-    return executing
+    pids.discard(main_pid)
+    return pids
+
+
+def acquire_box_lock(lock, timeout_s=LOCK_WAIT_S):
+    """Wait once for the supervisor's shared lease, then return elapsed seconds."""
+    started = time.monotonic()
+
+    def timeout_handler(_signum, _frame):
+        raise TimeoutError("exclusive box lock was not available within 10 minutes")
+
+    previous = signal.signal(signal.SIGALRM, timeout_handler)
+    signal.setitimer(signal.ITIMER_REAL, timeout_s)
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX)
+    except TimeoutError:
+        raise
+    finally:
+        signal.setitimer(signal.ITIMER_REAL, 0)
+        signal.signal(signal.SIGALRM, previous)
+    return round(time.monotonic() - started, 2)
 
 
 def leased_cell(a, work, out, run, hirsel_prep=None):
@@ -453,44 +459,21 @@ def leased_cell(a, work, out, run, hirsel_prep=None):
         l1 = load1()
         check(run, "host_load1_observed", round(l1, 2), 2, l1 < 2)
         return
-    if a.wait_idle_s > 0:
-        idle_deadline = time.monotonic() + a.wait_idle_s
-        while time.monotonic() < idle_deadline:
-            if cmd("systemctl", "is-active", EXECUTOR) == "active" and not executor_subprocesses():
-                break
-            time.sleep(2)
     with LOCK.open("r+") as lock:
         try:
-            fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
-        except BlockingIOError:
-            run["refusals"].append("bazelbox lease is held by another lane")
+            waited = acquire_box_lock(lock)
+        except TimeoutError as error:
+            run["refusals"].append(str(error))
             return
-        cmd("systemctl", "is-active", EXECUTOR)
-        # Type=simple may be active before NativeLink can receive the drain broadcast.
-        ready_deadline = time.monotonic() + 150
-        while not wait_for_executor():
-            if time.monotonic() >= ready_deadline:
-                run["refusals"].append("executor did not register before the drain")
-                return
-            time.sleep(1)
-        if not a.graceful_drain:
-            executing = executor_subprocesses()
-            check(run, "executor_subprocesses_before_drain", len(executing), 0, not executing)
-            if executing:
-                l1 = load1()
-                check(run, "host_load1_observed", round(l1, 2), 2, l1 < 2)
-                return
+        check(run, "box_lock_wait_s", waited, LOCK_WAIT_S, waited <= LOCK_WAIT_S)
+        running = service_subprocesses(TEST_SUPERVISOR)
+        check(run, "test_supervisor_work_after_lock", len(running), 0, not running)
+        if running:
+            run["refusals"].append("shared test supervisor still has work after the exclusive lock")
+            return
+        check(run, "box_lock_acquired", True, True, True)
         started = time.monotonic()
         try:
-            cmd("sudo", "-n", "systemctl", "stop", EXECUTOR, timeout=360 if a.graceful_drain else 150)
-            inactive = cmd("systemctl", "show", "-p", "ActiveState", "--value", EXECUTOR)
-            check(run, "executor_drained", inactive, "inactive", inactive == "inactive")
-            if inactive != "inactive":
-                return
-            remaining = executor_subprocesses(allow_inactive=True)
-            check(run, "executor_subprocesses_after_drain", len(remaining), 0, not remaining)
-            if remaining:
-                return
             while load1() >= 1 and time.monotonic() < started + 520:
                 time.sleep(5)
             l1 = load1()
@@ -498,24 +481,8 @@ def leased_cell(a, work, out, run, hirsel_prep=None):
             if l1 < 1 and recovery(a, work / "recovery", out, run, hirsel_prep=hirsel_prep):
                 cell(a, work, out, run, started + 1130, hirsel_prep=hirsel_prep)
         finally:
-            cmd("sudo", "-n", "systemctl", "start", "--no-block", EXECUTOR, timeout=15)
-            until = time.monotonic() + 50
-            while time.monotonic() < until:
-                active = cmd("systemctl", "show", "-p", "ActiveState", "--value", EXECUTOR)
-                if active == "active":
-                    break
-                time.sleep(1)
             elapsed = round(time.monotonic() - started, 2)
             check(run, "drain_window_s", elapsed, 1200, elapsed <= 1200)
-            check(run, "executor_restored", active, "active", active == "active")
-            until = time.monotonic() + 150
-            while active == "active" and time.monotonic() < until:
-                if wait_for_executor():
-                    check(run, "executor_reconnected", True, True, True)
-                    break
-                time.sleep(1)
-            else:
-                check(run, "executor_reconnected", False, True, False)
 
 
 def ensure_open_files(run):

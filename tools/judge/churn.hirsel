@@ -163,6 +163,7 @@ fn classify(
 
 fn planned(
     mut m: List[String],
+    mut checks: List[String],
     plan: String,
     start: u64,
     w: Window,
@@ -219,6 +220,21 @@ fn planned(
         ratio(failed, totals.planned),
         "fraction", "(never sent + error + unacked + planned-to-ack > \(w.slow) ms) / planned",
     )
+    let pass = failed * 100 <= totals.planned
+    let state = if pass { "true" } else { "false" }
+    list.push(
+        mut checks,
+        "{\"name\":\"write_failure_fraction\",\"value\":\(ratio(failed, totals.planned)),\"limit\":0.01,\"pass\":\(state)}",
+    )
+    let sent = totals.planned - totals.never
+    let acknowledged = totals.planned - totals.never - totals.errors - totals.unacked
+    metric(mut m, "planned", "\(totals.planned)", "operations", "planned in the hold window")
+    metric(mut m, "opened", "\(sent)", "operations", "admitted for dispatch")
+    metric(mut m, "sent", "\(sent)", "operations", "sent to an open session")
+    metric(mut m, "unsent", "\(totals.never)", "operations", "never sent")
+    metric(mut m, "acknowledged", "\(acknowledged)", "operations", "acknowledged writes")
+    metric(mut m, "late", "\(totals.slow)", "operations", "acknowledged after the row limit")
+    metric(mut m, "errors", "\(totals.errors)", "operations", "writes returning an error")
     list.sort(mut totals.latency, float.total_order)
     list.sort(mut totals.sent, float.total_order)
     list.sort(mut totals.cold, float.total_order)
@@ -537,7 +553,7 @@ fn metrics(
         }
     }
     let mut m: List[String] = list.new()
-    planned(mut m, plan, at, w, attempts)?
+    planned(mut m, mut checks, plan, at, w, attempts)?
     if list.contains(files, "hold-counters.json") {
         counters(mut m, j.read(root, "hold-counters.json")?, w, acked)?
     }

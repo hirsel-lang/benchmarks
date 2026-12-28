@@ -28,6 +28,17 @@ The Hub creates each actor's Place, exposes it on the App's surface and returns 
 
 - Neither side uses TLS, so neither number includes it. The Hirsel host runs with `host.edge.tls=proxy`, the setting for a host behind a proxy that ends TLS. No proxy runs in this test.
 - Each new connection to an actor makes one admission call to the Hub, and Hirsel's number includes it. RivetKit has no such call in this setup.
+
+### Acknowledgement fairness
+
+The acknowledgement boundary is the same logical boundary for both subjects, but it does not claim that every response waited for an individual disk flush.
+
+| Subject | Promise made by an acknowledgement | Individual disk sync before that response |
+|---|---|---|
+| Hirsel | `transact_recovered` is returned after the Store journal commit. | Not promised by the protocol. |
+| RivetKit 3.1.2 | The actor action response is returned after the SQLite operation returns from the engine. | Not promised by the protocol. |
+
+The recovery trace records successful sync calls during the write phase. It does not support a per-acknowledgement fsync claim. Both recovery receipts must show all acknowledged rows matching after SIGKILL.
 - A session counts as open once the Hub has admitted it, which matches RivetKit's `conn.ready`.
 - Cold and warm writes are reported separately. A cold write also waits for the actor to be created and the session to open.
 
@@ -83,7 +94,7 @@ The workerd pin moved from 1.20261202.1 to 1.20261223.1 because the older releas
 
 ## Durability
 
-- `local-fsync` uses each subject's local storage. Before the workload, the runner writes two complete 16-row actors through the same client, traces successful sync syscalls, sends SIGKILL to the subject scope, verifies it is empty, then starts the subject against the same directory and reads back all 32 acknowledged values. The timed cell starts on a fresh directory without tracing. The drill shows process-kill recovery and observed sync calls. It does not simulate loss of host power. Each receipt records the subject's acknowledgement contract.
+- `local-fsync` uses each subject's local storage. Before the workload, the runner writes two complete 16-row actors through the same client, traces successful sync syscalls, sends SIGKILL to the subject scope, verifies it is empty, then starts the subject against the same directory and reads back all 32 acknowledged values. The timed cell starts on a fresh directory without tracing. The drill shows process-kill recovery and observed sync calls. It does not simulate loss of host power or establish a sync-before-each-ack guarantee. Each receipt records the subject's acknowledgement contract.
 - `object-store` requires a common MinIO S3 endpoint and hold-window request counts. Record the endpoint and counts in `s3.json`, the endpoint in `durability.object_store_endpoint`, and the MinIO release artifact in `peers`. The analyzer prices GET and HEAD at $0.0004 per 1,000, PUT, POST and LIST at $0.005 per 1,000, and DELETE at $0, projected over 730 hours. The pinned workerd Durable Object backend has local disk and memory options. The pinned standalone RivetKit engine uses its local depot. Hirsel class admission blocks the release's S3 run. The runner records a refusal for this arm on these pins.
 
 ## Azure topology and receipts
