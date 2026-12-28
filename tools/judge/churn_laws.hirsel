@@ -23,6 +23,8 @@ fn churn_evidence(root: Dir) -> Result[(), String] waits {
     )
     let writes =
         "[0,0,500,1000,null]\n[0,1,1000,2000,null]\n[0,2,1600,2500.001,null]\n[1,0,1200,1300,null]\n[2,0,1100,null,\"closed\"]"
+    let opened = "[0,1,500,500,null]\n[1,1,1200,1200,null]\n[2,1,1100,1100,null]"
+    put(tree, "opens.jsonl", opened)
     put(tree, "writes.jsonl", writes)
     let mut lag = string.from("{\"samples_ms\":[")
     for i in 0u64 .. 100 {
@@ -44,10 +46,10 @@ fn churn_evidence(root: Dir) -> Result[(), String] waits {
         churn_metric(doc, "writes_slow", 1.0)
         churn_metric(doc, "failed_or_slow_fraction", 0.6)
         churn_metric(doc, "planned", 5.0)
-        churn_metric(doc, "opened", 3.0)
-        churn_metric(doc, "sent", 3.0)
+        churn_metric(doc, "opened", 5.0)
+        churn_metric(doc, "sent", 4.0)
         churn_metric(doc, "unsent", 1.0)
-        churn_metric(doc, "acknowledged", 2.0)
+        churn_metric(doc, "acknowledged", 3.0)
         churn_metric(doc, "late", 1.0)
         churn_metric(doc, "errors", 1.0)
         churn_metric(doc, "latency_p50_ms", 1000.0)
@@ -59,12 +61,12 @@ fn churn_evidence(root: Dir) -> Result[(), String] waits {
         churn_metric(doc, "place_cpu_percent", 80.0)
         churn_metric(doc, "loadgen_cpu_percent", 26.0)
         assert(j.no(doc, "qualified"))
-        assert(
-            j.val(doc, "refusals") == "[\"write_failure_fraction=0.6 exceeds 0.01\",\"loadgen_timer_lag_max_ms=300 exceeds 250.0\"]",
-        )
+        assert(j.includes(j.get(doc, "refusals"), "write_failure_fraction=0.6 exceeds 0.01"))
+        assert(j.includes(j.get(doc, "refusals"), "loadgen_timer_lag_max_ms=300 exceeds 250.0"))
     }
     put(tree, "run.json", "{\"loadgen_shards\":2,\(string.slice(run,1,string.byte_len(run)))")
     for i in 0u64 .. 2 {
+        put(tree, "opens.\(i).jsonl", opened)
         put(tree, "writes.\(i).jsonl", writes)
         put(tree, "lag.\(i).json", "{\"samples_ms\":[1]}")
         put(tree, "retirements.\(i).json", "[[1,1000,5],[2,1200,null],[3,2000,null]]")
@@ -79,46 +81,55 @@ fn churn_evidence(root: Dir) -> Result[(), String] waits {
     put(tree, "mem.jsonl", "[1000,12,30]\n[1600,12,28]\n[2000,1,1]")
     region r {
         let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
-        assert(j.yes(doc, "qualified"))
+        assert(j.no(doc, "qualified"))
         churn_metric(doc, "writes_unacked", 1.0)
         churn_metric(doc, "retire_requests", 4.0)
         churn_metric(doc, "retire_incomplete", 2.0)
         churn_metric(doc, "rss_mean_bytes", 29.0)
         churn_metric(doc, "pss_per_awake_actor_bytes", 4.0)
     }
-    let mut boundary_plan = string.from(
-        "{\"actors\":100,\"workload\":{\"ramp_ms\":0,\"settle_ms\":0,\"hold_ms\":1000,\"slow_ms\":1000}}\n",
-    )
-    for i in 0u64 .. 100 {
-        string.push(mut boundary_plan, "[(i),0,0,[[500,0]]]\n")
-    }
-    put(tree, "plan.jsonl", boundary_plan)
-    let mut boundary_writes = string.new()
-    for i in 0u64 .. 99 {
-        string.push(mut boundary_writes, "[(i),0,500,500,null]\n")
-    }
-    put(tree, "writes.jsonl", boundary_writes)
-    put(tree, "lag.json", "{\"samples_ms\":[1]}")
     put(tree, "run.json", run)
+    put(tree, "lag.json", "{\"samples_ms\":[1]}")
+    put(tree, "opens.jsonl", "[0,1,350,400,\"busy\"]\n[0,2,450,500,null]")
+    let mut plan = string.from(
+        "{\"actors\":1,\"workload\":{\"ramp_ms\":0,\"settle_ms\":0,\"hold_ms\":1000,\"slow_ms\":1000}}\n[0,0,350,[[350,0]",
+    )
+    let mut good = string.from("[0,0,500,1350,null]\n")
+    for k in 1u64 .. 100 {
+        string.push(mut plan, ",[500,0]")
+        if k < 98 {
+            string.push(mut good, "[0,\(k),500,600,null]\n")
+        }
+    }
+    string.push(mut plan, "]]")
+    put(tree, "plan.jsonl", plan)
+    for fault in [
+        "",
+        "[0,99,500,null,\"closed\"]",
+        "[0,99,500,null,null]",
+        "[0,99,500,1500.001,null]",
+    ] {
+        put(tree, "writes.jsonl", "\(good)[0,98,500,1500,null]\n\(fault)")
+        region r {
+            let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+            churn_metric(doc, "opened", 100.0)
+            churn_metric(doc, "failed_or_slow_fraction", 0.01)
+            assert(j.yes(doc, "qualified"))
+        }
+        put(tree, "writes.jsonl", "\(good)[0,98,500,1500.001,null]\n\(fault)")
+        region r {
+            let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
+            churn_metric(doc, "failed_or_slow_fraction", 0.02)
+            assert(j.no(doc, "qualified"))
+            assert(j.val(doc, "refusals") == "[\"write_failure_fraction=0.02 exceeds 0.01\"]")
+        }
+    }
+    put(tree, "writes.jsonl", "\(good)[0,98,500,500,null]\n[0,99,500,500,null]")
+    put(tree, "opens.jsonl", "[0,1,350,400,\"busy\"]")
     region r {
         let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
-        churn_metric(doc, "planned", 100.0)
-        churn_metric(doc, "unsent", 1.0)
-        churn_metric(doc, "failed_or_slow_fraction", 0.01)
-        assert(j.yes(doc, "qualified"))
-    }
-    let mut over_limit = string.new()
-    for i in 0u64 .. 98 {
-        string.push(mut over_limit, "[(i),0,500,500,null]\n")
-    }
-    put(tree, "writes.jsonl", over_limit)
-    region r {
-        let doc = result.unwrap(std.json.parse(r, churn.analyze(tree, "")?))
-        churn_metric(doc, "planned", 100.0)
-        churn_metric(doc, "unsent", 2.0)
-        churn_metric(doc, "failed_or_slow_fraction", 0.02)
+        churn_metric(doc, "opened", 0.0)
         assert(j.no(doc, "qualified"))
-        assert(j.val(doc, "refusals") == "[\"write_failure_fraction=0.02 exceeds 0.01\"]")
     }
     result.unwrap(std.dir.remove_all(scratch, name))
     Ok(())

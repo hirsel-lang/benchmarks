@@ -9,6 +9,8 @@ import json
 import os
 from pathlib import Path
 import resource
+import socket
+import threading
 import shutil
 import subprocess as sp
 import sys
@@ -97,10 +99,14 @@ def measure(subject, prep, node, loadgen_cpus):
     group = Path("/sys/fs/cgroup") / bench.systemd(subject.unit, "show", "-p", "ControlGroup", "--value").lstrip("/")
     name = str(group.relative_to("/sys/fs/cgroup"))
     hold = SCHEDULE["ramp_ms"] + SCHEDULE["settle_ms"]
+    load = bench.load1()
     start_ms = int(time.time() * 1000) + 3000
+    stop = threading.Event()
+    sampler = threading.Thread(target=bench.sample_memory, args=(subject.unit, start_ms, out / "mem.jsonl", stop))
     driver = sp.Popen(["taskset", "-c", loadgen_cpus, node, HERE / "driver/loadgen.mjs", "--plan", out / "plan.jsonl",
                        "--platform", platform, "--target", subject.target, "--run-id", "cell", "--out", out,
                        "--start-at", str(start_ms)], env=env, stdout=sys.stderr)
+    sampler.start()
     try:
         time.sleep(max(0, (start_ms + hold) / 1000 - time.time()))
         begin, (user, system) = time.monotonic_ns(), cpu_ns(group)
@@ -111,16 +117,25 @@ def measure(subject, prep, node, loadgen_cpus):
         if driver.wait(timeout=60):
             raise SystemExit(f"the load generator exited {driver.returncode}")
     finally:
+        stop.set()
+        sampler.join()
         if driver.poll() is None:
             driver.kill()
             driver.wait()
     counts = bench.hirsel_subject.counted(counted.stderr)
     report = delivery(out, hold)
+    samples = [pss for t, pss, _ in map(json.loads, (out / "mem.jsonl").read_text().splitlines())
+               if hold <= t < hold + SCHEDULE["hold_ms"] and pss is not None]
+    revision = subject.a.hirsel.parent / "revision"
+    report.update(box=socket.gethostname(), load1=load,
+                  pss_mean_bytes=sum(samples) / len(samples) if samples else None,
+                  commit=revision.read_text().strip() if prep and revision.exists() else None,
+                  kit=prep["hirsel_sha256"] if prep else None)
     done = report["acknowledged"]
     report.update(elapsed_ns=elapsed, kernel_ns=system, off_cpu_ns=max(0, elapsed - user - system),
                   peak_bytes=int((group / "memory.peak").read_text()),
                   rows_sha256=hashlib.sha256(contents.encode()).hexdigest(),
-                  first_durable_ack_ok=True, state_verified=True, durability="local-fsync",
+                  state_verified=True, durability="local-fsync",
                   schedule=bench.hirsel_subject.sha256_file(out / "plan.jsonl"),
                   resources=f"subject={subject.a.subject_cpus} driver={loadgen_cpus}",
                   topology="loopback", placement="packed" if prep else "dedicated",
@@ -139,14 +154,15 @@ def delivery(out, hold):
     opened = {actor for actor, _, _, end, error in opens if end is not None and error is None}
     refused = sum(error is not None for _, _, _, _, error in opens)
     clocks = {f"{kind}_{clock}": [] for kind in ("create", "warm") for clock in ("planned", "send")}
-    planned = admitted = sent = errors = acked = late = 0
+    planned = admitted = sent = errors = acked = late = creates = 0
     for actor, _, _, ops in plan:
         for k, (t, _) in enumerate(ops):
-            if t < hold:
+            if not hold <= t < hold + SCHEDULE["hold_ms"]:
                 continue
             planned += 1
+            creates += k == 0
             admitted += actor in opened
-            if (actor, k) not in writes:
+            if (actor, k) not in writes or writes[actor, k][0] is None:
                 continue
             sent += 1
             start, ack, error = writes[actor, k]
@@ -160,7 +176,8 @@ def delivery(out, hold):
                 clocks[kind + "_send"].append(ack - start)
     return dict(planned=planned, opened=admitted, sent=sent, unsent=planned - sent,
                 acknowledged=acked, errors=errors, late=late, admission_errors=refused + len({a[0] for a in plan} - opened),
-                actors_planned=len(plan), actors_opened=len(opened),
+                actors_planned=len(plan), actors_opened=len(opened), unacked=sent - errors - acked,
+                first_durable_ack_ok=creates > 0 and len(clocks["create_planned"]) == creates,
                 **{f"{name}_p{q}_ns": round(quantile(xs, q / 100) * 1e6)
                    for name, xs in clocks.items() if xs for q in (50, 95, 99)})
 
@@ -212,8 +229,9 @@ def main():
         raise SystemExit(f"{error}\nthe platform said: {said}") from None
     finally:
         shutil.rmtree(work, ignore_errors=True)
+    result["qualified"] = qualified(result)
     print(json.dumps(result))
-    if not qualified(result):
+    if not result["qualified"]:
         raise SystemExit(1)
 
 

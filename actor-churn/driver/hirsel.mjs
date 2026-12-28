@@ -51,8 +51,8 @@ const admitted = (client) => new Promise((resolve, reject) => {
 export default {
   protocol: managedProtocol,
 
-  async init({ target, recordSocket }) {
-    return { hub: new URL(target), recordSocket, nextSocket: 0 };
+  async init({ target, recordSocket, recordAdmission }) {
+    return { hub: new URL(target), recordSocket, recordAdmission, nextSocket: 0 };
   },
 
   async open(target, key) {
@@ -62,6 +62,7 @@ export default {
     });
     if (!r.ok) throw new Error(`ensure ${r.status} ${await r.text()}`);
     const { url, credential } = await r.json();
+    target.recordAdmission?.(key);
     const token = new TextEncoder().encode(credential ?? "actor-churn");
     const client = await Client.open({
       url, wants: want, kinds: kind, identity, stubs: stub,

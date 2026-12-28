@@ -80,7 +80,7 @@ def host_nodes(store, a):
                if l.startswith("model name"))
     mem = next(int(l.split()[1]) for l in Path("/proc/meminfo").read_text().splitlines()
                if l.startswith("MemTotal:"))
-    return [{"role": role, "cpu_model": cpu, "cpus": os.cpu_count(), "cpuset": cpus,
+    return [{"role": role, "name": socket.gethostname(), "transport": "loopback", "cpu_model": cpu, "cpus": os.cpu_count(), "cpuset": cpus,
              "memory_bytes": mem * 1024, "kernel": platform.release(),
              "storage": model or source, "filesystem": fs}
             for role, cpus in (("subject", a.subject_cpus), ("loadgen", a.loadgen_cpus))]
@@ -121,10 +121,12 @@ def sample_memory(unit, start_ms, out, stop):
                 for pid in scope_pids(unit):
                     try:
                         stats = Path(f"/proc/{pid}/smaps_rollup").read_text().splitlines()
-                        pss += next(int(l.split()[1]) for l in stats if l.startswith("Pss:")) * 1024
-                        rss += next(int(l.split()[1]) for l in stats if l.startswith("Rss:")) * 1024
+                        proc_pss = next(int(l.split()[1]) for l in stats if l.startswith("Pss:")) * 1024
+                        proc_rss = next(int(l.split()[1]) for l in stats if l.startswith("Rss:")) * 1024
                     except (FileNotFoundError, PermissionError, ProcessLookupError, StopIteration):
                         continue
+                    pss += proc_pss
+                    rss += proc_rss
                 entry = [t, pss or None, rss or None]
             except (OSError, subprocess.SubprocessError):
                 entry = [t, None, None]
@@ -593,6 +595,7 @@ def run_cell(a):
                 max_places = a.hirsel_max_places or (2 * a.actors + 8)
                 settings = {
                     "placement": a.placement,
+                    "kit": hirsel_path.parent.name,
                     "host.metadata_bytes": hirsel_subject.metadata_bytes(max_places),
                     "hub_recipe": hirsel_prep["hub_recipe"],
                     "actor_recipe": hirsel_prep["actor_recipe"],
@@ -675,10 +678,6 @@ def main():
     ap.add_argument("--hirsel-admission-ms", type=int, help="host.operator.admission_ms override for Hirsel launcher")
     ap.add_argument("--hirsel-predeploy-admission-ms", type=int,
                     help="host.operator.admission_ms override for untimed Hirsel predeployment only")
-    ap.add_argument("--wait-idle-s", type=int, default=0,
-                    help="seconds to wait for kiln-executor to become idle before acquiring the box lock")
-    ap.add_argument("--graceful-drain", action="store_true",
-                    help="drain kiln-executor via NativeLink drain_on_shutdown (measuring.md) instead of refusing on active pool work")
     ap.add_argument("--max-syncs-per-commit", type=float, default=sync_trace.DEFAULT_MAX_SYNCS_PER_COMMIT,
                     help="upper-bound sync-per-commit budget during the SIGKILL recovery drill")
     a = ap.parse_args()
@@ -700,8 +699,8 @@ def main():
     if a.hirsel_predeploy_admission_ms is not None:
         if a.platform != "hirsel" or a.hirsel_predeploy_admission_ms <= 0:
             ap.error("--hirsel-predeploy-admission-ms requires Hirsel and a positive duration")
-    if not 1000 <= a.actors <= 10000:
-        ap.error("--actors must be between 1000 and 10000")
+    if a.actors != 250 and not 1000 <= a.actors <= 10000:
+        ap.error("--actors must be 250 or between 1000 and 10000")
     subject, loadgen = cpu_set(a.subject_cpus), cpu_set(a.loadgen_cpus)
     if subject & loadgen or not (subject | loadgen) <= os.sched_getaffinity(0):
         ap.error("CPU sets must be disjoint and allowed by this process's affinity")

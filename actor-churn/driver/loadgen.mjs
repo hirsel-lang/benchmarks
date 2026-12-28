@@ -32,6 +32,7 @@ const GRACE_MS = 5000;
 const OPEN_RETRIES = 5;
 const opens = [];
 const socketEvents = [];
+const admissions = [];
 const retirements = [];
 const OPEN_BACKOFF_MS = 100;
 
@@ -42,6 +43,7 @@ const results = [];
 const client = await adapter.init({
   target: opt.target,
   runId: opt["run-id"],
+  recordAdmission: (actor) => admissions.push([now(), actor]),
   recordSocket: (actor, socket, event, detail) => socketEvents.push([now(), actor, socket, event, detail]),
 });
 const t0 = opt["start-at"]
@@ -154,6 +156,10 @@ for (const r of results) out.write(JSON.stringify(r.map((x) => (typeof x === "nu
 await new Promise((r) => out.end(r));
 writeFileSync(`${opt.out}/opens${suffix}.jsonl`,
   opens.map((r) => JSON.stringify(r)).join("\n") + "\n");
+if (admissions.length) {
+  writeFileSync(`${opt.out}/admissions${suffix}.jsonl`,
+    admissions.map((r) => JSON.stringify(r)).join("\n") + "\n");
+}
 if (socketEvents.length) {
   writeFileSync(`${opt.out}/sockets${suffix}.jsonl`,
     socketEvents.map((r) => JSON.stringify(r)).join("\n") + "\n");

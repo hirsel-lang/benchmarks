@@ -9,7 +9,7 @@ Each platform handles the same schedule of short-lived stateful actors. One slot
 - Slots fill evenly over a 60 s ramp, followed by 120 s of settling and a 300 s hold. An actor writes at creation and five more times, independently jittering each 10 s interval by up to 20%. At age 60 s it retires and a new actor takes the slot with a fresh key.
 - Each write targets a seeded row in 0–15. Its value is the 64 ASCII bytes of the SHA-256 hex digest of `seed:actor:write`.
 - The driver schedules writes against elapsed time. It queues when a session has yet to open and never waits for a preceding write's acknowledgement. The first-write latency includes opening or creating that actor.
-- The denominator is all writes scheduled in the hold. A write fails when it is never sent, returns an error, goes unacknowledged, or acknowledges more than 1,000 ms after its scheduled time. An acknowledgement at exactly 1,000 ms passes. Successful acknowledgement latency is recorded from both planned dispatch and the adapter call. Cold and warm distributions are reported separately.
+- The denominator is all writes scheduled in the hold. A write fails when it is never sent, returns an error, goes unacknowledged, or acknowledges more than 1,000 ms after its scheduled time. An acknowledgement at exactly 1,000 ms passes. More than 1% failed writes disqualifies a cell. An empty hold, a missing session admission or a missing first acknowledgement also fails. The judge counts each planned write once. The opened count covers writes whose actor completed an open, including after a retry. The sent count requires a dispatch timestamp. Successful acknowledgement latency is recorded from both planned dispatch and the adapter call. Cold and warm distributions are reported separately.
 - The sampler sums proportional and resident set sizes from `smaps_rollup` in the subject's cgroup every 5 s. Mean PSS per awake actor divides by the scheduled live actor count and includes the runtime baseline. The load generator and separate object store are outside that cgroup.
 
 ## Released clients
@@ -28,6 +28,8 @@ The Hub creates each actor's Place, exposes it on the App's surface and returns 
 
 - Neither side uses TLS, so neither number includes it. The Hirsel host runs with `host.edge.tls=proxy`, the setting for a host behind a proxy that ends TLS. No proxy runs in this test.
 - Each new connection to an actor makes one admission call to the Hub, and Hirsel's number includes it. RivetKit has no such call in this setup.
+- A session counts as open once the Hub has admitted it, which matches RivetKit's `conn.ready`.
+- Cold and warm writes are reported separately. A cold write also waits for the actor to be created and the session to open.
 
 ### Acknowledgement fairness
 
@@ -39,8 +41,6 @@ The acknowledgement boundary is the same logical boundary for both subjects, but
 | RivetKit 3.1.2 | The actor action response is returned after the SQLite operation returns from the engine. | Not promised by the protocol. |
 
 The recovery trace records successful sync calls during the write phase. It does not support a per-acknowledgement fsync claim. Both recovery receipts must show all acknowledged rows matching after SIGKILL.
-- A session counts as open once the Hub has admitted it, which matches RivetKit's `conn.ready`.
-- Cold and warm writes are reported separately. A cold write also waits for the actor to be created and the session to open.
 
 All actors and driver code here were written independently using the platform APIs. The logical workload parameters came from the public Rivet and workerd comparison's README and JSON workload files.
 
@@ -48,7 +48,7 @@ All actors and driver code here were written independently using the platform AP
 
 `bench.py` and `apps/hirsel/subject.py` retain the host process controls. The
 runner needs the spawned subject's host PID for cgroup accounting and signal-safe
-cleanup to restore the leased executor. Direct currently exposes an opaque process
+cleanup of the subject cgroup. Direct currently exposes an opaque process
 handle and lacks this cleanup facility. The native planner and judge run separately
 from the lease and process controls.
 
@@ -76,7 +76,7 @@ python3 actor-churn/bench.py --topology single-host --platform workerd \
   --node "$NODE"
 ```
 
-The node binary path is explicit. Choose disjoint CPU sets from the shell's affinity and use the same sets, storage and actor count for matched peers. Use a fresh output directory and a fresh run name for each cell. The runner takes `/workspace/tmp/box.lock`, checks for in-flight executor work, drains the executor and waits for load1 below 1. It checks load again before starting timed traffic, enforces a 20-minute drain window, and verifies registration with the scheduler after restart. A busy executor, held lease, unavailable recovery proof or high load yields a refusal. The hold also requires load-generator timer lag p99 of at most 20 ms and a maximum of at most 250 ms.
+Use 250 actors for the intermediate diagnostic with the full schedule. The node binary path is explicit. Choose disjoint CPU sets from the shell's affinity and use the same sets, storage and actor count for matched peers. Use a fresh output directory and a fresh run name for each cell. The runner waits up to ten minutes for the shared test supervisor lease, checks for in-flight work and waits for load1 below 1. It checks load again before timed traffic and enforces a 20-minute drain window. Active work, an unavailable lease, failed recovery or high load yields a refusal. The hold also requires load-generator timer lag p99 of at most 20 ms and a maximum of at most 250 ms.
 
 ## Portable run
 
