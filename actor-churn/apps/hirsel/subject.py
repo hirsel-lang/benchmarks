@@ -129,7 +129,7 @@ def composition(actor, children, placement):
         ]),
         app.rooms(actors, [app.{room}]),
         http.publish(http.suffix_site(app.suffix("actors"), actors)),
-        app.surface(actors, "churn", app.Wire, "/churn", ["https://hub.churn.test"], true),
+        app.surface(actors, "churn", app.Wire, "/churn", [app.Fixed("https://hub.churn.test")], true),
         app.memory(actors, {4294967296 if placement == "packed" else 134217728}),
     ])
 }}
