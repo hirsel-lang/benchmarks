@@ -10,6 +10,7 @@ import os
 import re
 import shutil
 import socket
+import signal
 import subprocess
 import sys
 import time
@@ -60,7 +61,14 @@ def systemctl(*args):
     return [*(["systemctl", "--user"] if USER_SERVICES else ["sudo", "-n", "systemctl"]), *args]
 
 
-def host_service(unit, env, argv, *, retain_failure=False, group=None):
+def stop_on_signal():
+    """Raise on SIGTERM and SIGHUP, so that the caller's cleanup stops its host unit."""
+    for number in (signal.SIGTERM, signal.SIGHUP):
+        signal.signal(number, signal.default_int_handler)
+
+
+def host_service(unit, env, argv, *, retain_failure=False, group=None, run_limit="2h"):
+    """`run_limit` stops the unit with every process in it when the harness was killed before its cleanup."""
     settings = ["HOME", "PATH", "TMPDIR", "XDG_CONFIG_HOME", "XDG_STATE_HOME",
                 "HIRSEL_CACHE_DIR", "HIRSEL_MAX_JOBS"]
     return [
@@ -70,7 +78,7 @@ def host_service(unit, env, argv, *, retain_failure=False, group=None):
         *([] if retain_failure else ["--collect"]), *([f"--slice={group}"] if group else []),
         f"--unit={unit}",
         "--same-dir", "--property=Delegate=yes", "--property=DelegateSubgroup=hirsel-launcher",
-        "--property=LimitNOFILE=65536", "--property=KillMode=mixed",
+        "--property=LimitNOFILE=65536", "--property=KillMode=mixed", f"--property=RuntimeMaxSec={run_limit}",
         *(f"--setenv={key}={env[key]}" for key in settings if key in env), "--",
         *([sys.executable, "-c", MARK] if USER_SERVICES else []), *map(str, argv),
     ]
@@ -315,6 +323,7 @@ def deploy(hirsel, work, prep, listen, process=None, admission_limit=3600.0, sta
 
 
 def up(a):
+    stop_on_signal()
     started = time.monotonic()
     os.umask(0o077)
     hirsel = Path(a.hirsel).resolve()
@@ -327,7 +336,7 @@ def up(a):
     edge = free_address().split(":")[1]
     cmd = launcher_argv(hirsel, state, max_places, edge, idle_ms=a.idle_ms, admission_ms=a.admission_ms)
     unit = f"churn-up-{uuid4().hex}.service"
-    proc = subprocess.Popen(host_service(unit, env, cmd), env=env, stdout=log, stderr=log,
+    proc = subprocess.Popen(host_service(unit, env, cmd, run_limit="infinity"), env=env, stdout=log, stderr=log,
                             start_new_session=True)
     listen = a.listen or free_address()
     try:

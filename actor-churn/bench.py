@@ -706,7 +706,7 @@ def main():
         ap.error("CPU sets must be disjoint and allowed by this process's affinity")
     if not 1 <= a.loadgen_shards <= len(loadgen):
         ap.error("choose between one load generator and one per load-generator CPU")
-    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    hirsel_subject.stop_on_signal()
     sys.exit(run_cell(a))
 
 

@@ -191,6 +191,7 @@ def qualified(r):
 
 
 def main():
+    bench.hirsel_subject.stop_on_signal()
     os.environ.setdefault("HIRSEL_MAX_JOBS", "8")
     command, hirsel, setup, *rest = sys.argv[1:]
     setup = Path(setup).resolve()
