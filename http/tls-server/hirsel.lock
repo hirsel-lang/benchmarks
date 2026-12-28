@@ -29,15 +29,15 @@ pkg_v1.Lock(
             kind: Published(
                 version: "6.0.3",
                 root: "sha256:1c7d1855cd99e0eda9df1eec4dc5f8e1157a78cecddaa5cf40698ae42208cb25",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "1c2bc5563c32397216bf1218d1aba59b161aeb06"),
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "5cf78c37609b98e444b98005531ce8867e09bb92"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/http_wire@1", "hirsel.ai/quic@3", "std@1"],
         )),
         ("hirsel.ai/h3_server@5", LockRow(
             kind: Published(
                 version: "5.0.3",
-                root: "sha256:3ea717a952d86f41f7559e526ace4a609fb6fbc797fe57b63370b3dfc5cdfd1c",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "1c2bc5563c32397216bf1218d1aba59b161aeb06", dir: Some("server")),
+                root: "sha256:82ef9790295cf441896ad9e7458fd65742d7bb62076805ae51c14da4360eb347",
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "5cf78c37609b98e444b98005531ce8867e09bb92", dir: Some("server")),
             ),
             edges: ["hirsel.ai/h3@6", "hirsel.ai/quic@3", "std@1"],
         )),

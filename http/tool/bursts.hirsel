@@ -106,7 +106,13 @@ fn build_wide(h: Host) -> Result[(), String] waits {
     let mut wide = string.new()
     std.string.push_replaced(mut wide, manifest, old, "root_limit: Some(\(WIDE_GIB * 1073741824))")
     std.file.write(h.root, at, string.as_bytes(wide)) ?=> |_| "cannot write \(at)"
-    step(h, "hirsel", ["build", "--release", stage, "-o", "target/server-\(WIDE_GIB)g"], "", 600)?
+    step(
+        h,
+        "hirsel",
+        ["build", "--release", "--locked", stage, "-o", "target/server-\(WIDE_GIB)g"],
+        "",
+        600,
+    )?
     Ok(())
 }
 

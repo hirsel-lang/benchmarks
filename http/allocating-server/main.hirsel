@@ -25,7 +25,14 @@ fn plaintext(
     Ok(Reply(take r))
 }
 
-fn serve(lists: u64, port: u16, net: Net, clock: Clock, tasks: Tasks, err: Stderr) -> Result[(), Exit] waits {
+fn serve(
+    lists: u64,
+    port: u16,
+    net: Net,
+    clock: Clock,
+    tasks: Tasks,
+    err: Stderr,
+) -> Result[(), Exit] waits {
     let mut b: std.router.Builder[Service] = std.router.builder()
     let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
     let routes = result.unwrap(std.router.build(take b))

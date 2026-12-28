@@ -263,6 +263,7 @@ pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, T
         send_bytes: 65536,
         busy_poll_us: 0,
         stamps: None,
+        reuse_port: false,
     )
     let socket = host.udp_open(net, false, options) ?=> |_| Unlike("no UDP socket")
     let mut requests: List[h3.qpack.Fields] = list.new()

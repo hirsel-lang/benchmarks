@@ -61,7 +61,7 @@ pkg_v1.Package(
                 root: "sha256:1c7d1855cd99e0eda9df1eec4dc5f8e1157a78cecddaa5cf40698ae42208cb25",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h3",
-                    rev: "1c2bc5563c32397216bf1218d1aba59b161aeb06",
+                    rev: "5cf78c37609b98e444b98005531ce8867e09bb92",
                 ),
                 authority: [Net, Clock, Random, Secret],
             ),

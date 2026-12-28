@@ -18,7 +18,7 @@ in [pins.json](pins.json) as `hirsel` on your `PATH`. [Get it](#get-the-pinned-h
 another one or none. From this directory:
 
 ```sh
-hirsel build --release tool --grant Exec=host -o target/http-bench
+hirsel build --release --locked tool --grant Exec=host -o target/http-bench
 target/http-bench check
 ```
 
