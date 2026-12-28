@@ -298,7 +298,8 @@ fn transport() -> quic.TransportConfig {
         send_bytes: 65536,
         flow: quic.flow_defaults(),
         alpn: ["h3"],
-        client_pins: None,
+        client_trust: None,
+        certificates: quic.handshake.certificate_defaults(),
     )
 }
 
@@ -374,14 +375,14 @@ pub fn dial_three(
             now,
             to,
             "localhost",
-            take pins,
+            Pins(take pins),
             None,
             transport(),
             None,
             take held,
             false,
         ),
-        None => quic.connect(mut k.q, now, to, "localhost", take pins, None, transport()),
+        None => quic.connect(mut k.q, now, to, "localhost", Pins(take pins), None, transport()),
     }
         ?=> |e| Unlike(
             match e {
