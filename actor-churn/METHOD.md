@@ -75,7 +75,7 @@ The node binary path is explicit. Choose disjoint CPU sets from the shell's affi
 bash hirsel-perf/run --workload /ABSOLUTE/PATH/hirsel-benchmarks/actor-churn
 ```
 
-`portable.py` starts Hirsel or workerd in its own cgroup, plays `portable-schedule.json` for 50 actors with the same client, and prints latency, the group's counters per acknowledged write, kernel CPU time and peak memory. A cell passes when every planned write is acknowledged and the rows read back hash the same on both platforms. `off_cpu_ns` is the cell's wall time less the group's CPU time. It is a floor, because CPU time on two cores counts twice, and most of it is the schedule waiting to send.
+`portable.py` starts Hirsel or workerd in its own cgroup, plays `portable-schedule.json` for 50 actors with the same client, and prints latency, the group's counters per acknowledged write, kernel CPU time and peak memory. A cell requires all actors admitted and the same verified row contents on both platforms. It fails above 1% of planned writes unsent, failed, unacknowledged or late. The receipt keeps planned and actual send clocks for both create and warm writes. The portable readback does not test recovery across a crash. `off_cpu_ns` is the cell's wall time less the group's CPU time. It is a floor, because CPU time on two cores counts twice, and most of it is the schedule waiting to send.
 
 Node and workerd are kept in `~/.cache/hirsel-bench-peers/actor-churn`. RivetKit has no portable cell.
 

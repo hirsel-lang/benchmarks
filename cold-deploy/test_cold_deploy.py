@@ -859,5 +859,50 @@ class TestRecipeBuildResidentContainment(unittest.TestCase):
                 self.assertEqual(env.get("HIRSEL_NO_RESIDENT"), "1", args)
 
 
+class PortableDelivery(unittest.TestCase):
+    @classmethod
+    def setUpClass(cls):
+        sys.path.insert(0, str(HERE.parent / "actor-churn"))
+        try:
+            import portable
+            cls.driver = portable
+        finally:
+            sys.path.pop(0)
+
+    def test_schedule_is_the_denominator_even_when_actors_never_open(self):
+        with tempfile.TemporaryDirectory() as work:
+            out = Path(work)
+            def write(name, events):
+                (out / name).write_text("".join(json.dumps(e) + "\n" for e in events))
+            write("plan.jsonl", [{}, [0, 0, 0, [[10, 0], [20, 1]]], [1, 1, 0, [[15, 0]]]])
+            write("opens.jsonl", [[0, 1, 0, 5, None]])
+            write("writes.jsonl", [[0, 0, 12, 21, None], [0, 1, 20, 1021, None]])
+            d = self.driver.delivery(out, 10)
+            self.assertEqual([d[k] for k in ("planned", "opened", "sent", "unsent", "late")], [3, 2, 2, 1, 1])
+            self.assertEqual(d["create_planned_p99_ns"], 11_000_000)
+            self.assertEqual(d["create_send_p99_ns"], 9_000_000)
+            self.assertFalse(self.driver.qualified(d))
+
+    def test_counts_require_admission_and_verified_durable_state_even_below_one_percent(self):
+        good = dict(planned=100, opened=100, sent=100, acknowledged=100, unsent=0, late=1,
+                    errors=0, admission_errors=0, first_durable_ack_ok=True, state_verified=True)
+        self.assertTrue(self.driver.qualified(good))
+        for change in (dict(opened=99), dict(late=2), dict(unsent=1), dict(admission_errors=1),
+                       dict(acknowledged=99), dict(first_durable_ack_ok=False), dict(state_verified=False)):
+            self.assertFalse(self.driver.qualified(good | change))
+
+    def test_recovery_requires_all_distinct_rows_with_their_acknowledged_values(self):
+        with tempfile.TemporaryDirectory() as work:
+            written, read = Path(work) / "written", Path(work) / "read"
+            rows = [dict(key=str(i // 16), row=i % 16, acknowledged=i, recovered=i) for i in range(32)]
+            written.write_text(json.dumps(rows))
+            read.write_text(json.dumps(rows[::-1]))
+            self.assertTrue(self.driver.verified_rows(written, read))
+            for bad in (rows[:-1], rows[:-1] + [rows[0]], rows[:-1] + [rows[-1] | dict(recovered=0)]):
+                read.write_text(json.dumps(bad))
+                with self.assertRaises(RuntimeError):
+                    self.driver.verified_rows(written, read)
+
+
 if __name__ == "__main__":
     unittest.main()

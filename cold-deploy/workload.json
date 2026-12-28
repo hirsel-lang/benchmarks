@@ -1,7 +1,7 @@
 {
   "schema": "hirsel.perf.workload/1",
   "id": "cold-deploy",
-  "title": "Deploying two packed programs to an empty host, against restarting a host that serves them",
+  "title": "Packed deployment with first use and verified restart",
   "requires": [
     {
       "name": "Python 3",
@@ -55,18 +55,6 @@
             "{toolchain}/hirsel",
             "{setup}",
             "hirsel"
-          ]
-        },
-        {
-          "engine": "warm-restart",
-          "argv": [
-            "python3",
-            "-B",
-            "{workload}/portable.py",
-            "run",
-            "{toolchain}/hirsel",
-            "{setup}",
-            "warm-restart"
           ]
         }
       ],
@@ -126,14 +114,21 @@
           "better": "lower",
           "from": "output",
           "path": "/cache_misses_per_run"
+        },
+        {
+          "name": "restart_ready_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/restart_ready_ns"
         }
       ],
       "checks": {
-        "same": [
-          "/app"
-        ],
         "expect": {
-          "/served": true
+          "/served": true,
+          "/state_verified": true,
+          "/first_durable_ack_ok": true,
+          "/recovery_ok": true
         }
       }
     }

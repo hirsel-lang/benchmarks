@@ -72,32 +72,88 @@
       ],
       "metrics": [
         {
-          "name": "cold_write_p50_ns",
+          "name": "create_planned_p50_ns",
           "unit": "ns",
           "better": "lower",
           "from": "output",
-          "path": "/cold_write_p50_ns"
+          "path": "/create_planned_p50_ns"
         },
         {
-          "name": "cold_write_p99_ns",
+          "name": "create_planned_p95_ns",
           "unit": "ns",
           "better": "lower",
           "from": "output",
-          "path": "/cold_write_p99_ns"
+          "path": "/create_planned_p95_ns"
         },
         {
-          "name": "warm_write_p50_ns",
+          "name": "create_planned_p99_ns",
           "unit": "ns",
           "better": "lower",
           "from": "output",
-          "path": "/warm_write_p50_ns"
+          "path": "/create_planned_p99_ns"
         },
         {
-          "name": "warm_write_p99_ns",
+          "name": "create_send_p50_ns",
           "unit": "ns",
           "better": "lower",
           "from": "output",
-          "path": "/warm_write_p99_ns"
+          "path": "/create_send_p50_ns"
+        },
+        {
+          "name": "create_send_p95_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/create_send_p95_ns"
+        },
+        {
+          "name": "create_send_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/create_send_p99_ns"
+        },
+        {
+          "name": "warm_planned_p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_planned_p50_ns"
+        },
+        {
+          "name": "warm_planned_p95_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_planned_p95_ns"
+        },
+        {
+          "name": "warm_planned_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_planned_p99_ns"
+        },
+        {
+          "name": "warm_send_p50_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_send_p50_ns"
+        },
+        {
+          "name": "warm_send_p95_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_send_p95_ns"
+        },
+        {
+          "name": "warm_send_p99_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/warm_send_p99_ns"
         },
         {
           "name": "instructions_per_write",
@@ -167,8 +223,16 @@
       "checks": {
         "same": [
           "/rows_sha256",
-          "/planned_writes"
-        ]
+          "/planned",
+          "/schedule",
+          "/resources",
+          "/durability",
+          "/topology"
+        ],
+        "expect": {
+          "/first_durable_ack_ok": true,
+          "/state_verified": true
+        }
       }
     }
   ]

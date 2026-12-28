@@ -58,6 +58,6 @@ python3 cold-deploy/harness.py compare --base base-*.json --cand cand-*.json
 bash hirsel-perf/run --workload /ABSOLUTE/PATH/hirsel-benchmarks/cold-deploy
 ```
 
-`portable.py` deploys the `actor-churn` application to a host with an empty deployment directory (`hirsel`) and restarts an already deployed host (`warm-restart`). Both report the time to ready, the first request, and the group's counters and peak memory. A run passes when both serve the same application and the actor created by the first call is found by the second. Each run starts with an empty local compile cache, but the 2 GiB limit, the CPU shield and the check for remote cache hits are absent, so the gates above do not apply to these figures.
+The packed row deploys the actor-churn App once to an empty host and local compile cache. It times readiness and first use, verifies that the second request finds the same actor, writes 32 values through the generated SDK and checks every acknowledged value after restarting the same host. The write limit is one second. Restart time is diagnostic. Compare deployment only with a prior packed run on the same host and resources, recording both revisions and kit digests. The 2 GiB limit, CPU shield and remote cache checks do not apply to this row.
 
 `harness.py` still calls the deployment interface that Hirsel has since removed, so a qualification run needs that driver ported first.

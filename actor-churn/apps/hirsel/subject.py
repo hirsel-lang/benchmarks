@@ -29,7 +29,8 @@ COUNTERS = ("instructions", "cycles", "branch-misses", "cache-misses")
 def count_group(group, *command):
     """A perf command that counts the user-mode COUNTERS of every process below `group`."""
     # -G would pair each name with one event, and a hybrid CPU has two events for each counter.
-    return ["perf", "stat", "-x,", "-a", "-e", ",".join(f"{e}:u" for e in COUNTERS),
+    cpus = ",".join(map(str, sorted(os.sched_getaffinity(0))))
+    return ["taskset", "-c", cpus, "perf", "stat", "-x,", "-C", cpus, "-e", ",".join(f"{e}:u" for e in COUNTERS),
             "--for-each-cgroup", str(group), *command]
 
 
@@ -38,6 +39,8 @@ def counted(text):
     totals = dict.fromkeys(COUNTERS, 0)
     for field in (line.split(",") for line in text.splitlines()):
         if len(field) > 2 and field[0].isdigit():
+            if "cpu_atom" in field[2] and int(field[0]):
+                raise SystemExit("unexpected efficiency core count")
             totals[next(e for e in COUNTERS if e in field[2])] += int(field[0])
     if not all(totals.values()):
         raise SystemExit(f"perf did not count every event:\n{text}")
@@ -127,7 +130,7 @@ def composition(actor, children, placement):
         app.rooms(actors, [app.{room}]),
         http.publish(http.suffix_site(app.suffix("actors"), actors)),
         app.surface(actors, "churn", app.Wire, "/churn", ["https://hub.churn.test"], true),
-        app.memory(actors, 134217728),
+        app.memory(actors, {4294967296 if placement == "packed" else 134217728}),
     ])
 }}
 """

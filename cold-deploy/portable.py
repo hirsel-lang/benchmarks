@@ -2,8 +2,7 @@
 """Time how long an App takes to serve its first actor, and print the figures as one JSON line.
 
 portable.py setup HIRSEL SETUP                     build the Hub and actor recipes
-portable.py run HIRSEL SETUP hirsel|warm-restart   deploy to an empty host with an empty compile cache,
-                                                   or restart a host that already serves the same App"""
+portable.py run HIRSEL SETUP hirsel  deploy once, commit data, restart and read it back"""
 import json
 import os
 from pathlib import Path
@@ -18,8 +17,9 @@ from urllib.request import Request, urlopen
 from uuid import uuid4
 
 REPO = Path(__file__).resolve().parent.parent
-sys.path.insert(0, str(REPO / "actor-churn/apps/hirsel"))
-import subject  # noqa: E402
+sys.path.insert(0, str(REPO / "actor-churn"))
+import portable as churn  # noqa: E402
+from bench import hirsel_subject as subject  # noqa: E402
 
 os.environ.setdefault("XDG_RUNTIME_DIR", f"/run/user/{os.getuid()}")  # the runner does not pass it on
 subject.USER_SERVICES = True  # the runner's children cannot gain root
@@ -40,7 +40,8 @@ class Host:
         self.counts = sp.Popen(subject.count_group(self.group.relative_to("/sys/fs/cgroup")), stderr=sp.PIPE, text=True)
         self.begin = time.monotonic_ns()
         self.process = sp.Popen(
-            subject.host_service(self.unit, env, subject.launcher_argv(hirsel, state, 1000, edge), group=self.slice),
+            subject.host_service(self.unit, env, ["taskset", "-c", ",".join(map(str, sorted(os.sched_getaffinity(0)))),
+                                                     *subject.launcher_argv(hirsel, state, 1000, edge)], group=self.slice),
             env=env, stdout=(work / "host.log").open("ab"), stderr=sp.STDOUT)
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -72,31 +73,35 @@ class Host:
         if [a["status"] for a in answers] != ["created", "exists"] or answers[0]["url"] != answers[1]["url"]:
             raise SystemExit(f"the Hub answered {answers}")
         self.counts.send_signal(signal.SIGINT)
-        counts = subject.counted(self.counts.communicate()[1])
+        counts = subject.counted(self.counts.communicate(timeout=10)[1])
         return {"startup_ns": self.ready - self.begin, "first_use_ns": done - first, "elapsed_ns": done - self.begin,
                 "group_peak_bytes": int((self.group / "memory.peak").read_text()),
                 **{f"{event.replace('-', '_')}_per_run": count for event, count in counts.items()},
                 "app": self.status["digest"], "served": True}
 
     def stop(self):
-        sp.run(subject.systemctl("stop", self.unit), check=False)
+        sp.run(subject.systemctl("stop", self.unit), check=False, timeout=100)
         self.process.wait(timeout=60)
         if self.counts.poll() is None:
             self.counts.send_signal(signal.SIGINT)
-            self.counts.wait()
+            self.counts.communicate(timeout=10)
         sp.run(subject.systemctl("stop", self.slice), check=False)
 
 
 def main():
+    os.environ.setdefault("HIRSEL_MAX_JOBS", "8")
     command, hirsel, setup, *rest = sys.argv[1:]
     setup = Path(setup).resolve()
     hirsel = Path(hirsel).resolve()  # a host refuses to run from a toolchain behind a link
     if command == "setup":
+        churn.install("node", "nodejs.org")
         shutil.rmtree(setup / "prep", ignore_errors=True)
         prep = subject.prepare(hirsel, setup / "prep", CHILDREN // 10, children=CHILDREN)
         (setup / "prep.json").write_text(json.dumps(prep))
         return
-    engine, = rest
+    if rest != ["hirsel"]:
+        raise SystemExit("expected hirsel")
+    os.sched_setaffinity(0, churn.cores()[:8])
     prep = json.loads((setup / "prep.json").read_text())
     # `hirsel login --local` refuses a state directory below one that others may write.
     private = Path.home() / ".cache"
@@ -107,19 +112,33 @@ def main():
         os.environ["HIRSEL_CACHE_DIR"] = str(work / "compile-cache")
         state, env = subject.init_state(hirsel, work)
         edge, listen = subject.free_address().split(":")[1], subject.free_address()
+        probe_env = dict(env, HIRSEL_SDK=prep["sdk"], HIRSEL_EDGE=f"127.0.0.1:{edge}")
+        probe = [churn.peer("node") / "bin/node", REPO / "actor-churn/driver/recovery.mjs",
+                 "hirsel", f"http://{listen}"]
         host = Host(hirsel, work, state, env, edge, listen)
         try:
             subject.deploy(hirsel, work, prep, listen, process=host.process, started=host.started)
-            if engine == "hirsel":
-                result = host.serve()
+            result = host.serve()
+            sp.run([*probe, "write", work / "written.json"], env=probe_env, check=True, timeout=60)
         finally:
             host.stop()
-        if engine == "warm-restart":
-            host = Host(hirsel, work, state, env, edge, listen)
-            try:
-                result = host.serve()
-            finally:
-                host.stop()
+        host = Host(hirsel, work, state, env, edge, listen)
+        try:
+            subject.until("restarted Hub", lambda: host.ready, process=host.process)
+            if host.status["digest"] != result["app"]:
+                raise RuntimeError("restarted a different App")
+            sp.run([*probe, "read", work / "read.json"], env=probe_env, check=True, timeout=60)
+            result["restart_ready_ns"] = host.ready - host.begin
+        finally:
+            host.stop()
+        written = json.loads((work / "written.json").read_text())
+        churn.verified_rows(work / "written.json", work / "read.json")
+        result.update(planned=32, opened=32, sent=32, unsent=0, acknowledged=len(written), errors=0,
+                      late=sum(r["ack_ns"] > 1_000_000_000 for r in written), admission_errors=0,
+                      first_durable_ack_ns=written[0]["ack_ns"], first_durable_ack_ok=True, state_verified=True, recovery_ok=True,
+                      schedule=f"packed-{CHILDREN}-create-restart-32", durability="local-fsync",
+                      placement="packed", runtime="hirsel", topology="loopback",
+                      resources="cpus=" + ",".join(map(str, sorted(os.sched_getaffinity(0)))))
     except RuntimeError as error:
         log = work / "host.log"
         said = log.read_text(errors="replace")[-800:] if log.exists() else "nothing"
@@ -130,6 +149,8 @@ def main():
             shutil.copy(log, Path.cwd() / "host.log")
         shutil.rmtree(work, ignore_errors=True)
     print(json.dumps(result))
+    if not churn.qualified(result):
+        raise SystemExit(1)
 
 
 main()

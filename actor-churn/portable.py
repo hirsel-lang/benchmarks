@@ -54,6 +54,16 @@ def install(name, match):
         top.rename(target)
 
 
+def cores():
+    allowed = os.sched_getaffinity(0)
+    hybrid = Path("/sys/devices/cpu_core/cpus")
+    if hybrid.exists():
+        allowed &= bench.cpu_set(hybrid.read_text().strip())
+    if len(allowed) < 3:
+        raise SystemExit("need separate subject and load generator cores")
+    return sorted(allowed)
+
+
 def cpu_ns(group):
     stat = dict(line.split() for line in (group / "cpu.stat").read_text().splitlines())
     return int(stat["user_usec"]) * 1000, int(stat["system_usec"]) * 1000
@@ -63,15 +73,25 @@ def quantile(values, q):
     return sorted(values)[min(len(values) - 1, int(q * len(values)))]
 
 
+def verified_rows(written, recovered):
+    def values(path, field):
+        return {(r["key"], r["row"]): r[field] for r in json.loads(path.read_text())}
+    rows = values(written, "acknowledged")
+    if len(rows) != 32 or rows != values(recovered, "recovered"):
+        raise RuntimeError("expected 32 distinct acknowledged rows to read back")
+    return json.dumps([[key, row, rows[key, row]] for key, row in sorted(rows)])
+
+
 def measure(subject, prep, node, loadgen_cpus):
     out = Path.cwd()
     env = bench.driver_env(prep, subject)
     platform = subject.a.platform
     rows = out / "rows.json"
+    written = out / "written.json"
     for phase in ("write", "read"):  # the read exits 1 when a row differs from its acknowledged write
-        sp.run([node, HERE / "driver/recovery.mjs", platform, subject.target, phase, rows],
+        sp.run([node, HERE / "driver/recovery.mjs", platform, subject.target, phase, written if phase == "write" else rows],
                env=env, check=True, timeout=60, stdout=sys.stderr)
-    contents = json.dumps([[r["key"], r["row"], r["recovered"]] for r in json.loads(rows.read_text())])
+    contents = verified_rows(written, rows)
     with (HERE / "portable-schedule.json").open("rb") as source, (out / "plan.jsonl").open("wb") as plan:
         sp.run([bench.REPO / "target/churn-plan", str(ACTORS)], stdin=source, stdout=plan, check=True)
     group = Path("/sys/fs/cgroup") / bench.systemd(subject.unit, "show", "-p", "ControlGroup", "--value").lstrip("/")
@@ -95,30 +115,66 @@ def measure(subject, prep, node, loadgen_cpus):
             driver.kill()
             driver.wait()
     counts = bench.hirsel_subject.counted(counted.stderr)
-    acked = {(actor, k): ack for actor, k, _, ack, error in
-             map(json.loads, (out / "writes.jsonl").read_text().splitlines()) if ack is not None and error is None}
-    planned = [(actor, k, t) for actor, _, _, writes in
-               map(json.loads, (out / "plan.jsonl").read_text().splitlines()[1:])
-               for k, (t, _) in enumerate(writes) if hold <= t]
-    cold, warm = [], []
-    for actor, k, t in planned:
-        if (actor, k) in acked:
-            (warm if k else cold).append(acked[actor, k] - t)
-    done = len(cold) + len(warm)
-    if done < 0.99 * len(planned):
-        raise SystemExit(f"{subject.a.platform} acknowledged {done} of {len(planned)} planned writes")
-    return {"cold_write_p50_ns": quantile(cold, .5) * 1e6, "cold_write_p99_ns": quantile(cold, .99) * 1e6,
-            "warm_write_p50_ns": quantile(warm, .5) * 1e6, "warm_write_p99_ns": quantile(warm, .99) * 1e6,
-            **{f"{event.replace('-', '_')}_per_write": count / done for event, count in counts.items()},
-            "cpu_ns_per_write": (user + system) / done, "elapsed_ns": elapsed, "kernel_ns": system,
-            # At least this long, no thread of the platform ran.
-            "off_cpu_ns": max(0, elapsed - user - system),
-            "peak_bytes": int((group / "memory.peak").read_text()),
-            "planned_writes": len(planned), "unacknowledged_writes": len(planned) - done,
-            "rows_sha256": hashlib.sha256(contents.encode()).hexdigest()}
+    report = delivery(out, hold)
+    done = report["acknowledged"]
+    report.update(elapsed_ns=elapsed, kernel_ns=system, off_cpu_ns=max(0, elapsed - user - system),
+                  peak_bytes=int((group / "memory.peak").read_text()),
+                  rows_sha256=hashlib.sha256(contents.encode()).hexdigest(),
+                  first_durable_ack_ok=True, state_verified=True, durability="local-fsync",
+                  schedule=bench.hirsel_subject.sha256_file(out / "plan.jsonl"),
+                  resources=f"subject={subject.a.subject_cpus} driver={loadgen_cpus}",
+                  topology="loopback", placement="packed" if prep else "dedicated",
+                  runtime="hirsel" if prep else f"workerd {bench.PINS['workerd']['version']}")
+    if done:
+        report.update({f"{event.replace('-', '_')}_per_write": count / done for event, count in counts.items()})
+        report["cpu_ns_per_write"] = (user + system) / done
+    return report
+
+
+def delivery(out, hold):
+    plan = [json.loads(line) for line in (out / "plan.jsonl").read_text().splitlines()[1:]]
+    writes = {(actor, k): (sent, ack, error) for actor, k, sent, ack, error in
+              map(json.loads, (out / "writes.jsonl").read_text().splitlines())}
+    opens = [json.loads(line) for line in (out / "opens.jsonl").read_text().splitlines()]
+    opened = {actor for actor, _, _, end, error in opens if end is not None and error is None}
+    refused = sum(error is not None for _, _, _, _, error in opens)
+    clocks = {f"{kind}_{clock}": [] for kind in ("create", "warm") for clock in ("planned", "send")}
+    planned = admitted = sent = errors = acked = late = 0
+    for actor, _, _, ops in plan:
+        for k, (t, _) in enumerate(ops):
+            if t < hold:
+                continue
+            planned += 1
+            admitted += actor in opened
+            if (actor, k) not in writes:
+                continue
+            sent += 1
+            start, ack, error = writes[actor, k]
+            if error is not None:
+                errors += 1
+            elif ack is not None:
+                acked += 1
+                late += ack - t > SCHEDULE["slow_ms"]
+                kind = "warm" if k else "create"
+                clocks[kind + "_planned"].append(ack - t)
+                clocks[kind + "_send"].append(ack - start)
+    return dict(planned=planned, opened=admitted, sent=sent, unsent=planned - sent,
+                acknowledged=acked, errors=errors, late=late, admission_errors=refused + len({a[0] for a in plan} - opened),
+                actors_planned=len(plan), actors_opened=len(opened),
+                **{f"{name}_p{q}_ns": round(quantile(xs, q / 100) * 1e6)
+                   for name, xs in clocks.items() if xs for q in (50, 95, 99)})
+
+
+def qualified(r):
+    return (0 < r["planned"] == r["opened"] and not r["admission_errors"]
+            and r["sent"] + r["unsent"] == r["planned"]
+            and r["acknowledged"] + r["errors"] <= r["sent"]
+            and r["planned"] - r["acknowledged"] + r["late"] <= r["planned"] // 100
+            and r["first_durable_ack_ok"] and r["state_verified"])
 
 
 def main():
+    os.environ.setdefault("HIRSEL_MAX_JOBS", "8")
     command, hirsel, setup, *rest = sys.argv[1:]
     setup = Path(setup).resolve()
     hirsel = Path(hirsel).resolve()  # a host refuses to run from a toolchain behind a link
@@ -137,11 +193,12 @@ def main():
     engine, = rest
     hard = resource.getrlimit(resource.RLIMIT_NOFILE)[1]
     resource.setrlimit(resource.RLIMIT_NOFILE, (hard, hard))  # one actor holds several files and sockets
-    cpus = sorted(os.sched_getaffinity(0))
+    cpus = cores()
+    os.sched_setaffinity(0, cpus)
     split = max(1, len(cpus) - 2)
     listed = lambda part: ",".join(map(str, part or cpus))
     a = Namespace(platform=engine, hirsel=hirsel, actors=ACTORS, subject_cpus=listed(cpus[:split][-8:]),
-                  hirsel_max_places=5 * ACTORS, hirsel_idle_ms=None, hirsel_admission_ms=None)
+                  hirsel_max_places=5 * ACTORS, hirsel_idle_ms=2000, hirsel_admission_ms=None)
     prep = json.loads((setup / "prep.json").read_text()) if engine == "hirsel" else None
     # `hirsel login --local` refuses a state directory below one that others may write.
     private = Path.home() / ".cache"
@@ -156,6 +213,9 @@ def main():
     finally:
         shutil.rmtree(work, ignore_errors=True)
     print(json.dumps(result))
+    if not qualified(result):
+        raise SystemExit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()

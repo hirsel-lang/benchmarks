@@ -11,8 +11,9 @@ for (let actor = 0; actor < 2; actor++) {
   for (let row = 0; row < 16; row++) {
     const expected = createHash("sha256").update(`${key}:${row}`).digest("hex");
     if (phase === "write") {
+      const start = process.hrtime.bigint();
       await adapter.write(session, row, expected);
-      evidence.push({ key, row, acknowledged: expected });
+      evidence.push({ key, row, acknowledged: expected, ack_ns: Number(process.hrtime.bigint() - start) });
     } else {
       const recovered = await adapter.read(session, row);
       evidence.push({ key, row, expected, recovered });
