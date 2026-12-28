@@ -34,5 +34,6 @@ jobs:
           echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c
           tar -xzf target/hirsel.tar.gz -C target/hirsel
           echo "$PWD/target/hirsel" >> "$GITHUB_PATH"
+      - run: hirsel test tool --all --locked
       - run: hirsel build --release --locked tool --grant Exec=host -o target/http-bench
       - run: target/http-bench check
