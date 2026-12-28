@@ -62,9 +62,15 @@ def systemctl(*args):
 
 
 def stop_on_signal():
-    """Raise on SIGTERM and SIGHUP, so that the caller's cleanup stops its host unit."""
+    """Raise on the first SIGTERM or SIGHUP, so that the caller's cleanup stops its host unit.
+    Later ones are ignored, here and in the commands that the cleanup runs."""
+    def stop(number, frame):
+        for ignored in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(ignored, signal.SIG_IGN)
+        signal.default_int_handler(number, frame)
+
     for number in (signal.SIGTERM, signal.SIGHUP):
-        signal.signal(number, signal.default_int_handler)
+        signal.signal(number, stop)
 
 
 def host_service(unit, env, argv, *, retain_failure=False, group=None, run_limit="2h"):

@@ -262,7 +262,8 @@ class Subject:
             raise RuntimeError("subject cgroup is still populated after SIGKILL")
 
     def __exit__(self, *_):
-        if self.process is not None and self.process.poll() is None:
+        if self.process is not None:
+            # A signal to the harness's process group ends the systemd-run client and leaves the unit running.
             # RivetKit can outlive its engine while trying to reconnect locally.
             # The scope owns only this cell, and all evidence has already been saved.
             if scope_pids(self.unit):
@@ -523,15 +524,14 @@ def predeploy_one(a, work, log_path, hirsel_prep):
             f"127.0.0.1:{port}", process=proc,
         )
     finally:
-        if proc.poll() is None:
+        # The systemd-run client may be gone while its unit still runs.
+        for number in ("SIGTERM", "SIGKILL"):
             if scope_pids(unit):
-                systemd(unit, "kill", "--signal=SIGTERM", "--kill-whom=all")
-            try:
-                proc.wait(timeout=15)
-            except subprocess.TimeoutExpired:
-                if scope_pids(unit):
-                    systemd(unit, "kill", "--signal=SIGKILL", "--kill-whom=all")
-                proc.wait(timeout=15)
+                systemd(unit, "kill", f"--signal={number}", "--kill-whom=all")
+            until = time.monotonic() + 15
+            while scope_pids(unit) and time.monotonic() < until:
+                time.sleep(0.05)
+        proc.wait(timeout=15)
         if scope_pids(unit):
             raise RuntimeError(f"predeploy scope {unit} is still populated")
 
