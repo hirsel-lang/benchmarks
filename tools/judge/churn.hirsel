@@ -16,7 +16,6 @@ type Totals {
     planned: u64,
     opened: u64,
     creates: u64,
-    cold_sent: List[f64],
     never: u64,
     errors: u64,
     unacked: u64,
@@ -24,7 +23,9 @@ type Totals {
     latency: List[f64],
     sent: List[f64],
     cold: List[f64],
+    cold_sent: List[f64],
     warm: List[f64],
+    warm_sent: List[f64],
 }
 
 fn metric(mut m: List[String], name: String, value: String, unit: String, note: String) {
@@ -199,6 +200,7 @@ fn classify(
         list.push(mut totals.cold_sent, ack - sent)
     } else {
         list.push(mut totals.warm, elapsed)
+        list.push(mut totals.warm_sent, ack - sent)
     }
     if elapsed > float.from_int(w.slow) {
         totals.slow += 1
@@ -218,7 +220,6 @@ fn planned(
         planned: 0,
         opened: 0,
         creates: 0,
-        cold_sent: [],
         never: 0,
         errors: 0,
         unacked: 0,
@@ -226,7 +227,9 @@ fn planned(
         latency: [],
         sent: [],
         cold: [],
+        cold_sent: [],
         warm: [],
+        warm_sent: [],
     )
     let mut offset = start
     while offset < string.byte_len(plan) {
@@ -271,12 +274,12 @@ fn planned(
     )
     let state = totals.planned > 0 && failed <= totals.planned / 100
     let admitted = totals.opened == totals.planned
-    let first = list.len(totals.cold) == totals.creates
+    let first = totals.creates > 0 && list.len(totals.cold) == totals.creates
     list.push(
         mut checks, "{\"name\":\"all_sessions_opened\",\"value\":\(admitted),\"limit\":true,\"pass\":\(admitted)}",
     )
     list.push(
-        mut checks, "{\"name\":\"first_write_acknowledged\",\"value\":\(first),\"limit\":true,\"pass\":\(first)}",
+        mut checks, "{\"name\":\"first_durable_ack_ok\",\"value\":\(first),\"limit\":true,\"pass\":\(first)}",
     )
     list.push(
         mut checks, "{\"name\":\"write_failure_fraction\",\"value\":\(ratio(failed, totals.planned)),\"limit\":0.01,\"pass\":\(state)}",
@@ -293,11 +296,14 @@ fn planned(
     list.sort(mut totals.latency, float.total_order)
     list.sort(mut totals.sent, float.total_order)
     list.sort(mut totals.cold, float.total_order)
-    list.sort(mut totals.warm, float.total_order)
     list.sort(mut totals.cold_sent, float.total_order)
+    list.sort(mut totals.warm, float.total_order)
+    list.sort(mut totals.warm_sent, float.total_order)
     for (rank, name) in [(500u64, "p50"), (950u64, "p95"), (990u64, "p99")] {
         metric(mut m, "create_planned_\(name)_ns", pct_ns(totals.cold, rank), "ns", "")
         metric(mut m, "create_send_\(name)_ns", pct_ns(totals.cold_sent, rank), "ns", "")
+        metric(mut m, "warm_planned_\(name)_ns", pct_ns(totals.warm, rank), "ns", "")
+        metric(mut m, "warm_send_\(name)_ns", pct_ns(totals.warm_sent, rank), "ns", "")
     }
     for (rank, name) in [(500u64, "p50"), (990u64, "p99"), (999u64, "p999")] {
         metric(

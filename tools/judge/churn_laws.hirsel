@@ -55,6 +55,8 @@ fn churn_evidence(root: Dir) -> Result[(), String] waits {
         churn_metric(doc, "latency_p50_ms", 1000.0)
         churn_metric(doc, "cold_first_write_p50_ms", 100.0)
         churn_metric(doc, "warm_write_p99_ms", 2500.001 - 1500.0)
+        churn_metric(doc, "warm_planned_p99_ns", 1000001000.0)
+        churn_metric(doc, "warm_send_p50_ns", 900001000.0)
         churn_metric(doc, "acks_in_hold", 2.0)
         churn_metric(doc, "acks_per_second", 2.0)
         churn_metric(doc, "acks_per_device_write", 0.5)
