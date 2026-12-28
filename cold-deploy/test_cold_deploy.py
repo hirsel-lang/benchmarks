@@ -24,11 +24,13 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import signal
 import stat
 import struct
 import subprocess
 import sys
 import tempfile
+import time
 import unittest
 from unittest import mock
 
@@ -902,6 +904,50 @@ class PortableDelivery(unittest.TestCase):
                 read.write_text(json.dumps(bad))
                 with self.assertRaises(RuntimeError):
                     self.driver.verified_rows(written, read)
+
+
+
+# A host whose launcher starts a process in a session of its own that ignores SIGTERM.
+TEARDOWN = """import os, sys, tempfile, time
+from pathlib import Path
+sys.path.insert(0, sys.argv[1])
+import portable
+tree = "setsid bash -c 'trap \\"\\" TERM; while :; do sleep 1; done' & exec sleep 300"
+portable.subject.launcher_argv = lambda *_: ["bash", "-c", tree]
+portable.subject.count_group = lambda *_: ["sleep", "300"]
+portable.subject.stop_on_signal()
+host = portable.Host(None, Path(sys.argv[2]), None, dict(os.environ), "0", "127.0.0.1:1")
+try:
+    while len([p for f in host.group.rglob("cgroup.procs") for p in f.read_text().split()]) < 3:
+        time.sleep(0.02)
+    print(host.group, flush=True)
+    if sys.argv[3] == "error":
+        raise RuntimeError("deployment failed")
+    if sys.argv[3] == "wait":
+        time.sleep(300)
+finally:
+    host.stop()
+"""
+
+
+@unittest.skipIf(subprocess.run(["systemctl", "--user", "show", "-p", "Version"], capture_output=True).returncode,
+                 "no systemd user manager")
+class HostTeardown(unittest.TestCase):
+    def test_no_process_of_the_host_outlives_the_harness(self):
+        for mode, number in (("return", None), ("error", None), ("wait", signal.SIGTERM), ("wait", signal.SIGKILL)):
+            with self.subTest(mode=mode, signal=number), tempfile.TemporaryDirectory() as work:
+                harness_run = subprocess.Popen([sys.executable, "-B", "-c", TEARDOWN, str(HERE), work, mode],
+                                               stdout=subprocess.PIPE, stderr=subprocess.DEVNULL, text=True)
+                group = Path(harness_run.stdout.readline().strip())
+                self.assertTrue(group.name.startswith("colddeploy"), "the host did not start")
+                if number:
+                    harness_run.send_signal(number)
+                harness_run.wait(timeout=30)
+                harness_run.stdout.close()
+                deadline = time.monotonic() + (15 if number == signal.SIGKILL else 0)
+                while group.exists() and time.monotonic() < deadline:
+                    time.sleep(0.05)
+                self.assertFalse(group.exists(), f"{group} still holds processes")
 
 
 if __name__ == "__main__":

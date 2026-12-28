@@ -24,6 +24,7 @@ import os
 from pathlib import Path
 import re
 import shutil
+import signal
 import socket
 import struct
 import subprocess
@@ -1557,6 +1558,9 @@ def main(argv: list[str] | None = None) -> int:
     parser = build_parser()
     args = parser.parse_args(argv)
     if args.cmd == "run":
+        # An interrupt runs the cleanup that ends the cell's slice.
+        for number in (signal.SIGTERM, signal.SIGHUP):
+            signal.signal(number, signal.default_int_handler)
         return _cmd_run(args)
     if args.cmd in ("validate", "compare"):
         data = (json.loads(args.receipt.read_text()) if args.cmd == "validate" else

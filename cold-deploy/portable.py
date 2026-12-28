@@ -27,6 +27,23 @@ subject.USER_SERVICES = True  # the runner's children cannot gain root
 CHILDREN = 10000
 
 
+def end_slice(name):
+    """Stop every unit in a slice, and kill what is left of it when systemd does not finish in time."""
+    try:
+        sp.run(subject.systemctl("stop", name), check=False, timeout=100)
+    except sp.TimeoutExpired:
+        sp.run(subject.systemctl("kill", "--signal=SIGKILL", name), check=False, timeout=15)
+        sp.run(subject.systemctl("stop", name), check=False, timeout=30)
+
+
+def guard(name):
+    """Start a process in its own session that ends the slice once this one is gone, even after SIGKILL.
+
+    It waits on a pipe that only this process holds open."""
+    return sp.Popen([sys.executable, "-B", __file__, "guard", name], stdin=sp.PIPE, stdout=sp.DEVNULL,
+                    stderr=sp.DEVNULL, start_new_session=True)
+
+
 class Host:
     """One `hirsel host run` over `work`, in a slice of its own that every process it starts shares."""
 
@@ -34,6 +51,15 @@ class Host:
         name = uuid4().hex
         self.slice, self.unit, self.listen = f"colddeploy{name}.slice", f"cold-deploy-{name}.service", listen
         self.ready, self.status = None, None
+        self.counts, self.process = None, None
+        self.guard = guard(self.slice)
+        try:
+            self.start(hirsel, work, state, env, edge)
+        except BaseException:
+            self.stop()
+            raise
+
+    def start(self, hirsel, work, state, env, edge):
         sp.run(subject.systemctl("start", self.slice), check=True)
         group = sp.check_output(subject.systemctl("show", self.slice, "-p", "ControlGroup", "--value"), text=True)
         self.group = Path("/sys/fs/cgroup") / group.strip().lstrip("/")
@@ -41,7 +67,7 @@ class Host:
         self.begin = time.monotonic_ns()
         self.process = sp.Popen(
             subject.host_service(self.unit, env, ["taskset", "-c", ",".join(map(str, sorted(os.sched_getaffinity(0)))),
-                                                     *subject.launcher_argv(hirsel, state, 1000, edge)], group=self.slice),
+                                                     *subject.launcher_argv(hirsel, state, 1000, edge)], group=self.slice, run_limit="20m"),
             env=env, stdout=(work / "host.log").open("ab"), stderr=sp.STDOUT)
         threading.Thread(target=self.watch, daemon=True).start()
 
@@ -80,16 +106,23 @@ class Host:
                 "app": self.status["digest"], "served": True}
 
     def stop(self):
-        sp.run(subject.systemctl("stop", self.unit), check=False, timeout=100)
-        self.process.wait(timeout=60)
-        if self.counts.poll() is None:
+        end_slice(self.slice)
+        self.guard.stdin.close()
+        self.guard.wait(timeout=150)
+        if self.process is not None:
+            self.process.wait(timeout=60)
+        if self.counts is not None and self.counts.poll() is None:
             self.counts.send_signal(signal.SIGINT)
             self.counts.communicate(timeout=10)
-        sp.run(subject.systemctl("stop", self.slice), check=False)
 
 
 def main():
     os.environ.setdefault("HIRSEL_MAX_JOBS", "8")
+    if sys.argv[1] == "guard":
+        sys.stdin.buffer.read()
+        end_slice(sys.argv[2])
+        return
+    subject.stop_on_signal()
     command, hirsel, setup, *rest = sys.argv[1:]
     setup = Path(setup).resolve()
     hirsel = Path(hirsel).resolve()  # a host refuses to run from a toolchain behind a link
@@ -153,4 +186,5 @@ def main():
         raise SystemExit(1)
 
 
-main()
+if __name__ == "__main__":
+    main()
