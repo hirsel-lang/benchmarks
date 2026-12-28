@@ -10,10 +10,7 @@ const FOLD_INIT: u64 = 0xCBF29CE484222325u64
 
 // splitmix64 finalizer: a bijection on 64-bit integers.
 fn mix64(x0: u64) -> u64 {
-    let x1 = int.wrapping_add(x0, 0x9E3779B97F4A7C15u64)
-    let x2 = int.wrapping_mul(x1 ^ (x1 >> 30), 0xBF58476D1CE4E5B9u64)
-    let x3 = int.wrapping_mul(x2 ^ (x2 >> 27), 0x94D049BB133111EBu64)
-    x3 ^ (x3 >> 31)
+    std.rand.derive(x0, 0)
 }
 
 fn u64_of_i64(x: i64) -> u64 {
