@@ -141,7 +141,7 @@ def main():
     ap.add_argument("--out", default=DEFAULT_OUT)
     ap.add_argument("--hirsel", default=os.path.expanduser("~/.cache/hirsel/self-host/hirsel"))
     ap.add_argument("--parquet-dir", default="hirsel-parquet")
-    ap.add_argument("--parquet-rev", default="b1d1dc5e6920e4c7f58d951929fe7fe0882d92fd")
+    ap.add_argument("--parquet-rev", default="b744845b78f22cdb5d484867781bfaef709283e0")
     ap.add_argument("--workers", nargs="+", type=int, default=[1, 2, 4, 8, 16])
     ap.add_argument("--root-limit", type=int, default=24 << 30)
     ap.add_argument("--reuse", action="store_true", help="reuse matching input and executable hashes")
