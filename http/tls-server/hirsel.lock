@@ -12,39 +12,39 @@ pkg_v1.Lock(
         ("hirsel.ai/h2@6", LockRow(
             kind: Published(
                 version: "6.0.0",
-                root: "sha256:c0ccd07954271fc78a364defc4af843813b603f6f2c9de25faafd1816655cef2",
-                source: Git(url: "https://github.com/hirsel-lang/h2", rev: "ff0db808fb3d55a1e12d9e5633ca3fc0e2e498b8"),
+                root: "sha256:0f3c611d9018ecd1b8862bf0e79169e1f4067485f72a251f01832ae9a3128aad",
+                source: Git(url: "https://github.com/hirsel-lang/h2", rev: "927556fe54e7779232c55652f942cb15d3f7c244"),
             ),
             edges: ["hirsel.ai/http_wire@1", "std@1"],
         )),
         ("hirsel.ai/h2_server@2", LockRow(
             kind: Published(
                 version: "2.0.0",
-                root: "sha256:85c01e59d33a0cb0750860bc7a8945ed261b525102b3892843c531e1b21716a5",
-                source: Git(url: "https://github.com/hirsel-lang/h2", rev: "ff0db808fb3d55a1e12d9e5633ca3fc0e2e498b8", dir: Some("server")),
+                root: "sha256:28b7b58bba020c235f4d2c27f0a48e03e50c777b29e51319f255076676c04b13",
+                source: Git(url: "https://github.com/hirsel-lang/h2", rev: "927556fe54e7779232c55652f942cb15d3f7c244", dir: Some("server")),
             ),
             edges: ["hirsel.ai/h2@6", "std@1"],
         )),
         ("hirsel.ai/h3@6", LockRow(
             kind: Published(
                 version: "6.0.3",
-                root: "sha256:2e029412f1a32af0f5f87e52107d792018a0bab17829198b0c401a72f9d25b72",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "fe9337f8f740e9da836e820ff0dd845d65f13e06"),
+                root: "sha256:1c7d1855cd99e0eda9df1eec4dc5f8e1157a78cecddaa5cf40698ae42208cb25",
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "1c2bc5563c32397216bf1218d1aba59b161aeb06"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/http_wire@1", "hirsel.ai/quic@3", "std@1"],
         )),
         ("hirsel.ai/h3_server@5", LockRow(
             kind: Published(
                 version: "5.0.3",
-                root: "sha256:cc0f6516c3b8cd417e8aa3ce62b0801e1dfe1c7c73eb853801f1f19dd485ddac",
-                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "fe9337f8f740e9da836e820ff0dd845d65f13e06", dir: Some("server")),
+                root: "sha256:3ea717a952d86f41f7559e526ace4a609fb6fbc797fe57b63370b3dfc5cdfd1c",
+                source: Git(url: "https://github.com/hirsel-lang/h3", rev: "1c2bc5563c32397216bf1218d1aba59b161aeb06", dir: Some("server")),
             ),
             edges: ["hirsel.ai/h3@6", "hirsel.ai/quic@3", "std@1"],
         )),
         ("hirsel.ai/http_wire@1", LockRow(
             kind: Published(
-                version: "1.0.5",
-                root: "sha256:fc76d77f9afed28cbf88cf959aa3873ade6f301580f94eb49f4ef36ae4c6f3d5",
+                version: "1.0.6",
+                root: "sha256:bb7506bcb117ad4461ebfc82d2c8a72e66bb051e628ec49d058ccdea97c37681",
                 source: Via("hirsel.ai/h2@6"),
             ),
             edges: ["std@1"],
@@ -67,9 +67,9 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/quic@3", LockRow(
             kind: Published(
-                version: "3.0.2",
-                root: "sha256:0b4dc2d98680735929a8f66b3ff36b4627fb00190151932cb24bd4afae632b1a",
-                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "eff1495de0e14fb9f822251b9592859f47ebd9ff"),
+                version: "3.0.3",
+                root: "sha256:fc28bbad13fb70ec027058f0cc5d3fa773e9f9b4abe4a30f6a2008d1fd80cfd9",
+                source: Git(url: "https://github.com/hirsel-lang/quic", rev: "e6d37e8668e9e0b5617c3eb643ddbfdb1c4499b2"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/multipath@1", "hirsel.ai/path_keys@1", "std@1"],
         )),
