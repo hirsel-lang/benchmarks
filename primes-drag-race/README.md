@@ -40,7 +40,7 @@ Values are passes completed in 5 seconds. Every row returned `78,498` primes and
 
 ### Fixed-pass perf ratios
 
-Counters were collected with `perf stat` around the acknowledged fixed-pass kernel. Values below are Hirsel divided by the named reference. The full raw counter table and assembly evidence are in [`report.md`](file:///home/sam/.cache/hirsel-reports/primes-drag-race-20261229/report.md).
+Counters were collected with `perf stat` around the acknowledged fixed-pass kernel. Values below are Hirsel divided by the named reference. The full raw counter table and assembly evidence are in `/home/sam/.cache/hirsel-reports/primes-drag-race-20261229/report.md`.
 
 | bits | threads | reference | instructions | cycles | branches | branch-misses | L1-dcache-load-misses |
 |---:|---:|---|---:|---:|---:|---:|---:|
