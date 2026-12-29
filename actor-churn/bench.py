@@ -596,7 +596,7 @@ def run_cell(a):
                 settings = {
                     "placement": a.placement,
                     "kit": hirsel_path.parent.name,
-                    "host.metadata_bytes": hirsel_subject.metadata_bytes(max_places),
+                    "host.places.running": max_places,
                     "hub_recipe": hirsel_prep["hub_recipe"],
                     "actor_recipe": hirsel_prep["actor_recipe"],
                     "sdk_ts_protocol_frame_js_sha256": hirsel_prep["frame_js_sha256"],
@@ -674,7 +674,7 @@ def main():
     ap.add_argument("--hirsel-source-commit", help="exact 40-hex Hirsel source commit SHA")
     ap.add_argument("--hirsel-tag", help="tag/label for source-bound Hirsel receipt")
     ap.add_argument("--hirsel-idle-ms", type=int, help="host.idle_ms override for Hirsel launcher")
-    ap.add_argument("--hirsel-max-places", type=int, help="Place count funded by host.metadata_bytes")
+    ap.add_argument("--hirsel-max-places", type=int, help="Maximum number of running Places")
     ap.add_argument("--hirsel-admission-ms", type=int, help="host.operator.admission_ms override for Hirsel launcher")
     ap.add_argument("--hirsel-predeploy-admission-ms", type=int,
                     help="host.operator.admission_ms override for untimed Hirsel predeployment only")

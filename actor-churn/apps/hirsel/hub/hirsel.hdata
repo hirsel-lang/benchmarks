@@ -8,7 +8,6 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
-        ("rows", Path(package: "local/churn_rows", major: 1, path: "../rows", authority: [])),
     ],
     build: Some(Build(root_limit: Some(1073741824))),
     place: Some(Place(n_place: Some(1048576))),

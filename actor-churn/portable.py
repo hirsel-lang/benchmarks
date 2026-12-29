@@ -155,6 +155,7 @@ def delivery(out, hold):
     refused = sum(error is not None for _, _, _, _, error in opens)
     clocks = {f"{kind}_{clock}": [] for kind in ("create", "warm") for clock in ("planned", "send")}
     planned = admitted = sent = errors = acked = late = creates = 0
+    first_error = None
     for actor, _, _, ops in plan:
         for k, (t, _) in enumerate(ops):
             if not hold <= t < hold + SCHEDULE["hold_ms"]:
@@ -168,6 +169,8 @@ def delivery(out, hold):
             start, ack, error = writes[actor, k]
             if error is not None:
                 errors += 1
+                if first_error is None:
+                    first_error = dict(actor=actor, write=k, error=error)
             elif ack is not None:
                 acked += 1
                 late += ack - t > SCHEDULE["slow_ms"]
@@ -177,6 +180,7 @@ def delivery(out, hold):
     return dict(planned=planned, opened=admitted, sent=sent, unsent=planned - sent,
                 acknowledged=acked, errors=errors, late=late, admission_errors=refused + len({a[0] for a in plan} - opened),
                 actors_planned=len(plan), actors_opened=len(opened), unacked=sent - errors - acked,
+                first_write_error=first_error,
                 first_durable_ack_ok=creates > 0 and len(clocks["create_planned"]) == creates,
                 **{f"{name}_p{q}_ns": round(quantile(xs, q / 100) * 1e6)
                    for name, xs in clocks.items() if xs for q in (50, 95, 99)})

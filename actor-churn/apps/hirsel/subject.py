@@ -129,15 +129,15 @@ def until(what, check, limit=120.0, process=None):
 
 def composition(actor, children, placement):
     room = "Process" if placement == "dedicated" else "Packed"
-    return f"""pub fn compose() -> app.App {{
+    return f"""pub fn compose() -> List[app.Decl] {{
     let hub = app.place("hub", "src/hub")
     let actors = app.place("actors", "src/{actor}")
-    app.new("churn", [
+    [
         app.host(hub, app.Process),
         app.memory(hub, 1073741824),
         http.publish(http.site("hub.churn.test", hub)),
-        app.create(hub, actors, {children}),
-        app.manage(hub, actors, [
+        app.create(app.program("hub", "src/hub"), actors, {children}),
+        app.manage(app.program("hub", "src/hub"), actors, [
             app.List, app.Remove, app.Upgrade, app.Grant, app.End,
             app.Status, app.Control, app.Link, app.Refer,
         ]),
@@ -145,7 +145,7 @@ def composition(actor, children, placement):
         http.publish(http.suffix_site(app.suffix("actors"), actors)),
         app.surface(actors, "churn", app.Wire, "/churn", [app.Fixed("https://hub.churn.test")], true),
         app.memory(actors, {4294967296 if placement == "packed" else 134217728}),
-    ])
+    ]
 }}
 """
 
@@ -192,7 +192,7 @@ def prepare(hirsel, prep_dir, actors, placement="packed", children=None):
     hub_main = prep_dir / "src/hub/main.hirsel"
     hub_main.write_text(room(hub_main.read_text(), placement))
     (prep_dir / "hirsel.hdata").write_text(
-        f'pkg_v1.Workspace(members: ["src/hub", "src/{actor_dir}", "src/rows"])\n'
+        f'pkg_v1.Workspace(apps: [("app.hirsel", "churn")], members: ["src/hub", "src/{actor_dir}", "src/rows"])\n'
     )
     run(hirsel, env, "lock", ".", "--offline", cwd=prep_dir)
     with ThreadPoolExecutor() as pool:
@@ -252,15 +252,11 @@ def init_state(hirsel, work):
     return state, env
 
 
-def metadata_bytes(max_places):
-    return max_places * 4096
-
-
 def launcher_argv(hirsel, state, max_places, edge, idle_ms=None, admission_ms=None):
     argv = [
         str(hirsel), "host", "run", "--state", str(state),
         "--ports", str(edge), "--set", "host.edge.tls=proxy",
-        "--set", f"host.metadata_bytes={metadata_bytes(max_places)}",
+        "--set", f"host.places.running={max_places}",
     ]
     if idle_ms is not None:
         argv += ["--set", f"host.idle_ms={idle_ms}"]
