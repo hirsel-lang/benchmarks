@@ -54,7 +54,7 @@ type Placed {
 }
 
 /// One run of the generator. `verdict` is "pass", "fail: why" or "rejected: why".
-type Run: codec {
+type Run: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -70,7 +70,7 @@ type Run: codec {
 
 /// The result of one search. It is not `decided` when rejected runs, not the server, ended it. A
 /// rate of 0 means that no rate met the objective, or that `note` says why there was no search.
-type Highest: codec {
+type Highest: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -80,7 +80,7 @@ type Highest: codec {
     note: Option[String]
 }
 
-type Memory: codec {
+type Memory: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -88,13 +88,13 @@ type Memory: codec {
 }
 
 /// A server that did not take part in a protocol's workloads.
-type Missing: codec {
+type Missing: codec + readable {
     server: String,
     protocol: String,
     why: String
 }
 
-type CrossCheck: codec {
+type CrossCheck: codec + readable {
     server: String,
     test: String,
     rate: u64,
@@ -102,7 +102,7 @@ type CrossCheck: codec {
     output: String
 }
 
-type Machine: codec {
+type Machine: codec + readable {
     processor: String,
     cpus: u64,
     kernel: String,
@@ -112,7 +112,7 @@ type Machine: codec {
     stolen_per_mille: u64
 }
 
-type Settings: codec {
+type Settings: codec + readable {
     suite: String,
     server_cpus: String,
     generator_cpus: String,
@@ -125,7 +125,7 @@ type Settings: codec {
     stolen_limit_per_mille: u64
 }
 
-type Receipt: codec {
+type Receipt: codec + readable {
     kind: String,
     pins: Pins,
     machine: Machine,
@@ -1011,15 +1011,15 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
 /// Checks the machine, builds the servers, and holds the ports as long as the listener lives.
 fn place(h: Host, net: Net, setup: Setup) -> Result[(Listener, Pins, Placed), String] waits {
     let generator = cpus_of(h, own_pid(h)?)?
-    separate_cores(h, setup.server_cpu, generator)?
+    let mut cpus = cpu_numbers(generator)?
+    separate_cores(h, setup.server_cpu, cpus)?
     enough_ports(h)?
     let held = claim(net, setup.port)?
     let p = pins(h)?
     prepare(h, p, setup.axum)?
     // A server that an interrupted run left behind would answer in place of the new one.
     stop_all(h)?
-    let mut cpus = cpu_numbers(generator)?
-    let units = list.len(cpus)
+    let units = generator_units(h.tasks, cpus)
     list.push(mut cpus, setup.server_cpu)
     let at = Placed(
         suite: setup.suite,

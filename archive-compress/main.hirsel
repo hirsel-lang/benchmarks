@@ -66,18 +66,20 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
     let _ = archive.tar.write(
         members,
         limits(),
-        scoped fn(i: u64, at: u64, n: u64) -> Result[Bytes, archive.limits.Error] waits {
+        scoped fn(
+            i: u64,
+            at: u64,
+            n: u64,
+            put: scoped fn(Bytes) -> Result[(), archive.limits.Error] waits,
+        ) -> Result[(), archive.limits.Error] waits {
             let total = list.len(bodies[i])
             if at > total || n > total - at {
                 return Error(EntryLimit)
             }
-            if at == 0 && n == total {
-                return Ok(replace(mut bodies[i], []))
-            }
-            Ok(clone(list.slice(bodies[i], at, at + n)))
+            put(list.slice(bodies[i], at, at + n))
         },
-        scoped fn(chunk: Bytes) -> Result[(), archive.limits.Error] {
-            list.append(mut tar, chunk)
+        mut tar,
+        scoped fn(mut _bytes: Bytes) -> Result[(), archive.limits.Error] {
             Ok(())
         },
     )
@@ -105,78 +107,40 @@ fn ensure_parent_dir(root: Dir, path: String) -> Result[(), archive.limits.Error
 }
 
 fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
-    let mut name = string.new()
-    let mut expected = 0u64
-    let mut pending: Bytes = []
-    let mut active = false
-    archive.tar.read(
-        list.len(data),
-        limits(),
-        0,
-        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
-            Ok(clone(list.slice(data, at, at + n)))
-        },
-        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] waits {
-            match event {
-                TarEntry(m) => {
-                    if active {
-                        if list.len(pending) != expected {
-                            return Error(Truncated)
-                        }
-                        std.file.write(root, name, pending) ?=> |_| Invalid
-                        list.clear(mut pending)
-                        active = false
+    let mut reader = archive.tar.reader(data, limits(), 0) ?=> |_| "tar reader"
+    while archive.tar.next(
+        mut reader,
+        scoped fn(
+            m: archive.tar.Entry,
+            body: View[Bytes],
+        ) -> Result[(), archive.limits.Error] waits {
+            let path = string.from_utf8(clone(m.name)) ?=> |_| Invalid
+            match m.kind {
+                Folder => {
+                    let end = string.byte_len(path)
+                    let dir = if std.string.ends_with(path, "/") {
+                        end - 1
+                    } else {
+                        end
                     }
-                    let path = string.from_utf8(clone(m.name)) ?=> |_| Invalid
-                    match m.kind {
-                        Folder => {
-                            let end = string.byte_len(path)
-                            let dir = if std.string.ends_with(path, "/") {
-                                end - 1
-                            } else {
-                                end
-                            }
-                            if dir > 0 {
-                                let _ = std
-                                    .dir
-                                    .create_dir_all(root, string.slice(path, 0, dir))
-                                    ?=> |_| Invalid
-                            }
-                        },
-                        Regular => {
-                            ensure_parent_dir(root, path)?
-                            if m.size == 0 {
-                                std.file.write(root, path, b"") ?=> |_| Invalid
-                            } else {
-                                name = take path
-                                expected = m.size
-                                list.clear(mut pending)
-                                list.reserve(mut pending, m.size)
-                                active = true
-                            }
-                        },
-                        archive.limits.SymbolicLink => return Error(Unsupported),
+                    if dir > 0 {
+                        let _ = std.dir.create_dir_all(root, string.slice(path, 0, dir))
+                            ?=> |_| Invalid
                     }
                 },
-                TarData(chunk) => {
-                    if !active || list.len(pending) + list.len(chunk) > expected {
-                        return Error(EntryLimit)
+                Regular => {
+                    if list.len(body) != m.size {
+                        return Error(Truncated)
                     }
-                    list.append(mut pending, chunk)
-                    if list.len(pending) == expected {
-                        std.file.write(root, name, pending) ?=> |_| Invalid
-                        list.clear(mut pending)
-                        active = false
-                    }
+                    ensure_parent_dir(root, path) ?=> |_| Invalid
+                    std.file.write(root, path, body) ?=> |_| Invalid
                 },
+                archive.limits.SymbolicLink => return Error(Unsupported),
             }
             Ok(())
         },
     )
-        ?=> |_| "tar reader"
-    if active {
-        return Error("truncated tar entry")
-    }
+        ?=> |_| "tar reader" {}
     Ok(())
 }
 

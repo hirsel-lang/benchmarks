@@ -28,11 +28,16 @@ pub fn cpu_numbers(text: String) -> Result[List[u64], String] {
     Ok(take found)
 }
 
+/// A quota may leave the generator fewer workers than CPUs in its affinity mask.
+fn generator_units(tasks: Tasks, allowed: List[u64]) -> u64 {
+    order.min(int.widen(task.parallelism(tasks)), list.len(allowed))
+}
+
 /// Refuses a generator that may run on the server's physical core.
-pub fn separate_cores(h: Host, server_cpu: u64, generator: String) -> Result[(), String] waits {
+pub fn separate_cores(h: Host, server_cpu: u64, generator: List[u64]) -> Result[(), String] waits {
     let topology = "/sys/devices/system/cpu/cpu\(server_cpu)/topology/thread_siblings_list"
     let core = cpu_numbers(step(h, "cat", [topology], "", 10)?)?
-    for n in cpu_numbers(generator)? {
+    for n in generator {
         for c in core {
             if n == c {
                 return Error(

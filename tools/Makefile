@@ -8,6 +8,7 @@ build:
 	@flock target/judge.lock "$(HIRSEL)" build tools --frozen --grant Stdin --grant Stdout --grant ReadOnlyDir=. -o target/judge >&2
 
 test: build test-r4
+	@"$(HIRSEL)" check tools --locked
 	@"$(HIRSEL)" test tools --all --frozen --grant Fs --rerun -j 2 --test-timeout 300
 	@set -eu; \
 	tree=$$(mktemp -d "$(CURDIR)/target/manifest-test.XXXXXXXX"); \

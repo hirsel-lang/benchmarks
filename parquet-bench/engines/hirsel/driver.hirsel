@@ -7,9 +7,9 @@
 //   line 2   cols * | cols <name> <name> ...
 //   line 3+  filter <name> <Eq|Lt|Le|Gt|Ge> <S|U> <integer>   (terms are ANDed)
 //
-// Reads of <file> (persistent FoldPool + multi-unit IoReaderPool; morsel-driven decode & filter):
-//   read   footer opened through read_at, then wave-prefetched parallel read_at
-//          via pool_fold_morsels_batch_io_parallel across OS-thread reader units
+// Reads of <file> (persistent FoldPool; morsel-driven decode & filter):
+//   read   footer opened through read_at, then pool_fold_morsels_io_parallel, whose
+//          workers read the column chunks they decode
 //   rmem   the whole file preloaded into a Shared[Bytes] before the timer
 //          (phase split: no I/O) via pool_fold_morsels_shared_parallel
 //   fetch  read_at of the plan's column ranges only (phase split: I/O only)
@@ -219,6 +219,25 @@ fn open_ranges(d: Dir, mut fh: HostFile, size: u64) -> Result[(parquet.File, u64
             Error(f) => return Error(note_fault(d, 22, f)),
         }
     }
+}
+
+// The file a fold's workers read, each through its own handle.
+type Source: shareable + cross {
+    d: Dir,
+    name: String,
+}
+
+fn load_range(s: Source, at: u64, length: u64, mut out: Bytes) -> Result[(), parquet.Fault] waits {
+    let mut fh = std.file.open(s.d, s.name, Read) ?=> |_| parquet.Shape("open")
+    let end = list.len(out) + length
+    while list.len(out) < end {
+        let n = std.file.read_at(mut fh, at + length - (end - list.len(out)), mut out)
+            ?=> |_| parquet.Shape("read")
+        if n == 0 {
+            return Error(parquet.Truncated)
+        }
+    }
+    Ok(())
 }
 
 fn file_size(d: Dir, name: String) -> Result[u64, Exit] waits {
@@ -728,7 +747,7 @@ type Sums: cross {
     b: List[u64],
 }
 
-fn fold_group(g: parquet.ColumnGroup, _c: u64) -> Sums {
+fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
     let rows = parquet.group_rows(g)
     let all = parquet.group_all_pass(g)
     let mask = parquet.group_row_mask(g)
@@ -1116,51 +1135,29 @@ fn sums_text(f: parquet.File, p: parquet.Plan, s: Sums) -> String {
 
 fn fold_file(
     d: Dir,
-    mut pool: parquet.FoldPool[u64, Sums],
-    mut iop: IoReaderPool,
+    mut pool: parquet.FoldPool[Source, Sums],
     m: Mode,
     size: u64,
 ) -> Result[String, Exit] waits {
     let mut fh = std.file.open(d, m.name, Read) ?=> |_| fail_exit(50)
     let (take f, _) = open_ranges(d, mut fh, size)?
     let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
-    if iop.workers == 0 || iop.broken {
-        let parts = parquet.pool_fold_morsels_io_parallel(
-            mut pool,
-            f,
-            p,
-            lim(),
-            0u64,
-            scoped fn(spans: parquet.Spans) -> Result[Bytes, parquet.Fault] waits {
-                Ok(load_spans(mut fh, spans) ?=> |_| parquet.Shape("read"))
-            },
-            fold_group,
-        )
-            ?=> |e| note_fault(d, 53, e)
-        return Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
-    }
-    io_pool_bind(mut iop, m.name)?
-    let got = parquet.pool_fold_morsels_batch_io_parallel(
+    let parts = parquet.pool_fold_morsels_io_parallel(
         mut pool,
         f,
         p,
         lim(),
-        0u64,
-        scoped fn(
-            batches: List[parquet.Spans],
-        ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
-            io_pool_read_batch(mut iop, mut fh, batches)
-        },
+        Source(d, name: clone(m.name)),
+        load_range,
         fold_group,
     )
-    io_pool_unbind(iop)
-    let parts = got ?=> |e| note_fault(d, 53, e)
+        ?=> |e| note_fault(d, 53, e)
     Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
 }
 
 fn fold_mem(
     d: Dir,
-    mut pool: parquet.FoldPool[u64, Sums],
+    mut pool: parquet.FoldPool[Source, Sums],
     m: Mode,
     data_sh: Shared[Bytes],
 ) -> Result[String, Exit] waits {
@@ -1173,7 +1170,7 @@ fn fold_mem(
         data_sh,
         [],
         lim(),
-        0u64,
+        Source(d, name: clone(m.name)),
         fold_group,
     )
         ?=> |e| note_fault(d, 53, e)
@@ -1835,7 +1832,7 @@ pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit]
             data,
             [],
             lim(),
-            0u64,
+            Source(d, name: clone(m.name)),
             fold_group,
         )
             ?=> |e| note_fault(d, 53, e)
@@ -1847,17 +1844,11 @@ pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit]
     let mut last = string.new()
 
     if m.op == "read" {
-        let mut iop = open_io_reader_pool(tasks, d, m.w)
-        let mut fpool = match parquet.open_fold_pool_parallel::[u64, Sums](tasks, m.w) {
-            Ok(take fp) => take fp,
-            Error(e) => {
-                close_io_reader_pool(take iop)
-                return Error(note_fault(d, 51, e))
-            },
-        }
+        let mut fpool = parquet.open_fold_pool_parallel::[Source, Sums](tasks, m.w)
+            ?=> |e| note_fault(d, 51, e)
         for k in 0u64 .. m.warm + m.iters {
             let t0 = host.mono_ns(clock)
-            match fold_file(d, mut fpool, mut iop, m, size) {
+            match fold_file(d, mut fpool, m, size) {
                 Ok(take r) => {
                     let dt = host.mono_ns(clock) - t0
                     last = take r
@@ -1872,16 +1863,14 @@ pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit]
                 },
                 Error(e) => {
                     parquet.close_fold_pool_parallel(take fpool)
-                    close_io_reader_pool(take iop)
                     return Error(e)
                 },
             }
         }
         parquet.close_fold_pool_parallel(take fpool)
-        close_io_reader_pool(take iop)
     } else if m.op == "rmem" {
         let data_sh = shared.new(load_all(d, m.name, size)?)
-        let mut fpool = parquet.open_fold_pool_parallel::[u64, Sums](tasks, m.w)
+        let mut fpool = parquet.open_fold_pool_parallel::[Source, Sums](tasks, m.w)
             ?=> |e| note_fault(d, 51, e)
         for k in 0u64 .. m.warm + m.iters {
             let t0 = host.mono_ns(clock)

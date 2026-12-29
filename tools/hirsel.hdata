@@ -80,6 +80,10 @@ pkg_v1.Package(
                 TestRun(grant_change: Some(ReplaceAll([Dir(".")]))),
             ),
             (
+                "local/judge@1/laws/manifests",
+                TestRun(grant_change: Some(ReplaceAll([ReadOnlyDir("tools"), Dir(".")]))),
+            ),
+            (
                 "local/judge@1/laws/release_selection",
                 TestRun(grant_change: Some(ReplaceAll([ReadOnlyDir("tools"), Dir(".")]))),
             ),
@@ -88,5 +92,21 @@ pkg_v1.Package(
                 TestRun(grant_change: Some(ReplaceAll([ReadOnlyDir("tools"), Dir(".")]))),
             ),
         ],
+        dependencies: Some([
+            (
+                "json_patch",
+                Published(
+                    package: "hirsel.ai/json_patch",
+                    major: 1,
+                    root: "sha256:d475b46239f93d8628899e87705fbb344a8337c2670db9670302ecb02162ece3",
+                    locator: Git(
+                        url: "https://github.com/hirsel-lang/hirsel",
+                        rev: "3da3a31e764ae29cfb97475a0304459afdc7bf71",
+                        dir: Some("tools/toolchain-dist/ready/json_patch"),
+                    ),
+                    authority: [],
+                ),
+            ),
+        ]),
     )),
 )

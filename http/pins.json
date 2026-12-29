@@ -1,10 +1,10 @@
 {
   "hirsel": {
-    "release": "bootstrap-4f231391",
-    "commit": "4f231391cff46446bcca0dc39ba3e87c3a28a2b5",
-    "compiler": "1cf7aa6ef9cf73362dd15eefc1dc136f8234ba5b53ec256dc8722c1a4106380f",
-    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-4f231391/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
-    "sha256": "2d0086899d30a07aa77e17df15362ae5a5f3e9dd6b9441f4aaa0bdb31fee7f71"
+    "release": "bootstrap-3da3a31e",
+    "commit": "3da3a31e764ae29cfb97475a0304459afdc7bf71",
+    "compiler": "07d6cc54932024c18ea73ce07e520bbfd341e27e299a63e7c8d59e9dc204ce6d",
+    "url": "https://github.com/hirsel-lang/hirsel/releases/download/bootstrap-3da3a31e/hirsel-seed-x86_64-unknown-linux-gnu.tar.gz",
+    "sha256": "38ce7ee2a841f5fd6c06a56ecbab89a44ad86c6f8722be8b5c1e13662b367252"
   },
   "frameworkbenchmarks": {
     "repository": "https://github.com/TechEmpower/FrameworkBenchmarks",

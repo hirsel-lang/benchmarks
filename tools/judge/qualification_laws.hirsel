@@ -8,7 +8,7 @@ fn edit(path: String, value: String) -> String {
 fn apply(doc: std.json.Json, ops: List[String]) -> String {
     region r {
         let patch = result.unwrap(std.json.parse(r, j.array(ops)))
-        let y = option.unwrap(result.unwrap(std.json.patch(r, doc, patch)))
+        let y = option.unwrap(result.unwrap(json_patch.apply(r, doc, patch)))
         j.raw(y)
     }
 }

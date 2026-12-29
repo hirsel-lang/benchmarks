@@ -13,12 +13,12 @@ generator is ours: it sends on a schedule and gives every request exactly one ou
 
 ## Check it
 
-You need x86-64 Linux with AVX2, Docker with buildx, `curl`, `git`, Python 3, and the Hirsel release
-in [pins.json](pins.json) as `hirsel` on your `PATH`. [Get it](#get-the-pinned-hirsel) if you have
-another one or none. From this directory:
+You need x86-64 Linux with AVX2 and at least four logical CPUs, Docker with buildx, `curl`, `git`,
+Python 3, and the Hirsel release in [pins.json](pins.json) as `hirsel` on your `PATH`.
+[Get it](#get-the-pinned-hirsel) if you have another one or none. From this directory:
 
 ```sh
-hirsel build --release tool --grant Exec=host -o target/http-bench
+hirsel build --release --locked tool --grant Exec=host -o target/http-bench
 target/http-bench check
 ```
 

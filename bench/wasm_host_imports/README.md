@@ -2,11 +2,14 @@
 
 Build from this directory on Linux. Use one allowed CPU on the measurement
 host. Keep the report and the host's CPU description together under the
-hirsel-perf data grant. The approval below covers both pinned modules and
-read-only access to /proc/self.
+hirsel-perf data grant. The manifest declares both pinned modules and
+read-only access to `/proc/self`. Set `HIRSEL_SOURCE` to a Hirsel checkout
+containing the pinned guest and install WABT for `wat2wasm`.
 
 ```sh
-hirsel build . --release -o wasm --approve sha256:612730bf11e3b993adbc54a61781cddd2a50f16342fb2d9a5641d48b387995dd
+wat2wasm reply.wat -o reply.wasm
+git -C "$HIRSEL_SOURCE" show 3da3a31e764ae29cfb97475a0304459afdc7bf71:core/programs/wasm_laws/box.wasm > box.wasm
+hirsel build . --release -o wasm
 mkdir -p evidence
 taskset -c "$CPU" ./wasm > evidence/wasm.txt
 cp /proc/cpuinfo evidence/cpuinfo
@@ -24,7 +27,6 @@ host allocator for a separate result and uses a host callback to XOR the
 first byte with 0x5a. The timer surrounds only the exchange. Every reply
 must match byte for byte and the concatenation must have SHA-256
 `4d0e16690de054ca80f949072072d145319f345878c9f98c7d48a49a541bf5c3`.
-Rebuild the guest with `wat2wasm reply.wat -o reply.wasm`.
 
 The lifecycle trials use the pinned box.wasm and callbacks from
 `core/programs/wasm_laws`. For each mode, 256 fresh tasks each time three

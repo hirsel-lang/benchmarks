@@ -94,7 +94,7 @@ change(controller, base + "\n", `FROM source AS hirsel-store
 WORKDIR /workspace/tools/stack-bench/appliance/hirsel-store
 COPY --from=hirsel --chown=0:0 / /opt/hirsel/
 RUN chmod -R u+w,go-w,a+rX /opt/hirsel
-RUN --network=none /opt/hirsel/hirsel build --offline --frozen -o /hirsel-store --approve sha256:417bc0d5690ec28653996c24dc7af464a86349e32affec8a4c5760546f12712b
+RUN --network=none /opt/hirsel/hirsel build --offline --frozen -o /hirsel-store
 
 ${base}
 COPY --from=hirsel-store /hirsel-store /usr/local/bin/hirsel-store

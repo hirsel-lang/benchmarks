@@ -1,6 +1,6 @@
 /// TechEmpower's plaintext and JSON tests on std.http, and `/vary/0` to `/vary/7`.
 
-type Message: codec {
+type Message: codec + readable {
     message: String
 }
 

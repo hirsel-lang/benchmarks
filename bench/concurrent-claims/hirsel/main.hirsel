@@ -119,10 +119,7 @@ type CallerReport: cross {
 }
 
 fn mix64(x: u64) -> u64 noalloc {
-    let mut z = int.wrapping_add(x, 0x9e3779b97f4a7c15u64)
-    z = int.wrapping_mul(z ^ (z >> 30), 0xbf58476d1ce4e5b9u64)
-    z = int.wrapping_mul(z ^ (z >> 27), 0x94d049bb133111ebu64)
-    z ^ (z >> 31)
+    std.rand.derive(x, 0)
 }
 
 fn fnv1a(b: Bytes, seed: u64) -> u64 noalloc {
@@ -428,7 +425,14 @@ fn receive_with_policy[T: cross](
 }
 
 fn owner_unit(take setup: OwnerSetup) -> Service waits {
-    let OwnerSetup(ready: take ready, warm_ops, callers, max_keys, refuse_at, owner_policy) = take setup
+    let OwnerSetup(
+        ready: take ready,
+        warm_ops,
+        callers,
+        max_keys,
+        refuse_at,
+        owner_policy,
+    ) = take setup
     let (
         take client,
         take inbox,
@@ -489,7 +493,7 @@ fn owner_unit(take setup: OwnerSetup) -> Service waits {
                         Refused => {
                             service.refused += 1
                         },
-                        _ => fail("invalid claim reply"),
+                        Registered => fail("invalid claim reply"),
                     }
                 } else {
                     fail("unregistered caller")
@@ -540,7 +544,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
     result.unwrap(conn.send(owner, Register(caller: id, reply: take reply_tx)))
     match result.unwrap(conn.receive(reply_in)) {
         Registered => {},
-        _ => fail("missing registration"),
+        FirstWin | Repeat | Refused => fail("missing registration"),
     }
 
     let warm_salt = mix64(seed ^ 0x1111111111111111u64)
@@ -592,12 +596,16 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                 let t0 = host.mono_ns(clock)
                 match conn.send(owner, Claim(caller: id, key: take key)) {
                     Ok(()) => {
-                        let rep_opt = receive_with_policy(reply_in, caller_policy, mut waits_for_reply)
+                        let rep_opt = receive_with_policy(
+                            reply_in,
+                            caller_policy,
+                            mut waits_for_reply,
+                        )
                         let t1 = host.mono_ns(clock)
                         let dt = t1 - t0
                         let won = match rep_opt {
                             Some(FirstWin) => true,
-                            _ => false,
+                            None | Some(Registered | Repeat | Refused) => false,
                         }
                         list.push(
                             mut samples,
@@ -622,7 +630,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                                 wref += 1
                                 refused += 1
                             },
-                            _ => {
+                            None | Some(Registered) => {
                                 errors += 1
                             },
                         }
@@ -649,7 +657,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                     let dt = t1 - t0
                     let won = match rep_opt {
                         Some(FirstWin) => true,
-                        _ => false,
+                        None | Some(Registered | Repeat | Refused) => false,
                     }
                     list.push(
                         mut samples,
@@ -669,7 +677,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                         Some(Refused) => {
                             refused += 1
                         },
-                        _ => {
+                        None | Some(Registered) => {
                             errors += 1
                         },
                     }
@@ -710,7 +718,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                 Some(Repeat) => {
                     ep2_rep += 1
                 },
-                _ => {
+                None | Some(Registered | Refused) => {
                     refused += 1
                 },
             }
@@ -727,7 +735,7 @@ fn caller_unit(take job: CallerJob) -> CallerReport waits {
                 Some(Repeat) => {
                     ep2_w2_rep += 1
                 },
-                _ => {
+                None | Some(Registered | Refused) => {
                     refused += 1
                 },
             }
@@ -923,16 +931,15 @@ pub fn main(
         owner_policy: owner_policy,
     )
     let owner_h: Task[Service] = if dedicated != 0 {
-        result.unwrap(task.spawn_unit_on(tasks, c, bytes 268435456, take owner_setup, owner_unit))
+        task.spawn_unit_on(tasks, c, bytes 268435456, take owner_setup, owner_unit)
     } else {
-        result.unwrap(task.spawn_unit(tasks, bytes 268435456, take owner_setup, owner_unit))
+        task.spawn_unit(tasks, bytes 268435456, take owner_setup, owner_unit)
     }
     let owner_tx = result.unwrap(conn.receive(ready_in))
 
     let mut handles: List[Task[CallerReport]] = list.with_capacity(callers)
     for id in 0u64 .. callers {
-        let h = result
-            .unwrap(task.spawn_unit(
+        let h = task.spawn_unit(
             tasks,
             bytes 16777216,
             CallerJob(
@@ -953,7 +960,7 @@ pub fn main(
                 barrier_done: conn.client(bdone_tx),
             ),
             caller_unit,
-        ))
+        )
         list.push(mut handles, take h)
     }
 

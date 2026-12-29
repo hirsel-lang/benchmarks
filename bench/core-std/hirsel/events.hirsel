@@ -137,7 +137,7 @@ pub fn feed(mut d: Decoder, chunk: Bytes) noalloc {
     }
     let carried: u64 = match d.phase {
         HeaderHi(..) => 1,
-        _ => 0
+        HeaderLo | Payload(..) | Stopped(..) => 0
     }
     if carried > d.max_carried {
         d.max_carried = carried

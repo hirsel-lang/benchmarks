@@ -74,7 +74,8 @@ fn transport() -> quic.TransportConfig {
         send_bytes: SEND_BYTES,
         flow: quic.flow_defaults(),
         alpn: take alpn,
-        client_pins: None,
+        client_trust: None,
+        certificates: quic.handshake.certificate_defaults(),
     )
 }
 
@@ -107,7 +108,7 @@ pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(),
         host.mono_ns(clock),
         std.net.localhost(port),
         "localhost",
-        pins(pin),
+        Pins(pins(pin)),
         None,
         transport(),
     ))
@@ -136,7 +137,14 @@ pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(),
                     acked = true
                 },
                 Closed(..) => fail("closed before the last byte was acknowledged"),
-                _ => (),
+                Opened(..)
+                    | Readable(..)
+                    | EarlyDataRejected(..)
+                    | Writable(..)
+                    | Reset(..)
+                    | Stopped(..)
+                    | Datagram(..)
+                    | DatagramRoomChanged(..) => (),
             }
         }
         list.clear(mut events)

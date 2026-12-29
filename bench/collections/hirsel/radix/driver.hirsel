@@ -2,10 +2,7 @@
 const FOLD_INIT: u64 = 0xCBF29CE484222325u64
 
 fn mix64(input: u64) -> u64 {
-    let a = int.wrapping_add(input, 0x9E3779B97F4A7C15u64)
-    let b = int.wrapping_mul(a ^ (a >> 30), 0xBF58476D1CE4E5B9u64)
-    let c = int.wrapping_mul(b ^ (b >> 27), 0x94D049BB133111EBu64)
-    c ^ (c >> 31)
+    std.rand.derive(input, 0)
 }
 
 fn rnd(salt: u64, j: u64) -> u64 {

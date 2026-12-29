@@ -15,7 +15,8 @@ pub fn main(
 }
 
 fn stopped(process: Process) -> Result[(), Exit] waits {
-    host.stopped(process)
+    let mut stops = host.stops(process)
+    let _ = host.next_stop(mut stops)
     Ok(())
 }
 

@@ -67,7 +67,7 @@ pub type Spec: cross {
 
 /// Each scheduled request is counted in exactly one class. `closed` ones were sent, and the server
 /// ended the connection without a reply. For `gave_up` ones the client stopped waiting.
-pub type Classes: codec + cross {
+pub type Classes: codec + readable + cross {
     correct: u64,
     late: u64,
     wrong: u64,
@@ -101,7 +101,7 @@ type Tally: cross {
 /// `opened` counts secure connections whose protocol, TLS version, cipher suite, key exchange group
 /// and resumption were as asked, `resumed` those of them that resumed a session, and `unlike` those
 /// where anything differed.
-pub type Report: codec {
+pub type Report: codec + readable {
     protocol: String,
     shape: String,
     connections: u64,
@@ -1096,6 +1096,22 @@ fn scheduled_counts(s: Spec, start: u64, batches: u64, t: Tally) -> (u64, u64) {
 }
 
 pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {
+    load_controlled(h, net, s, server, None)
+}
+
+fn close_perf_best_effort(mut controller: Option[PerfController]) waits {
+    if let Some(take c) = replace(mut controller, None) {
+        let _ = perf_control_close(take c)
+    }
+}
+
+pub fn load_controlled(
+    h: Host,
+    net: Net,
+    s: Spec,
+    server: Option[u64],
+    perf_control: Option[PerfControl],
+) -> Result[Report, String] waits {
     if s.connections == 0
         || s.pipeline == 0
         || s.units == 0
@@ -1114,6 +1130,10 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         return Error("the rate schedules no request in this time")
     }
     let me = own_pid(h)?
+    let mut controller: Option[PerfController] = match perf_control {
+        Some(spec) => Some(perf_control_open(h, spec)?),
+        None => None,
+    }
     // Kept connections open and sessions begin before the first request is due.
     let start = host.mono_ns(h.clock)
         + match s.protocol {
@@ -1135,16 +1155,55 @@ pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, S
         )
         match task.try_spawn_unit(h.tasks, bytes unit_bytes, take share, run_share) {
             Ok(take t) => list.push(mut shares, take t),
-            Error(_) => return Error("cannot start a load unit"),
+            Error(_) => {
+                close_perf_best_effort(mut controller)
+                return Error("cannot start a load unit")
+            },
         }
     }
     host.sleep_until(h.clock, start + s.warm_ms * MS)
-    let (ran_before, waited_before) = own_time(h, me)?
+    let mut enable_err: Option[String] = None
+    if let Some(mut c) = controller {
+        if let Error(why) = perf_control_enable(mut c) {
+            enable_err = Some(why)
+        }
+    }
+    if let Some(take why) = enable_err {
+        close_perf_best_effort(mut controller)
+        return Error(take why)
+    }
+    let (ran_before, waited_before) = match own_time(h, me) {
+        Ok(times) => times,
+        Error(why) => {
+            close_perf_best_effort(mut controller)
+            return Error(why)
+        },
+    }
     let server_before = match server {
-        Some(pid) => Some(cpu_ticks(h, pid)?),
+        Some(pid) => match cpu_ticks(h, pid) {
+            Ok(ticks) => Some(ticks),
+            Error(why) => {
+                close_perf_best_effort(mut controller)
+                return Error(why)
+            },
+        },
         None => None,
     }
     host.sleep_until(h.clock, ends(s, start))
+    let mut perf_err: Option[String] = None
+    if let Some(mut c) = controller {
+        if let Error(why) = perf_control_disable(mut c) {
+            perf_err = Some(why)
+        }
+    }
+    if let Some(take c) = replace(mut controller, None) {
+        if let Error(why) = perf_control_close(take c) && option.is_none(perf_err) {
+            perf_err = Some(why)
+        }
+    }
+    if let Some(take why) = perf_err {
+        return Error(take why)
+    }
     let (ran_after, waited_after) = own_time(h, me)?
     let server_after = match server {
         Some(pid) => Some(cpu_ticks(h, pid)?),

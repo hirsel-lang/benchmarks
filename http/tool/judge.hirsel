@@ -77,9 +77,6 @@ pub const NO_SESSION: String = "a server that gives no session to resume"
 
 /// Why the run says nothing about the server.
 pub fn rejected(r: Report) -> Option[String] {
-    if r.rate == 0 {
-        return Some("closed-loop run (rate == 0) is rejected for latency qualification")
-    }
     if !accounted(r) {
         return Some("the classes do not add up to the schedule")
     }
@@ -93,10 +90,18 @@ pub fn rejected(r: Report) -> Option[String] {
         >= GENERATOR_CPU_LIMIT_PERCENT * r.generator_cpus * r.measure_ms {
         return Some("the generator needed at least \(GENERATOR_CPU_LIMIT_PERCENT)% of its CPUs")
     }
-    if r.lagged * 100 > r.scheduled {
+    if r.rate > 0 && r.lagged * 100 > r.scheduled {
         return Some("the generator sent more than 1% of the requests late")
     }
     None
+}
+
+/// Why the run cannot qualify a latency objective (requires an open-loop rate > 0).
+pub fn rejected_latency(r: Report) -> Option[String] {
+    if r.rate == 0 {
+        return Some("closed-loop run (rate == 0) is rejected for latency qualification")
+    }
+    rejected(r)
 }
 
 /// Why the server's replies are not all correct. A late reply can still be correct.
@@ -129,7 +134,7 @@ pub fn missed(r: Report) -> Option[String] {
     if r.rate == 0 {
         // A closed loop has no objective for its latency, but every reply has to be right.
         return match faulty(r) {
-            None if r.measured.correct == 0 => Some("no correct reply"),
+            None if r.measured.correct + r.measured.late == 0 => Some("no correct reply"),
             None => None,
             Some(take why) => Some(take why),
         }
@@ -146,9 +151,29 @@ pub fn missed(r: Report) -> Option[String] {
     }
 }
 
-/// "pass", "fail: why" or "rejected: why".
-pub fn verdict(r: Report) -> String {
+/// Verdict for a closed-loop throughput run (`rate == 0`): valid run and every reply correct.
+/// Late replies still count as correct; there is no latency objective.
+pub fn closed_loop_verdict(r: Report) -> String {
+    if r.rate != 0 {
+        return "rejected: closed-loop verdict requires rate == 0"
+    }
     if let Some(why) = rejected(r) {
+        return "rejected: \(why)"
+    }
+    match missed(r) {
+        Some(why) => "fail: \(why)",
+        None => "pass",
+    }
+}
+
+/// "pass", "fail: why" or "rejected: why".
+/// Closed-loop runs (`rate == 0`) use `closed_loop_verdict` (every reply correct, no latency
+/// objective); open-loop runs (`rate > 0`) check latency qualification and the on-time objective.
+pub fn verdict(r: Report) -> String {
+    if r.rate == 0 {
+        return closed_loop_verdict(r)
+    }
+    if let Some(why) = rejected_latency(r) {
         return "rejected: \(why)"
     }
     match missed(r) {

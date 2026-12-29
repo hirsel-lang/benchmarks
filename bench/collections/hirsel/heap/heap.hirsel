@@ -37,7 +37,7 @@ pub fn push_pop(mut h: Heap, key: i64, value: i64) -> (i64, i64) {
     let new = (key, value)
     match option.copied(heap.peek(h.items)) {
         Some(least) if least < new => option.unwrap(collections.heap.replace(mut h.items, new)),
-        _ => new,
+        None | Some(..) => new,
     }
 }
 

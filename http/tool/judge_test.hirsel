@@ -44,11 +44,60 @@ fn sample_report(rate: u64, gen_cpu_ms: u64, gen_wait_ms: u64) -> Report {
 }
 
 @test
-fn judge_rejects_closed_loop_rate_zero() {
+fn judge_closed_loop_has_own_verdict_and_rejects_latency_qualification() {
     let open = sample_report(10000, 1000, 0)
     let closed = sample_report(0, 1000, 0)
-    assert(verdict(open) == "pass")
-    assert(std.string.starts_with(verdict(closed), "rejected:"))
+    assert(verdict(clone(open)) == "pass")
+    assert(option.is_none(rejected_latency(clone(open))))
+    assert(std.string.starts_with(closed_loop_verdict(clone(open)), "rejected:"))
+
+    // Closed-loop run passes when valid and every reply is correct, while latency qualification
+    // still explicitly rejects rate == 0.
+    assert(verdict(clone(closed)) == "pass")
+    assert(closed_loop_verdict(clone(closed)) == "pass")
+    assert(option.is_some(rejected_latency(clone(closed))))
+
+    // Late replies still count as correct in closed loop (no latency objective).
+    let mut all_late = clone(closed)
+    all_late.measured.correct = 0
+    all_late.measured.late = 1000
+    all_late.p99_ns = Some(250000000)
+    assert(verdict(clone(all_late)) == "pass")
+    assert(closed_loop_verdict(all_late) == "pass")
+
+    // Zero measured replies fails closed loop.
+    let mut empty = clone(closed)
+    empty.scheduled = 0
+    empty.measured.correct = 0
+    assert(verdict(clone(empty)) == "fail: no correct reply")
+
+    // Any faulty reply (warm or measured) or unasked bytes fails closed loop.
+    let mut bad_wrong = clone(closed)
+    bad_wrong.measured.correct = 999
+    bad_wrong.measured.wrong = 1
+    assert(std.string.starts_with(verdict(bad_wrong), "fail: 1 wrong"))
+
+    let mut bad_warm = clone(closed)
+    bad_warm.warm.correct = 999
+    bad_warm.warm.refused = 1
+    assert(std.string.starts_with(verdict(bad_warm), "fail: 1 refused"))
+
+    let mut bad_closed = clone(closed)
+    bad_closed.measured.correct = 999
+    bad_closed.measured.closed = 1
+    assert(std.string.starts_with(verdict(bad_closed), "fail: 1 requests without a reply"))
+
+    let mut bad_unasked = clone(closed)
+    bad_unasked.unasked = 4
+    assert(std.string.starts_with(verdict(bad_unasked), "fail: 4 bytes nobody asked for"))
+
+    // Generator saturation or unaccounted totals still reject a closed-loop run.
+    let overloaded = sample_report(0, 2800, 0)
+    assert(std.string.starts_with(verdict(overloaded), "rejected: the generator needed"))
+
+    let mut unaccounted = clone(closed)
+    unaccounted.scheduled = 999
+    assert(std.string.starts_with(verdict(unaccounted), "rejected: the classes do not add up"))
 }
 
 @test
@@ -143,4 +192,177 @@ fn late_policy_preserves_deadlines_and_accounts_for_every_offer() {
     s.late_policy = Fifo
     assert(next_due(s, start, 0, 0, d) == Some(d))
     assert(option.is_none(next_due(s, start, 0, 0, start + 160 * MS)))
+}
+
+@test
+fn overload_uses_an_allowed_cpu_separate_from_the_busy_servers() {
+    let four = result.unwrap(check_cpus("0-3"))
+    assert(four.generator == 3)
+    let sparse = result.unwrap(check_cpus("2,5-6,9"))
+    assert(sparse.ids == [2, 5, 6, 9])
+    assert(sparse.generator == 9)
+    assert(result.is_err(check_cpus("0-2")))
+}
+
+@test
+fn generator_width_respects_quota_and_sparse_affinity(tasks: Tasks) {
+    let ids = result.unwrap(cpu_numbers("2,5-6,9"))
+    assert(generator_units(provide.tasks(tasks, 2), ids) == 2)
+    assert(generator_units(provide.tasks(tasks, 8), ids) == 4)
+    assert(ids == [2, 5, 6, 9])
+}
+
+@test
+fn perf_control_fifo_parser_and_cli_tails() {
+    let ctl_only = result.unwrap(parse_perf_control("/tmp/perf.ctl"))
+    assert(ctl_only == PerfControl(ctl: "/tmp/perf.ctl", ack: None))
+
+    let with_ack = result.unwrap(parse_perf_control("/tmp/perf.ctl,/tmp/perf.ack"))
+    assert(with_ack == PerfControl(ctl: "/tmp/perf.ctl", ack: Some("/tmp/perf.ack")))
+
+    let prefixed = result.unwrap(parse_perf_control("fifo:/tmp/perf.ctl,/tmp/perf.ack"))
+    assert(prefixed == with_ack)
+
+    let prefixed_only = result.unwrap(parse_perf_control("fifo:/tmp/perf.ctl"))
+    assert(prefixed_only == ctl_only)
+
+    assert(result.is_err(parse_perf_control("")))
+    assert(result.is_err(parse_perf_control("fifo:")))
+    assert(result.is_err(parse_perf_control(",/tmp/ack")))
+    assert(result.is_err(parse_perf_control("/tmp/ctl,")))
+    assert(result.is_err(parse_perf_control("/tmp/a,/tmp/b,/tmp/c")))
+
+    let load_default = result.unwrap(parse_load_tail([]))
+    assert(load_default == LoadOptions(server: None, late_policy: Fifo, perf_control: None))
+
+    let load_pid_fifo = result
+        .unwrap(parse_load_tail([
+        "1234",
+        "--perf-control-fifo",
+        "/tmp/ctl,/tmp/ack",
+        "--late-policy",
+        "skip-50",
+    ]))
+    assert(
+        load_pid_fifo
+            == LoadOptions(
+                server: Some(1234),
+                late_policy: Skip50,
+                perf_control: Some(PerfControl(ctl: "/tmp/ctl", ack: Some("/tmp/ack"))),
+            ),
+    )
+
+    let load_no_pid_order = result
+        .unwrap(parse_load_tail(["--late-policy", "fifo", "--perf-control-fifo", "/tmp/ctl"]))
+    assert(
+        load_no_pid_order
+            == LoadOptions(
+                server: None,
+                late_policy: Fifo,
+                perf_control: Some(PerfControl(ctl: "/tmp/ctl", ack: None)),
+            ),
+    )
+
+    assert(result.is_err(parse_load_tail(["--perf-control-fifo"])))
+    assert(result
+        .is_err(parse_load_tail(["--perf-control-fifo", "/a", "--perf-control-fifo", "/b"])))
+    assert(result.is_err(parse_load_tail(["--late-policy", "fifo", "--late-policy", "skip-50"])))
+    assert(result.is_err(parse_load_tail(["--unknown", "1"])))
+
+    let burst_default = result.unwrap(parse_burst_tail([]))
+    assert(burst_default == BurstOptions(server: None, perf_control: None))
+
+    let burst_pid_fifo = result
+        .unwrap(parse_burst_tail(["5678", "--perf-control-fifo", "/tmp/b.ctl,/tmp/b.ack"]))
+    assert(
+        burst_pid_fifo
+            == BurstOptions(
+                server: Some(5678),
+                perf_control: Some(PerfControl(ctl: "/tmp/b.ctl", ack: Some("/tmp/b.ack"))),
+            ),
+    )
+    assert(result.is_err(parse_burst_tail(["--perf-control-fifo"])))
+    assert(result
+        .is_err(parse_burst_tail(["--perf-control-fifo", "/a", "--perf-control-fifo", "/b"])))
+}
+
+type MockPerfArgs: send {
+    ctl: Inbox[String],
+    ack: Client[String],
+    reply_override: Option[String]
+}
+
+fn mock_perf_stat(take a: MockPerfArgs) -> List[String] waits {
+    let MockPerfArgs(ctl: take ctl, ack: take ack, reply_override) = take a
+    let mut seen: List[String] = list.new()
+    while let Ok(cmd) = conn.receive(ctl) {
+        list.push(mut seen, clone(cmd))
+        let reply = option.unwrap_or(clone(reply_override), "ack")
+        let _ = conn.send(ack, take reply)
+    }
+    take seen
+}
+
+@test
+fn perf_window_lifecycle_enables_after_warmup_and_disables_before_drain(tasks: Tasks) waits {
+    // 1. Happy path with ack synchronization: warmup -> enable/ack -> measure -> disable/ack -> close.
+    let ctl_pair: (Client[String], Inbox[String]) = result.unwrap(conn.new(4, bytes 4096))
+    let (take ctl_tx, take ctl_rx) = take ctl_pair
+    let ack_pair: (Client[String], Inbox[String]) = result.unwrap(conn.new(4, bytes 4096))
+    let (take ack_tx, take ack_rx) = take ack_pair
+    let peer = task.spawn(
+        tasks,
+        bytes 262144,
+        MockPerfArgs(ctl: take ctl_rx, ack: take ack_tx, reply_override: None),
+        mock_perf_stat,
+    )
+
+    let mut w = perf_window_new(true)
+    assert(w.state == Armed)
+    // Cannot disable before enabling.
+    assert(result.is_err(perf_window_end(mut w)))
+
+    // Warm-up completes -> begin counting window.
+    let enable_wire = result.unwrap(perf_window_begin(mut w))
+    assert(enable_wire == "enable\n")
+    assert(w.state == Enabled)
+    // Cannot double-enable or close while counters are enabled.
+    assert(result.is_err(perf_window_begin(mut w)))
+    assert(result.is_err(perf_window_close(mut w)))
+    result.unwrap(conn.send(ctl_tx, take enable_wire))
+    let enable_ack = result.unwrap(conn.receive(ack_rx))
+    result.unwrap(perf_window_check_reply(w, enable_ack))
+
+    // Measurement window ends -> disable before drain/shutdown.
+    let disable_wire = result.unwrap(perf_window_end(mut w))
+    assert(disable_wire == "disable\n")
+    assert(w.state == Disabled)
+    result.unwrap(conn.send(ctl_tx, take disable_wire))
+    let disable_ack = result.unwrap(conn.receive(ack_rx))
+    result.unwrap(perf_window_check_reply(w, disable_ack))
+
+    result.unwrap(perf_window_close(mut w))
+    assert(w.state == Closed)
+    drop(take ctl_tx)
+    let recorded = result.unwrap(task.join(take peer))
+    assert(recorded == ["enable\n", "disable\n"])
+
+    // 2. No-ack mode expects "ok" from the relay and rejects wrong replies.
+    let mut no_ack = perf_window_new(false)
+    assert(result.unwrap(perf_window_begin(mut no_ack)) == "enable\n")
+    result.unwrap(perf_window_check_reply(no_ack, "ok"))
+    assert(result.is_err(perf_window_check_reply(no_ack, "ack")))
+    assert(result.unwrap(perf_window_end(mut no_ack)) == "disable\n")
+    result.unwrap(perf_window_check_reply(no_ack, "ok"))
+    result.unwrap(perf_window_close(mut no_ack))
+
+    // 3. Bad ack from peer is rejected explicitly.
+    let mut bad_ack = perf_window_new(true)
+    let _ = result.unwrap(perf_window_begin(mut bad_ack))
+    assert(result.is_err(perf_window_check_reply(bad_ack, "nack")))
+    assert(result.is_err(perf_window_check_reply(bad_ack, "")))
+    // Closing an armed window (e.g. warmup failed before enable) succeeds without sending disable.
+    let mut aborted_early = perf_window_new(true)
+    result.unwrap(perf_window_close(mut aborted_early))
+    assert(aborted_early.state == Closed)
 }

@@ -70,10 +70,7 @@ pub fn run(t: Tasks, rounds: u64, negative: bool) -> u64 waits {
             let mut left: List[f64] = list.with_capacity(BLOCK * N)
             list.append(mut left, list.slice(a, b * BLOCK * N, (b + 1) * BLOCK * N))
             let tile = Tile(start: b * BLOCK, left: take left, columns: clone(columns))
-            list.push(
-                mut jobs,
-                result.unwrap(task.spawn_unit(t, bytes 2097152, take tile, multiply)),
-            )
+            list.push(mut jobs, task.spawn_unit(t, bytes 2097152, take tile, multiply))
         }
         let mut at = N
         while let Some(take job) = list.pop(mut jobs) {

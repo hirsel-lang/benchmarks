@@ -13,7 +13,7 @@ $(OUT):
 	mkdir -p -m 700 $@
 
 $(OUT)/direct: $(wildcard hirsel/*.hirsel) hirsel/hirsel.hdata hirsel/hirsel.lock | $(OUT)
-	$(BUILD) --approve sha256:4c86d487bed076d57effe287a5b801b20433dcff8def8329b7bc8365e33428ca bench/core-std/hirsel -o $(abspath $@)
+	$(BUILD) bench/core-std/hirsel -o $(abspath $@)
 
 # The client grant pins the exact root, so a new chain also rebuilds the client.
 ifeq ($(shell test -s $(OUT)/leaf.key && openssl x509 -in $(OUT)/leaf.pem -checkend 3600 -noout >/dev/null 2>&1 && echo valid),)

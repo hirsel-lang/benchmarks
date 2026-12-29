@@ -90,7 +90,7 @@ fn mutate(x: std.json.Json, ms: std.json.Json) -> String {
     }
     region r {
         let patch = result.unwrap(std.json.parse(r, j.array(ops)))
-        let y = option.unwrap(result.unwrap(std.json.patch(r, x, patch)))
+        let y = option.unwrap(result.unwrap(json_patch.apply(r, x, patch)))
         j.raw(y)
     }
 }
@@ -237,7 +237,7 @@ fn receipts(root: Dir) -> Result[(), String] waits {
             r,
             "[{\"op\":\"replace\",\"path\":\"/clock/deploy_to_ready_s\",\"value\":46}]",
         ))
-        let late = option.unwrap(result.unwrap(std.json.patch(r, doc, patch)))
+        let late = option.unwrap(result.unwrap(json_patch.apply(r, doc, patch)))
         let data = "{\"base\":[\(source)],\"candidate\":[\(source),\(j.raw(late))]}"
         let request = result.unwrap(std.json.parse(r, data))
         let compared = result.unwrap(std.json.parse(r, cold.compare(request, true, true)?))
@@ -252,8 +252,25 @@ fn receipts(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn manifests(root: Dir) -> Result[(), String] waits {
-    let path = "tools/fixtures/actor-churn-receipt.json"
+fn manifests(tools: Dir, work: Dir) -> Result[(), String] waits {
+    let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
+    let root = result.unwrap(std.dir.create_temp(work, mut name))
+    let path = "actor-churn/results/run/receipt.json"
+    let original = fixture(tools, "tools/fixtures/actor-churn-receipt.json")?
+    region r {
+        let doc = result.unwrap(std.json.parse(r, original))
+        let raw = j.get(doc, "raw")
+        let mut edits: List[String] = list.new()
+        // The archived receipt ships without its payloads. Stage each name with test bytes.
+        for i in 0 .. j.len(raw) {
+            let file = j.str(j.at(raw, i), "path")
+            let data = "fixture \(file)\n"
+            put(root, "actor-churn/results/run/\(file)", data)
+            list.push(mut edits, edit("/raw/\(i)/bytes", "\(string.byte_len(data))"))
+            list.push(mut edits, edit("/raw/\(i)/sha256", j.quote(j.digest(data))))
+        }
+        put(root, path, apply(doc, edits))
+    }
     let sha = "987f1ae8f6ded1f1c4d440e648b6f77a80779b4d"
     let stamp = "2026-12-19T00:00:00Z"
     let paths: List[String] = [string.from(path)]
@@ -270,6 +287,12 @@ fn manifests(root: Dir) -> Result[(), String] waits {
             .unwrap(std.json.parse(r, manifest.build(root, paths, "other", sha, sha, stamp)?))
         assert(j.size(other, "rows") == 0 && j.size(other, "pending") == 7)
     }
+    put(root, "actor-churn/results/run/plan.jsonl", "changed plan.jsonl\n")
+    let Error(reason) = manifest.build(root, paths, "main-987f1ae8", sha, sha, stamp) else {
+        fail("accepted a modified churn plan")
+    }
+    assert(string.contains(reason, "raw data checksum mismatch"))
+    result.unwrap(std.dir.remove_all(work, name))
     Ok(())
 }
 

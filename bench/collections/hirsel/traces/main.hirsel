@@ -5,10 +5,7 @@
 const FOLD_INIT: u64 = 0xCBF29CE484222325u64
 
 fn mix64(x0: u64) -> u64 {
-    let x1 = int.wrapping_add(x0, 0x9E3779B97F4A7C15u64)
-    let x2 = int.wrapping_mul(x1 ^ (x1 >> 30), 0xBF58476D1CE4E5B9u64)
-    let x3 = int.wrapping_mul(x2 ^ (x2 >> 27), 0x94D049BB133111EBu64)
-    x3 ^ (x3 >> 31)
+    std.rand.derive(x0, 0)
 }
 
 fn fold(h: u64, x: u64) -> u64 {
@@ -141,7 +138,7 @@ fn lru_cache(n: u64, clock: Clock) -> Outcome {
     let t0 = host.mono_ns(clock)
     for i in 0 .. n {
         let k = keys[i]
-        match collections.lru.get(mut c, k) {
+        match option.copied(collections.lru.get(mut c, k)) {
             Some(v) => {
                 hits += 1
                 h = int.wrapping_add(h, v ^ i)
@@ -150,7 +147,9 @@ fn lru_cache(n: u64, clock: Clock) -> Outcome {
                 Evicted(key, value) => {
                     h = int.wrapping_add(h, key ^ value)
                 },
-                _ => (),
+                collections.lru.Inserted
+                    | collections.lru.Replaced(..)
+                    | collections.lru.Rejected(..) => (),
             },
         }
     }
@@ -169,7 +168,9 @@ fn lru_evict(n: u64, clock: Clock) -> Outcome {
             Evicted(key, value) => {
                 h = int.wrapping_add(h, key ^ value)
             },
-            _ => (),
+            collections.lru.Inserted
+                | collections.lru.Replaced(..)
+                | collections.lru.Rejected(..) => (),
         }
     }
     let ns = host.mono_ns(clock) - t0
@@ -240,10 +241,10 @@ fn intern_lookup(n: u64, clock: Clock) -> Outcome {
     Outcome(ops: n, ns, checksum: fold_strings(fold(FOLD_INIT, h), pool))
 }
 
-fn bits_from(salt: u64, bits: u64, count: u64) -> collections.bitset.BitSet {
-    let mut s = collections.bitset.with_bits(bits)
+fn bits_from(salt: u64, bits: u64, count: u64) -> std.bitset.BitSet {
+    let mut s = std.bitset.new(bits)
     for x in randoms(salt, count) {
-        collections.bitset.set(mut s, x % bits)
+        std.bitset.set(mut s, x % bits)
     }
     take s
 }
@@ -252,26 +253,26 @@ fn bits_from(salt: u64, bits: u64, count: u64) -> collections.bitset.BitSet {
 fn bitset_random(n: u64, clock: Clock) -> Outcome {
     let bits: u64 = (1 << 25) - 7
     let xs = randoms(6, n)
-    let mut s = collections.bitset.with_bits(bits)
+    let mut s = std.bitset.new(bits)
     let mut h: u64 = 0
     let t0 = host.mono_ns(clock)
     for x in xs {
         let at = (x >> 8) % bits
         let op = x % 8
         if op < 3 {
-            collections.bitset.set(mut s, at)
+            std.bitset.set(mut s, at)
         } else if op < 4 {
-            collections.bitset.clear_bit(mut s, at)
+            std.bitset.clear(mut s, at)
         } else if op < 5 {
-            collections.bitset.toggle(mut s, at)
-        } else if collections.bitset.test(s, at) {
+            std.bitset.toggle(mut s, at)
+        } else if std.bitset.get(s, at) {
             h = int.wrapping_add(h, x)
         }
     }
     let ns = host.mono_ns(clock) - t0
-    let mut check = fold(fold(FOLD_INIT, h), collections.bitset.count_ones(s))
+    let mut check = fold(fold(FOLD_INIT, h), std.bitset.count(s))
     let mut from: u64 = 0
-    while let Some(i) = collections.bitset.next_set_from(s, from) {
+    while let Some(i) = std.bitset.next_set(s, from) {
         check = fold(check, i)
         from = i + 1
     }
@@ -288,13 +289,13 @@ fn bitset_walk(n: u64, clock: Clock) -> Outcome {
     let t0 = host.mono_ns(clock)
     while ops < n {
         let mut from: u64 = 0
-        while let Some(i) = collections.bitset.next_set_from(sparse, from) {
+        while let Some(i) = std.bitset.next_set(sparse, from) {
             h = int.wrapping_add(h, i ^ ops)
             from = i + 1
             ops += 1
         }
         from = 0
-        while let Some(i) = collections.bitset.next_set_from(dense, from) {
+        while let Some(i) = std.bitset.next_set(dense, from) {
             h = int.wrapping_add(h, i ^ ops)
             from = i + 1
             ops += 1
@@ -314,17 +315,17 @@ fn bitset_algebra(n: u64, clock: Clock) -> Outcome {
     let mut h: u64 = 0
     let t0 = host.mono_ns(clock)
     for i in 0 .. rounds {
-        collections.bitset.toggle(mut b, i * 4099 % bits)
-        let either = collections.bitset.union(a, b)
-        let both = collections.bitset.intersect(a, b)
-        let one = collections.bitset.symmetric_difference(a, b)
-        let left = collections.bitset.difference(either, b)
-        h = fold(h, collections.bitset.count_ones(both))
-        h = fold(h, collections.bitset.count_ones(one))
-        if collections.bitset.is_subset(left, a) {
+        std.bitset.toggle(mut b, i * 4099 % bits)
+        let either = std.bitset.union(a, b)
+        let both = std.bitset.intersect(a, b)
+        let one = std.bitset.symmetric_difference(a, b)
+        let left = std.bitset.difference(either, b)
+        h = fold(h, std.bitset.count(both))
+        h = fold(h, std.bitset.count(one))
+        if std.bitset.is_subset(left, a) {
             h += 1
         }
-        if collections.bitset.is_disjoint(left, b) {
+        if std.bitset.is_disjoint(left, b) {
             h += 2
         }
     }

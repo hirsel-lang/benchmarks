@@ -68,17 +68,9 @@ $(REG_FRONT) $(REG_WRITER): target/upstream/.git
 	(
 	  cd target/upstream
 	  rm -rf .bench-build-out
-	  REVIEW_JSON=$$($(HIRSEL) build app.hirsel --release --frozen \
-	    --package-store core/vendor \
-	    --member local_front --member local_writer \
-	    -o .bench-build-out --json || true)
-	  DIGEST=$$(python3 -c 'import json,sys; d=json.loads(sys.argv[1]); r=d.get("result") or {}; print((r.get("review") or {}).get("digest",""))' "$$REVIEW_JSON")
-	  APPROVE_ARGS=()
-	  if [ -n "$$DIGEST" ]; then APPROVE_ARGS=(--approve "$$DIGEST"); fi
 	  $(HIRSEL) build app.hirsel --release --frozen \
 	    --package-store core/vendor \
 	    --member local_front --member local_writer \
-	    "$${APPROVE_ARGS[@]}" \
 	    -o .bench-build-out
 	)
 	mv target/upstream/.bench-build-out/local_front/local_front $(REG_FRONT)

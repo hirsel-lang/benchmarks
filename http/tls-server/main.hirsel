@@ -8,7 +8,7 @@ const SECOND: u64 = 1000000000
 
 const MIB: u64 = 1048576
 
-type Message: codec {
+type Message: codec + readable {
     message: String
 }
 
@@ -393,7 +393,8 @@ fn make_h3(
         send_bytes: 1048576,
         flow: quic.flow_defaults(),
         alpn: ["h3"],
-        client_pins: None,
+        client_trust: None,
+        certificates: quic.handshake.certificate_defaults(),
     )
     Some((
         h3_server.options(take transport),

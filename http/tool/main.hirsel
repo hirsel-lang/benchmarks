@@ -1,5 +1,104 @@
 const USAGE: String =
-    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench burst --server-cpu N [--sockets N] [--rounds N] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID] [--late-policy fifo|skip-50]\n       http-bench burst-load PORT SOCKETS REQUESTS RATE UNITS [SERVER_PID]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench burst --server-cpu N [--sockets N] [--rounds N] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID] [--late-policy fifo|skip-50] [--perf-control-fifo CTL[,ACK]]\n       http-bench burst-load PORT SOCKETS REQUESTS RATE UNITS [SERVER_PID] [--perf-control-fifo CTL[,ACK]]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
+
+pub type LoadOptions: key + cross {
+    server: Option[u64],
+    late_policy: LatePolicy,
+    perf_control: Option[PerfControl]
+}
+
+pub type BurstOptions: key + cross {
+    server: Option[u64],
+    perf_control: Option[PerfControl]
+}
+
+fn parse_count_word(text: String) -> Result[u64, String] {
+    let n: u64 = int.parse(text) ?=> |_| "not a count: \(text)"
+    Ok(n)
+}
+
+/// Parses optional trailing arguments for `http-bench load`:
+/// `[SERVER_PID] [--late-policy fifo|skip-50] [--perf-control-fifo CTL[,ACK]]`.
+pub fn parse_load_tail(tail: List[String]) -> Result[LoadOptions, String] {
+    let mut i = 0u64
+    let server = if i < list.len(tail) && !std.string.starts_with(tail[i], "--") {
+        let pid = parse_count_word(clone(tail[i]))?
+        i += 1
+        Some(pid)
+    } else {
+        None
+    }
+    let mut saw_policy = false
+    let mut policy = Fifo
+    let mut perf_control: Option[PerfControl] = None
+    while i < list.len(tail) {
+        if i + 1 >= list.len(tail) {
+            return Error(clone(USAGE))
+        }
+        match tail[i] {
+            "--late-policy" => {
+                if saw_policy {
+                    return Error("duplicate --late-policy")
+                }
+                saw_policy = true
+                policy = match tail[i + 1] {
+                    "fifo" => Fifo,
+                    "skip-50" => Skip50,
+                    _ => return Error(clone(USAGE)),
+                }
+            },
+            "--perf-control-fifo" => {
+                if option.is_some(perf_control) {
+                    return Error("duplicate --perf-control-fifo")
+                }
+                perf_control = Some(parse_perf_control(clone(tail[i + 1]))?)
+            },
+            _ => return Error(clone(USAGE)),
+        }
+        i += 2
+    }
+    Ok(LoadOptions(server: server, late_policy: policy, perf_control: take perf_control))
+}
+
+/// Parses optional trailing arguments for `http-bench burst-load`:
+/// `[SERVER_PID] [--perf-control-fifo CTL[,ACK]]`.
+pub fn parse_burst_tail(tail: List[String]) -> Result[BurstOptions, String] {
+    let mut i = 0u64
+    let server = if i < list.len(tail) && !std.string.starts_with(tail[i], "--") {
+        let pid = parse_count_word(clone(tail[i]))?
+        i += 1
+        Some(pid)
+    } else {
+        None
+    }
+    let mut perf_control: Option[PerfControl] = None
+    while i < list.len(tail) {
+        if i + 1 >= list.len(tail) {
+            return Error(clone(USAGE))
+        }
+        match tail[i] {
+            "--perf-control-fifo" => {
+                if option.is_some(perf_control) {
+                    return Error("duplicate --perf-control-fifo")
+                }
+                perf_control = Some(parse_perf_control(clone(tail[i + 1]))?)
+            },
+            _ => return Error(clone(USAGE)),
+        }
+        i += 2
+    }
+    Ok(BurstOptions(server: server, perf_control: take perf_control))
+}
+
+fn tail_words(argv: Args, start: u64) -> List[String] {
+    let mut out: List[String] = list.new()
+    let mut i = start
+    while i < args.len(argv) {
+        list.push(mut out, word(argv, i))
+        i += 1
+    }
+    take out
+}
 
 type Options {
     suite: Suite,
@@ -122,25 +221,7 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
                 "resumed" => Resuming,
                 _ => return Error(clone(USAGE)),
             }
-            let mut i = 12u64
-            let server = if i < args.len(argv) && word(argv, i) != "--late-policy" {
-                let pid = count(argv, i)?
-                i += 1
-                Some(pid)
-            } else {
-                None
-            }
-            let policy = if i == args.len(argv) {
-                Fifo
-            } else if i + 2 == args.len(argv) && word(argv, i) == "--late-policy" {
-                match word(argv, i + 1) {
-                    "fifo" => Fifo,
-                    "skip-50" => Skip50,
-                    _ => return Error(clone(USAGE)),
-                }
-            } else {
-                return Error(clone(USAGE))
-            }
+            let opts = parse_load_tail(tail_words(argv, 12))?
             let spec = Spec(
                 port: port(argv, 1)?,
                 test: test,
@@ -155,16 +236,16 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
                 pipeline: count(argv, 6)?,
                 streams: count(argv, 7)?,
                 rate: count(argv, 8)?,
-                late_policy: policy,
+                late_policy: opts.late_policy,
                 warm_ms: count(argv, 9)?,
                 quiet_ms: 0,
                 measure_ms: count(argv, 10)?,
                 on_time_ms: ON_TIME_MS,
                 units: count(argv, 11)?,
             )
-            let report = load(h, net, spec, server)?
+            let report = load_controlled(h, net, spec, opts.server, opts.perf_control)?
             let text = std.json.text(report) ?=> |_| "cannot write the report"
-            if policy == Skip50 {
+            if opts.late_policy == Skip50 {
                 return say(h, "skip-50 diagnostic: \(verdict(report))\n\(text)")
             }
             say(h, "\(verdict(report))\n\(text)")
@@ -179,11 +260,8 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
                 idle_ms: 2000,
                 units: count(argv, 5)?,
             )
-            let server = match args.get(argv, 6) {
-                Some(_) => Some(count(argv, 6)?),
-                None => None,
-            }
-            let report = burst(h, net, b, server)?
+            let opts = parse_burst_tail(tail_words(argv, 6))?
+            let report = burst_controlled(h, net, b, opts.server, opts.perf_control)?
             let format: std.json.Format[
                 BurstReport,
             ] = std.json.interop(RejectUnknown) ?=> |_| "the report has no format"

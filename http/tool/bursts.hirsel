@@ -25,7 +25,7 @@ type BurstLoad {
 }
 
 /// One run. `verdict` is "counted" or "rejected: why"; the server's own errors never reject it.
-type BurstRun: codec {
+type BurstRun: codec + readable {
     server: String,
     /// The memory limit of Hirsel's server.
     root_gib: Option[u64],
@@ -44,7 +44,7 @@ type BurstRun: codec {
     report: BurstReport
 }
 
-type BurstReceipt: codec {
+type BurstReceipt: codec + readable {
     kind: String,
     pins: Pins,
     machine: Machine,
@@ -106,7 +106,13 @@ fn build_wide(h: Host) -> Result[(), String] waits {
     let mut wide = string.new()
     std.string.push_replaced(mut wide, manifest, old, "root_limit: Some(\(WIDE_GIB * 1073741824))")
     std.file.write(h.root, at, string.as_bytes(wide)) ?=> |_| "cannot write \(at)"
-    step(h, "hirsel", ["build", "--release", stage, "-o", "target/server-\(WIDE_GIB)g"], "", 600)?
+    step(
+        h,
+        "hirsel",
+        ["build", "--release", "--locked", stage, "-o", "target/server-\(WIDE_GIB)g"],
+        "",
+        600,
+    )?
     Ok(())
 }
 

@@ -10,12 +10,16 @@ fn assert_json_reject(input: String) {
 }
 
 fn assert_roundtrip_hash(input: String) {
+    roundtrip_with_limits(input, std.json.DEFAULT_LIMITS)
+}
+
+fn roundtrip_with_limits(input: String, limits: std.json.Limits) {
     region r {
-        let doc = result.unwrap(std.json.parse(r, input))
+        let doc = result.unwrap(std.json.parse_with_limits(r, input, limits))
         let h1 = walk(doc, 14695981039346656037u64)
         let mut encoded = string.new()
         std.json.push_json(mut encoded, doc)
-        let doc2 = result.unwrap(std.json.parse(r, encoded))
+        let doc2 = result.unwrap(std.json.parse_with_limits(r, encoded, limits))
         let h2 = walk(doc2, 14695981039346656037u64)
         assert(h1 == h2)
     }
@@ -218,54 +222,31 @@ fn rfc8259_subnormal_negative_zero_exponent_and_bigint_numbers() {
 
 @test
 fn rfc8259_deep_nesting_and_depth_limit() {
-    // Exact MAX_DEPTH (128) nested arrays MUST parse, walk, and round-trip
-    let max_d = std.json.MAX_DEPTH
-    let mut arr_ok = string.new()
-    for _ in 0u64 .. max_d {
-        string.push(mut arr_ok, "[")
-    }
-    string.push(mut arr_ok, "1")
-    for _ in 0u64 .. max_d {
-        string.push(mut arr_ok, "]")
-    }
-    assert_roundtrip_hash(arr_ok)
-
-    // Exact MAX_DEPTH (128) nested objects MUST parse, walk, and round-trip
-    let mut obj_ok = string.new()
-    for _ in 0u64 .. max_d {
-        string.push(mut obj_ok, "{\"a\":")
-    }
-    string.push(mut obj_ok, "true")
-    for _ in 0u64 .. max_d {
-        string.push(mut obj_ok, "}")
-    }
-    assert_roundtrip_hash(obj_ok)
-
-    // MAX_DEPTH + 1 (129) arrays and objects MUST be rejected with Error(Depth)
-    let mut arr_over = string.new()
-    for _ in 0u64 .. (max_d + 1) {
-        string.push(mut arr_over, "[")
-    }
-    for _ in 0u64 .. (max_d + 1) {
-        string.push(mut arr_over, "]")
-    }
-    region r {
-        let Error(Depth) = std.json.parse(r, arr_over) else {
-            fail("expected Depth error for 129 nested arrays")
-        }
-    }
-
-    let mut obj_over = string.new()
-    for _ in 0u64 .. (max_d + 1) {
-        string.push(mut obj_over, "{\"k\":")
-    }
-    string.push(mut obj_over, "null")
-    for _ in 0u64 .. (max_d + 1) {
-        string.push(mut obj_over, "}")
-    }
-    region r {
-        let Error(Depth) = std.json.parse(r, obj_over) else {
-            fail("expected Depth error for 129 nested objects")
+    assert(std.json.DEFAULT_LIMITS.max_depth == 128)
+    for max_d in [0u64, 1u64, 7u64, 128u64, 129u64] {
+        let limits = std.json.Limits(max_depth: max_d)
+        for (start, end) in [("[", "]"), ("{\"k\":", "}")] {
+            let mut input = string.new()
+            for _ in 0 .. max_d {
+                string.push(mut input, start)
+            }
+            string.push(mut input, "1")
+            for _ in 0 .. max_d {
+                string.push(mut input, end)
+            }
+            roundtrip_with_limits(input, limits)
+            let over = "\(start)\(input)\(end)"
+            region r {
+                let Error(Depth) = std.json.parse_with_limits(r, over, limits) else {
+                    fail("expected Depth for a container beyond depth \(max_d)")
+                }
+                if max_d == 128 {
+                    let _ = result.unwrap(std.json.parse(r, input))
+                    let Error(Depth) = std.json.parse(r, over) else {
+                        fail("expected default depth refusal at 129")
+                    }
+                }
+            }
         }
     }
 }

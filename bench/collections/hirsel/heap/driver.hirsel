@@ -9,10 +9,7 @@ const FOLD_INIT: u64 = 0xCBF29CE484222325u64
 
 // splitmix64 finalizer: a bijection on 64-bit integers.
 fn mix64(x0: u64) -> u64 {
-    let mut x = int.wrapping_add(x0, 0x9E3779B97F4A7C15u64)
-    x = int.wrapping_mul(x ^ (x >> 30), 0xBF58476D1CE4E5B9u64)
-    x = int.wrapping_mul(x ^ (x >> 27), 0x94D049BB133111EBu64)
-    x ^ (x >> 31)
+    std.rand.derive(x0, 0)
 }
 
 // The i-th workload key. Distinct i give distinct keys.

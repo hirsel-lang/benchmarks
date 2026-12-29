@@ -81,7 +81,8 @@ pub fn main(tasks: Tasks, root: Dir, c: Clock, out: Stdout) -> Result[(), String
         let dec = image_core.image.decode_qoi(q, limits()) ?=> |_| "QOI decode"
         qd += host.mono_ns(c) - t
         t = host.mono_ns(c)
-        let png = image_core.image.encode_png(raster, 6, limits()) ?=> |_| "PNG encode"
+        let png = image_core.image.encode_png(raster, 6, image_core.image.PngPaeth, limits())
+            ?=> |_| "PNG encode"
         pe += host.mono_ns(c) - t
         t = host.mono_ns(c)
         let pic = image_core.image.decode_png(p, limits()) ?=> |_| "PNG decode"

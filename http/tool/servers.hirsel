@@ -44,7 +44,7 @@ pub fn port_of(s: Server, port: u16) -> u16 {
 
 /// What Hirsel's server is told. The peers' programs have no such settings: Go and Axum take any
 /// number of connections and never close an idle one.
-pub type Limits: codec + send + cross {
+pub type Limits: codec + readable + send + cross {
     connections: u64,
     idle_ms: u64,
     /// The memory limit of the server without TLS: 1 as its manifest says, or 40.
