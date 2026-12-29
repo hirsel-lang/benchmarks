@@ -1,0 +1,11 @@
+Upstream benchmark specification, Rust reference, and interleaved harness:
+  terraphim/lang-bench (https://github.com/terraphim/lang-bench)
+  Commit: efa484a8c3424328f6a698fc8c8613776ef7789b (2026-12-29)
+  Copyright 2026 Dr Alexander Mikhalev
+  Code licensed under the Apache License, Version 2.0.
+
+Files vendored from upstream benchmarks/substrate/:
+  - reference/rust/Cargo.toml
+  - reference/rust/Cargo.lock
+  - reference/rust/src/bin/bench.rs
+  - harness/interleave.py (adds "Hirsel": [["hirsel"]] to LANGUAGES)

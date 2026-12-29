@@ -1,0 +1,143 @@
+// Package verification laws for terraphim/lang-bench benchmarks/substrate/.
+// Asserts exact bit-for-bit Rust reference sink parity on all three METHOD.md seed sets
+// (Default, Seed A, Seed B) plus unit invariants for LCG, AC, aHash, FxHash, and B+ tree.
+
+@test
+fn lcg_first_values_match_reference() {
+    let mut g = lcg.new(7u64)
+    assert(lcg.next(mut g) == 4442461162303423u64)
+    assert(g.state == 9098160460397411210u64)
+}
+
+@test
+fn ac_overlapping_suffix_matches() {
+    let mut pats: Bytes = list.new()
+    list.append(mut pats, string.as_bytes("aab"))
+    list.append(mut pats, string.as_bytes("ab"))
+    list.append(mut pats, string.as_bytes("b"))
+    let off: List[u64] = [0, 3, 5, 6]
+    let automaton = ac.build(pats, off)
+    let text = string.as_bytes("aab")
+    let mut hits: List[ac.AcHit] = list.new()
+    ac.scan_overlap(automaton, text, mut hits)
+    assert(list.len(hits) == 3)
+    assert(hits[0].pat == 0 && hits[0].start == 0 && hits[0].stop == 3)
+    assert(hits[1].pat == 1 && hits[1].start == 1 && hits[1].stop == 3)
+    assert(hits[2].pat == 2 && hits[2].start == 2 && hits[2].stop == 3)
+}
+
+@test
+fn hash_reference_vectors_all_length_paths() {
+    let mut seq: Bytes = list.new()
+    for i in 0u64 .. 33 {
+        list.push(mut seq, int.truncate(i))
+    }
+    let empty = string.as_bytes("")
+    let one = string.as_bytes("a")
+    let four = string.as_bytes("abcd")
+    let nine = string.as_bytes("abcdefghi")
+
+    assert(hash.ahash_bytes(empty, 0, 0) == 0x6354fdac89c66b55u64)
+    assert(hash.ahash_bytes(one, 0, 1) == 0x95ae82a40cabb40cu64)
+    assert(hash.ahash_bytes(four, 0, 4) == 0x3367efad0424f968u64)
+    assert(hash.ahash_bytes(nine, 0, 9) == 0xaf5361795d4b7efdu64)
+    assert(hash.ahash_bytes(seq, 0, 16) == 0xaefcb557f8a9c5c5u64)
+    assert(hash.ahash_bytes(seq, 0, 17) == 0x6d854b38dac666cfu64)
+
+    assert(hash.fxhash_bytes(empty, 0, 0) == 0xf456d26876d72d91u64)
+    assert(hash.fxhash_bytes(one, 0, 1) == 0xbd8e8067b4be2f50u64)
+    assert(hash.fxhash_bytes(four, 0, 4) == 0x129d90d0160ec9cau64)
+    assert(hash.fxhash_bytes(seq, 0, 17) == 0x1562c3eecc9a6631u64)
+}
+
+@test
+fn btree_churn_preserves_order_and_membership() {
+    let mut t = btree.new()
+    for i in 0u64 .. 5000 {
+        let k: i64 = int.truncate((i * 37) % 5000) - 2500
+        assert(btree.insert(mut t, k, i + 1))
+    }
+    assert(btree.len(t) == 5000)
+    // Update existing key returns false and replaces value.
+    assert(!btree.insert(mut t, -2500i64, 999999u64))
+    assert(btree.len(t) == 5000)
+    let Some(v0) = btree.get(t, -2500i64) else {
+        fail("expected updated key")
+    }
+    assert(v0 == 999999u64)
+
+    // Remove every third key and verify membership + strict ordering.
+    let mut removed: u64 = 0
+    for i in 0u64 .. 5000 {
+        let k: i64 = int.truncate(i) - 2500
+        if i % 3 == 0 {
+            assert(btree.remove(mut t, k))
+            assert(!btree.remove(mut t, k))
+            removed += 1
+        }
+    }
+    assert(btree.len(t) == 5000 - removed)
+    for i in 0u64 .. 5000 {
+        let k: i64 = int.truncate(i) - 2500
+        if i % 3 == 0 {
+            assert(option.is_none(btree.get(t, k)))
+        } else {
+            assert(option.is_some(btree.get(t, k)))
+        }
+    }
+
+    let mut leaf = btree.leftmost(t)
+    let mut seen: u64 = 0
+    let mut prev: i64 = int.I64_MIN
+    while leaf != btree.BT_NIL {
+        let lidx: u64 = int.widen(leaf)
+        let base = lidx << 6
+        let cnt: u64 = int.widen(t.leaf_cnt[lidx])
+        for i in 0u64 .. cnt {
+            let cur = t.leaf_keys[base + i]
+            assert(seen == 0 || cur > prev)
+            prev = cur
+            seen += 1
+        }
+        leaf = t.leaf_next[lidx]
+    }
+    assert(seen == btree.len(t))
+}
+
+@test
+fn method_md_seed_default_matches_rust_reference() {
+    let s = main.compute_sinks(
+        main.DEFAULT_WORD_SEED_MUL,
+        main.DEFAULT_AC_HAY_SEED,
+        main.DEFAULT_BT_SEED,
+        main.DEFAULT_RM_ITERS,
+    )
+    assert(s.ac_hits == 841350u64)
+    assert(s.ahash_sink == 11301470468987156445u64)
+    assert(s.fxhash_sink == 564254278625338495u64)
+    assert(s.bt_hits == 44189u64)
+    assert(s.bt_removed == 20760u64)
+    assert(s.bt_sum == 1993056232726732516u64)
+}
+
+@test
+fn method_md_seed_a_matches_rust_reference() {
+    let s = main.compute_sinks(12345u64, 99u64, 42u64, 70000u64)
+    assert(s.ac_hits == 841920u64)
+    assert(s.ahash_sink == 10051075873315552006u64)
+    assert(s.fxhash_sink == 300594504347704601u64)
+    assert(s.bt_hits == 44383u64)
+    assert(s.bt_removed == 14626u64)
+    assert(s.bt_sum == 13089318882954355711u64)
+}
+
+@test
+fn method_md_seed_b_matches_rust_reference() {
+    let s = main.compute_sinks(99991u64, 4242u64, 987654321u64, 50000u64)
+    assert(s.ac_hits == 843700u64)
+    assert(s.ahash_sink == 16841788470046538033u64)
+    assert(s.fxhash_sink == 11850651856068733779u64)
+    assert(s.bt_hits == 43876u64)
+    assert(s.bt_removed == 10797u64)
+    assert(s.bt_sum == 10978404095042816444u64)
+}

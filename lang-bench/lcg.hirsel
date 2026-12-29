@@ -1,0 +1,27 @@
+// Deterministic 64-bit LCG and lowercase pseudo-word generator matching
+// terraphim/lang-bench benchmarks/substrate/reference/rust/src/bin/bench.rs.
+
+pub const LCG_MUL: u64 = 6364136223846793005
+pub const LCG_INC: u64 = 1442695040888963407
+
+pub type Lcg {
+    state: u64
+}
+
+pub fn new(seed: u64) -> Lcg noalloc {
+    Lcg(state: seed)
+}
+
+pub fn next(mut g: Lcg) -> u64 noalloc {
+    g.state = int.wrapping_add(int.wrapping_mul(g.state, LCG_MUL), LCG_INC)
+    g.state >> 11
+}
+
+/// Appends `len` deterministic lowercase ASCII letters for `seed` and `word_seed_mul`.
+pub fn append_word(mut out: Bytes, seed: u64, len: u64, word_seed_mul: u64) {
+    let mut g = Lcg(state: int.wrapping_mul(seed, word_seed_mul))
+    for _ in 0u64 .. len {
+        let ch: u8 = int.truncate(97 + (next(mut g) % 26))
+        list.push(mut out, ch)
+    }
+}

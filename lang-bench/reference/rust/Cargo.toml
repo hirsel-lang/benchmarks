@@ -1,0 +1,15 @@
+[package]
+name = "substrate_ref"
+version = "0.1.0"
+edition = "2021"
+publish = false
+
+# Rust reference for the substrate benchmark. The timed binary is
+# src/bin/bench.rs ("bench").
+
+[dependencies]
+aho-corasick = "=1.1.3"
+ahash = "=0.8.12"
+rustc-hash = "=2.1.3"
+
+[workspace]

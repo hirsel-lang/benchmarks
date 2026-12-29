@@ -1,0 +1,29 @@
+pkg_v1.Package(
+    name: "local/lang_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [
+        ("lcg.hirsel", "lcg"),
+        ("ac.hirsel", "ac"),
+        ("hash.hirsel", "hash"),
+        ("btree.hirsel", "btree"),
+        ("main.hirsel", "main"),
+    ],
+    dependencies: [("std", Toolchain(package: "std", major: 1, authority: []))],
+    program: Some(Program(
+        module: Some("main"),
+        grants: Some([
+            Stdout,
+            Clock,
+            Env(["WORD_SEED_MUL", "AC_HAY_SEED", "BT_SEED", "RM_ITERS"]),
+        ]),
+    )),
+    tests: Some(Tests(
+        sources: [("laws.hirsel", "laws")],
+        root_limit: Some(536870912),
+        grants: [],
+        runs: [],
+    )),
+    build: Some(Build(root_limit: Some(536870912))),
+)

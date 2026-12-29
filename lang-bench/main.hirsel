@@ -1,0 +1,244 @@
+// Pure Hirsel port of terraphim/lang-bench benchmarks/substrate/.
+// Matches the upstream Rust reference bit-for-bit across all seed sets, with
+// zero untimed warmup scans and exact key,value CSV output for interleave.py.
+
+pub const DEFAULT_WORD_SEED_MUL: u64 = 2654435761
+pub const DEFAULT_AC_HAY_SEED: u64 = 7
+pub const DEFAULT_BT_SEED: u64 = 11400714819323198485
+pub const DEFAULT_RM_ITERS: u64 = 100000
+
+pub type Sinks {
+    ac_hits: u64,
+    ahash_sink: u64,
+    fxhash_sink: u64,
+    bt_hits: u64,
+    bt_removed: u64,
+    bt_sum: u64
+}
+
+fn env_u64(e: Env, name: String, default: u64) -> Result[u64, Exit] {
+    match env.get(e, name) {
+        Ok(Some(text)) => match std.int.parse_uint(text, 10) {
+            Ok(v) => Ok(v),
+            Error(_) => Error(Exit(status: 2)),
+        },
+        Ok(None) => Ok(default),
+        Error(_) => Error(Exit(status: 2)),
+    }
+}
+
+pub fn bench_ac(
+    word_seed_mul: u64,
+    hay_seed: u64,
+    clock: Clock,
+    mut out: String,
+) -> u64 {
+    let mut pats: Bytes = list.with_capacity(5000)
+    let mut off: List[u64] = list.with_capacity(501)
+    list.push(mut off, 0u64)
+    for i in 0u64 .. 500 {
+        lcg.append_word(mut pats, i, 4 + (i % 12), word_seed_mul)
+        list.push(mut off, list.len(pats))
+    }
+
+    let t0 = host.mono_ns(clock)
+    let automaton = ac.build(pats, off)
+    let build_ns = host.mono_ns(clock) - t0
+
+    let mut hay: Bytes = list.with_capacity(1048576 + 15)
+    let mut g = lcg.new(hay_seed)
+    while list.len(hay) < 1048576 {
+        if lcg.next(mut g) % 4 == 0 {
+            let p = lcg.next(mut g) % 500
+            let s = off[p]
+            let e = off[p + 1]
+            list.append(mut hay, list.slice(pats, s, e))
+        } else {
+            list.push(mut hay, b'x')
+        }
+    }
+
+    let mut hits: u64 = 0
+    let mut matches: List[ac.AcHit] = list.new()
+    let t1 = host.mono_ns(clock)
+    for _ in 0u64 .. 10 {
+        list.clear(mut matches)
+        ac.scan_overlap(automaton, hay, mut matches)
+        hits += list.len(matches)
+    }
+    let scan_ns = host.mono_ns(clock) - t1
+
+    string.push(mut out, "ac_build_ns,\(build_ns)\nac_scan_ns,\(scan_ns)\nac_hits,\(hits)\n")
+    hits
+}
+
+pub fn bench_hash(word_seed_mul: u64, clock: Clock, mut out: String) -> (u64, u64) {
+    let n: u64 = 1000000
+    let mut keys: Bytes = list.with_capacity(20000000)
+    let mut lengths: List[u32] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        let len = 8 + (i % 24)
+        lcg.append_word(mut keys, i, len, word_seed_mul)
+        list.push(mut lengths, int.truncate(len))
+    }
+
+    let t0 = host.mono_ns(clock)
+    let ah_sink = hash.ahash_batch(keys, lengths)
+    let ah_ns = host.mono_ns(clock) - t0
+
+    let t1 = host.mono_ns(clock)
+    let fx_sink = hash.fxhash_batch(keys, lengths)
+    let fx_ns = host.mono_ns(clock) - t1
+
+    string.push(mut out, "ahash_ns,\(ah_ns)\nfxhash_ns,\(fx_ns)\nhash_sink,\(ah_sink):\(fx_sink)\n")
+    (ah_sink, fx_sink)
+}
+
+pub fn bench_btree(
+    bt_seed: u64,
+    rm_iters: u64,
+    clock: Clock,
+    mut out: String,
+) -> (u64, u64, u64) {
+    let n: u64 = 200000
+    let range: u64 = n * 4
+    let mut tree = btree.new()
+    let mut g = lcg.new(bt_seed)
+
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. n {
+        let key: i64 = int.truncate(lcg.next(mut g) % range)
+        let val = lcg.next(mut g)
+        let _ = btree.insert(mut tree, key, val)
+    }
+    let ins_ns = host.mono_ns(clock) - t0
+
+    let mut hits: u64 = 0
+    let t1 = host.mono_ns(clock)
+    for _ in 0u64 .. n {
+        let key: i64 = int.truncate(lcg.next(mut g) % range)
+        if let Some(_) = btree.get(tree, key) {
+            hits += 1
+        }
+    }
+    let get_ns = host.mono_ns(clock) - t1
+
+    let mut removed: u64 = 0
+    let t2 = host.mono_ns(clock)
+    for _ in 0u64 .. rm_iters {
+        let key: i64 = int.truncate(lcg.next(mut g) % range)
+        if btree.remove(mut tree, key) {
+            removed += 1
+        }
+    }
+    let rm_ns = host.mono_ns(clock) - t2
+
+    let t3 = host.mono_ns(clock)
+    let sum = btree.walk_xor_sum(tree)
+    let it_ns = host.mono_ns(clock) - t3
+
+    string.push(
+        mut out,
+        "bt_insert_ns,\(ins_ns)\nbt_get_ns,\(get_ns)\nbt_remove_ns,\(rm_ns)\nbt_iter_ns,\(it_ns)\nbt_sink,\(hits):\(removed):\(sum)\n",
+    )
+    (hits, removed, sum)
+}
+
+/// Pure sink computation for package verification laws (no Clock/Env/Stdout needed).
+pub fn compute_sinks(
+    word_seed_mul: u64,
+    hay_seed: u64,
+    bt_seed: u64,
+    rm_iters: u64,
+) -> Sinks {
+    // Aho-Corasick
+    let mut pats: Bytes = list.with_capacity(5000)
+    let mut off: List[u64] = list.with_capacity(501)
+    list.push(mut off, 0u64)
+    for i in 0u64 .. 500 {
+        lcg.append_word(mut pats, i, 4 + (i % 12), word_seed_mul)
+        list.push(mut off, list.len(pats))
+    }
+    let automaton = ac.build(pats, off)
+    let mut hay: Bytes = list.with_capacity(1048576 + 15)
+    let mut g_hay = lcg.new(hay_seed)
+    while list.len(hay) < 1048576 {
+        if lcg.next(mut g_hay) % 4 == 0 {
+            let p = lcg.next(mut g_hay) % 500
+            list.append(mut hay, list.slice(pats, off[p], off[p + 1]))
+        } else {
+            list.push(mut hay, b'x')
+        }
+    }
+    let mut ac_hits: u64 = 0
+    let mut matches: List[ac.AcHit] = list.new()
+    for _ in 0u64 .. 10 {
+        list.clear(mut matches)
+        ac.scan_overlap(automaton, hay, mut matches)
+        ac_hits += list.len(matches)
+    }
+
+    // Hashing
+    let hn: u64 = 1000000
+    let mut keys: Bytes = list.with_capacity(20000000)
+    let mut lengths: List[u32] = list.with_capacity(hn)
+    for i in 0u64 .. hn {
+        let len = 8 + (i % 24)
+        lcg.append_word(mut keys, i, len, word_seed_mul)
+        list.push(mut lengths, int.truncate(len))
+    }
+    let ahash_sink = hash.ahash_batch(keys, lengths)
+    let fxhash_sink = hash.fxhash_batch(keys, lengths)
+
+    // Ordered map
+    let bn: u64 = 200000
+    let range: u64 = bn * 4
+    let mut tree = btree.new()
+    let mut g_bt = lcg.new(bt_seed)
+    for _ in 0u64 .. bn {
+        let key: i64 = int.truncate(lcg.next(mut g_bt) % range)
+        let val = lcg.next(mut g_bt)
+        let _ = btree.insert(mut tree, key, val)
+    }
+    let mut bt_hits: u64 = 0
+    for _ in 0u64 .. bn {
+        let key: i64 = int.truncate(lcg.next(mut g_bt) % range)
+        if let Some(_) = btree.get(tree, key) {
+            bt_hits += 1
+        }
+    }
+    let mut bt_removed: u64 = 0
+    for _ in 0u64 .. rm_iters {
+        let key: i64 = int.truncate(lcg.next(mut g_bt) % range)
+        if btree.remove(mut tree, key) {
+            bt_removed += 1
+        }
+    }
+    let bt_sum = btree.walk_xor_sum(tree)
+
+    Sinks(
+        ac_hits: ac_hits,
+        ahash_sink: ahash_sink,
+        fxhash_sink: fxhash_sink,
+        bt_hits: bt_hits,
+        bt_removed: bt_removed,
+        bt_sum: bt_sum,
+    )
+}
+
+pub fn main(out: Stdout, clock: Clock, e: Env) -> Result[(), Exit] waits {
+    let word_seed_mul = env_u64(e, "WORD_SEED_MUL", DEFAULT_WORD_SEED_MUL)?
+    let hay_seed = env_u64(e, "AC_HAY_SEED", DEFAULT_AC_HAY_SEED)?
+    let bt_seed = env_u64(e, "BT_SEED", DEFAULT_BT_SEED)?
+    let rm_iters = env_u64(e, "RM_ITERS", DEFAULT_RM_ITERS)?
+
+    let mut buf = string.with_capacity(512)
+    let _ = bench_ac(word_seed_mul, hay_seed, clock, mut buf)
+    let _ = bench_hash(word_seed_mul, clock, mut buf)
+    let _ = bench_btree(bt_seed, rm_iters, clock, mut buf)
+
+    match stdout.write(out, buf) {
+        Ok(()) => Ok(()),
+        Error(_) => Error(Exit(status: 1)),
+    }
+}
