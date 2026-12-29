@@ -73,13 +73,7 @@ pub fn run(
         let h = if local {
             task.spawn(tasks, bytes 65536 + (job.end - job.start) * (width / 8), job, render)
         } else {
-            result
-                .unwrap(task.spawn_unit(
-                tasks,
-                bytes 65536 + (job.end - job.start) * (width / 8),
-                job,
-                render,
-            ))
+            task.spawn_unit(tasks, bytes 65536 + (job.end - job.start) * (width / 8), job, render)
         }
         list.push(mut jobs, take h)
     }

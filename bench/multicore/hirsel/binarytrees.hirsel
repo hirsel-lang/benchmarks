@@ -83,7 +83,7 @@ fn run_depth(take job: DepthJob) -> u64 waits {
         let h = if job.local {
             task.spawn(job.spawner, bytes batch_bytes(job.depth), range, batch)
         } else {
-            result.unwrap(task.spawn_unit(job.spawner, bytes batch_bytes(job.depth), range, batch))
+            task.spawn_unit(job.spawner, bytes batch_bytes(job.depth), range, batch)
         }
         list.push(mut jobs, take h)
     }
@@ -111,7 +111,7 @@ fn run_depths(tasks: Tasks, out: Stdout, maximum: u64, local: bool) waits {
         let h = if local {
             task.spawn(tasks, bytes allowance, job, run_depth)
         } else {
-            result.unwrap(task.spawn_unit(tasks, bytes allowance, job, run_depth))
+            task.spawn_unit(tasks, bytes allowance, job, run_depth)
         }
         list.push(mut jobs, take h)
     }

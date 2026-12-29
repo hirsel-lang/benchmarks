@@ -96,7 +96,7 @@ pub fn run(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
         let h = if local {
             task.spawn(tasks, bytes 65536, job, chunk)
         } else {
-            result.unwrap(task.spawn_unit(tasks, bytes 65536, job, chunk))
+            task.spawn_unit(tasks, bytes 65536, job, chunk)
         }
         list.push(mut jobs, take h)
     }

@@ -41,7 +41,7 @@ fn multiply(tasks: Tasks, local: bool, take values: List[f64], transpose: bool) 
         let h = if local {
             task.spawn(tasks, bytes 65536 + n * 16, take job, multiply_rows)
         } else {
-            result.unwrap(task.spawn_unit(tasks, bytes 65536 + n * 16, take job, multiply_rows))
+            task.spawn_unit(tasks, bytes 65536 + n * 16, take job, multiply_rows)
         }
         list.push(mut jobs, take h)
     }

@@ -52,7 +52,7 @@ fn independent(tasks: Tasks, lanes: u64, waves: u64, grain: u64, local: bool) ->
             let h = if local {
                 task.spawn(tasks, bytes TASK_BYTES, job, leaf)
             } else {
-                result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, job, leaf))
+                task.spawn_unit(tasks, bytes TASK_BYTES, job, leaf)
             }
             list.push(mut jobs, take h)
         }
@@ -109,7 +109,7 @@ fn pair(take job: Pair) -> Batch waits {
         stride: 1,
         depth: 0,
     )
-    let h = result.unwrap(task.spawn_unit(job.tasks, bytes TASK_BYTES, take child, stage))
+    let h = task.spawn_unit(job.tasks, bytes TASK_BYTES, take child, stage)
     let tx = result.unwrap(conn.receive(senders))
     let mut rows: Batch = list.with_capacity(job.work.count)
     for i in 0 .. job.work.count {
@@ -127,7 +127,7 @@ fn chain(take job: Pair) -> Batch waits {
     let mut rows: Batch = list.with_capacity(job.work.count)
     for i in 0 .. job.work.count {
         let child = Work(start: job.work.start + i, count: 1, grain: job.work.grain)
-        let h = result.unwrap(task.spawn_unit(job.tasks, bytes TASK_BYTES, child, leaf))
+        let h = task.spawn_unit(job.tasks, bytes TASK_BYTES, child, leaf)
         list.push(mut rows, result.unwrap(task.join(take h)))
     }
     take rows
@@ -145,10 +145,7 @@ fn parallel_pairs(
             tasks: tasks,
             work: Work(start: lane * count + 1, count: count, grain: grain),
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(tasks, bytes 131072 + count * 32, job, f)),
-        )
+        list.push(mut jobs, task.spawn_unit(tasks, bytes 131072 + count * 32, job, f))
     }
     let mut rows: Batch = list.with_capacity(LANES * count)
     while let Some(take h) = list.pop(mut jobs) {
@@ -217,10 +214,7 @@ fn fan_in(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
             source: false,
             work: Work(start: lane * count + 1, count: count, grain: grain),
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take job, produce)),
-        )
+        list.push(mut jobs, task.spawn_unit(tasks, bytes TASK_BYTES, take job, produce))
     }
     let sum = collect(input, count, LANES, false)
     join_all(take jobs)
@@ -265,7 +259,7 @@ fn fan_out(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
     ) = result.unwrap(conn.new(1, bytes 0))
     let mut jobs: List[Task[()]] = list.new()
     let job = Dispatch(ready: take dispatch_ready, count: count)
-    list.push(mut jobs, result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take job, dispatch)))
+    list.push(mut jobs, task.spawn_unit(tasks, bytes TASK_BYTES, take job, dispatch))
     let wiring = result.unwrap(conn.receive(dispatcher))
     for lane in 0 .. LANES {
         let stage_job = Stage(
@@ -278,10 +272,7 @@ fn fan_out(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
             stride: LANES,
             depth: 0,
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take stage_job, stage)),
-        )
+        list.push(mut jobs, task.spawn_unit(tasks, bytes TASK_BYTES, take stage_job, stage))
         result.unwrap(conn.send(wiring, result.unwrap(conn.receive(senders))))
     }
     let sum = collect(input, count, LANES, true)
@@ -308,10 +299,7 @@ fn pipeline(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
             stride: 1,
             depth: 7 - i,
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take job, stage)),
-        )
+        list.push(mut jobs, task.spawn_unit(tasks, bytes TASK_BYTES, take job, stage))
         next = result.unwrap(conn.receive(senders))
     }
     let source = Producer(
@@ -319,10 +307,7 @@ fn pipeline(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
         source: true,
         work: Work(start: 1, count: count, grain: 0),
     )
-    list.push(
-        mut jobs,
-        result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take source, produce)),
-    )
+    list.push(mut jobs, task.spawn_unit(tasks, bytes TASK_BYTES, take source, produce))
     let sum = collect(input, count, 1, false)
     join_all(take jobs)
     take sum
@@ -343,8 +328,8 @@ fn tree(take job: Branch) -> Batch waits {
     let left = Branch(tasks: job.tasks, start: job.start, leaves: half, grain: job.grain)
     let right = Branch(tasks: job.tasks, start: job.start + half, leaves: half, grain: job.grain)
     let allowance = (2 * half - 1) * (TASK_BYTES + 512)
-    let a = result.unwrap(task.spawn_unit(job.tasks, bytes allowance, left, tree))
-    let b = result.unwrap(task.spawn_unit(job.tasks, bytes allowance, right, tree))
+    let a = task.spawn_unit(job.tasks, bytes allowance, left, tree)
+    let b = task.spawn_unit(job.tasks, bytes allowance, right, tree)
     let mut rows = result.unwrap(task.join(take a))
     let more = result.unwrap(task.join(take b))
     assert(list.len(rows) == half && list.len(more) == half)
@@ -411,7 +396,7 @@ fn hub(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
         releases,
     ): (Client[Client[()]], Inbox[Client[()]]) = result.unwrap(conn.new(1, bytes 0))
     let job = Hub(requests: take ready, releases: take ready_release, count: LANES * count)
-    let owner = result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, take job, broker))
+    let owner = task.spawn_unit(tasks, bytes TASK_BYTES, take job, broker)
     let request = result.unwrap(conn.receive(requests))
     let release = result.unwrap(conn.receive(releases))
     let mut clients: List[Task[Batch]] = list.new()
@@ -423,8 +408,7 @@ fn hub(tasks: Tasks, count: u64, grain: u64) -> Batch waits {
         )
         list.push(
             mut clients,
-            result
-                .unwrap(task.spawn_unit(tasks, bytes TASK_BYTES + count * 64, take client, touch)),
+            task.spawn_unit(tasks, bytes TASK_BYTES + count * 64, take client, touch),
         )
     }
     let mut rows: Batch = []
@@ -519,10 +503,7 @@ fn timers(
     if hot != 0 {
         let work = Work(start: count + 1, count: hot, grain: grain)
         let job = Hot(pair: Pair(tasks: tasks, work: work), clock: clock)
-        list.push(
-            mut hot_tasks,
-            result.unwrap(task.spawn_unit(tasks, bytes 131072 + hot * 32, job, hot_pair)),
-        )
+        list.push(mut hot_tasks, task.spawn_unit(tasks, bytes 131072 + hot * 32, job, hot_pair))
     }
     for i in 0 .. count {
         let job = Sleeper(
@@ -535,7 +516,7 @@ fn timers(
             },
             delay: 2000000 + i * 1000,
         )
-        list.push(mut jobs, result.unwrap(task.spawn_unit(tasks, bytes 8192, job, sleeper)))
+        list.push(mut jobs, task.spawn_unit(tasks, bytes 8192, job, sleeper))
     }
     let mut rows: Batch = list.with_capacity(count + hot)
     let mut lag = 0u64
@@ -638,10 +619,7 @@ fn donate(take job: Burst) -> Source waits {
         }
         if (i % job.donors + shift) % LANES == job.lane {
             let item = Work(start: i + 1, count: 1, grain: job.grain)
-            list.push(
-                mut jobs,
-                result.unwrap(task.spawn_unit(job.tasks, bytes TASK_BYTES, item, leaf)),
-            )
+            list.push(mut jobs, task.spawn_unit(job.tasks, bytes TASK_BYTES, item, leaf))
         }
     }
     let mut rows: Batch = list.with_capacity(list.len(jobs))
@@ -677,7 +655,7 @@ fn burst(t: Tasks, c: Clock, err: Stderr, name: String, n: u64, grain: u64) -> B
         } else {
             TASK_BYTES
         }
-        list.push(mut jobs, result.unwrap(task.spawn_unit(t, bytes limit, job, donate)))
+        list.push(mut jobs, task.spawn_unit(t, bytes limit, job, donate))
     }
     let mut rows: Batch = list.with_capacity(n)
     let mut line = string.new()
@@ -743,10 +721,7 @@ fn memory_work(t: Tasks, words: u64, passes: u64, chase: bool) -> u64 waits {
     let mut jobs: List[Task[u64]] = []
     for lane in 0 .. LANES {
         let job = Memory(words: words, steps: words * passes, chase: chase, seed: lane)
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(t, bytes TASK_BYTES + words * 8, job, memory)),
-        )
+        list.push(mut jobs, task.spawn_unit(t, bytes TASK_BYTES + words * 8, job, memory))
     }
     let mut sum = 0u64
     while let Some(take h) = list.pop(mut jobs) {
@@ -779,26 +754,30 @@ pub fn dedicated(
     let loan = result.unwrap(cores.split(c, 1u32))
     let (ready, started): (Client[()], Inbox[()]) = result.unwrap(conn.new(1, bytes 0))
     let (data, _rx): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
-    let mut h = result
-        .unwrap(task.spawn_unit_on(t, loan, bytes TASK_BYTES, (take data, take ready), parked))
+    let mut h = task.spawn_unit_on(t, loan, bytes TASK_BYTES, (take data, take ready), parked)
     result.unwrap(conn.receive(started))
     assert(cores.available(loan) == 0u32)
-    match task.spawn_unit_on(t, loan, bytes TASK_BYTES, Work(start: 17, count: 1, grain: 0), leaf) {
+    match task.try_spawn_unit_on(
+        t,
+        loan,
+        bytes TASK_BYTES,
+        Work(start: 17, count: 1, grain: 0),
+        leaf,
+    ) {
         Error((cap, item)) => assert(cap.available == 0 && cap.requested == 1 && item.start == 17),
         Ok(_) => fail("loan reused while occupied"),
     }
     task.cancel(mut h)
     match task.join(take h) {
         Error(Cancelled(_)) => (),
-        _ => fail("parked cancellation failed"),
+        Ok(_) | Error(Failed(_)) => fail("parked cancellation failed"),
     }
     assert(cores.available(loan) == 1u32)
     let count: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 0))))
     let grain: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 1))))
     let start = host.mono_ns(clock)
     let job = Work(start: 1, count: count, grain: grain)
-    let child = result
-        .unwrap(task.spawn_unit_on(t, loan, bytes TASK_BYTES + 32 * count, job, compute))
+    let child = task.spawn_unit_on(t, loan, bytes TASK_BYTES + 32 * count, job, compute)
     let rows = result.unwrap(task.join(take child))
     let elapsed = host.mono_ns(clock) - start
     drop(take loan)
@@ -860,7 +839,7 @@ fn run(
             count
         }
         let hog = Work(start: size + 1, count: 256, grain: 64000)
-        let h = result.unwrap(task.spawn_unit(tasks, bytes TASK_BYTES, hog, compute))
+        let h = task.spawn_unit(tasks, bytes TASK_BYTES, hog, compute)
         let mut rows = if name == "timer_compute" {
             timers(tasks, clock, err, count, grain, 0)
         } else {
@@ -955,11 +934,11 @@ fn sockets(
         let (take socket, peer) = result.unwrap(host.accept(mut input, Never))
         let expected = match peer.ip {
             V4(127, 0, 0, 2) => true,
-            _ => false
+            V4(..) | V6(..) => false
         }
         if expected {
             let job = Connection(mixed: mixed, socket: take socket, count: count, grain: grain)
-            let handle = match task.spawn_unit(tasks, bytes 32768, take job, serve) {
+            let handle = match task.try_spawn_unit(tasks, bytes 32768, take job, serve) {
                 Ok(take h) => take h,
                 Error((cap, take _job)) => {
                     result

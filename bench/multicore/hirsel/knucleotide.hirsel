@@ -152,7 +152,7 @@ pub fn run(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] wa
         let h = if local {
             task.spawn(tasks, bytes allowance, take job, tally)
         } else {
-            result.unwrap(task.spawn_unit(tasks, bytes allowance, take job, tally))
+            task.spawn_unit(tasks, bytes allowance, take job, tally)
         }
         list.push(mut jobs, take h)
     }
