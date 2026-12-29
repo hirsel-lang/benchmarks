@@ -19,6 +19,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [image-codec](image-codec/) | QOI encode/decode, PNG encode/decode, and bilinear resize beside C (`stb_image`/`qoi.h`) |
 | [jq](jq/) | 38 JSON filters and upstream CLI conformance for hjq, jq, kjq and bjq, plus optional jaq timings |
 | [lang-bench](lang-bench/) | `terraphim/lang-bench` substrate suite (Aho-Corasick, aHash 0.8.12, FxHash, ordered B+ tree) beside Rust with bit-for-bit sink parity |
+| [primes-drag-race](primes-drag-race/) | Faithful odd-only Sieve of Eratosthenes (`bits=1` and `bits=8`) beside C17, C++20, and Rust |
 | [language-index](language-index/) | 96 small programs beside C, from the Agentic Language Index |
 | [llama2](llama2/) | FP32 and Q8_0 Transformer inference (`stories15M`) beside `llama2.c` |
 | [orderbook](orderbook/) | L3 limit order book matching throughput, tail latency (p50–p99.99), and RSS beside C++ |
