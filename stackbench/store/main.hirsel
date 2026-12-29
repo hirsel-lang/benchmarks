@@ -287,6 +287,7 @@ pub fn main(
         ip_sockets_max: 64,
         refuse_max: 4,
         refuse_ms: 1000,
+        retry_after_s: std.http.defaults().retry_after_s,
         inbox_cap: 128,
         head_max: 8192,
         fields_max: 64,
