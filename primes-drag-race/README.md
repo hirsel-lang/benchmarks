@@ -25,7 +25,7 @@ limits `10, 100, 1000, 10000, 100000, 1000000`, and the million-prime sum
 
 ## Measured tables
 
-Fresh runs on `bazelbox-05` (13th Gen Intel Core i9-13900) used the shared compiler kit, x86-64-v3, P-cores `0,2,8,10`, and exact prime-count, sum, and digest checks. The fixed-pass window uses 32 passes for one thread and 64 passes for four threads.
+Fresh runs on `bazelbox-05` (13th Gen Intel Core i9-13900) used the shared compiler kit, x86-64-v3, P-cores `0,2,8,10`, and exact fixed-pass prime-count, sum, and digest checks. The fixed-pass window uses 32 passes for one thread and 64 passes for four threads.
 
 ### Five-second Drag Race
 
@@ -36,7 +36,7 @@ Fresh runs on `bazelbox-05` (13th Gen Intel Core i9-13900) used the shared compi
 | 1 | 4 | 22,408 | 38,535 | 34,801 | 33,095 |
 | 8 | 4 | 33,588 | 33,802 | 42,657 | 35,061 |
 
-Values are passes completed in 5 seconds. Every row returned `78,498` primes and `37,550,402,023` as the prime sum.
+Values are passes completed in 5 seconds. The timed runner verifies the exact `78,498` prime count at completion. Fixed-pass JSON rows additionally report the matching `37,550,402,023` prime sum and digest.
 
 ### Fixed-pass perf ratios
 
