@@ -154,3 +154,11 @@ fn overload_uses_an_allowed_cpu_separate_from_the_busy_servers() {
     assert(sparse.generator == 9)
     assert(result.is_err(check_cpus("0-2")))
 }
+
+@test
+fn generator_width_respects_quota_and_sparse_affinity(tasks: Tasks) {
+    let ids = result.unwrap(cpu_numbers("2,5-6,9"))
+    assert(generator_units(provide.tasks(tasks, 2), ids) == 2)
+    assert(generator_units(provide.tasks(tasks, 8), ids) == 4)
+    assert(ids == [2, 5, 6, 9])
+}

@@ -84,7 +84,7 @@ pkg_v1.Package(
     tests: Some(Tests(
         sources: [("judge_test.hirsel", "main")],
         root_limit: Some(17179869184),
-        grants: [],
+        grants: [Tasks],
         runs: [],
     )),
     program: Some(Program(
