@@ -143,14 +143,20 @@ pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String),
     let _ = archive.tar.write(
         members,
         limits(),
-        scoped fn(i: u64, at: u64, n: u64) -> Result[Bytes, archive.limits.Error] waits {
-            if at != 0 || n != list.len(bodies[i]) {
+        scoped fn(
+            i: u64,
+            at: u64,
+            n: u64,
+            put: scoped fn(Bytes) -> Result[(), archive.limits.Error] waits,
+        ) -> Result[(), archive.limits.Error] waits {
+            let total = list.len(bodies[i])
+            if at > total || n > total - at {
                 return Error(EntryLimit)
             }
-            Ok(replace(mut bodies[i], []))
+            put(list.slice(bodies[i], at, at + n))
         },
-        scoped fn(chunk: Bytes) -> Result[(), archive.limits.Error] {
-            list.append(mut tar, chunk)
+        mut tar,
+        scoped fn(mut _bytes: Bytes) -> Result[(), archive.limits.Error] {
             Ok(())
         },
     )
@@ -167,78 +173,27 @@ pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String),
 
 /// Verifies optional SHA-256 digest of a raw tar or tar+zstd payload and safely unpacks tar bytes into `dest`.
 pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String] waits {
-    let mut cur_name = string.new()
-    let mut cur_size = 0u64
     let mut files_count = 0u64
     let mut total_bytes = 0u64
-    let mut err_msg = string.new()
-    let mut failed = false
-    let res = archive.tar.read(
-        list.len(tar_data),
-        limits(),
-        0,
-        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
-            if at + n > list.len(tar_data) {
+    let mut reader = archive.tar.reader(tar_data, limits(), 0)
+        ?=> |_| "malformed or unsafe tar archive"
+    let mut why = "malformed or unsafe tar archive"
+    while archive.tar.next(
+        mut reader,
+        scoped fn(
+            m: archive.tar.Entry,
+            body: View[Bytes],
+        ) -> Result[(), archive.limits.Error] waits {
+            if let Error(
+                take message,
+            ) = unpack_entry(dest, m, body, mut files_count, mut total_bytes) {
+                why = take message
                 return Error(Invalid)
-            }
-            Ok(clone(list.slice(tar_data, at, at + n)))
-        },
-        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] waits {
-            match event {
-                TarEntry(m) => {
-                    let clean = match validate_member_path(clone(m.name)) {
-                        Ok(p) => p,
-                        Error(msg) => {
-                            err_msg = msg
-                            failed = true
-                            return Error(Invalid)
-                        },
-                    }
-                    match m.kind {
-                        Folder => {
-                            let _ = ensure_parents(dest, clone(clean))
-                            let _ = std.dir.create_dir(dest, clean)
-                        },
-                        Regular => {
-                            if let Error(msg) = ensure_parents(dest, clone(clean)) {
-                                err_msg = msg
-                                failed = true
-                                return Error(Invalid)
-                            }
-                            cur_name = take clean
-                            cur_size = m.size
-                        },
-                        archive.limits.SymbolicLink => {
-                            err_msg = "refused non-regular tar entry (symlink/hardlink/special): \(clean)"
-                            failed = true
-                            return Error(Unsupported)
-                        },
-                    }
-                },
-                TarData(chunk) => {
-                    if list.len(chunk) != cur_size {
-                        err_msg = "tar entry size mismatch on \(cur_name)"
-                        failed = true
-                        return Error(EntryLimit)
-                    }
-                    if let Error(_) = std.file.write(dest, cur_name, chunk) {
-                        err_msg = "cannot write \(cur_name)"
-                        failed = true
-                        return Error(Invalid)
-                    }
-                    files_count += 1
-                    total_bytes += list.len(chunk)
-                },
             }
             Ok(())
         },
     )
-    if failed {
-        return Error(take err_msg)
-    }
-    if let Error(_) = res {
-        return Error("malformed or unsafe tar archive")
-    }
+        ?=> |_| clone(why) {}
     Ok((files_count, total_bytes))
 }
 
@@ -338,4 +293,33 @@ pub fn craft_raw_tar(name: Bytes, typeflag: u8, linkname: Bytes, payload: Bytes)
         i += 1
     }
     out
+}
+
+fn unpack_entry(
+    dest: Dir,
+    m: archive.tar.Entry,
+    payload: View[Bytes],
+    mut files_count: u64,
+    mut total_bytes: u64,
+) -> Result[(), String] waits {
+    let clean = validate_member_path(clone(m.name))?
+    match m.kind {
+        Folder => {
+            let _ = ensure_parents(dest, clone(clean))
+            let _ = std.dir.create_dir(dest, clean)
+        },
+        Regular => {
+            ensure_parents(dest, clone(clean))?
+            if list.len(payload) != m.size {
+                return Error("tar entry size mismatch on \(clean)")
+            }
+            std.file.write(dest, clean, payload) ?=> |_| "cannot write \(clean)"
+            files_count += 1
+            total_bytes += list.len(payload)
+        },
+        archive.limits.SymbolicLink => return Error(
+            "refused non-regular tar entry (symlink/hardlink/special): \(clean)",
+        ),
+    }
+    Ok(())
 }
