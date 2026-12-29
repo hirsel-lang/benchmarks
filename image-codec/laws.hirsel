@@ -132,7 +132,7 @@ fn centers_round_each_channel_independently() {
 @test
 fn damaged_idat_fails() {
     let raster = image_core.image.Raster(width: 1, height: 1, rgba: [1, 2, 3, 4])
-    let mut png = result.unwrap(image_core.image.encode_png(raster, 6, limits()))
+    let mut png = result.unwrap(image_core.image.encode_png(raster, 6, image_core.image.PngPaeth, limits()))
     png[42] = png[42] ^ 1
     assert(result.is_err(image_core.image.decode_png(png, limits())))
 }
@@ -371,7 +371,14 @@ fn png_all_five_scanline_filters_narrow_and_wide() {
         // Also verify encode_png round-trip at levels 0 and 6
         let raster = image_core.image.Raster(width: w, height: h, rgba: clone(rgba))
         for lvl in [0u8, 6u8] {
-            let enc = result.unwrap(image_core.image.encode_png(clone(raster), lvl, limits()))
+            let enc = result.unwrap(
+                image_core.image.encode_png(
+                    clone(raster),
+                    lvl,
+                    image_core.image.PngPaeth,
+                    limits(),
+                ),
+            )
             let dec = result.unwrap(image_core.image.decode_png(enc, limits()))
             assert(dec.width == w && dec.height == h && dec.rgba == rgba)
         }

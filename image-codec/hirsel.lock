@@ -9,11 +9,11 @@ pkg_v1.Lock(
             ),
             edges: ["std@1"],
         )),
-        ("hirsel.ai/image_core@1", LockRow(
+        ("hirsel.ai/image_core@2", LockRow(
             kind: Published(
-                version: "1.1.4",
-                root: "sha256:1cc78b6c2b175f42ceaccf6d1d64da5dbac90f46b2d8dfc62565125a6bcf9a6e",
-                source: Git(url: "https://github.com/hirsel-lang/codecs", rev: "75632c213cea623c366c6b22b9dfd651f9572ffd", dir: Some("image_core")),
+                version: "2.0.0",
+                root: "sha256:d70d0bcb3d2393ef4e73005805628971987e1a4ae44efc20ba4e64177285badf",
+                source: Git(url: "https://github.com/hirsel-lang/codecs", rev: "50375108a112dc797870f0265813efdcdd1543f1", dir: Some("image_core")),
             ),
             edges: ["hirsel.ai/media_bits@1", "hirsel.ai/media_container@1", "std@1"],
         )),
@@ -21,7 +21,7 @@ pkg_v1.Lock(
             kind: Published(
                 version: "1.0.8",
                 root: "sha256:8b1d0a543c901a37b51dacdf0e9913f24382e11a296299578522b96a9bd11a75",
-                source: Via("hirsel.ai/image_core@1"),
+                source: Via("hirsel.ai/image_core@2"),
             ),
             edges: ["hirsel.ai/bitpack@1", "std@1"],
         )),
@@ -29,7 +29,7 @@ pkg_v1.Lock(
             kind: Published(
                 version: "1.0.8",
                 root: "sha256:5fbdad34ec9c7ad9d3d2c1acd4faa243f710c0d99e0ce8f2e41762468562069b",
-                source: Via("hirsel.ai/image_core@1"),
+                source: Via("hirsel.ai/image_core@2"),
             ),
             edges: ["hirsel.ai/media_bits@1", "std@1"],
         )),
@@ -38,7 +38,7 @@ pkg_v1.Lock(
                 version: "1.0.0",
                 dir: ".",
             ),
-            edges: ["hirsel.ai/image_core@1", "std@1"],
+            edges: ["hirsel.ai/image_core@2", "std@1"],
         )),
         ("std@1", LockRow(
             kind: Toolchain,
