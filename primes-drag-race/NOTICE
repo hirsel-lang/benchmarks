@@ -1,0 +1,11 @@
+Benchmark specification, Drag Race rules, output format, and historical prime
+validation counts are derived from:
+  PlummersSoftwareLLC/Primes (https://github.com/PlummersSoftwareLLC/Primes, branch `drag-race`)
+  Copyright (c) 2021 Dave Plummer and PlummersSoftwareLLC/Primes contributors.
+  Licensed under the BSD 3-Clause License ("New BSD License").
+
+The Hirsel implementation (`sieve.hirsel`, `main.hirsel`, `laws.hirsel`) and the
+comparable C17, C++20, and Rust reference peers (`reference/primes.{c,cpp,rs}`)
+in this directory are original faithful `algorithm=base,faithful=yes` (`bits=1`
+and `bits=8`) implementations conforming to the Drag Race `CONTRIBUTING.md`
+rules.
