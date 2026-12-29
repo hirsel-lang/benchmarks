@@ -4,7 +4,7 @@ Run `make -C git-ops measure CPU=38 ROUNDS=3` with Linux, Bash 5, taskset,
 Git, Hirsel and network access to fetch the client and its dependencies.
 Choose an allowed logical CPU. Set `HIRSEL` to select the compiler.
 The timed Hirsel implementation is the upstream pure-Hirsel
-[client and library at ad59f5e](https://github.com/hirsel-lang/git/tree/ad59f5ebf3684ab279e2832c29280eb64177795f).
+[client and library at 39eb6db](https://github.com/hirsel-lang/git/tree/39eb6dbbfba228e92f7f8bb08a814bd6c7aba38f).
 The Makefile builds its release executable using the upstream install target.
 That client has the normal Git client's broad host and filesystem access.
 
@@ -23,20 +23,19 @@ blob IDs without inflating every blob. It measures packed traversal throughput.
 
 ## Measured run
 
-Three interleaved pairs on an AMD EPYC 7401P, CPU 38, ext4, Linux x86-64,
-Hirsel 82051f35c5 and Git 2.53.0. Median wall milliseconds include startup
-and output to regular files. Setup and verification are outside the timer.
-No gix executable was installed.
+Nine interleaved pairs on an Intel Core i9-13900, CPU 2, ext4, Linux x86-64,
+the Hirsel compiler of release `bootstrap-3da3a31e` and Git 2.53.0. Median wall
+milliseconds include startup and output to regular files. Setup and
+verification are outside the timer.
 
 | Command | Lines | Hirsel ms | Git ms |
 |---|---:|---:|---:|
-| `status --porcelain=v1` | 257 | 18.795 | 14.424 |
-| `diff HEAD` | 2,304 | 24.083 | 23.994 |
-| `log --format='%H %s'` | 3,072 | 45.065 | 20.827 |
-| `rev-list --objects HEAD` | 15,360 | 88.973 | 51.361 |
+| `status --porcelain=v1` | 257 | 18.328 | 8.720 |
+| `diff HEAD` | 2,304 | 8.840 | 9.466 |
+| `log --format='%H %s'` | 3,072 | 6.350 | 8.102 |
+| `rev-list --objects HEAD` | 15,360 | 15.548 | 19.698 |
 
-Log throughput was 68,168 vs 147,501 commits/s. Packed traversal reached
-172,637 vs 299,060 objects/s. A separate `strace -f -c` of the Hirsel object
-walk recorded 1,304 pread64 calls. C Git's largest syscall count was 3,229
-writes. The trace alone cannot apportion the elapsed gap between pack I/O,
-decompression and traversal.
+Log throughput was 483,780 vs 379,166 commits/s. Packed traversal reached
+987,908 vs 779,775 objects/s. Most of the `status` gap is waiting: Linux
+pauses a process with several threads for milliseconds each time its table of
+open files doubles, here at 64, 128, 256 and 512 descriptors.
