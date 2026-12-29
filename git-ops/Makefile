@@ -17,7 +17,7 @@ run() {
 }
 endef
 
-REV := ad59f5ebf3684ab279e2832c29280eb64177795f
+REV := 39eb6dbbfba228e92f7f8bb08a814bd6c7aba38f
 CLIENT := target/upstream/target/hirsel-git/hirsel-git
 export GIT_CONFIG_NOSYSTEM := 1
 export GIT_CONFIG_GLOBAL := /dev/null

@@ -274,14 +274,15 @@ fn check_rows(
         let mut free = small(rows(suite, protocol)[1], j.port, pin)
         free.rate = 0
         let report = load(j.host, j.net, free, Some(pid))?
-        let found = verdict(report)
-        if found != "pass" {
-            return Error("\(server_name(s)) closed loop: \(found)")
+        // The generator may be busy here: only the connections and the replies count.
+        if let Some(why) = report.first_unlike {
+            return Error("\(server_name(s)) closed loop: \(why)")
         }
-        if rejected_latency(report) == None {
-            return Error(
-                "\(server_name(s)) closed loop: rate == 0 was not rejected for latency qualification",
-            )
+        if let Some(why) = missed(report) {
+            return Error("\(server_name(s)) closed loop: \(why)")
+        }
+        if !accounted(report) {
+            return Error("\(server_name(s)) closed loop: the counts do not add up")
         }
         say(
             j

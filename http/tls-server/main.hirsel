@@ -220,10 +220,28 @@ fn whole(s: Site, path: Bytes) -> Option[h2.conn.Reply] {
     Some(h2.conn.Reply(head: take head, body: take body))
 }
 
-/// Answers a request without a body in the connection's own task.
-fn direct(s: Site, fields: h2.hpack.Fields) -> Option[h2.conn.Reply] {
-    let i = h2.hpack.find(fields, b":path")?
-    whole(s, h2.hpack.value(fields, i))
+/// Answers a request into the connection's reusable reply buffers.
+fn direct_into(
+    s: Site,
+    fields: h2.hpack.Fields,
+    date: h2.hpack.DateCache,
+    mut out: h2.conn.Reply,
+) -> bool {
+    let Some(i) = h2.hpack.find(fields, b":path") else {
+        return false
+    }
+    let Answer(status, kind: take kind, variant: take variant, body: take body) =
+        answer(s, h2.hpack.value(fields, i))
+    h2.hpack.push(mut out.head, b":status", string.as_bytes("\(status)"), false)
+    h2.hpack.push(mut out.head, b"server", b"Hirsel", false)
+    let _ = h2.hpack.push_date(mut out.head, date)
+    h2.hpack.push(mut out.head, b"content-type", kind, false)
+    h2.hpack.push(mut out.head, b"content-length", string.as_bytes("\(list.len(body))"), false)
+    if let Some(value) = variant {
+        h2.hpack.push(mut out.head, b"x-variant", value, false)
+    }
+    list.append(mut out.body, body)
+    true
 }
 
 /// The library's default budget serves 26 streams a connection. Its README gives 8 MiB for a few
@@ -267,7 +285,7 @@ fn serve_h2(
         h2_server.Control(cores: None, ready: take ready, stop: take stopped),
         [(o, clock)],
         make_h2,
-        h2.conn.direct(direct, 65536, respond),
+        h2.conn.direct_into(direct_into, 65536, respond),
     ))
 }
 
