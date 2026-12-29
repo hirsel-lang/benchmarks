@@ -1,0 +1,233 @@
+// Byte-class Aho-Corasick DFA with power-of-two row stride and packed u32 transitions.
+// Transition entries pack the destination row offset in bits 0..30 and a non-empty
+// output flag in bit 31, keeping the entire transition table compact in L2 cache.
+
+const AC_NONE: u32 = 0xffffffffu32
+const AC_ROW_MASK: u32 = 0x7fffffffu32
+const AC_MATCH_BIT: u32 = 0x80000000u32
+
+pub type AcHit {
+    pat: u64,
+    start: u64,
+    stop: u64
+}
+
+pub type Ac {
+    classes: Inline[u8, 256],
+    shift: u32,
+    trans: List[u32],
+    root_has_out: bool,
+    out_start: List[u32],
+    out_end: List[u32],
+    out_pat: List[u32],
+    out_len: List[u32]
+}
+
+fn stride_shift(class_count: u64) -> u32 noalloc {
+    let mut shift: u32 = 0
+    while (1u64 << int.widen(shift)) < class_count {
+        shift += 1
+    }
+    shift
+}
+
+/// Builds an overlapping byte-class Aho-Corasick DFA from `pats[off[i]..off[i+1]]`.
+pub fn build(pats: Bytes, off: List[u64]) -> Ac {
+    let npat = list.len(off) - 1
+    let mut classes: Inline[u8, 256] = [0u8; 256]
+    let mut class_count: u64 = 1
+    for b in pats {
+        let idx: u64 = int.widen(b)
+        if classes[idx] == 0 {
+            classes[idx] = int.truncate(class_count)
+            class_count += 1
+        }
+    }
+
+    let shift = stride_shift(class_count)
+    let shift_u64: u64 = int.widen(shift)
+    let stride: u64 = 1u64 << shift_u64
+    let max_states = list.len(pats) + 1
+
+    let mut trans: List[u32] = list.with_capacity(max_states * stride)
+    list.fill(mut trans, max_states * stride, AC_NONE)
+    let mut own_head: List[u32] = list.with_capacity(max_states)
+    list.fill(mut own_head, max_states, AC_NONE)
+    let mut own_tail: List[u32] = list.with_capacity(max_states)
+    list.fill(mut own_tail, max_states, AC_NONE)
+    let mut own_next: List[u32] = list.with_capacity(npat)
+    list.fill(mut own_next, npat, AC_NONE)
+
+    // Trie construction.
+    let mut nstates: u64 = 1
+    for id in 0u64 .. npat {
+        let s = off[id]
+        let e = off[id + 1]
+        let mut row: u64 = 0
+        for j in s .. e {
+            let c: u64 = int.widen(classes[int.widen(pats[j])])
+            let idx = row + c
+            let next = trans[idx]
+            if next == AC_NONE {
+                let new_row = nstates << shift_u64
+                nstates += 1
+                trans[idx] = int.truncate(new_row)
+                row = new_row
+            } else {
+                row = int.widen(next)
+            }
+        }
+        let st = row >> shift_u64
+        let id_u32: u32 = int.truncate(id)
+        if own_head[st] == AC_NONE {
+            own_head[st] = id_u32
+        } else {
+            own_next[int.widen(own_tail[st])] = id_u32
+        }
+        own_tail[st] = id_u32
+    }
+    list.truncate(mut trans, nstates << shift_u64)
+
+    let mut failure: List[u32] = list.with_capacity(nstates)
+    list.fill(mut failure, nstates, 0u32)
+    let mut out_start: List[u32] = list.with_capacity(nstates)
+    list.fill(mut out_start, nstates, 0u32)
+    let mut out_end: List[u32] = list.with_capacity(nstates)
+    list.fill(mut out_end, nstates, 0u32)
+    let mut out_pat: List[u32] = list.with_capacity(npat)
+    let mut out_len: List[u32] = list.with_capacity(npat)
+
+    // Root outputs (empty patterns, if any).
+    let mut rp = own_head[0]
+    while rp != AC_NONE {
+        let p_u64: u64 = int.widen(rp)
+        list.push(mut out_pat, rp)
+        list.push(mut out_len, int.truncate(off[p_u64 + 1] - off[p_u64]))
+        rp = own_next[p_u64]
+    }
+    out_end[0] = int.truncate(list.len(out_pat))
+
+    // BFS failure links and full DFA completion.
+    let mut queue: List[u32] = list.with_capacity(nstates)
+    for c in 0u64 .. class_count {
+        let child = trans[c]
+        if child == AC_NONE {
+            trans[c] = 0u32
+        } else {
+            list.push(mut queue, child)
+        }
+    }
+
+    let mut head: u64 = 0
+    while head < list.len(queue) {
+        let row: u64 = int.widen(queue[head])
+        head += 1
+        let st = row >> shift_u64
+        let fb_row: u64 = int.widen(failure[st])
+        let fst = fb_row >> shift_u64
+
+        let start = list.len(out_pat)
+        out_start[st] = int.truncate(start)
+        let mut p = own_head[st]
+        while p != AC_NONE {
+            let p_u64: u64 = int.widen(p)
+            list.push(mut out_pat, p)
+            list.push(mut out_len, int.truncate(off[p_u64 + 1] - off[p_u64]))
+            p = own_next[p_u64]
+        }
+        let fs: u64 = int.widen(out_start[fst])
+        let fe: u64 = int.widen(out_end[fst])
+        for k in fs .. fe {
+            list.push(mut out_pat, out_pat[k])
+            list.push(mut out_len, out_len[k])
+        }
+        out_end[st] = int.truncate(list.len(out_pat))
+
+        for c in 0u64 .. class_count {
+            let child = trans[row + c]
+            let fallback = trans[fb_row + c]
+            if child == AC_NONE {
+                trans[row + c] = fallback
+            } else {
+                let child_st = int.widen(child) >> shift_u64
+                failure[child_st] = fallback
+                list.push(mut queue, child)
+            }
+        }
+    }
+
+    // Tag transition entries whose destination state has at least one output.
+    for st in 0u64 .. nstates {
+        let base = st << shift_u64
+        for c in 0u64 .. class_count {
+            let dst = trans[base + c]
+            let dst_st: u64 = int.widen(dst) >> shift_u64
+            if out_start[dst_st] != out_end[dst_st] {
+                trans[base + c] = dst | AC_MATCH_BIT
+            }
+        }
+    }
+
+    let root_has_out = out_start[0] != out_end[0]
+    Ac(
+        classes: classes,
+        shift: shift,
+        trans: take trans,
+        root_has_out: root_has_out,
+        out_start: take out_start,
+        out_end: take out_end,
+        out_pat: take out_pat,
+        out_len: take out_len,
+    )
+}
+
+fn advance_to_match(
+    classes: Inline[u8, 256],
+    trans: List[u32],
+    text: Bytes,
+    start: u64,
+    n: u64,
+    start_row: u64,
+) -> (u64, u64) noalloc {
+    let mut row = start_row
+    for i in start .. n {
+        let c: u64 = int.widen(classes[int.widen(text[i])])
+        let entry = trans[row + c]
+        row = int.widen(entry & AC_ROW_MASK)
+        if entry >= AC_MATCH_BIT {
+            return (i + 1, row)
+        }
+    }
+    (n + 1, row)
+}
+
+/// Appends every overlapping match in `text` to `hits` in increasing end order.
+pub fn scan_overlap(ac: Ac, text: Bytes, mut hits: List[AcHit]) {
+    let shift: u64 = int.widen(ac.shift)
+    if ac.root_has_out {
+        let s: u64 = int.widen(ac.out_start[0])
+        let e: u64 = int.widen(ac.out_end[0])
+        for k in s .. e {
+            list.push(mut hits, AcHit(pat: int.widen(ac.out_pat[k]), start: 0, stop: 0))
+        }
+    }
+    let n = list.len(text)
+    let mut pos: u64 = 0
+    let mut row: u64 = 0
+    while pos < n {
+        let (stop, next_row) = advance_to_match(ac.classes, ac.trans, text, pos, n, row)
+        if stop > n {
+            return
+        }
+        row = next_row
+        let st = row >> shift
+        let s: u64 = int.widen(ac.out_start[st])
+        let e: u64 = int.widen(ac.out_end[st])
+        for k in s .. e {
+            let pat: u64 = int.widen(ac.out_pat[k])
+            let plen: u64 = int.widen(ac.out_len[k])
+            list.push(mut hits, AcHit(pat: pat, start: stop - plen, stop: stop))
+        }
+        pos = stop
+    }
+}

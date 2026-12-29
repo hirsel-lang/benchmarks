@@ -1,0 +1,450 @@
+// Flat cache-aligned SoA B+ tree (i64 -> u64) with separate leaf and interior pools.
+//
+// Each leaf holds 31..=62 keys (0..=62 when root) in 64-slot cache-line-aligned blocks.
+// Each interior holds 31..=62 keys and 32..=63 u32 child IDs (1..=62 keys when root)
+// in 64-slot blocks. During insert, temporary overflow reaches 63 keys / 64 children,
+// fitting strictly within the 64-slot stride before splitting. No parent pointers or
+// backward leaf pointers are stored; insert and remove track the root-to-leaf path in
+// an inline stack buffer.
+
+pub const BT_NIL: u32 = 0xffffffffu32
+
+const BT_SHIFT: u64 = 6
+const BT_STRIDE: u64 = 64
+const BT_MAX_KEYS: u64 = 62
+const BT_MIN_KEYS: u64 = 31
+
+pub type Tree {
+    leaf_keys: List[i64],
+    leaf_vals: List[u64],
+    leaf_cnt: List[u16],
+    leaf_next: List[u32],
+    inner_keys: List[i64],
+    inner_kids: List[u32],
+    inner_cnt: List[u16],
+    root: u32,
+    height: u32,
+    len: u64
+}
+
+pub fn new() -> Tree {
+    let mut t = Tree(
+        leaf_keys: list.new(),
+        leaf_vals: list.new(),
+        leaf_cnt: list.new(),
+        leaf_next: list.new(),
+        inner_keys: list.new(),
+        inner_kids: list.new(),
+        inner_cnt: list.new(),
+        root: 0u32,
+        height: 0u32,
+        len: 0u64,
+    )
+    let r = new_leaf(mut t)
+    t.root = r
+    take t
+}
+
+fn new_leaf(mut t: Tree) -> u32 {
+    let id: u32 = int.truncate(list.len(t.leaf_cnt))
+    list.fill(mut t.leaf_keys, BT_STRIDE, 0i64)
+    list.fill(mut t.leaf_vals, BT_STRIDE, 0u64)
+    list.push(mut t.leaf_cnt, 0u16)
+    list.push(mut t.leaf_next, BT_NIL)
+    id
+}
+
+fn new_inner(mut t: Tree) -> u32 {
+    let id: u32 = int.truncate(list.len(t.inner_cnt))
+    list.fill(mut t.inner_keys, BT_STRIDE, 0i64)
+    list.fill(mut t.inner_kids, BT_STRIDE, 0u32)
+    list.push(mut t.inner_cnt, 0u16)
+    id
+}
+
+/// First index `i` in `0..cnt` with `keys[base + i] > k` (count of keys <= k).
+fn upper_bound(keys: List[i64], base: u64, cnt: u64, k: i64) -> u64 noalloc {
+    let mut lo: u64 = 0
+    let mut len = cnt
+    while len > 1 {
+        let half = len >> 1
+        let mid = lo + half
+        let cmp = keys[base + mid] <= k
+        lo = if cmp {
+            mid
+        } else {
+            lo
+        }
+        len = len - half
+    }
+    if len != 0 && keys[base + lo] <= k {
+        lo + 1
+    } else {
+        lo
+    }
+}
+
+/// First index `i` in `0..cnt` with `keys[base + i] >= k` (count of keys < k).
+fn lower_bound(keys: List[i64], base: u64, cnt: u64, k: i64) -> u64 noalloc {
+    let mut lo: u64 = 0
+    let mut len = cnt
+    while len > 1 {
+        let half = len >> 1
+        let mid = lo + half
+        let cmp = keys[base + mid] < k
+        lo = if cmp {
+            mid
+        } else {
+            lo
+        }
+        len = len - half
+    }
+    if len != 0 && keys[base + lo] < k {
+        lo + 1
+    } else {
+        lo
+    }
+}
+
+pub fn len(t: Tree) -> u64 noalloc {
+    t.len
+}
+
+pub fn leftmost(t: Tree) -> u32 noalloc {
+    let mut id = t.root
+    let h: u64 = int.widen(t.height)
+    for _ in 0u64 .. h {
+        let base: u64 = int.widen(id) << BT_SHIFT
+        id = t.inner_kids[base]
+    }
+    id
+}
+
+pub fn get(t: Tree, k: i64) -> Option[u64] noalloc {
+    let mut id = t.root
+    let h: u64 = int.widen(t.height)
+    for _ in 0u64 .. h {
+        let idx: u64 = int.widen(id)
+        let base = idx << BT_SHIFT
+        let c: u64 = int.widen(t.inner_cnt[idx])
+        let ci = upper_bound(t.inner_keys, base, c, k)
+        id = t.inner_kids[base + ci]
+    }
+    let lidx: u64 = int.widen(id)
+    let lbase = lidx << BT_SHIFT
+    let lc: u64 = int.widen(t.leaf_cnt[lidx])
+    let i = lower_bound(t.leaf_keys, lbase, lc, k)
+    if i < lc && t.leaf_keys[lbase + i] == k {
+        Some(t.leaf_vals[lbase + i])
+    } else {
+        None
+    }
+}
+
+pub fn insert(mut t: Tree, k: i64, v: u64) -> bool {
+    let mut path_node: Inline[u32, 16] = [0u32; 16]
+    let mut path_ci: Inline[u16, 16] = [0u16; 16]
+    let h: u64 = int.widen(t.height)
+    let mut id = t.root
+    for lvl in 0u64 .. h {
+        let idx: u64 = int.widen(id)
+        let base = idx << BT_SHIFT
+        let c: u64 = int.widen(t.inner_cnt[idx])
+        let ci = upper_bound(t.inner_keys, base, c, k)
+        path_node[lvl] = id
+        path_ci[lvl] = int.truncate(ci)
+        id = t.inner_kids[base + ci]
+    }
+
+    let lidx: u64 = int.widen(id)
+    let lbase = lidx << BT_SHIFT
+    let lc: u64 = int.widen(t.leaf_cnt[lidx])
+    let i = lower_bound(t.leaf_keys, lbase, lc, k)
+    if i < lc && t.leaf_keys[lbase + i] == k {
+        t.leaf_vals[lbase + i] = v
+        return false
+    }
+
+    if i < lc {
+        list.copy_within(mut t.leaf_keys, lbase + i, lbase + i + 1, lc - i)
+        list.copy_within(mut t.leaf_vals, lbase + i, lbase + i + 1, lc - i)
+    }
+    t.leaf_keys[lbase + i] = k
+    t.leaf_vals[lbase + i] = v
+    let new_lc = lc + 1
+    t.leaf_cnt[lidx] = int.truncate(new_lc)
+    t.len += 1
+
+    if new_lc <= BT_MAX_KEYS {
+        return true
+    }
+
+    // Split leaf: left keeps BT_MIN_KEYS (31), right gets remaining 32.
+    let right_id = new_leaf(mut t)
+    let ridx: u64 = int.widen(right_id)
+    let rbase = ridx << BT_SHIFT
+    let right_cnt = new_lc - BT_MIN_KEYS
+    list.copy_within(mut t.leaf_keys, lbase + BT_MIN_KEYS, rbase, right_cnt)
+    list.copy_within(mut t.leaf_vals, lbase + BT_MIN_KEYS, rbase, right_cnt)
+    t.leaf_cnt[lidx] = int.truncate(BT_MIN_KEYS)
+    t.leaf_cnt[ridx] = int.truncate(right_cnt)
+    t.leaf_next[ridx] = t.leaf_next[lidx]
+    t.leaf_next[lidx] = right_id
+
+    let mut sep = t.leaf_keys[rbase]
+    let mut left_child = id
+    let mut right_child = right_id
+    let mut lvl = h
+
+    while lvl > 0 {
+        lvl -= 1
+        let p = path_node[lvl]
+        let pidx: u64 = int.widen(p)
+        let pbase = pidx << BT_SHIFT
+        let pc: u64 = int.widen(t.inner_cnt[pidx])
+        let ci: u64 = int.widen(path_ci[lvl])
+
+        if ci < pc {
+            list.copy_within(mut t.inner_keys, pbase + ci, pbase + ci + 1, pc - ci)
+            list.copy_within(mut t.inner_kids, pbase + ci + 1, pbase + ci + 2, pc - ci)
+        }
+        t.inner_keys[pbase + ci] = sep
+        t.inner_kids[pbase + ci + 1] = right_child
+        let new_pc = pc + 1
+        t.inner_cnt[pidx] = int.truncate(new_pc)
+
+        if new_pc <= BT_MAX_KEYS {
+            return true
+        }
+
+        // Split interior: left keeps 0..31 (31 keys, 32 kids), up = keys[31], right gets 32..63 (31 keys, 32 kids).
+        let rn = new_inner(mut t)
+        let rnidx: u64 = int.widen(rn)
+        let rnbase = rnidx << BT_SHIFT
+        let mid = BT_MIN_KEYS
+        let up = t.inner_keys[pbase + mid]
+        let rkeys = new_pc - mid - 1
+        list.copy_within(mut t.inner_keys, pbase + mid + 1, rnbase, rkeys)
+        list.copy_within(mut t.inner_kids, pbase + mid + 1, rnbase, rkeys + 1)
+        t.inner_cnt[pidx] = int.truncate(mid)
+        t.inner_cnt[rnidx] = int.truncate(rkeys)
+
+        sep = up
+        left_child = p
+        right_child = rn
+    }
+
+    // Grow root.
+    let nr = new_inner(mut t)
+    let nridx: u64 = int.widen(nr)
+    let nrbase = nridx << BT_SHIFT
+    t.inner_keys[nrbase] = sep
+    t.inner_kids[nrbase] = left_child
+    t.inner_kids[nrbase + 1] = right_child
+    t.inner_cnt[nridx] = 1u16
+    t.root = nr
+    t.height += 1u32
+    true
+}
+
+fn inner_delete_entry(mut t: Tree, pidx: u64, key_idx: u64) noalloc {
+    let pbase = pidx << BT_SHIFT
+    let pc: u64 = int.widen(t.inner_cnt[pidx])
+    if key_idx + 1 < pc {
+        list.copy_within(mut t.inner_keys, pbase + key_idx + 1, pbase + key_idx, pc - key_idx - 1)
+        list.copy_within(mut t.inner_kids, pbase + key_idx + 2, pbase + key_idx + 1, pc - key_idx - 1)
+    }
+    t.inner_cnt[pidx] = int.truncate(pc - 1)
+}
+
+pub fn remove(mut t: Tree, k: i64) -> bool noalloc {
+    let mut path_node: Inline[u32, 16] = [0u32; 16]
+    let mut path_ci: Inline[u16, 16] = [0u16; 16]
+    let h: u64 = int.widen(t.height)
+    let mut id = t.root
+    for lvl in 0u64 .. h {
+        let idx: u64 = int.widen(id)
+        let base = idx << BT_SHIFT
+        let c: u64 = int.widen(t.inner_cnt[idx])
+        let ci = upper_bound(t.inner_keys, base, c, k)
+        path_node[lvl] = id
+        path_ci[lvl] = int.truncate(ci)
+        id = t.inner_kids[base + ci]
+    }
+
+    let lidx: u64 = int.widen(id)
+    let lbase = lidx << BT_SHIFT
+    let lc: u64 = int.widen(t.leaf_cnt[lidx])
+    let i = lower_bound(t.leaf_keys, lbase, lc, k)
+    if i >= lc || t.leaf_keys[lbase + i] != k {
+        return false
+    }
+
+    if i + 1 < lc {
+        list.copy_within(mut t.leaf_keys, lbase + i + 1, lbase + i, lc - i - 1)
+        list.copy_within(mut t.leaf_vals, lbase + i + 1, lbase + i, lc - i - 1)
+    }
+    let new_lc = lc - 1
+    t.leaf_cnt[lidx] = int.truncate(new_lc)
+    t.len -= 1
+
+    if h == 0 || new_lc >= BT_MIN_KEYS {
+        return true
+    }
+
+    // Rebalance leaf underflow against left/right sibling in parent.
+    let mut lvl = h - 1
+    let p = path_node[lvl]
+    let pidx: u64 = int.widen(p)
+    let pbase = pidx << BT_SHIFT
+    let pc: u64 = int.widen(t.inner_cnt[pidx])
+    let ci: u64 = int.widen(path_ci[lvl])
+
+    if ci > 0 {
+        let ls: u64 = int.widen(t.inner_kids[pbase + ci - 1])
+        let lsc: u64 = int.widen(t.leaf_cnt[ls])
+        if lsc > BT_MIN_KEYS {
+            let lsbase = ls << BT_SHIFT
+            list.copy_within(mut t.leaf_keys, lbase, lbase + 1, new_lc)
+            list.copy_within(mut t.leaf_vals, lbase, lbase + 1, new_lc)
+            t.leaf_keys[lbase] = t.leaf_keys[lsbase + lsc - 1]
+            t.leaf_vals[lbase] = t.leaf_vals[lsbase + lsc - 1]
+            t.leaf_cnt[ls] = int.truncate(lsc - 1)
+            t.leaf_cnt[lidx] = int.truncate(new_lc + 1)
+            t.inner_keys[pbase + ci - 1] = t.leaf_keys[lbase]
+            return true
+        }
+    }
+
+    if ci < pc {
+        let rs: u64 = int.widen(t.inner_kids[pbase + ci + 1])
+        let rsc: u64 = int.widen(t.leaf_cnt[rs])
+        if rsc > BT_MIN_KEYS {
+            let rsbase = rs << BT_SHIFT
+            t.leaf_keys[lbase + new_lc] = t.leaf_keys[rsbase]
+            t.leaf_vals[lbase + new_lc] = t.leaf_vals[rsbase]
+            t.leaf_cnt[lidx] = int.truncate(new_lc + 1)
+            list.copy_within(mut t.leaf_keys, rsbase + 1, rsbase, rsc - 1)
+            list.copy_within(mut t.leaf_vals, rsbase + 1, rsbase, rsc - 1)
+            t.leaf_cnt[rs] = int.truncate(rsc - 1)
+            t.inner_keys[pbase + ci] = t.leaf_keys[rsbase]
+            return true
+        }
+    }
+
+    // Merge leaves.
+    if ci > 0 {
+        let ls: u64 = int.widen(t.inner_kids[pbase + ci - 1])
+        let lsc: u64 = int.widen(t.leaf_cnt[ls])
+        let lsbase = ls << BT_SHIFT
+        list.copy_within(mut t.leaf_keys, lbase, lsbase + lsc, new_lc)
+        list.copy_within(mut t.leaf_vals, lbase, lsbase + lsc, new_lc)
+        t.leaf_cnt[ls] = int.truncate(lsc + new_lc)
+        t.leaf_next[ls] = t.leaf_next[lidx]
+        inner_delete_entry(mut t, pidx, ci - 1)
+    } else {
+        let rs: u64 = int.widen(t.inner_kids[pbase + 1])
+        let rsc: u64 = int.widen(t.leaf_cnt[rs])
+        let rsbase = rs << BT_SHIFT
+        list.copy_within(mut t.leaf_keys, rsbase, lbase + new_lc, rsc)
+        list.copy_within(mut t.leaf_vals, rsbase, lbase + new_lc, rsc)
+        t.leaf_cnt[lidx] = int.truncate(new_lc + rsc)
+        t.leaf_next[lidx] = t.leaf_next[rs]
+        inner_delete_entry(mut t, pidx, 0)
+    }
+
+    // Iteratively rebalance interior nodes upward.
+    loop {
+        let cur: u64 = int.widen(path_node[lvl])
+        let cur_cnt: u64 = int.widen(t.inner_cnt[cur])
+        if lvl == 0 {
+            if cur_cnt == 0 {
+                t.root = t.inner_kids[cur << BT_SHIFT]
+                t.height -= 1u32
+            }
+            return true
+        }
+        if cur_cnt >= BT_MIN_KEYS {
+            return true
+        }
+
+        let cur_base = cur << BT_SHIFT
+        let par: u64 = int.widen(path_node[lvl - 1])
+        let par_base = par << BT_SHIFT
+        let par_cnt: u64 = int.widen(t.inner_cnt[par])
+        let pci: u64 = int.widen(path_ci[lvl - 1])
+
+        if pci > 0 {
+            let ls: u64 = int.widen(t.inner_kids[par_base + pci - 1])
+            let lsc: u64 = int.widen(t.inner_cnt[ls])
+            if lsc > BT_MIN_KEYS {
+                let ls_base = ls << BT_SHIFT
+                list.copy_within(mut t.inner_keys, cur_base, cur_base + 1, cur_cnt)
+                list.copy_within(mut t.inner_kids, cur_base, cur_base + 1, cur_cnt + 1)
+                t.inner_keys[cur_base] = t.inner_keys[par_base + pci - 1]
+                t.inner_kids[cur_base] = t.inner_kids[ls_base + lsc]
+                t.inner_keys[par_base + pci - 1] = t.inner_keys[ls_base + lsc - 1]
+                t.inner_cnt[ls] = int.truncate(lsc - 1)
+                t.inner_cnt[cur] = int.truncate(cur_cnt + 1)
+                return true
+            }
+        }
+
+        if pci < par_cnt {
+            let rs: u64 = int.widen(t.inner_kids[par_base + pci + 1])
+            let rsc: u64 = int.widen(t.inner_cnt[rs])
+            if rsc > BT_MIN_KEYS {
+                let rs_base = rs << BT_SHIFT
+                t.inner_keys[cur_base + cur_cnt] = t.inner_keys[par_base + pci]
+                t.inner_kids[cur_base + cur_cnt + 1] = t.inner_kids[rs_base]
+                t.inner_cnt[cur] = int.truncate(cur_cnt + 1)
+                t.inner_keys[par_base + pci] = t.inner_keys[rs_base]
+                list.copy_within(mut t.inner_keys, rs_base + 1, rs_base, rsc - 1)
+                list.copy_within(mut t.inner_kids, rs_base + 1, rs_base, rsc)
+                t.inner_cnt[rs] = int.truncate(rsc - 1)
+                return true
+            }
+        }
+
+        // Merge interior nodes.
+        if pci > 0 {
+            let ls: u64 = int.widen(t.inner_kids[par_base + pci - 1])
+            let lsc: u64 = int.widen(t.inner_cnt[ls])
+            let ls_base = ls << BT_SHIFT
+            t.inner_keys[ls_base + lsc] = t.inner_keys[par_base + pci - 1]
+            list.copy_within(mut t.inner_keys, cur_base, ls_base + lsc + 1, cur_cnt)
+            list.copy_within(mut t.inner_kids, cur_base, ls_base + lsc + 1, cur_cnt + 1)
+            t.inner_cnt[ls] = int.truncate(lsc + 1 + cur_cnt)
+            inner_delete_entry(mut t, par, pci - 1)
+        } else {
+            let rs: u64 = int.widen(t.inner_kids[par_base + 1])
+            let rsc: u64 = int.widen(t.inner_cnt[rs])
+            let rs_base = rs << BT_SHIFT
+            t.inner_keys[cur_base + cur_cnt] = t.inner_keys[par_base]
+            list.copy_within(mut t.inner_keys, rs_base, cur_base + cur_cnt + 1, rsc)
+            list.copy_within(mut t.inner_kids, rs_base, cur_base + cur_cnt + 1, rsc + 1)
+            t.inner_cnt[cur] = int.truncate(cur_cnt + 1 + rsc)
+            inner_delete_entry(mut t, par, 0)
+        }
+
+        lvl -= 1
+    }
+}
+
+/// Ordered leaf walk summing `wrapping_add((key as u64) ^ val)` over all entries.
+pub fn walk_xor_sum(t: Tree) -> u64 noalloc {
+    let mut sum: u64 = 0
+    let mut leaf = leftmost(t)
+    while leaf != BT_NIL {
+        let lidx: u64 = int.widen(leaf)
+        let base = lidx << BT_SHIFT
+        let cnt: u64 = int.widen(t.leaf_cnt[lidx])
+        let end = base + cnt
+        for i in base .. end {
+            let k_u64: u64 = int.truncate(t.leaf_keys[i])
+            sum = int.wrapping_add(sum, k_u64 ^ t.leaf_vals[i])
+        }
+        leaf = t.leaf_next[lidx]
+    }
+    sum
+}
