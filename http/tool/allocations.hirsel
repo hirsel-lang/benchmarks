@@ -354,14 +354,14 @@ fn replies_to(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
 }
 
 /// The most frequent places come first.
-type PlaceShare: codec {
+type PlaceShare: codec + readable {
     place: String,
     blocks_per_reply: f64,
     bytes_per_reply: f64
 }
 
 /// What a workload allocates. The numbers are null when a capture lost anything.
-type Allocated: codec {
+type Allocated: codec + readable {
     workload: String,
     connections: u64,
     pipeline: u64,
@@ -378,7 +378,7 @@ type Allocated: codec {
 
 /// What a pause between requests adds: what the server allocates during it, and what it had freed and
 /// allocates again for the first requests afterwards.
-type Quiet: codec {
+type Quiet: codec + readable {
     protocol: String,
     connections: u64,
     quiet_ms: u64,
@@ -387,14 +387,14 @@ type Quiet: codec {
     size: Option[i64]
 }
 
-type Known: codec {
+type Known: codec + readable {
     blocks_per_reply: f64,
     expected_blocks: u64,
     bytes_per_reply: f64,
     expected_bytes: u64
 }
 
-type AllocationReceipt: codec {
+type AllocationReceipt: codec + readable {
     kind: String,
     hirsel: CompilerPin,
     unseen: String,

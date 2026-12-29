@@ -25,7 +25,7 @@ type BurstLoad {
 }
 
 /// One run. `verdict` is "counted" or "rejected: why"; the server's own errors never reject it.
-type BurstRun: codec {
+type BurstRun: codec + readable {
     server: String,
     /// The memory limit of Hirsel's server.
     root_gib: Option[u64],
@@ -44,7 +44,7 @@ type BurstRun: codec {
     report: BurstReport
 }
 
-type BurstReceipt: codec {
+type BurstReceipt: codec + readable {
     kind: String,
     pins: Pins,
     machine: Machine,

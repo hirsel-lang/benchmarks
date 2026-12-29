@@ -123,3 +123,279 @@ pub fn say(h: Host, line: String) -> Result[(), String] waits {
     stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write to standard output"
     Ok(())
 }
+
+/// Optional `perf stat -D -1 --control=fifo:<ctl>[,<ack>]` hook.
+pub type PerfControl: key + cross {
+    ctl: String,
+    ack: Option[String]
+}
+
+/// Parses `<ctl_path>[,<ack_path>]` (accepting an optional leading `fifo:` prefix).
+pub fn parse_perf_control(raw: String) -> Result[PerfControl, String] {
+    let body = if std.string.starts_with(raw, "fifo:") {
+        string.from(string.slice(raw, 5, string.byte_len(raw)))
+    } else {
+        clone(raw)
+    }
+    if body == "" {
+        return Error("perf control FIFO path cannot be empty")
+    }
+    match std.string.split_once(body, ",") {
+        None => Ok(PerfControl(ctl: take body, ack: None)),
+        Some((ctl_view, ack_view)) => {
+            let ctl = string.from(ctl_view)
+            let ack = string.from(ack_view)
+            if ctl == "" || ack == "" || std.string.contains(ack, ",") {
+                return Error("perf control FIFO must be CTL or CTL,ACK: \(raw)")
+            }
+            Ok(PerfControl(ctl: take ctl, ack: Some(take ack)))
+        },
+    }
+}
+
+/// Lifecycle state of a post-warmup counting window.
+pub type PerfWindowState: key + cross = Armed | Enabled | Disabled | Closed
+
+pub type PerfWindow: cross {
+    state: PerfWindowState,
+    expect_ack: bool
+}
+
+pub fn perf_window_new(expect_ack: bool) -> PerfWindow {
+    PerfWindow(state: Armed, expect_ack: expect_ack)
+}
+
+pub fn perf_window_begin(mut w: PerfWindow) -> Result[String, String] {
+    if w.state != Armed {
+        return Error("perf control enable requires armed state")
+    }
+    w.state = Enabled
+    Ok("enable\n")
+}
+
+pub fn perf_window_check_reply(w: PerfWindow, reply: String) -> Result[(), String] {
+    let expected = if w.expect_ack {
+        "ack"
+    } else {
+        "ok"
+    }
+    if reply != expected {
+        return Error("perf control expected '\(expected)', got '\(reply)'")
+    }
+    Ok(())
+}
+
+pub fn perf_window_end(mut w: PerfWindow) -> Result[String, String] {
+    if w.state != Enabled {
+        return Error("perf control disable requires enabled state")
+    }
+    w.state = Disabled
+    Ok("disable\n")
+}
+
+pub fn perf_window_close(mut w: PerfWindow) -> Result[(), String] {
+    if w.state == Enabled {
+        return Error("cannot close perf control while counters are enabled")
+    }
+    w.state = Closed
+    Ok(())
+}
+
+const PERF_CONTROL_TIMEOUT_S: u64 = 5
+
+const PERF_RELAY_SCRIPT: String =
+    "set -eu\nctl=\"$1\"\nack=\"${2:-}\"\n[ -p \"$ctl\" ] || { printf 'control path is not a FIFO: %s\\n' \"$ctl\" >&2; exit 2; }\nif [ -n \"$ack\" ]; then\n  [ -p \"$ack\" ] || { printf 'ack path is not a FIFO: %s\\n' \"$ack\" >&2; exit 2; }\nfi\nexec 3>\"$ctl\"\nif [ -n \"$ack\" ]; then\n  exec 4<\"$ack\"\nfi\nprintf 'ready\\n'\nwhile IFS= read -r cmd; do\n  printf '%s\\n' \"$cmd\" >&3\n  if [ -n \"$ack\" ]; then\n    IFS= read -r reply <&4 || exit 3\n    printf '%s\\n' \"$reply\"\n  else\n    printf 'ok\\n'\n  fi\ndone\n"
+
+/// Persistent helper holding `<ctl>` (and optional `<ack>`) open across `enable` -> `disable`
+/// so `perf stat` never sees EOF/POLLHUP between commands and the boundary adds zero fork/open cost.
+pub type PerfController {
+    clock: Clock,
+    child: Proc,
+    stdin: Option[WriteHalf],
+    stdout: ReadHalf,
+    stderr: ReadHalf,
+    buf: Bytes,
+    window: PerfWindow
+}
+
+fn read_control_line(
+    mut pipe: ReadHalf,
+    mut buf: Bytes,
+    clock: Clock,
+    timeout_s: u64,
+) -> Result[String, String] waits {
+    let until: Until = At(clock, host.mono_ns(clock) + timeout_s * SECOND)
+    loop {
+        if let Some(nl) = std.list.find_bytes(buf, 0, b"\n") {
+            let line = string.lossy_utf8(list.slice(buf, 0, nl))
+            let tail = clone(list.slice(buf, nl + 1, list.len(buf)))
+            list.clear(mut buf)
+            for b in tail {
+                list.push(mut buf, b)
+            }
+            return Ok(string.from(std.string.trim_ascii(line)))
+        }
+        list.reserve(mut buf, 256)
+        match host.recv_bounded(mut pipe, mut buf, 256, until) {
+            Ok(0) => return Error("perf control helper closed early"),
+            Ok(_) => {},
+            Error(TimedOut) => return Error("perf control helper timed out"),
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => return Error("cannot read from perf control helper"),
+        }
+    }
+}
+
+fn read_brief_stderr(mut pipe: ReadHalf, clock: Clock) -> String waits {
+    let mut data: Bytes = list.with_capacity(512)
+    let until: Until = At(clock, host.mono_ns(clock) + 200 * MS)
+    let _ = host.recv_bounded(mut pipe, mut data, 512, until)
+    string.from(std.string.trim_ascii(string.lossy_utf8(data)))
+}
+
+fn stop_relay_child(mut child: Proc, clock: Clock) waits {
+    let _ = exec.signal(mut child, SigTerm)
+    let until: Until = At(clock, host.mono_ns(clock) + 500 * MS)
+    if result.is_err(exec.wait(mut child, until)) {
+        let _ = exec.signal(mut child, SigKill)
+        let _ = exec.wait(mut child, At(clock, host.mono_ns(clock) + 500 * MS))
+    }
+}
+
+pub fn perf_control_open(h: Host, spec: PerfControl) -> Result[PerfController, String] waits {
+    let mut words: List[
+        Bytes,
+    ] = [
+        string.into_bytes("-c"),
+        string.into_bytes(clone(PERF_RELAY_SCRIPT)),
+        string.into_bytes("_"),
+        string.into_bytes(clone(spec.ctl)),
+    ]
+    if let Some(ack) = spec.ack {
+        list.push(mut words, string.into_bytes(clone(ack)))
+    }
+    let command = HostCommand(
+        args: take words,
+        inherit_env: true,
+        set: list.new(),
+        remove: list.new(),
+        cwd: "",
+        stdin: Pipe,
+        stdout: Pipe,
+        stderr: Pipe,
+        foreground: false,
+    )
+    let spawned = exec.host_search(h.exec, "sh", command) ?=> |_| "cannot start perf control helper"
+    let Spawned(take child, take stdin, take stdout, take stderr) = take spawned
+    let (
+        Some(take stdin),
+        Some(take stdout),
+        Some(take stderr),
+    ) = (take stdin, take stdout, take stderr) else {
+        return Error("perf control helper has no stdio pipes")
+    }
+    let mut c = PerfController(
+        clock: h.clock,
+        child: take child,
+        stdin: Some(take stdin),
+        stdout: take stdout,
+        stderr: take stderr,
+        buf: list.with_capacity(256),
+        window: perf_window_new(option.is_some(spec.ack)),
+    )
+    match read_control_line(mut c.stdout, mut c.buf, c.clock, PERF_CONTROL_TIMEOUT_S) {
+        Ok(line) if line == "ready" => Ok(take c),
+        Ok(line) => {
+            c.stdin = None
+            stop_relay_child(mut c.child, c.clock)
+            Error("perf control helper sent unexpected banner '\(line)'")
+        },
+        Error(why) => {
+            let detail = read_brief_stderr(mut c.stderr, c.clock)
+            c.stdin = None
+            stop_relay_child(mut c.child, c.clock)
+            if detail != "" {
+                Error("\(why): \(detail)")
+            } else {
+                Error(why)
+            }
+        },
+    }
+}
+
+fn perf_control_exchange(mut c: PerfController, wire: String) -> Result[(), String] waits {
+    let until: Until = At(c.clock, host.mono_ns(c.clock) + PERF_CONTROL_TIMEOUT_S * SECOND)
+    if let Some(mut input) = c.stdin {
+        std.net.send_all(mut input, string.as_bytes(wire), b"", until)
+            ?=> |_| "cannot write command to perf control helper"
+    } else {
+        return Error("perf control helper input is closed")
+    }
+    let reply = read_control_line(mut c.stdout, mut c.buf, c.clock, PERF_CONTROL_TIMEOUT_S)?
+    perf_window_check_reply(c.window, reply)
+}
+
+pub fn perf_control_enable(mut c: PerfController) -> Result[(), String] waits {
+    let wire = perf_window_begin(mut c.window)?
+    perf_control_exchange(mut c, wire)
+}
+
+pub fn perf_control_disable(mut c: PerfController) -> Result[(), String] waits {
+    let wire = perf_window_end(mut c.window)?
+    perf_control_exchange(mut c, wire)
+}
+
+pub fn perf_control_close(take c: PerfController) -> Result[(), String] waits {
+    let mut c = take c
+    let mut first_err: Option[String] = None
+    if c.window.state == Enabled {
+        if let Error(why) = perf_control_disable(mut c) {
+            first_err = Some(why)
+        }
+    }
+    let _ = perf_window_close(mut c.window)
+    c.stdin = None
+    let until: Until = At(c.clock, host.mono_ns(c.clock) + 2 * SECOND)
+    match exec.wait(mut c.child, until) {
+        Ok(Exited(0)) => {},
+        Ok(Exited(code)) => {
+            if option.is_none(first_err) {
+                let detail = read_brief_stderr(mut c.stderr, c.clock)
+                first_err = Some(
+                    if detail != "" {
+                        "perf control helper exited with status \(code): \(detail)"
+                    } else {
+                        "perf control helper exited with status \(code)"
+                    },
+                )
+            }
+        },
+        Ok(Signalled(sig)) => {
+            if option.is_none(first_err) {
+                first_err = Some("perf control helper killed by signal \(sig)")
+            }
+        },
+        Error(_) => {
+            stop_relay_child(mut c.child, c.clock)
+            if option.is_none(first_err) {
+                first_err = Some("perf control helper did not exit cleanly")
+            }
+        },
+    }
+    match first_err {
+        Some(take why) => Error(take why),
+        None => Ok(()),
+    }
+}

@@ -8,7 +8,7 @@ const SECOND: u64 = 1000000000
 
 const MIB: u64 = 1048576
 
-type Message: codec {
+type Message: codec + readable {
     message: String
 }
 

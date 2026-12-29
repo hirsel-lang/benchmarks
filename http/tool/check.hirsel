@@ -274,11 +274,14 @@ fn check_rows(
         let mut free = small(rows(suite, protocol)[1], j.port, pin)
         free.rate = 0
         let report = load(j.host, j.net, free, Some(pid))?
-        if let Some(why) = missed(report) {
-            return Error("\(server_name(s)) closed loop: \(why)")
+        let found = verdict(report)
+        if found != "pass" {
+            return Error("\(server_name(s)) closed loop: \(found)")
         }
-        if rejected(report) == None {
-            return Error("\(server_name(s)) closed loop: rate == 0 was not rejected")
+        if rejected_latency(report) == None {
+            return Error(
+                "\(server_name(s)) closed loop: rate == 0 was not rejected for latency qualification",
+            )
         }
         say(
             j

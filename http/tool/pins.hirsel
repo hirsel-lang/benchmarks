@@ -2,7 +2,7 @@
 
 pub const TFB: String = "target/frameworkbenchmarks"
 
-pub type CompilerPin: codec + send {
+pub type CompilerPin: codec + readable + buildable + send {
     release: String,
     commit: String,
     compiler: String,
@@ -10,22 +10,22 @@ pub type CompilerPin: codec + send {
     sha256: String
 }
 
-pub type SourcePin: codec + send {
+pub type SourcePin: codec + readable + buildable + send {
     repository: String,
     commit: String
 }
 
-pub type ImagePin: codec + send {
+pub type ImagePin: codec + readable + buildable + send {
     name: String,
     digest: String
 }
 
-pub type WheelPin: codec + send {
+pub type WheelPin: codec + readable + buildable + send {
     url: String,
     sha256: String
 }
 
-pub type Pins: codec + send {
+pub type Pins: codec + readable + buildable + send {
     hirsel: CompilerPin,
     frameworkbenchmarks: SourcePin,
     wrk2: SourcePin,

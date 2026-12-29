@@ -54,7 +54,7 @@ type Placed {
 }
 
 /// One run of the generator. `verdict` is "pass", "fail: why" or "rejected: why".
-type Run: codec {
+type Run: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -70,7 +70,7 @@ type Run: codec {
 
 /// The result of one search. It is not `decided` when rejected runs, not the server, ended it. A
 /// rate of 0 means that no rate met the objective, or that `note` says why there was no search.
-type Highest: codec {
+type Highest: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -80,7 +80,7 @@ type Highest: codec {
     note: Option[String]
 }
 
-type Memory: codec {
+type Memory: codec + readable {
     server: String,
     test: String,
     round: u64,
@@ -88,13 +88,13 @@ type Memory: codec {
 }
 
 /// A server that did not take part in a protocol's workloads.
-type Missing: codec {
+type Missing: codec + readable {
     server: String,
     protocol: String,
     why: String
 }
 
-type CrossCheck: codec {
+type CrossCheck: codec + readable {
     server: String,
     test: String,
     rate: u64,
@@ -102,7 +102,7 @@ type CrossCheck: codec {
     output: String
 }
 
-type Machine: codec {
+type Machine: codec + readable {
     processor: String,
     cpus: u64,
     kernel: String,
@@ -112,7 +112,7 @@ type Machine: codec {
     stolen_per_mille: u64
 }
 
-type Settings: codec {
+type Settings: codec + readable {
     suite: String,
     server_cpus: String,
     generator_cpus: String,
@@ -125,7 +125,7 @@ type Settings: codec {
     stolen_limit_per_mille: u64
 }
 
-type Receipt: codec {
+type Receipt: codec + readable {
     kind: String,
     pins: Pins,
     machine: Machine,
