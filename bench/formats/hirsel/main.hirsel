@@ -57,26 +57,19 @@ fn read_zip(data: Bytes, sums: bool) -> u64 waits {
 
 fn read_tar(data: Bytes, sums: bool) -> u64 waits {
     let mut h = 0u64
-    result
-        .unwrap(archive.tar.read(
-        list.len(data),
-        archive.limits.defaults(),
-        0,
-        scoped fn(at: u64, n: u64) -> Result[Bytes, archive.limits.Error] {
-            Ok(clone(list.slice(data, at, at + n)))
-        },
-        scoped fn(event: archive.tar.Event) -> Result[(), archive.limits.Error] {
-            match event {
-                TarEntry(item) => {
-                    h += weigh(item.name, sums)
-                },
-                TarData(chunk) => {
-                    h += weigh(chunk, sums)
-                },
-            }
+    let mut reader = result.unwrap(archive.tar.reader(data, archive.limits.defaults(), 0))
+    while result
+        .unwrap(archive.tar.next(
+        mut reader,
+        scoped fn(
+            m: archive.tar.Entry,
+            body: View[Bytes],
+        ) -> Result[(), archive.limits.Error] waits {
+            h += weigh(m.name, sums)
+            h += weigh(body, sums)
             Ok(())
         },
-    ))
+    )) {}
     h
 }
 
