@@ -72,7 +72,7 @@ ifneq ($(NATIVE_BIN),)
 else
 	@set -e; rm -f $(addprefix target/bin/,$(CANDIDATES)); \
 	  if [ -n "$(HIRSEL_BIN)" ]; then install -m 555 "$(HIRSEL_BIN)" target/bin/h$(SUITE); \
-	  else (cd "$(SOURCE)" && $(HIRSEL) build "tools/h$(SUITE)" --release $(if $(APPROVE),--approve $(APPROVE)) -o "$(abspath target/bin/h$(SUITE))"); chmod 555 target/bin/h$(SUITE); fi; \
+	  else (cd "$(SOURCE)" && $(HIRSEL) build "tools/h$(SUITE)" --release -o "$(abspath target/bin/h$(SUITE))"); chmod 555 target/bin/h$(SUITE); fi; \
 	  for engine in $(RIVALS); do \
 	    path=$$(command -v "$$engine" || true); \
 	    case "$$engine" in wc|sort|du|sha256sum) path=$$(command -v "gnu$$engine" || echo "$$path");; esac; \
