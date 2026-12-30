@@ -1,0 +1,169 @@
+const USER: i64 = 435090932899640449
+
+type Scalar: cross {
+    count: u64,
+    ads: i64,
+    widths: i64,
+    user_hi: i64,
+    user_lo: u64,
+    earliest: u64,
+    latest: u64,
+}
+
+fn scalar_empty() -> Scalar {
+    Scalar(count: 0, ads: 0, widths: 0, user_hi: 0, user_lo: 0, earliest: int.U64_MAX, latest: 0)
+}
+
+fn scalar_query(q: u64) -> parquet.Query {
+    let columns: List[String] = match q {
+        1 => [],
+        2 => ["AdvEngineID"],
+        3 => ["AdvEngineID", "ResolutionWidth"],
+        4 | 20 => ["UserID"],
+        7 => ["EventDate"],
+        21 => ["URL"],
+        30 => ["ResolutionWidth"],
+        _ => fail("unknown scalar query"),
+    }
+    let filter: Option[parquet.Pred] = if q == 20 {
+        Some(Eq("UserID", Signed(USER)))
+    } else {
+        None
+    }
+    parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
+}
+
+fn scalar_user_sum(s: Scalar) -> ix.i128.I128 {
+    ix.i128.I128(hi: s.user_hi, lo: s.user_lo)
+}
+
+fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
+    let mut part = scalar_empty()
+    match q {
+        1 => {
+            part.count = parquet.group_surviving_rows(g)
+        },
+        2 => {
+            part.count = parquet.col_fold_u32(
+                g,
+                0,
+                0u64,
+                scoped fn(n: u64, x: u32) -> u64 {
+                    if x == 0 {
+                        n
+                    } else {
+                        n + 1
+                    }
+                },
+            )
+        },
+        3 => {
+            let a = parquet.col_agg_i64(g, 0)
+            let b = parquet.col_agg_i64(g, 1)
+            if a.count != b.count || a.count != parquet.group_rows(g) {
+                fail("null metric")
+            }
+            part.count = a.count
+            part.ads = a.sum
+            part.widths = b.sum
+        },
+        4 => {
+            let sum = parquet.col_fold_u64(
+                g,
+                0,
+                ix.i128.ZERO,
+                scoped fn(s: ix.i128.I128, word: u64) -> ix.i128.I128 {
+                    ix.i128.wrapping_add(s, ix.i128.from_i64(int.truncate(word)))
+                },
+            )
+            part.count = parquet.group_surviving_rows(g)
+            part.user_hi = sum.hi
+            part.user_lo = sum.lo
+        },
+        7 => {
+            let dates = parquet.col_agg_u64(g, 0)
+            part.count = dates.count
+            part.earliest = dates.min
+            part.latest = dates.max
+        },
+        20 => {
+            part.count = parquet.group_surviving_rows(g)
+        },
+        21 => {
+            part.count = parquet.col_fold_var(
+                g,
+                0,
+                0u64,
+                scoped fn(n: u64, url: Bytes) -> u64 {
+                    if let Some(_) = list.find_bytes(url, 0, b"google") {
+                        n + 1
+                    } else {
+                        n
+                    }
+                },
+            )
+        },
+        30 => {
+            let widths = parquet.col_agg_i64(g, 0)
+            part.count = widths.count
+            part.widths = widths.sum
+        },
+        _ => fail("unknown scalar query"),
+    }
+    take part
+}
+
+fn scalar_merge(mut total: Scalar, take part: Scalar) {
+    total.count += part.count
+    total.ads += part.ads
+    total.widths += part.widths
+    let sum = ix.i128.wrapping_add(scalar_user_sum(total), scalar_user_sum(part))
+    total.user_hi = sum.hi
+    total.user_lo = sum.lo
+    total.earliest = order.min(total.earliest, part.earliest)
+    total.latest = order.max(total.latest, part.latest)
+}
+
+fn scalar_answer(q: u64, total: Scalar) -> String {
+    match q {
+        1 | 2 | 21 => "\(total.count)",
+        3 => if total.count == 0 {
+            "NULL|0|NULL"
+        } else {
+            "\(total.ads)|\(total.count)|\(total.widths)"
+        },
+        4 => if total.count == 0 {
+            "NULL|0"
+        } else {
+            "\(ix.i128.to_decimal(scalar_user_sum(total)))|\(total.count)"
+        },
+        7 => if total.count == 0 {
+            "NULL|NULL"
+        } else {
+            "\(total.earliest)|\(total.latest)"
+        },
+        20 => {
+            let mut output = string.new()
+            for _ in 0u64 .. total.count {
+                string.push(mut output, "\(USER)|")
+            }
+            take output
+        },
+        30 => {
+            let mut output = string.new()
+            for i in 0i64 .. 90 {
+                if i > 0 {
+                    string.push(mut output, "|")
+                }
+                if total.count == 0 {
+                    string.push(mut output, "NULL")
+                } else {
+                    let rows: i64 = int.truncate(total.count)
+                    string.push(mut output, "\(total.widths + i * rows)")
+                }
+            }
+            take output
+        },
+        _ => fail("unknown scalar query"),
+    }
+}

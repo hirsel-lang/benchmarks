@@ -1,0 +1,78 @@
+fn grouped_query(q: u64) -> parquet.Query {
+    let columns: List[String] = match q {
+        8 => ["AdvEngineID"],
+        22 => ["SearchPhrase", "URL"],
+        23 => ["SearchPhrase", "URL", "Title", "UserID"],
+        28 | 29 => return means_query(q),
+        _ => return pages_query(q),
+    }
+    let keep: parquet.Pred = if q == 8 {
+        Or([Lt("AdvEngineID", Signed(0)), Gt("AdvEngineID", Signed(0))])
+    } else {
+        Gt("SearchPhrase", Octets([]))
+    }
+    parquet.Query(columns: Some(take columns), filter: Some(take keep), groups: None)
+}
+
+fn grouped_batch(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
+    if q == 28 || q == 29 {
+        return means_group(g, q)
+    }
+    if q >= 37 {
+        return pages_group(g, q)
+    }
+    let f = result.unwrap(dataframe.from_parquet_group(g))
+    if q == 8 {
+        return result
+            .unwrap(dataframe.partial_group_by(
+            f,
+            ["AdvEngineID"],
+            [("Hits", Count("AdvEngineID"))],
+        ))
+    }
+    let keep: dataframe.Expr = if q == 22 {
+        Contains(box.new(Col("URL")), b"google")
+    } else {
+        And(
+            box.new(Contains(box.new(Col("Title")), b"Google")),
+            box.new(Not(box.new(Contains(box.new(Col("URL")), b".google.")))),
+        )
+    }
+    let selected = result.unwrap(dataframe.frame_filter(f, keep))
+    let mut aggs: List[(String, dataframe.Agg)] = [("FirstURL", Min("URL"))]
+    if q == 23 {
+        list.push(mut aggs, ("FirstTitle", Min("Title")))
+    }
+    list.push(mut aggs, ("Hits", Count("URL")))
+    if q == 23 {
+        list.push(mut aggs, ("Users", CountDistinct("UserID")))
+    }
+    result.unwrap(dataframe.partial_group_by(selected, ["SearchPhrase"], aggs))
+}
+
+fn grouped_answer(q: u64, f: dataframe.Frame) -> String {
+    if q >= 37 {
+        return pages_answer(q, f)
+    }
+    if q == 28 || q == 29 {
+        return means_answer(q, f)
+    }
+    let top = if q == 8 {
+        result
+            .unwrap(dataframe.frame_sort(
+            f,
+            [("Hits", true, NullsLast), ("AdvEngineID", false, NullsLast)],
+        ))
+    } else {
+        result
+            .unwrap(dataframe.frame_top_k(
+            f,
+            [("Hits", true, NullsLast), ("SearchPhrase", false, NullsLast)],
+            10,
+            0,
+        ))
+    }
+    let mut s = string.new()
+    append_rows(mut s, top)
+    take s
+}

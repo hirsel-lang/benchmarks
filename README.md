@@ -8,7 +8,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [alloc-stress](alloc-stress/) | Multi-threaded allocator throughput and RSS (`xmalloc`, `alloc-test`, `larson`, `cache-scratch`) beside C and Rust |
 | [archive-compress](archive-compress/) | `tar`, `zstd`, and `gzip` archive/compression throughput and parity beside GNU `tar`, `zstd`, and `gzip` |
 | [branch-search](branch-search/) | Chess `perft` and CDCL SAT solving beside C and MiniSat, with canonical perft and SAT conformance tests |
-| [clickbench](clickbench/) | 10 ClickBench OLAP queries over Parquet beside DuckDB, with exact parity checks |
+| [clickbench](clickbench/) | All 43 ClickBench queries in native Hirsel over Parquet, with exact DuckDB checks |
 | [CLI comparison](cli-suite/) | 18 tools on one CPU, with SHA-256 verification and a combined Markdown report |
 | [dns](dns/) | Authoritative UDP/TCP DNS QPS and wire-exact conformance beside C `ldns` |
 | [fts-search](fts-search/) | Full-text indexing and BM25 Top-10 search latency beside SQLite FTS5 |
