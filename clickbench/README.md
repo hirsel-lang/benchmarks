@@ -132,3 +132,32 @@ hirsel prof costs "$dir/cpu.hprof" --observed --limit 1000000 --json > "$dir/cos
 The [lock](hirsel.lock) records the source revisions. Query-specific predicates,
 tie rules, formatting and the harness live here. The portable performance suite
 imports this same package as `hirsel.ai/hits_bench`.
+
+## Controlled cardinality and skew matrix
+
+`tools/cardinality_sweep.py` plans and runs a reusable matrix that separates
+frequency, sort and scan costs hidden by the fixed ClickBench corpus. The safe
+planning mode writes a machine-readable `plan.json` without touching inputs.
+Execution is explicit and requires pinned Hirsel and DuckDB binaries. A local
+Parquet generator can be supplied as a shell template. It receives
+`SWEEP_ROWS`, `SWEEP_CARDINALITY`, `SWEEP_ZIPF`, `SWEEP_NULL_RATE`,
+`SWEEP_KEY_WIDTH`, `SWEEP_LAYOUT`, `SWEEP_CASE` and `SWEEP_OUTPUT`.
+
+```sh
+python3 tools/cardinality_sweep.py --output target/cardinality-plan \
+  --rows 100000000 --limit 0
+
+python3 tools/cardinality_sweep.py --execute \
+  --hirsel target/hirsel --duckdb target/duckdb \
+  --generator-template 'my-pinned-generator --output {output}' \
+  --output target/cardinality-full --pairs 5 --workers 4 \
+  --workspace-mib 384
+```
+
+The default matrix is 360 cases over cardinalities `1,8,128,2048,1M`, Zipf
+exponents `0,0.5,0.99,1.5`, null rates `0,1%,20%`, key widths `4B,16B,64B`
+and ordered or shuffled layout. Queries Q9, Q10, Q19, Q33, Q34, Q35 plus Q8
+and Q23 controls run with exact answer parity. `receipt.json` and
+`results.jsonl` retain input digests, `/usr/bin/time -v` CPU/RSS/page-fault
+metrics and Hirsel scan counters. Use `--limit` for a bounded smoke before
+allocating the full matrix.
