@@ -312,13 +312,34 @@ function numbers(x,m,base) {
   const c=base ? measures(records(base).get(x.q),m)[0] : b;
   const h=med(a), d=med(c);
   const paired = x.rows && m==='ns' && !base;
-  return {x,h,d,gap:paired?med(a.map((v,i)=>part(v,c[i]))):part(h,d),ratio:paired?med(a.map((v,i)=>divide(v,c[i]))):divide(h,d),a,c};
+  return {x,h,d,gap:paired?med(a.map((v,i)=>part(v,c[i]))):part(h,d),ratio:paired?med(a.map((v,i)=>divide(v,c[i]))):divide(h,d),a,c,
+    basis:!valid(h)||!valid(d)?'':paired?'paired':'medians'};
+}
+function queryOrder(k) {
+  const score=z=>k==='saving'?(valid(z.gap)?-z.gap:null):z[k];
+  return (a,b)=>(k==='qid'?0:(score(b)??-Infinity)-(score(a)??-Infinity))||a.x.q-b.x.q;
+}
+function changeCards(s,m) {
+  const gap=part(s.h,s.d), amount=valid(gap)?Math.abs(gap):null, rel=divide(amount,s.d);
+  const comparable=s.xs.filter(z=>valid(z.gap));
+  const lower=comparable.filter(z=>z.gap<0).length, higher=comparable.filter(z=>z.gap>0).length;
+  const same=comparable.length-lower-higher, absent=s.xs.length-comparable.length;
+  const title=!valid(gap)?'Change unavailable':gap===0?'No change':gap<0?'Saved':'Added';
+  return [
+    ['<small>'+title+'</small>',display(m)(amount),valid(rel)?pct(rel)+' · '+ratio(s.ratio):'No ratio'],
+    ['<small>'+(m==='ns'?'Faster queries':'Lower traffic')+'</small>',lower+' / '+comparable.length,
+      higher+(m==='ns'?' slower':' higher')+' · '+same+' tied'+(absent?' · '+absent+' missing':'')]
+  ];
 }
 function summary(r,list,m,base) {
   const xs=list.map(x=>numbers(x,m,base));
   const series=k=>xs.map(z=>z[k]);
   const paired=!portable(r)&&m==='ns';
-  const totals=k=>xs.every(z=>z[k].length>0) && xs.length ? (paired ? xs[0][k].map((_,i)=>sum(xs.map(z=>z[k][i]))) : [sum(series(k==='a'?'h':'d'))]) : [];
+  function totals(k) {
+    const n=(k==='c'&&base?base:r).pairs?.length;
+    if (!xs.length||xs.some(z=>!z[k].length||!z[k].every(valid)||(paired&&z[k].length!==n))) return [];
+    return paired?xs[0][k].map((_,i)=>sum(xs.map(z=>z[k][i]))):[sum(series(k==='a'?'h':'d'))];
+  }
   const a=totals('a'), c=totals('c'), h=med(a), d=med(c);
   return {a,c,h,d,ratio:paired&&!base?med(a.map((v,i)=>divide(v,c[i]))):divide(h,d),xs};
 }
@@ -356,7 +377,8 @@ function queryList(r) {
   const familyEntries=['all',...new Set(rows(r).map(x=>family(x.q)))].map(k=>[k,k==='all'?'All families':k]);
   const m=state.metric;
   const compare=portable(r)||m==='ns'||baseRun();
-  const sorts=compare?[['gap','Largest gap'],['ratio','Highest ratio'],['h','Hirsel cost'],['qid','Query order']]:[['h','Hirsel cost'],['qid','Query order']];
+  const sorts=[['h','Hirsel cost'],['qid','Query order']];
+  if (compare) sorts.unshift(['gap',baseRun()?'Largest increase':'Largest gap'],['saving','Largest saving'],['ratio','Highest ratio']);
   if (!sorts.some(v=>v[0]===state.sort)) state.sort=sorts[0][0];
   return '<section>'+label(portable(r)?'Repeated queries':'Direct Parquet scans',description(r))+
     '<div id="totals"></div><div class="toolbar">'+
@@ -384,19 +406,20 @@ function drawList() {
     ['bytes','writes'].includes(m)?'Logical traffic reported by the application. Each query contributes its median.':
     m==='allocation'?'Observed bytes across sampled allocation events. The same bytes may be reused.':
     'User-mode counters from one separate process per query, including setup.';
-  const cmpNote=baseline?'Separate runs on the same host and input. '+esc(r.name)+' on CPU '+esc(r.cpu)+' versus '+esc(peer)+' on CPU '+esc(baseline.cpu)+' ('+baseline.threads+' workers, '+bytes(baseline.workspace*1048576)+' sort space). The ratio compares medians.':'';
+  const cmpNote=baseline?'Separate runs on the same host and input. '+esc(r.name)+' on CPU '+esc(r.cpu)+' versus '+esc(peer)+' on CPU '+esc(baseline.cpu)+' ('+baseline.threads+' workers, '+bytes(baseline.workspace*1048576)+' sort space). '+
+    (m==='ns'?'The change compares median totals. Query counts compare individual medians.':'Each total sums the query medians.'):'';
   const has=x=>valid(x.h);
   const good=s.xs.filter(has);
   const max=m==='tail'?Math.max(...good.map(z=>z.h)):s.h;
-  const sortedRows=s.xs.sort((a,b)=>state.sort==='qid'?a.x.q-b.x.q:((b[state.sort]??-Infinity)-(a[state.sort]??-Infinity))||a.x.q-b.x.q);
+  const sortedRows=s.xs.sort(queryOrder(state.sort));
   const denom=Math.max(...s.xs.flatMap(z=>[z.h||0,z.d||0]));
   const leading=good.slice().sort((a,b)=>b.h-a.h)[0];
   const cards=compare?[[key('Hirsel'),f(s.h),stat(s.a,s.h)],[key(peer,true),f(s.d),stat(s.c,s.d)],
-    ['<small>Hirsel / '+esc(peer)+'</small>',ratio(s.ratio),portable(r)||baseline?'Ratio of totals':'Median paired ratio']]:
+    ...(baseline?changeCards(s,m):[['<small>Hirsel / '+esc(peer)+'</small>',ratio(s.ratio),portable(r)?'Ratio of totals':'Median paired ratio']])]:
     [['<small>'+esc(fieldNames[m])+'</small>',f(max),m==='tail'?'Highest value':'Selected total'],
     ['<small>Largest cost</small>',leading?'Q'+leading.x.q:'—',leading?f(leading.h):'No data'],
     ['<small>Measured</small>',good.length+' / '+selected.length,'Queries']];
-  $('totals').innerHTML=metrics(cards);
+  $('totals').innerHTML=metrics(cards,!!baseline);
   const visible=state.all?sortedRows:sortedRows.slice(0,9);
   let html='<div class="qhead"><span class="left">Query · '+s.xs.length+'</span><span class="left scale-label">'+(denom?'0 – '+f(denom):'')+'</span>'+
     key('Hirsel')+(compare?key(baseline?'Other':peer,true)+'<span>Ratio</span>':'<span>Share</span><span>Rank</span>')+'<span class="arrow"></span></div>';
@@ -663,6 +686,13 @@ function observationDetail(r,x) {
     h+=note('The CPU profile includes the launch and warm-up. It comes from a different invocation of the same program.');
     return h+'</article>';
   }
+  if (baseRun()) {
+    const base=baseRun(), z=numbers(x,state.metric,base), f=display(state.metric);
+    h+=label('Separate runs',fieldNames[state.metric])+
+      tbl(['Run','Median','Observations'],[[r.name,z.h,z.a],[base.name,z.d,z.c]].map(([name,value,series])=>
+        [esc(name),f(value),series.map(f).join(' · ')||'—']))+
+      note('The comparison uses each run’s own median. The paired measurements below belong to '+esc(r.name)+'.');
+  }
   h+=label('Paired observations','Uninstrumented release builds');
   h+=tbl(['Pair','Hirsel','DuckDB','H / D','Difference'],x.rows.map((v,i)=>[i+1,time(v[1]),time(v[2]),ratio(v[1]/v[2]),time(v[1]-v[2])]));
   h+='<article>'+label('Scan and temporary files','Hirsel')+
@@ -806,16 +836,18 @@ function save(name,raw,type) {
   a.href=url; a.download=name; a.click();
   setTimeout(()=>URL.revokeObjectURL(url),5000);
 }
-function downloadCsv() {
-  const r=getRun(), m=state.metric, b=baseRun();
-  const columns=['run','qid','family','metric','hirsel','comparison','other','ratio','cycles_samples','ranked','function','self_period','period'];
+function queryCsv(r,m,b) {
+  const columns=['run','qid','family','metric','hirsel','comparison','other','ratio','cycles_samples','ranked','function','self_period','period','difference','comparison_basis','selected'];
   const out=[columns];
   for (const x of rows(r)) {
     const z=numbers(x,m,b), report=x.profile?.cycles?.result, t=report?.coverage.total, first=report?.rows[0];
-    out.push([r.name,x.q,family(x.q),m,z.h,b?.name||(valid(z.d)?'duckdb':''),z.d,z.ratio,t?.samples,report?!!first:null,first?.function,first?.self_total,t?.period]);
+    out.push([r.name,x.q,family(x.q),m,z.h,b?.name||(valid(z.d)?'duckdb':''),z.d,z.ratio,t?.samples,report?!!first:null,first?.function,first?.self_total,t?.period,z.gap,z.basis,filter(x)]);
   }
-  const csv=out.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
-  save(r.name+'-'+m+'.csv',csv+'\r\n','text/csv');
+  return out.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n')+'\r\n';
+}
+function downloadCsv() {
+  const r=getRun(), m=state.metric;
+  save(r.name+'-'+m+'.csv',queryCsv(r,m,baseRun()),'text/csv');
 }
 $('app').addEventListener('input',e=>{
   if (e.target.id==='search') {state.search=e.target.value.trim();state.all=false;drawList();}

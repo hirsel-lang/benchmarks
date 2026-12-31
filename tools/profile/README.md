@@ -96,6 +96,12 @@ This also allows controlled comparisons between worker counts and workspaces.
 For a change attribution, hold those constant and interleave runs on one quiet
 machine. Run the same focused input again after any change in bottleneck.
 
+Choose **Largest saving** to find where the selected run gained the most
+time or traffic. Use **Largest increase** to inspect regressions. Both sort
+by the absolute units of the metric, with missing values last. The totals
+and counts follow the active filter. Open **Measurements** for either run’s
+individual samples. Comparisons tolerate different numbers of repeats.
+
 Use `RUNS='base+base2 candidate+candidate2'` to pool timing repeats. The first
 name supplies any profiles and compiler probe. Further names must contain
 timings only. Pooling checks the machine, CPU set, settings, complete input
@@ -107,6 +113,13 @@ the median. The paired ratio takes the median of within-pair ratios.
 Independent run comparisons use the ratio of their medians. A missing
 observation never becomes zero. The query timer excludes building and
 process startup. Profile times and whole-process counters have other scopes.
+
+The CSV keeps all queries and marks the active filter in `selected`.
+Negative `difference` values mean less work or elapsed time for the selected
+run. A `comparison_basis` of `paired` reports the median of paired differences.
+The value `medians` reports the difference of the two medians. A missing
+comparison leaves both fields blank. A zero denominator leaves the ratio
+blank but still allows an absolute comparison.
 
 ## Consume the evidence
 
