@@ -1,0 +1,52 @@
+type MetaPartial: codec + buildable {
+    name: String,
+    version: u64
+}
+
+type PartialDocument: codec + buildable {
+    meta: MetaPartial
+}
+
+type User: codec + buildable {
+    id: u64,
+    name: String,
+    email: String,
+    score: f64,
+    active: bool,
+    tags: List[String],
+    meta: UserMeta
+}
+
+type UserMeta: codec + buildable {
+    k: u64,
+    note: String
+}
+
+type FullDocument: codec + buildable {
+    items: List[User],
+    meta: FullMeta
+}
+
+type FullMeta: codec + buildable {
+    title: String,
+    version: u64
+}
+
+fn full_digest(x: FullDocument) -> (u64, u64) {
+    let mut sum = string.byte_len(x.meta.title) + x.meta.version
+    let mut h = mix(word(1, x.meta.title), x.meta.version)
+    for it in x.items {
+        sum += it.id + string.byte_len(it.name) + string.byte_len(it.email)
+            + list.len(it.tags) + it.meta.k + string.byte_len(it.meta.note)
+        h = word(word(mix(h, it.id), it.name), it.email)
+        let bits = float.to_bits64(it.score)
+        h = mix(mix(h, bits), bits >> 32)
+        h = mix(h, if it.active { 1u64 } else { 0u64 })
+        h = mix(h, list.len(it.tags))
+        for tag in it.tags {
+            h = word(h, tag)
+        }
+        h = word(mix(h, it.meta.k), it.meta.note)
+    }
+    (sum, h)
+}

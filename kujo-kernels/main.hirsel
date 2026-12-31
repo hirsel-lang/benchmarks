@@ -1,0 +1,151 @@
+fn lcg(state: u64) -> u64 {
+    int.wrapping_add(int.wrapping_mul(state, 1103515245u64), 12345u64) % 2147483648u64
+}
+
+fn tail_lcg() -> (u64, u64) {
+    let mut state = 42u64
+    for _ in 0u64 .. 5000000u64 {
+        state = lcg(state)
+    }
+    (state, 5000000u64)
+}
+
+fn jump_lcg() -> (u64, u64) {
+    let mut x = 42u64
+    let mut a = 1103515245u64
+    let mut b = 12345u64
+    let mut left = 5000000u64
+    let m = 2147483648u64
+    while left > 0 {
+        if left % 2u64 == 1u64 { x = (a * x + b) % m }
+        b = ((a + 1u64) * b) % m
+        a = (a * a) % m
+        left /= 2u64
+    }
+    (x, 23u64)
+}
+
+fn vector_sum(hoisted: bool) -> (u64, u64) {
+    let n = 100000u64
+    let passes = 100u64
+    let mut values: List[u64] = list.new()
+    list.fill(mut values, n, 0u64)
+    for i in 0u64 .. n { values[i] = (i * 17u64 + 3u64) % 997u64 }
+    let mut total = 0u64
+    if hoisted {
+        let mut one = 0u64
+        for x in values { one += x }
+        total = one * passes
+    } else {
+        for _ in 0u64 .. passes {
+            for x in values { total += x }
+        }
+    }
+    (total, if hoisted { n + passes } else { n + n * passes })
+}
+
+fn collatz_steps(n0: u64) -> u64 {
+    let mut n = n0
+    let mut count = 0u64
+    while n != 1u64 {
+        n = if n % 2u64 == 0u64 { n / 2u64 } else { n * 3u64 + 1u64 }
+        count += 1u64
+    }
+    count
+}
+
+fn collatz() -> (u64, u64) {
+    let mut total = 0u64
+    let mut work = 0u64
+    for i in 1u64 .. 100000u64 {
+        let steps = collatz_steps(i)
+        total += steps
+        work += steps
+    }
+    (total, work)
+}
+
+fn mandelbrot() -> (u64, u64) {
+    let n = 256u64
+    let mut total = 0u64
+    let mut work = 0u64
+    for y in 0u64 .. n {
+        let ci = (float.from_int(y) : f64) * 0.0078125 - 1.0
+        for x in 0u64 .. n {
+            let cr = (float.from_int(x) : f64) * 0.0078125 - 1.5
+            let mut zr = 0.0f64
+            let mut zi = 0.0f64
+            let mut it = 0u64
+            while it < 50u64 && zr * zr + zi * zi <= 4.0 {
+                let old_r = zr
+                let old_i = zi
+                let t = old_r * old_i
+                zi = t + t + ci
+                zr = old_r * old_r - old_i * old_i + cr
+                it += 1u64
+            }
+            total += it
+            work += it
+        }
+    }
+    (total, work)
+}
+
+fn quick(mut a: List[u64], lo: u64, hi: u64) {
+    if hi - lo <= 1u64 { return }
+    let pivot = a[lo + (hi - lo) / 2u64]
+    let mut i = lo
+    let mut j = hi - 1u64
+    while i <= j {
+        while a[i] < pivot { i += 1u64 }
+        while a[j] > pivot { j -= 1u64 }
+        if i <= j {
+            list.swap(mut a, i, j)
+            i += 1u64
+            if j > lo { j -= 1u64 } else { break }
+        }
+    }
+    if j > lo { quick(mut a, lo, j + 1u64) }
+    if i < hi { quick(mut a, i, hi) }
+}
+
+fn sort_case() -> (u64, u64) {
+    let n = 100000u64
+    let mut values: List[u64] = list.new()
+    list.fill(mut values, n, 0u64)
+    let mut state = 42u64
+    for i in 0u64 .. n { state = lcg(state); values[i] = state }
+    quick(mut values, 0u64, n)
+    let mut checksum = 0u64
+    for i in 0u64 .. n { checksum = int.wrapping_add(int.wrapping_mul(checksum, 31u64), values[i]) }
+    (checksum, n)
+}
+
+fn json_count(root: Dir) -> Result[(u64, u64), String] waits {
+    let mut input = string.new()
+    std.file.read_string(root, mut input, "data/payload.json") ?=> |_| "payload"
+    region r {
+        let doc = std.json.parse(r, input) ?=> |_| "json"
+        match doc {
+            Arr(items) => Ok((seq.len(items), string.byte_len(input))),
+            Null | False | True | Num(..) | Str(..) | Obj(..) => Error("array")
+        }
+    }
+}
+
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+    let Some(name) = args.get(argv, 0) else { return Error("case") }
+    let (answer, work) = match name {
+        "tail-lcg" => tail_lcg(),
+        "jump-lcg" => jump_lcg(),
+        "vector-sum" => vector_sum(false),
+        "hoisted-vector-sum" => vector_sum(true),
+        "json-count" => json_count(root)?,
+        "mandelbrot" => mandelbrot(),
+        "collatz" => collatz(),
+        "sort" => sort_case(),
+        _ => return Error("case"),
+    }
+    stdout.write(out, "{\"answer\":\(answer),\"work\":\(work)}\n") ?=> |_| "stdout"
+    Ok(())
+}

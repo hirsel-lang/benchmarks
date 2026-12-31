@@ -1,0 +1,658 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "json-koru",
+  "title": "JSON recognition, tokens, DOM and typed extraction on the Koru corpus",
+  "requires": [
+    {
+      "name": "Go",
+      "argv": [
+        "bash",
+        "-c",
+        "g=$(command -v go || echo \"$HOME/.local/go/bin/go\"); \"$g\" version"
+      ],
+      "expect": "go version go1."
+    },
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-R",
+      "{workload}/.",
+      "{setup}/source"
+    ],
+    [
+      "bash",
+      "-c",
+      "g=$(command -v go || echo \"$HOME/.local/go/bin/go\"); exec make -C \"$1\" check HIRSEL=\"$2\" GO=\"$g\" OUT=\"$3\"",
+      "build",
+      "{setup}/source",
+      "{toolchain}/hirsel",
+      "{setup}"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "recognize",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/hirsel",
+            "recognize",
+            "data/doc.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/go",
+            "recognize",
+            "data/doc.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "parse_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parse_ns"
+        },
+        {
+          "name": "batch_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/batch_ns"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/work",
+          "/passes"
+        ],
+        "live": [
+          "/checksum",
+          "/detail"
+        ],
+        "phases": [
+          {
+            "name": "recognize",
+            "path": "/parse_ns"
+          },
+          {
+            "name": "batch",
+            "path": "/batch_ns"
+          }
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "recognize",
+          "/input_bytes": 27102,
+          "/work": 3469056,
+          "/passes": 128,
+          "/checksum": 3469056,
+          "/detail": 3469056
+        },
+        "same": [
+          "/mode",
+          "/input_bytes",
+          "/work",
+          "/passes",
+          "/checksum",
+          "/detail"
+        ]
+      }
+    },
+    {
+      "id": "tokens",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/hirsel",
+            "tokens",
+            "data/doc.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/go",
+            "tokens",
+            "data/doc.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "parse_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parse_ns"
+        },
+        {
+          "name": "batch_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/batch_ns"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/work",
+          "/passes"
+        ],
+        "live": [
+          "/checksum",
+          "/detail"
+        ],
+        "phases": [
+          {
+            "name": "tokens",
+            "path": "/parse_ns"
+          },
+          {
+            "name": "batch",
+            "path": "/batch_ns"
+          }
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "tokens",
+          "/input_bytes": 27102,
+          "/work": 3469056,
+          "/passes": 128,
+          "/checksum": 333585671552,
+          "/detail": 551936
+        },
+        "same": [
+          "/mode",
+          "/input_bytes",
+          "/work",
+          "/passes",
+          "/checksum",
+          "/detail"
+        ]
+      }
+    },
+    {
+      "id": "dom",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/hirsel",
+            "dom",
+            "data/doc.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/go",
+            "dom",
+            "data/doc.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "parse_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parse_ns"
+        },
+        {
+          "name": "batch_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/batch_ns"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/work",
+          "/passes"
+        ],
+        "live": [
+          "/checksum",
+          "/detail"
+        ],
+        "phases": [
+          {
+            "name": "dom",
+            "path": "/parse_ns"
+          },
+          {
+            "name": "batch",
+            "path": "/batch_ns"
+          }
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "dom",
+          "/input_bytes": 27102,
+          "/work": 3469056,
+          "/passes": 128,
+          "/checksum": 530884872704,
+          "/detail": 3469056
+        },
+        "same": [
+          "/mode",
+          "/input_bytes",
+          "/work",
+          "/passes",
+          "/checksum",
+          "/detail"
+        ]
+      }
+    },
+    {
+      "id": "partial",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/hirsel",
+            "partial",
+            "data/doc.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/doc.json",
+              "data/doc.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/go",
+            "partial",
+            "data/doc.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "parse_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parse_ns"
+        },
+        {
+          "name": "batch_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/batch_ns"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/work",
+          "/passes"
+        ],
+        "live": [
+          "/checksum",
+          "/detail"
+        ],
+        "phases": [
+          {
+            "name": "partial",
+            "path": "/parse_ns"
+          },
+          {
+            "name": "batch",
+            "path": "/batch_ns"
+          }
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "partial",
+          "/input_bytes": 27102,
+          "/work": 3469056,
+          "/passes": 128,
+          "/checksum": 1536,
+          "/detail": 368708540032
+        },
+        "same": [
+          "/mode",
+          "/input_bytes",
+          "/work",
+          "/passes",
+          "/checksum",
+          "/detail"
+        ]
+      }
+    },
+    {
+      "id": "full",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/uniform.json",
+              "data/uniform.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/hirsel",
+            "full",
+            "data/uniform.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "mkdir",
+              "-p",
+              "data"
+            ],
+            [
+              "cp",
+              "{workload}/data/uniform.json",
+              "data/uniform.json"
+            ]
+          ],
+          "argv": [
+            "{setup}/go",
+            "full",
+            "data/uniform.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "count",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "parse_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/parse_ns"
+        },
+        {
+          "name": "batch_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/batch_ns"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/work",
+          "/passes"
+        ],
+        "live": [
+          "/checksum",
+          "/detail"
+        ],
+        "phases": [
+          {
+            "name": "full",
+            "path": "/parse_ns"
+          },
+          {
+            "name": "batch",
+            "path": "/batch_ns"
+          }
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "full",
+          "/input_bytes": 31246,
+          "/work": 3999488,
+          "/passes": 128,
+          "/checksum": 13781666944,
+          "/detail": 242301173376
+        },
+        "same": [
+          "/mode",
+          "/input_bytes",
+          "/work",
+          "/passes",
+          "/checksum",
+          "/detail"
+        ]
+      }
+    }
+  ]
+}

@@ -1,0 +1,1180 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "osprey-compute-kernels",
+  "title": "Pinned Osprey compute kernels, faithful scalar Hirsel and C peers",
+  "config_epoch": 1,
+  "requires": [
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    },
+    {
+      "name": "perf",
+      "argv": [
+        "perf",
+        "--version"
+      ],
+      "expect": "perf"
+    }
+  ],
+  "setup": [
+    [
+      "make",
+      "-C",
+      "{workload}",
+      "HIRSEL={toolchain}/hirsel",
+      "OUT={setup}",
+      "build"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "ackermann",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "ackermann"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/ackermann"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "7e88bfdd7c1d1d055fc1aa49c2bca3a26afa0a929161e40dbc2e39c87dcb8f5d"
+      }
+    },
+    {
+      "id": "binarytrees",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "binarytrees"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/binarytrees"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "be7d351b970f25c181e8675665e21ece36161d0d5b47f8b37133389f8122b29d"
+      }
+    },
+    {
+      "id": "coins",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "coins"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/coins"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "45ba9f145cfdd4a7f27a4689aa89fdc97f35da4e3e3fcc5d5ea2be371efb2342"
+      }
+    },
+    {
+      "id": "collatz",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "collatz"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/collatz"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "cf5a8b2885c6a0cd158e3216f7dc2eb9e9e77b27447d2dc634f73ae99e05ee1d"
+      }
+    },
+    {
+      "id": "coprime",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "coprime"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/coprime"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "8798cb6542306279f72a8f497f1bc7b1217f39a539b7d60f334bed83aea1227d"
+      }
+    },
+    {
+      "id": "digitsum",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "digitsum"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/digitsum"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "e187d61f67cd1d5cd0e7e6dda787067b9e9725cfb59a2937839252599bdc4e23"
+      }
+    },
+    {
+      "id": "exprtree",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "exprtree"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/exprtree"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "3e0aa04dd3cff090cf4ec42950240e5dc7fd612f34fdc5c620de7c96abdb5ced"
+      }
+    },
+    {
+      "id": "factorial",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "factorial"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/factorial"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "160630411a9c34ccfbf24d8bae49effd63c77a4e83e18a3d1701e56070808dae"
+      }
+    },
+    {
+      "id": "fib",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "fib"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/fib"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "a46206445bb93c50ca0779bf8a18f318b0dfc4fd39a9bb75020bc2ff1d5df6f0"
+      }
+    },
+    {
+      "id": "gcdsum",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "gcdsum"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/gcdsum"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "5823d228d02e664831fd76513406e62a8d98849e745ebd32a4915291a33178a1"
+      }
+    },
+    {
+      "id": "hanoi",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "hanoi"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/hanoi"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "4f6906de5b8d7f2c4248e706858c69d72683d7cda714ad21a875e0b8bfe890bf"
+      }
+    },
+    {
+      "id": "isqrt",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "isqrt"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/isqrt"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "41dc60ed09bbdf2fb3004884829c9dd946cb28f6fa47463ecbe2a8e94bff7479"
+      }
+    },
+    {
+      "id": "josephus",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "josephus"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/josephus"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "6b8b1895f1359e948332acd5c8dfc0ae908936965bbe7da24bfb1f85002c71af"
+      }
+    },
+    {
+      "id": "listops",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "listops"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/listops"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "74e29dfcfdeef73cb100e008c54aabdbc16e1f682f9ddea3ae3361dc0d2488dc"
+      }
+    },
+    {
+      "id": "mutual",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "mutual"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/mutual"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "436c8ae92b4a14f81ef265118a8429055dbb9808fdd1f2e2c5ac3efe340707d1"
+      }
+    },
+    {
+      "id": "nestedloop",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "nestedloop"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/nestedloop"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "2ac99c0e0705107dbd14bea325ecfa92705c40f096cfa7c64a9f7b73fd6c1351"
+      }
+    },
+    {
+      "id": "pascal",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "pascal"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/pascal"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "482c2ec7e8fa77bd100f75791f3ca5f56c5ad9fa2b6a5fbe2f0b0ebcb9d3502b"
+      }
+    },
+    {
+      "id": "powmod",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "powmod"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/powmod"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "324db47b6681bdd6006ddb06e4da0ad9bbeb8d61d16d32b99bcc54debb18bf9c"
+      }
+    },
+    {
+      "id": "primes",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "primes"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/primes"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "cb19ee1f42ca4dd3e64224d69b5de7362a60ed864c4bd50ec8068d394d969f4a"
+      }
+    },
+    {
+      "id": "tak",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "tak"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/tak"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "2e6d31a5983a91251bfae5aefa1c0a19d8ba3cf601d0e8a706b4cfa9661a6b8a"
+      }
+    },
+    {
+      "id": "textstats",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "textstats"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/textstats"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "8fa233f4f72a21e057aebf23a3518c9fdd155f53891e3a5fabf0bf27035be166"
+      }
+    },
+    {
+      "id": "wordfreq",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "wordfreq"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/wordfreq"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "ee3f9a2b00941347e8e85387b90365ad2e687aa47994afb8b94354dc644af74d"
+      }
+    }
+  ]
+}

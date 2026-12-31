@@ -1,0 +1,94 @@
+fn mix(h: u64, x: u64) -> u64 {
+    int.wrapping_mul(h ^ x, 16777619u64) & 4294967295u64
+}
+
+fn word(h: u64, s: String) -> u64 {
+    let mut v = mix(h, string.byte_len(s))
+    for b in string.as_bytes(s) {
+        v = mix(v, int.widen(b))
+    }
+    v
+}
+
+fn dom_digest(x: std.json.Json) -> u64 {
+    match x {
+        Null => 1,
+        False => 2,
+        True => 3,
+        Num(t) => word(4, text.as_string(t)),
+        Str(t) => word(5, text.as_string(t)),
+        Arr(xs) => {
+            let mut h = 6u64
+            for item in xs {
+                h = mix(h, dom_digest(item))
+            }
+            mix(h, 7)
+        },
+        Obj(xs) => {
+            let mut h = 8u64
+            for item in xs {
+                h += mix(word(9, text.as_string(item.key)), dom_digest(item.value))
+            }
+            mix(h, seq.len(xs))
+        },
+    }
+}
+
+type Tokens {
+    n: u64,
+    h: u64
+}
+
+fn token(mut state: Tokens, value: u64) {
+    state.n += 1
+    state.h = mix(state.h, value)
+}
+
+fn scan(mut state: Tokens, s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+    match std.json.peek(s, c)? {
+        JsonArray => {
+            token(mut state, 6)
+            std.json.visit_array(
+                s, mut c,
+                scoped fn(_i: u64, data: String, mut p: std.json.Cursor) -> Result[std.json.VisitControl, std.json.Error] {
+                    scan(mut state, data, mut p)?
+                    Ok(Continue)
+                },
+            )?
+            token(mut state, 7)
+        },
+        JsonObject => {
+            token(mut state, 8)
+            std.json.visit_object(
+                s, mut c,
+                scoped fn(k: String, data: String, mut p: std.json.Cursor) -> Result[std.json.VisitControl, std.json.Error] {
+                    token(mut state, word(5, k))
+                    scan(mut state, data, mut p)?
+                    Ok(Continue)
+                },
+            )?
+            token(mut state, 9)
+        },
+        JsonNull => {
+            std.json.skip_value(s, mut c)?
+            token(mut state, 1)
+        },
+        JsonBool => {
+            let b = std.json.read_bool(s, mut c)?
+            token(mut state, if b { 3u64 } else { 2u64 })
+        },
+        JsonNumber => token(mut state, word(4, std.json.read_raw(s, mut c)?)),
+        JsonString => {
+            let mut decoded = string.new()
+            std.json.read_string(mut decoded, s, mut c)?
+            token(mut state, word(5, decoded))
+        },
+    }
+    Ok(())
+}
+
+fn scan_document(s: String, mut c: std.json.Cursor) -> Result[Tokens, std.json.Error] {
+    let mut state = Tokens(n: 0, h: 2166136261)
+    scan(mut state, s, mut c)?
+    Ok(take state)
+}

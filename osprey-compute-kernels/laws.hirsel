@@ -1,0 +1,34 @@
+@test
+fn recursion_and_division() {
+    assert(fib(20) == 6765)
+    assert(ack(3, 5) == 253)
+    assert(tak(18, 12, 6) == 7)
+    assert(hanoi(10, 4) == 1027)
+    assert(pascal(12, 6) == 924)
+    assert(coins(100, 5) == 292)
+    assert(collatz(27) == 111)
+    assert(digitsum(123456789) == 45)
+    assert(powmod_one(3, 5, 1) == 243)
+    for i in 1u64 .. 1000u64 {
+        let root = isqrt(i)
+        assert(root * root <= i && (root + 1) * (root + 1) > i)
+        assert(is_even(i) == (i % 2 == 0))
+        assert(is_odd(i) != is_even(i))
+    }
+}
+
+@test
+fn generated_structures() {
+    assert(score("tort") == 14)
+    assert(score("other") == 12)
+    assert(score("the") == 6)
+    assert(build_list(1, 3) == [249u64, 498u64, 747u64])
+    let counts = count_words(["x", "x", "x"], 1, 5)
+    assert(map.get(counts, "x") == Some(5))
+    assert(map.get(counts, "y") == None)
+    for d in 0u64 .. 12u64 {
+        assert(check_tree(make_tree(d)) == (2u64 << d) - 1)
+    }
+    assert(evaluate(Plus(box.new(Literal(17)), box.new(Literal(20)))) == 37)
+    assert(evaluate(Times(box.new(Literal(17)), box.new(Literal(20)))) == 340)
+}

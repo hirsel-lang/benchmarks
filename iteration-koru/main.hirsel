@@ -1,0 +1,234 @@
+const SIZE: u64 = 10000000
+const SENDERS: u64 = 4
+const CAPACITY: u64 = 1024
+
+type Outcome: plain + key {
+    visits: u64,
+    checksum: u64,
+    packets: u64,
+    producers: u64,
+    full: u64
+}
+
+fn scanned(visits: u64, sum: u64) -> Outcome {
+    Outcome(visits: visits, checksum: sum, packets: 0, producers: 0, full: 0)
+}
+
+fn delivered(sent: u64, received: u64, sum: u64, producers: u64, full: u64) -> Outcome {
+    Outcome(visits: sent, checksum: sum, packets: received, producers: producers, full: full)
+}
+
+fn filtered(n: u64, hashed: bool) -> Outcome {
+    let mut visits = 0u64
+    let mut sum = 0u64
+    for i in 1u64 .. n + 1 {
+        visits += 1
+        let hit = if hashed { i * 89478611 % 97 < 60 } else { i % 2 == 0 }
+        if hit {
+            sum += i * 3
+        }
+    }
+    scanned(visits, sum)
+}
+
+fn materialize(n: u64) -> List[u64] {
+    let mut data: List[u64] = list.with_capacity(n)
+    for i in 1u64 .. n + 1 {
+        list.push(mut data, i)
+    }
+    take data
+}
+
+fn array_sum(data: List[u64]) -> Outcome {
+    let mut visits = 0u64
+    let mut sum = 0u64
+    for x in data {
+        visits += 1
+        if x % 2 == 0 {
+            sum += x * 3
+        }
+    }
+    scanned(visits, sum)
+}
+
+fn find_tail(n: u64) -> Outcome {
+    let mut visits = 0u64
+    for i in 0u64 .. n {
+        visits += 1
+        if i > 9999997 {
+            return scanned(visits, i)
+        }
+    }
+    scanned(visits, int.U64_MAX)
+}
+
+fn triple(x: u64) -> u64 {
+    x * 3
+}
+
+fn produce(n: u64, consumer: fn(u64) -> u64) -> Outcome {
+    let mut sum = 0u64
+    let mut visits = 0u64
+    for i in 1u64 .. n + 1 {
+        visits += 1
+        if i % 2 == 0 {
+            sum += consumer(i)
+        }
+    }
+    scanned(visits, sum)
+}
+
+fn collect(mut sum: u64, x: u64) {
+    sum += x
+}
+
+fn rendezvous(n: u64, receive: fn(mut u64, u64)) -> Outcome {
+    let mut sum = 0u64
+    let mut visits = 0u64
+    for x in 0u64 .. n {
+        receive(mut sum, x)
+        visits += 1
+    }
+    scanned(visits, sum)
+}
+
+type Ticket: send {
+    id: u64
+}
+
+fn mint(id: u64) -> Ticket {
+    Ticket(id: id)
+}
+
+fn settle(take ticket: Ticket) -> u64 {
+    ticket.id
+}
+
+fn scalar(id: u64) -> u64 {
+    id
+}
+
+fn read_scalar(take id: u64) -> u64 {
+    id
+}
+
+fn pump[T: send](n: u64, issue: fn(u64) -> T, consume: fn(take T) -> u64) -> Outcome {
+    let (tx, rx): (Sender[T], Receiver[T]) = channel.new(CAPACITY)
+    let mut sent = 0u64
+    let mut got = 0u64
+    let mut sum = 0u64
+    let mut full = 0u64
+    while got < n {
+        for _ in 0u64 .. 128 {
+            if sent == n {
+                break
+            }
+            match channel.try_send(tx, issue(sent)) {
+                Ok(()) => { sent += 1 },
+                Error(Full(take item)) => {
+                    assert(consume(take item) == sent)
+                    full += 1
+                    break
+                },
+                Error(Closed(..)) => fail("producer disconnected"),
+            }
+        }
+        for _ in 0u64 .. 4 {
+            match channel.try_receive(rx) {
+                Ok(take item) => {
+                    let id = consume(take item)
+                    assert(id == got)
+                    sum += id
+                    got += 1
+                },
+                Error(Empty) => assert(got == n),
+                Error(Closed) => fail("consumer disconnected"),
+            }
+        }
+    }
+    drop(take tx)
+    let Error(Closed) = channel.try_receive(rx) else {
+        fail("channel did not drain")
+    }
+    delivered(sent, got, sum, 1, full)
+}
+
+fn send_lane(take tx: Sender[u64], lane: u64, n: u64) -> u64 waits {
+    let mut id = lane
+    let mut sent = 0u64
+    while id < n {
+        result.unwrap(channel.send(tx, id))
+        sent += 1
+        id += SENDERS
+    }
+    sent
+}
+
+fn fan_in(tasks: Tasks, n: u64) -> Outcome waits {
+    let (tx, rx): (Sender[u64], Receiver[u64]) = channel.new(CAPACITY)
+    let mut jobs: List[Task[u64]] = list.with_capacity(SENDERS)
+    let mut next: List[u64] = list.with_capacity(SENDERS)
+    for lane in 0u64 .. SENDERS {
+        list.push(mut next, lane)
+        list.push(mut jobs, task.spawn(tasks, bytes 1048576, channel.sender(tx), lane, n, send_lane))
+    }
+    drop(take tx)
+    let mut got = 0u64
+    let mut sum = 0u64
+    while let Ok(id) = channel.receive(rx) {
+        let lane = id % SENDERS
+        assert(id < n && next[lane] == id)
+        next[lane] += SENDERS
+        got += 1
+        sum += id
+    }
+    let mut sent = 0u64
+    let mut joined = 0u64
+    while let Some(take job) = list.pop(mut jobs) {
+        sent += result.unwrap(task.join(take job))
+        joined += 1
+    }
+    assert(got == sent && sent == n)
+    delivered(sent, got, sum, joined, 0)
+}
+
+fn run(name: String, n: u64, data: List[u64], tasks: Tasks) -> Result[Outcome, String] waits {
+    if string.ends_with(name, "-literal") && n != SIZE {
+        return Error("literal rows require 10000000")
+    }
+    match name {
+        "fms-range-literal" => Ok(filtered(SIZE, false)),
+        "fms-range-opaque" => Ok(filtered(n, false)),
+        "fms-array" => Ok(array_sum(data)),
+        "fms-hash-literal" => Ok(filtered(SIZE, true)),
+        "fms-hash-opaque" => Ok(filtered(n, true)),
+        "find-tail-literal" => Ok(find_tail(SIZE)),
+        "find-tail-opaque" => Ok(find_tail(n)),
+        "producer-split-literal" => Ok(produce(SIZE, triple)),
+        "producer-split-opaque" => Ok(produce(n, triple)),
+        "chan-throughput" => Ok(pump(n, scalar, read_scalar)),
+        "chan-custody" => Ok(pump(n, mint, settle)),
+        "effect-rendezvous" => Ok(rendezvous(n, collect)),
+        "chan-fan-in" => Ok(fan_in(tasks, n)),
+        _ => Error("unknown row"),
+    }
+}
+
+pub fn main(argv: Args, tasks: Tasks, clock: Clock, out: Stdout) -> Result[(), String] waits {
+    let (Some(name), Some(text), None) = (args.get(argv, 0), args.get(argv, 1), args.get(argv, 2)) else {
+        return Error("expected ROW COUNT")
+    }
+    let n: u64 = int.parse(text) ?=> |_| "invalid count"
+    if n > SIZE {
+        return Error("count exceeds 10000000")
+    }
+    let data: List[u64] = if name == "fms-array" { materialize(n) } else { [] }
+    let start = host.mono_ns(clock)
+    let result = run(name, n, data, tasks)?
+    let ns = host.mono_ns(clock) - start
+    stdout.write(
+        out,
+        "{\"row\":\"\(name)\",\"n\":\(n),\"visits\":\(result.visits),\"checksum\":\(result.checksum),\"packets\":\(result.packets),\"producers\":\(result.producers),\"full\":\(result.full),\"kernel_ns\":\(ns)}\n",
+    ) ?=> |_| "stdout"
+    Ok(())
+}

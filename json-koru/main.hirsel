@@ -1,0 +1,99 @@
+type Mode =
+    Recognize
+    | ScanTokens
+    | Dom
+    | Partial(std.json.Format[PartialDocument])
+    | Full(std.json.Format[FullDocument])
+
+fn prepare(name: String) -> Result[Mode, String] {
+    match name {
+        "recognize" => Ok(Recognize),
+        "tokens" => Ok(ScanTokens),
+        "dom" => Ok(Dom),
+        "partial" => Ok(Partial(std.json.interop(IgnoreUnknown) ?=> |_| "metadata format")),
+        "full" => Ok(Full(std.json.interop(IgnoreUnknown) ?=> |_| "record format")),
+        _ => Error("expected recognize, tokens, dom, partial or full"),
+    }
+}
+
+type Sample {
+    parse_ns: u64,
+    checksum: u64,
+    detail: u64
+}
+
+fn run(mode: Mode, input: String, clock: Clock) -> Result[Sample, String] waits {
+    let t = host.mono_ns(clock)
+    match mode {
+        Recognize => {
+            let span = std.json.decode(input, std.json.read_raw_span) ?=> |_| "invalid JSON"
+            let elapsed = host.mono_ns(clock) - t
+            Ok(Sample(parse_ns: elapsed, checksum: span.end - span.start, detail: span.end))
+        },
+        ScanTokens => {
+            let scan = std.json.decode(input, scan_document) ?=> |_| "invalid JSON"
+            let elapsed = host.mono_ns(clock) - t
+            Ok(Sample(parse_ns: elapsed, checksum: scan.h, detail: scan.n))
+        },
+        Dom => {
+            region r {
+                let doc = std.json.parse(r, input) ?=> |_| "invalid JSON"
+                let elapsed = host.mono_ns(clock) - t
+                let h = dom_digest(doc)
+                Ok(Sample(parse_ns: elapsed, checksum: h, detail: string.byte_len(input)))
+            }
+        },
+        Partial(format) => {
+            let doc = std.json.from_string(format, input, 8388608) ?=> |_| "invalid metadata"
+            let elapsed = host.mono_ns(clock) - t
+            let PartialDocument(meta: take m) = take doc
+            Ok(Sample(
+                parse_ns: elapsed,
+                checksum: string.byte_len(m.name) + m.version,
+                detail: mix(word(1, m.name), m.version),
+            ))
+        },
+        Full(format) => {
+            let doc = std.json.from_string(format, input, 8388608) ?=> |_| "invalid users"
+            let elapsed = host.mono_ns(clock) - t
+            let (sum, h) = full_digest(doc)
+            Ok(Sample(parse_ns: elapsed, checksum: sum, detail: h))
+        },
+    }
+}
+
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] waits {
+    let Some(name) = args.get(argv, 0) else {
+        return Error("missing mode")
+    }
+    let Some(path) = args.get(argv, 1) else {
+        return Error("missing path")
+    }
+    let mode = prepare(name)?
+    let mut input = string.new()
+    std.file.read_string(root, mut input, path) ?=> |_| "cannot read fixture"
+    let n = string.byte_len(input)
+    if args.get(argv, 2) == Some("check") {
+        let v = run(mode, input, clock)?
+        stdout.write(out, "\(name) \(n) \(v.checksum) \(v.detail)\n") ?=> |_| "stdout"
+        return Ok(())
+    }
+    let mut checksum = 0u64
+    let mut detail = 0u64
+    let mut parse_ns = 0u64
+    let mut passes = 0u64
+    let start = host.mono_ns(clock)
+    for _i in 0u64 .. 128 {
+        let v = run(mode, input, clock)?
+        parse_ns += v.parse_ns
+        checksum += v.checksum
+        detail += v.detail
+        passes += 1
+    }
+    let batch_ns = host.mono_ns(clock) - start
+    stdout.write(
+        out,
+        "{\"mode\":\"\(name)\",\"input_bytes\":\(n),\"passes\":\(passes),\"work\":\(passes*n),\"checksum\":\(checksum),\"detail\":\(detail),\"parse_ns\":\(parse_ns),\"batch_ns\":\(batch_ns)}\n",
+    ) ?=> |_| "stdout"
+    Ok(())
+}

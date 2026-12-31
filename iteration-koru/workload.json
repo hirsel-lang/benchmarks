@@ -1,0 +1,219 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "iteration-koru",
+  "title": "Koru-shaped iteration variants and bounded channel kernels",
+  "config_epoch": 1,
+  "requires": [
+    {
+      "name": "rustc",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc"
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    }
+  ],
+  "setup": [
+    [
+      "{toolchain}/hirsel",
+      "build",
+      "{workload}",
+      "--frozen",
+      "--release",
+      "--target-cpu",
+      "x86-64-v3",
+      "-o",
+      "{setup}/hirsel"
+    ],
+    [
+      "rustc",
+      "--edition=2021",
+      "-C",
+      "opt-level=3",
+      "-C",
+      "target-cpu=x86-64-v3",
+      "-o",
+      "{setup}/rust",
+      "{workload}/peer.rs"
+    ]
+  ],
+  "rows": [
+    {"id":"fms-range-literal","tier":"literal","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","fms-range-literal","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","fms-range-literal","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"fms-range-literal","/n":10000000,"/visits":10000000,"/checksum":75000015000000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"fms-range-opaque","tier":"opaque","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","fms-range-opaque","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","fms-range-opaque","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"fms-range-opaque","/n":10000000,"/visits":10000000,"/checksum":75000015000000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"fms-array","tier":"array","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","fms-array","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","fms-array","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"fms-array","/n":10000000,"/visits":10000000,"/checksum":75000015000000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"fms-hash-literal","tier":"literal","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","fms-hash-literal","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","fms-hash-literal","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"fms-hash-literal","/n":10000000,"/visits":10000000,"/checksum":92783524020606,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"fms-hash-opaque","tier":"opaque","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","fms-hash-opaque","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","fms-hash-opaque","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"fms-hash-opaque","/n":10000000,"/visits":10000000,"/checksum":92783524020606,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"find-tail-literal","tier":"literal","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","find-tail-literal","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","find-tail-literal","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"find-tail-literal","/n":10000000,"/visits":9999999,"/checksum":9999998,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"find-tail-opaque","tier":"opaque","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","find-tail-opaque","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","find-tail-opaque","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"find-tail-opaque","/n":10000000,"/visits":9999999,"/checksum":9999998,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"producer-split-literal","tier":"literal","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","producer-split-literal","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","producer-split-literal","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"producer-split-literal","/n":10000000,"/visits":10000000,"/checksum":75000015000000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"producer-split-opaque","tier":"opaque","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","producer-split-opaque","10000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","producer-split-opaque","10000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"producer-split-opaque","/n":10000000,"/visits":10000000,"/checksum":75000015000000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"chan-throughput","tier":"pump","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","chan-throughput","1000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","chan-throughput","1000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"chan-throughput","/n":1000000,"/visits":1000000,"/checksum":499999500000,"/packets":1000000,"/producers":1,"/full":249736},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"chan-custody","tier":"pump","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","chan-custody","1000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","chan-custody","1000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"chan-custody","/n":1000000,"/visits":1000000,"/checksum":499999500000,"/packets":1000000,"/producers":1,"/full":249736},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"effect-rendezvous","tier":"callback","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","effect-rendezvous","1000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","effect-rendezvous","1000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"effect-rendezvous","/n":1000000,"/visits":1000000,"/checksum":499999500000,"/packets":0,"/producers":0,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    },
+    {"id":"chan-fan-in","tier":"fan-in","samples":5,"warmup":1,"timeout_s":120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel","chan-fan-in","1000000"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust","chan-fan-in","1000000"]}
+      ],
+      "metrics": [
+        {"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"kernel_ns","unit":"ns","better":"lower","from":"output","path":"/kernel_ns","zero":true}
+      ],
+      "checks": {"expect":{"/row":"chan-fan-in","/n":1000000,"/visits":1000000,"/checksum":499999500000,"/packets":1000000,"/producers":4,"/full":0},"same":["/visits","/checksum","/packets","/producers","/full"]}
+    }
+  ]
+}

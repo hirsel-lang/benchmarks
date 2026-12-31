@@ -1,0 +1,11 @@
+@test
+fn kujo_control_oracles() {
+    assert(lcg(42u64) == 1250496027u64)
+    let (a, w) = jump_lcg()
+    assert(w == 23u64)
+    assert(a == 1600114666u64)
+    let (v, _) = vector_sum(true)
+    assert(v == 4979780400u64)
+    let (c, cw) = collatz()
+    assert(c == 10753712u64)
+}
