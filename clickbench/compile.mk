@@ -7,8 +7,13 @@ build-profile:
 	trap 'rm -rf -- "$${src:?}"' EXIT; \
 	cp hirsel.hdata hirsel.lock *.hirsel "$$src/"; \
 	(cd "$$src" && sha256sum hirsel.hdata hirsel.lock *.hirsel) > "$$dir/inputs.sha256"; \
-	printf '\n// ClickBench build probe %s\n' "$${src##*.}" > "$$dir/source_suffix"; \
-	cat "$$dir/source_suffix" >> "$$src/main.hirsel"; \
+	binding=top_k_$$(printf '%s' "$${src##*.}" | tr '[:upper:]' '[:lower:]'); \
+	awk -v binding="$$binding" '/^fn grouped_answer\(/ { print; print "    let " binding " = 10u64"; inserted++; next } \
+	  p && $$1=="10," {used++; sub(/10,/, binding ",")} \
+	  {p=index($$0,"\"SearchPhrase\", false, NullsLast"); print} END{exit inserted!=1 || used!=1}' \
+	  grouped.hirsel > "$$src/grouped.hirsel"; \
+	delta() { diff -u --label grouped.hirsel --label grouped.hirsel "$$1" "$$2" > "$$3" || test $$? -eq 1; test -s "$$3"; }; \
+	delta grouped.hirsel "$$src/grouped.hirsel" "$$dir/setup.diff"; \
 	h=$$(readlink -f "$$(command -v "$(HIRSEL)")"); \
 	"$$h" --version > "$$dir/toolchain.txt"; \
 	printf 'cpu=%s\njobs=%s\n' "$(CPU)" "$${HIRSEL_MAX_JOBS:-default}" > "$$dir/settings.txt"; \
@@ -21,11 +26,11 @@ build-profile:
 	}; \
 	build first; build warm; \
 	cmp "$$dir/first.sha256" "$$dir/warm.sha256"; \
-	awk 'p && $$1=="10," {n++; sub(/10,/, "11,")} \
-	  {p=index($$0,"\"SearchPhrase\", false, NullsLast"); print} END{exit n!=1}' \
+	awk -v binding="$$binding" '$$1=="let" && $$2==binding && $$4=="10u64" {n++; sub(/10u64$$/, "11u64")} \
+	  {print} END{exit n!=1}' \
 	  "$$src/grouped.hirsel" > "$$src/edited"; \
+	delta "$$src/grouped.hirsel" "$$src/edited" "$$dir/edit.diff"; \
 	mv "$$src/edited" "$$src/grouped.hirsel"; \
-	diff -u --label grouped.hirsel --label grouped.hirsel grouped.hirsel "$$src/grouped.hirsel" > "$$dir/edit.diff" || test $$? -eq 1; \
 	build edit; \
 	test "$$(cat "$$dir/warm.sha256")" != "$$(cat "$$dir/edit.sha256")"; \
 	sha256sum --quiet -c "$$dir/inputs.sha256"; \
@@ -33,4 +38,4 @@ build-profile:
 	grep -Eq '"artifact_hit"[[:space:]]*:[[:space:]]*true' "$$dir/warm.json" && \
 	grep -Eq '"body_changed"[[:space:]]*:[[:space:]]*1[[:space:]]*[,}]' "$$dir/edit.json" || \
 	  { echo "Expected executable reuse then exactly one changed body. See $$dir/comparison.txt" >&2; exit 1; }; \
-	printf '{"reports":["first.json","warm.json","edit.json"],"comparison":"comparison.txt","edit":"edit.diff","inputs":"inputs.sha256","append_to_main":"source_suffix"}\n' > "$$dir/comparison.json"
+	printf '{"reports":["first.json","warm.json","edit.json"],"comparison":"comparison.txt","edit":"edit.diff","inputs":"inputs.sha256","setup":"setup.diff"}\n' > "$$dir/comparison.json"

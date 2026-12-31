@@ -53,7 +53,7 @@ repeat the exact settings on the original source and input.
 | Target | Work and evidence in `target/NAME/` |
 | --- | --- |
 | `measure` | Alternate Hirsel and DuckDB. Compare canonical answers for every query and pair. Record elapsed samples, scans, process usage and SHA-256 identities. |
-| `build-profile` | On a disposable copy with a unique comment, build using the normal cache, repeat unchanged, then change one top-k constant from 10 to 11. Check the executable hit, the body change and the resulting binary. Preserve `build/*.trace.json`, `--self-profile` reports and `prof builds`. |
+| `build-profile` | On a disposable copy, build with the normal cache, repeat unchanged, then change the top-k limit from 10 to 11. Check the executable hit, the single changed body and the resulting binary. Preserve `build/*.trace.json`, `--self-profile` reports and `prof builds`. |
 | `capture` | Build the identical release image with frames, create a source bundle and build a separate task runtime. Record per-query CPU, sampled heap and task archives. Run user-mode counters in a fourth process if available. Compare each successful output with DuckDB. |
 | `explain` | Read existing captures. Check archive hashes. Use `prof top`, `peak-mem`, `tail`, `costs --observed`, `annotate --code` and `callers`. No replay of the workload. |
 | `profile` | Run `capture` and `explain`. |
@@ -67,6 +67,12 @@ A higher request can cause kernel throttling and worse coverage. Use
 to try a different rate. The alternative never replaces the primary or enters
 aggregate shares. Preserve the original archives, source bundle, release
 binary and `.build-id` directory to re-open captures.
+
+Each probe gives the limit a unique local name in the function being edited.
+This keeps a previous run's value of 11 from satisfying the next edit out of
+cache. A fresh comment in a different file would still allow that reuse.
+`build/setup.diff` records the binding at 10 and `build/edit.diff` records
+the single change to 11. Apply them in order to reproduce the sources.
 
 The first build can reuse prior work. An artifact hit can skip stages and
 retain historical compiler details. Use current phase and process measurements
