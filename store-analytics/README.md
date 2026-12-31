@@ -34,9 +34,9 @@ difference in either direction, including duplicate or missing rows.
 | resumed | 3,811 | 7 | A retry leaves the catalog unchanged and the archive can stand alone |
 
 The program pins the catalog through
-[log_parquet](https://github.com/hirsel-lang/durable/tree/ea0d88279f2517cf1ed99358b21dee537722b417/log_parquet).
+[log_parquet](https://github.com/hirsel-lang/durable/tree/2548780ad52bed058ceb8129bc98459b0734c350/log_parquet).
 It checks the sequence of every input row and feeds each verified row group
-to [DataFrame](https://github.com/hirsel-lang/dataframe/blob/3f0b2bc68db8d24b495345106104f74399ac2848/PARTIAL.md).
+to [DataFrame](https://github.com/hirsel-lang/dataframe/blob/ea9517af1d6de12b0e3d80a369a5dedde322e9f8/PARTIAL.md).
 A merged partial computes sales, distinct buyers, gross cents, discount count
 and discount cents. The exact distinct sets grow with the number of buyers.
 
@@ -50,7 +50,7 @@ current generation. Use the pinned part handles for live reads.
 `process.time`. It includes opening, syncing, compacting and querying.
 `make profile` uses the task recorder and saves `sales.hprof` and
 `tasks.json`. Both runs apply the same external check. Use the separate
-[projection benchmark](https://github.com/hirsel-lang/durable/tree/ea0d88279f2517cf1ed99358b21dee537722b417/log_parquet/bench)
+[projection benchmark](https://github.com/hirsel-lang/durable/tree/2548780ad52bed058ceb8129bc98459b0734c350/log_parquet/bench)
 for publication throughput or the
 [ClickBench suite](../clickbench/) for analytical throughput.
 
