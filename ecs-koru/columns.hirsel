@@ -164,7 +164,8 @@ fn presence[I: integer](clock: Clock, expected: I) -> Sample {
     let mut sum = 0i64
     for i in 0u64 .. ROWS {
         assert(flags[i] == 0 && counts[i] == expected)
-        sum += 2
+        sum += if flags[i] == 0 { 1i64 } else { 0i64 }
+        sum += if counts[i] == expected { 1i64 } else { 0i64 }
     }
     sample(sum, 2 * ROWS * FRAMES, ns)
 }
@@ -180,32 +181,42 @@ fn sweep(mut p: List[f64], vx: List[f64], passes: u64) {
 }
 
 fn scheduled(mut p: List[List[f64]], vx: List[f64], mode: Schedule, rules: u64, frames: u64) {
+    if (rules == 1 && (match mode { Stripe => false, Sweeps | Fused => true })) {
+        sweep(mut p[0], vx, frames)
+        return
+    }
     match mode {
-        Stripe => for _ in 0u64 .. frames {
-            for c in 0u64 .. rules { sweep(mut p[c], vx, 1) }
-        },
-        Sweeps => {
-        for c in 0u64 .. rules {
-            sweep(mut p[c], vx, frames)
-        }
-        },
-        Fused => { for _ in 0u64 .. frames {
-            for i in 0u64 .. list.len(vx) {
-                let x = vx[i]
-                p[0][i] += x
-                if rules >= 2 { p[1][i] += x }
-                if rules >= 4 {
-                    p[2][i] += x
-                    p[3][i] += x
-                }
-                if rules == 8 {
-                    p[4][i] += x
-                    p[5][i] += x
-                    p[6][i] += x
-                    p[7][i] += x
+        Stripe => {
+            for _ in 0u64 .. frames {
+                for c in 0u64 .. rules {
+                    sweep(mut p[c], vx, 1)
                 }
             }
-        } }
+        },
+        Sweeps => {
+            for c in 0u64 .. rules {
+                sweep(mut p[c], vx, frames)
+            }
+        },
+        Fused => {
+            for _ in 0u64 .. frames {
+                for i in 0u64 .. list.len(vx) {
+                    let x = vx[i]
+                    p[0][i] += x
+                    p[1][i] += x
+                    if rules >= 4 {
+                        p[2][i] += x
+                        p[3][i] += x
+                    }
+                    if rules == 8 {
+                        p[4][i] += x
+                        p[5][i] += x
+                        p[6][i] += x
+                        p[7][i] += x
+                    }
+                }
+            }
+        },
     }
 }
 
