@@ -459,7 +459,7 @@
       "checks": {
         "expect": {
           "/answer": 329048732,
-          "/work": 329048732
+          "/work": 4000000
         },
         "same": [
           "/answer",
@@ -526,7 +526,7 @@
       "checks": {
         "expect": {
           "/answer": 131434424,
-          "/work": 131434424
+          "/work": 1000000
         },
         "same": [
           "/answer",

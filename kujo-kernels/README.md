@@ -1,23 +1,30 @@
 # Kujo-derived numeric and JSON kernels
 
-This suite adapts the faithful workload shapes from Kujo's `benchmarks/grace-ichor`
-at pinned upstream revision `2256c9425e3cb8dd4c67579c118ad78fe603944`.
-Kujo is not executed by this suite. The ports use an independent Go peer,
-exact answer and work-count checks, and PMU counters through the shared portable
-harness.
+Run `make check HIRSEL=/path/to/hirsel` in this directory with Go 1.21 or
+later. The check builds Hirsel and Go, generates the JSON fixture once, checks
+its SHA-256, verifies valid and invalid JSON fixtures, and compares each
+program’s eight results against [the answers](expected.txt).
 
-The faithful rows are `tail-lcg`, `vector-sum`, `json-count`, `mandelbrot`,
-`collatz`, and `sort`. `jump-lcg` and `hoisted-vector-sum` are separate source
-controls. They perform different observable work and must not be combined with
-faithful rankings.
+The [portable workload](workload.json) times each process on one CPU. It
+measures wall time, user instructions, cycles and peak RSS. The JSON row
+includes reading the file, parsing a full tree and counting the outer array
+in both languages. Sort includes filling a two-million-element list, calling
+each language’s ordered integer sort, checking monotonic order and hashing
+every sorted element.
 
-The fixtures preserve Kujo's published shapes and full-size inputs. The JSON
-payload is 100,000 objects and 7,827,791 bytes. Numeric rows use 50 million LCG
-steps, a one-million-element vector with 500 passes, Mandelbrot at 2000² with
-200 iterations, Collatz through one million, and two million sort elements.
-The expected answers and work counts are checked in every row, so a timing result
-cannot hide a semantic or workload-size mismatch.
+| Row | What the work field counts |
+| --- | --- |
+| tail-lcg | 50,000,000 state transitions |
+| jump-lcg | 26 rounds of affine composition |
+| vector-sum | 1,000,000 writes and 500 full reductions, 501,000,000 elements |
+| hoisted-vector-sum | 1,000,000 writes and one full reduction, 2,000,000 elements |
+| json-count | 7,827,791 input bytes across 100,000 objects |
+| mandelbrot | 4,000,000 pixels, each capped at 200 iterations |
+| collatz | 1,000,000 starting integers, including both endpoints |
+| sort | 2,000,000 integers |
 
-Kujo's published v1.12.0 screenshot was a forthcoming release claim. The pinned
-source revision and the source-level `jump` and `hoisted` controls are recorded
-here so later measurements remain reproducible.
+Keep the fold and hoisted controls separate from the six faithful rows.
+They compute the same answers with different algorithms. The short jump
+control includes process startup. This suite never runs Kujo.
+
+See [provenance](PROVENANCE.md) for the upstream inputs and answers.

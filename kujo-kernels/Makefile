@@ -8,7 +8,6 @@ GO ?= $(shell command -v go || echo "$(HOME)/.local/go/bin/go")
 build:
 	mkdir -p "$(OUT)"
 	cp hirsel.hdata hirsel.lock main.hirsel laws.hirsel "$(OUT)/"
-	cp -a data "$(OUT)/data"
 	(cd "$(OUT)" && "$(HIRSEL)" build . --locked --release -o hirsel)
 	"$(GO)" build -trimpath -o "$(OUT)/go" peer.go
 	"$(OUT)/go" prepare > "$(OUT)/payload.json"
