@@ -399,7 +399,7 @@ fn parse(a: Args, slice: bool) -> Result[Options, String] {
     Ok(take options)
 }
 
-pub fn main(d: Dir, a: Args, out: Stdout) -> Result[(), String] waits {
+pub fn main(d: Dir, a: Args, out: Stdout) -> Result[(), String] {
     let Some(cmd) = args.get(a, 0) else {
         return Error("expected plan-ladder, plan-slice-1c or summarize")
     }

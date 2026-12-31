@@ -38,14 +38,14 @@ fn letters(alphabet: String, weights: List[f32]) -> Bytes {
     take table
 }
 
-fn header(out: Stdout, name: String) waits {
+fn header(out: Stdout, name: String) {
     let mut w = records.writer()
     let mut dst: Bytes = list.new()
     result.unwrap(records.begin(mut w, mut dst, string.as_bytes(name)))
     result.unwrap(stdout.write_bytes(out, dst))
 }
 
-fn repeat_record(out: Stdout, length: u64) waits {
+fn repeat_record(out: Stdout, length: u64) {
     header(out, "ONE Homo sapiens alu")
     let pattern = string.as_bytes(ALU)
     // 287 and 60 are coprime. After 287 lines both offsets restart at zero.
@@ -145,7 +145,7 @@ fn random_record(
     take table: Bytes,
     length: u64,
     seed: u32,
-) -> u32 waits {
+) -> u32 {
     header(out, name)
     let lookup = shared.new(take table)
     let mut state = seed
@@ -154,7 +154,7 @@ fn random_record(
     let written = task.each_ordered(
         tasks,
         4,
-        fn() -> Option[task.Work[Block]] waits {
+        fn() -> Option[task.Work[Block]] {
             if left == 0 {
                 return None
             }
@@ -169,7 +169,7 @@ fn random_record(
             Some(task.Work(budget: n + n / 60 + 65536, input: take block))
         },
         generate,
-        fn(take data: Bytes) -> Result[(), WriteError] waits {
+        fn(take data: Bytes) -> Result[(), WriteError] {
             stdout.write_bytes(out, data)
         },
     )
@@ -177,7 +177,7 @@ fn random_record(
     state
 }
 
-pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     let Some(arg) = args.get(argv, 0) else {
         return Error(Exit(status: 1))
     }

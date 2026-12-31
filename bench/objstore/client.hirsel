@@ -17,7 +17,7 @@ fn request(
     mut rx: Bytes,
     put: bool,
     verify: bool,
-) waits {
+) {
     if put {
         for _ in 0 .. BODY / CHUNK {
             result.unwrap(std.http_client.write(mut client, tx))
@@ -64,7 +64,7 @@ pub fn main(
     input: Stdin,
     out: Stdout,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(method) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

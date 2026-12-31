@@ -76,7 +76,7 @@ fn scan(text: Bytes, count: u64) -> (u64, u64) {
     (found, sum)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let text = prose(support.size(argv, 8_388_608))
     let mut state = support.BASIS
     for count in [8u64, 16u64] {

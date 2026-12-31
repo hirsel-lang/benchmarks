@@ -117,7 +117,7 @@ fn advance(mut all: Inline[Body, 5]) {
     }
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut all = bodies()
     let before = float.to_bits64(energy(all))
     for _ in 0 .. support.size(argv, 2_000_000) {

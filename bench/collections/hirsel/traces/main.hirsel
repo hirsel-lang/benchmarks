@@ -372,7 +372,7 @@ fn hold_radix(n: u64) -> Outcome {
     Outcome(ops: collections.radix.len(t), ns: 0, checksum: h)
 }
 
-pub fn main(argv: Args, out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, err: Stderr, clock: Clock) -> Result[(), Exit] {
     let mut n: u64 = 0
     let mut name = ""
     if let Some(given) = args.get(argv, 0) {

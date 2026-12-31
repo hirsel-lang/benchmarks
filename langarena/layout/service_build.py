@@ -43,11 +43,11 @@ def source_sets(args, group, twins=None):
     folder = Path(__file__).resolve().parent
     source = (folder / (group + '.hirsel')).read_text()
     if group == 'graph':
-        adapter = '\npub fn build_family(out:Stdout)->Result[(),Exit] waits {let n=result.unwrap(lifetime());show(out,Ok(n+0))}\n'
+        adapter = '\npub fn build_family(out:Stdout)->Result[(),Exit] {let n=result.unwrap(lifetime());show(out,Ok(n+0))}\n'
         expected = b'45533440\n'
     elif group == 'documents':
         adapter = '''
-pub fn build_family(out:Stdout)->Result[(),Exit] waits {
+pub fn build_family(out:Stdout)->Result[(),Exit] {
     let mut n:u64=0
     for _ in 0u64 .. 64 {n+=result.unwrap(ordinary(8192));n+=result.unwrap(compact_sized(8192));n+=result.unwrap(compact_streaming(8192))}
     show(out,n+0)
@@ -55,7 +55,7 @@ pub fn build_family(out:Stdout)->Result[(),Exit] waits {
 '''
         expected = b'6447952320\n'
     else:
-        adapter = '\npub fn build_family(out:Stdout,d:Dir)->Result[(),Exit] waits {json_parse_main(out,d)?;json_print_main(out,d)?;show(out,0+0)}\n'
+        adapter = '\npub fn build_family(out:Stdout,d:Dir)->Result[(),Exit] {json_parse_main(out,d)?;json_print_main(out,d)?;show(out,0+0)}\n'
         expected = b'262144\n241502240\n0\n'
     own = args.out / (group + '.hirsel')
     own.write_text(source + adapter)

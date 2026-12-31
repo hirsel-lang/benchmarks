@@ -108,7 +108,7 @@ fn wire(count: u64, short: bool, x: u64) -> Bytes {
     take data
 }
 
-pub fn run(kind: String, n: u64, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(kind: String, n: u64, clock: Clock, mut r: bench.Run) -> u64 {
     let short = kind == "wide-short"
     let validate = kind == "wide-validate"
     assert(

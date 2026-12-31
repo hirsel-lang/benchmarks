@@ -162,7 +162,7 @@ fn one(
     phase: String,
     load_spec: Spec,
     pid: u64,
-) -> Result[Outcome, String] waits {
+) -> Result[Outcome, String] {
     let machine_load = load_average(h)?
     let before = cpu_times(h, at)?
     let report = load(h, net, load_spec, Some(pid))?
@@ -220,7 +220,7 @@ fn settled(
     phase: String,
     load_spec: Spec,
     pid: u64,
-) -> Result[Outcome, String] waits {
+) -> Result[Outcome, String] {
     let mut failed = false
     let mut left = TRIES
     let mut left_disturbed = TRIES_DISTURBED
@@ -255,7 +255,7 @@ fn highest(
     round: u64,
     guess: u64,
     pid: u64,
-) -> Result[u64, String] waits {
+) -> Result[u64, String] {
     let mut low = 0u64
     let mut high: Option[u64] = None
     let mut decided = true
@@ -370,7 +370,7 @@ fn highest(
     Ok(0)
 }
 
-fn peak_kib(h: Host, pid: u64) -> Result[u64, String] waits {
+fn peak_kib(h: Host, pid: u64) -> Result[u64, String] {
     let text = step(h, "cat", ["/proc/\(pid)/status"], "", 10)?
     let Some((_, after)) = std.string.split_once(text, "VmHWM:") else {
         return Error("/proc gave no peak memory")
@@ -389,7 +389,7 @@ type Counting: send {
 }
 
 /// The user and kernel instructions of a process, where the machine counts them.
-fn count_instructions(take c: Counting) -> (Option[u64], Option[u64]) waits {
+fn count_instructions(take c: Counting) -> (Option[u64], Option[u64]) {
     let args: List[
         String,
     ] = [
@@ -432,7 +432,7 @@ fn counted_run(
     phase: String,
     load_spec: Spec,
     pid: u64,
-) -> Result[Outcome, String] waits {
+) -> Result[Outcome, String] {
     let counting = Counting(host: h, pid: pid, seconds: load_spec.measure_ms / 1000 + 4)
     let counter = task.spawn(h.tasks, bytes 33554432, take counting, count_instructions)
     let found = one(h, net, mut log, at, s, r, round, phase, load_spec, pid)?
@@ -491,7 +491,7 @@ fn turn(at: Placed, protocol: Protocol, round: u64) -> List[Server] {
     take order
 }
 
-fn load_average(h: Host) -> Result[String, String] waits {
+fn load_average(h: Host) -> Result[String, String] {
     let text = step(h, "cat", ["/proc/loadavg"], "", 10)?
     Ok("\(piece(text, " ", 0)) \(piece(text, " ", 1)) \(piece(text, " ", 2))")
 }
@@ -501,7 +501,7 @@ type CpuTimes {
     generator: (u64, u64)
 }
 
-fn cpu_times(h: Host, at: Placed) -> Result[CpuTimes, String] waits {
+fn cpu_times(h: Host, at: Placed) -> Result[CpuTimes, String] {
     let server = stolen(h, [at.server_cpu])?
     let (taken, all) = stolen(h, at.cpus)?
     Ok(CpuTimes(server: server, generator: (taken - server.0, all - server.1)))
@@ -512,7 +512,7 @@ fn share_stolen(before: (u64, u64), after: (u64, u64)) -> u64 {
 }
 
 /// The time the hypervisor gave to others, and all time, over these CPUs since the machine started.
-fn stolen(h: Host, cpus: List[u64]) -> Result[(u64, u64), String] waits {
+fn stolen(h: Host, cpus: List[u64]) -> Result[(u64, u64), String] {
     let text = step(h, "cat", ["/proc/stat"], "", 10)?
     let mut all = 0u64
     let mut taken = 0u64
@@ -539,7 +539,7 @@ fn after(text: String, label: String) -> String {
     }
 }
 
-fn image_id(h: Host, name: String) -> Result[String, String] waits {
+fn image_id(h: Host, name: String) -> Result[String, String] {
     let id = step(
         h,
         "docker",
@@ -561,7 +561,7 @@ fn brief(text: String) -> String {
     }
 }
 
-fn wrk2(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] waits {
+fn wrk2(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] {
     let here = step(h, "pwd", [], "", 10)?
     let scripts = "\(std.string.trim_ascii(here))/\(TFB)/toolset/wrk:/scripts:ro"
     let text = step(
@@ -591,7 +591,7 @@ fn wrk2(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, Str
 
 /// h2load at the same rate, or with as many new connections per second.
 /// At rate 0 it sends as fast as the server answers.
-fn paced(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] waits {
+fn paced(h: Host, at: Placed, s: Server, r: Row, rate: u64) -> Result[String, String] {
     let threads = "-t\(order.min(at.units, r.connections))"
     let args: List[String] = if rate == 0 {
         [take threads, "-c\(r.connections)", "-m\(r.streams)", "-D5", "--warm-up-time=1"]
@@ -639,7 +639,7 @@ fn search_all(
     at: Placed,
     mut log: Log,
     since: Since,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     for round in 0 .. at.rounds + 1 {
         for protocol in at.protocols {
             for r in rows(at.suite, protocol) {
@@ -698,7 +698,7 @@ fn counting_run(
     phase: String,
     load_spec: Spec,
     pid: u64,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mut left = TRIES
     let mut left_disturbed = TRIES_DISTURBED
     while left > 0 && left_disturbed > 0 {
@@ -717,7 +717,7 @@ fn counting_run(
 
 /// Every server as fast as it answers: each connection, or each stream, sends its next request when
 /// the last one is answered. Every run has a new server process.
-fn closed_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
+fn closed_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] {
     for round in 1 .. at.rounds + 1 {
         for protocol in at.protocols {
             for r in rows(at.suite, protocol) {
@@ -745,7 +745,7 @@ fn closed_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[()
 }
 
 /// All servers at one rate per workload. Servers without a decided round stay out.
-fn common_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
+fn common_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] {
     for round in 1 .. at.rounds + 1 {
         for protocol in at.protocols {
             for s in turn(at, protocol, round) {
@@ -778,7 +778,7 @@ fn common_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[()
 
 /// Every server at 1.5 and at 2 times its own median, and all at twice the slowest one's. A server
 /// starts anew for each run, since an overload can leave a backlog behind.
-fn overload_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] waits {
+fn overload_all(h: Host, net: Net, p: Pins, at: Placed, mut log: Log) -> Result[(), String] {
     for round in 1 .. at.rounds + 1 {
         for r in overloads() {
             let mut usual = r
@@ -827,7 +827,7 @@ fn cross_check(
     p: Pins,
     at: Placed,
     log: Log,
-) -> Result[List[CrossCheck], String] waits {
+) -> Result[List[CrossCheck], String] {
     let mut checks: List[CrossCheck] = list.new()
     if at.suite == Echo {
         return Ok(take checks)
@@ -891,12 +891,12 @@ type Since {
     all: u64
 }
 
-fn since_now(h: Host, at: Placed) -> Result[Since, String] waits {
+fn since_now(h: Host, at: Placed) -> Result[Since, String] {
     let (taken, all) = stolen(h, at.cpus)?
     Ok(Since(load: load_average(h)?, stolen: taken, all: all))
 }
 
-fn machine(h: Host, at: Placed, since: Since) -> Result[Machine, String] waits {
+fn machine(h: Host, at: Placed, since: Since) -> Result[Machine, String] {
     let (stolen_after, all_after) = stolen(h, at.cpus)?
     let listing = step(h, "lscpu", [], "", 60)?
     let cpus_online = step(h, "nproc", ["--all"], "", 60)?
@@ -921,7 +921,7 @@ fn versions(
     h: Host,
     images: List[String],
     axum: bool,
-) -> Result[List[(String, String)], String] waits {
+) -> Result[List[(String, String)], String] {
     let mut found: List[(String, String)] = list.new()
     for name in images {
         list.push(mut found, ("\(name) image", image_id(h, name)?))
@@ -940,7 +940,7 @@ fn write_receipt(
     log: Log,
     checks: List[CrossCheck],
     since: Since,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let images: List[String] = ["go", "go-tls", "h2o", "h2o-http3", "wrk2", "h2load"]
     let mut missing: List[Missing] = list.new()
     for protocol in at.protocols {
@@ -984,7 +984,7 @@ fn write_receipt(
     Ok(())
 }
 
-fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] waits {
+fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] {
     let since = since_now(h, at)?
     let mut log = Log(runs: list.new(), highest: list.new(), memory: list.new())
     search_all(h, net, p, at, mut log, since)?
@@ -1012,7 +1012,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
 }
 
 /// Checks the machine, builds the servers, and holds the ports as long as the listener lives.
-fn place(h: Host, net: Net, setup: Setup) -> Result[(Listener, Pins, Placed), String] waits {
+fn place(h: Host, net: Net, setup: Setup) -> Result[(Listener, Pins, Placed), String] {
     let generator = cpus_of(h, own_pid(h)?)?
     let mut cpus = cpu_numbers(generator)?
     separate_cores(h, setup.server_cpu, cpus)?
@@ -1040,7 +1040,7 @@ fn place(h: Host, net: Net, setup: Setup) -> Result[(Listener, Pins, Placed), St
     Ok((take held, take p, take at))
 }
 
-pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] waits {
+pub fn measure(h: Host, net: Net, setup: Setup) -> Result[(), String] {
     let (take held, p, at) = place(h, net, setup)?
     let found = measure_all(h, net, p, at)
     stop_all(h)?

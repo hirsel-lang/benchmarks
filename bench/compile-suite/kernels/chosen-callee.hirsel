@@ -20,7 +20,7 @@ fn run(n: u64, score: fn(u64, u64) -> u64) -> u64 {
 }
 
 /// A second argument selects the other scorer.
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let score = if args.len(argv) < 2 {
         plain_score
     } else {

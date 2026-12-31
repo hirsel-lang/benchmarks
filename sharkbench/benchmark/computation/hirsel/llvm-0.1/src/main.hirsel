@@ -28,7 +28,7 @@ fn calc_pi(iterations: u64) -> (f64, f64, f64) {
     (pi * 4.0, total_sum, alternating_sum)
 }
 
-pub fn main(i: Stdin, o: Stdout) -> Result[(), Exit] waits {
+pub fn main(i: Stdin, o: Stdout) -> Result[(), Exit] {
     let mut lines = std.io.lines(Stdin(i), 256)
     let mut out = std.io.out(o, 256)
     let mut line = string.new()

@@ -23,7 +23,7 @@ fn total(texts: List[String]) -> u64 {
     sum
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let texts = decimals(support.size(argv, 200_000))
     support.show(out, total(texts))
 }

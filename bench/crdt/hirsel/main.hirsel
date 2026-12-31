@@ -6,7 +6,7 @@ type Patch {
     ins: String
 }
 
-pub fn main(files: Dir, c: Clock, out: Stdout, argv: Args) -> Result[(), WriteError] waits {
+pub fn main(files: Dir, c: Clock, out: Stdout, argv: Args) -> Result[(), WriteError] {
     let name = string.from(option.unwrap(args.get(argv, 0)))
     let merge = option.unwrap(args.get(argv, 1)) == "merge"
     let mut src = string.new()

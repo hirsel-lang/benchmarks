@@ -15,7 +15,7 @@ fn upload(
     _scratch: Region,
     mut out: std.http.Responder,
     _context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut body: Bytes = list.new()
     std.http.read_body(mut out, mut body) ?=> |_| InvalidStream
     let size = list.len(body)
@@ -32,7 +32,7 @@ fn echo(
     _scratch: Region,
     mut out: std.http.Responder,
     _context: runner.Ctx,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut body: Bytes = list.new()
     std.http.read_body(mut out, mut body) ?=> |_| InvalidStream
     Ok(Reply(std.http.response(200u16, take body, false)?))
@@ -91,7 +91,7 @@ type Serving: send {
     watch: Sender[Receiver[runner.Phase]],
 }
 
-fn operate(take job: Serving) -> Result[runner.Ended, runner.StartError] waits {
+fn operate(take job: Serving) -> Result[runner.Ended, runner.StartError] {
     let Serving(config: take config, stop: take stop, status: status, watch: take watch) = take job
     runner.operate(take config, take stop, status, Some(take watch))
 }
@@ -143,7 +143,7 @@ pub fn main(
     out: Stdout,
     errors: Stderr,
     trace_sink: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let config = match configured(net, clock, random, tasks, errors, trace_sink) {
         Ok(take c) => take c,
         Error(take why) => return failed(errors, runner.start_text(why)),
@@ -189,7 +189,7 @@ pub fn main(
     }
 }
 
-fn failed(errors: Stderr, why: String) -> Result[(), Exit] waits {
+fn failed(errors: Stderr, why: String) -> Result[(), Exit] {
     let _ = stderr.write(errors, "\(why)\n")
     Error(Exit(status: 1u8))
 }

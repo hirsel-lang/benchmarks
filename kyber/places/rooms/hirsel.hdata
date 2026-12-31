@@ -8,7 +8,6 @@ pkg_v1.Package(
         ("std", Toolchain(package: "std", major: 1, authority: [])),
         ("store", Toolchain(package: "store", major: 1, authority: [])),
         ("runner", Toolchain(package: "runner", major: 1, authority: [])),
-        ("jwtbind", Toolchain(package: "jwtbind", major: 1, authority: [])),
     ],
     place: Some(Place(n_place: Some(134217728))),
     build: Some(Build(root_limit: Some(1610612736))),

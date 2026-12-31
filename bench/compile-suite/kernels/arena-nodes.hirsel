@@ -37,6 +37,6 @@ fn digest(n: u64) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     support.show(out, digest(support.size(argv, 20_000)))
 }

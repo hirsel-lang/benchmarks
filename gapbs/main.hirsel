@@ -5,7 +5,7 @@ type Sample: cross {
     summary: String
 }
 
-fn run(take g: Shared[Csr], take name: String, clock: Clock) -> Sample waits {
+fn run(take g: Shared[Csr], take name: String, clock: Clock) -> Sample {
     let mut data: Bytes = list.new()
     let mut summary = ""
     let start = host.mono_ns(clock)
@@ -70,7 +70,7 @@ fn worker(
     take name: String,
     clock: Clock,
     take ready: Client[Client[u64]],
-) -> Sample waits {
+) -> Sample {
     let (go, inbox) = result.unwrap(conn.new::[u64](1, bytes 0))
     result.unwrap(conn.send(ready, take go))
     let _ = result.unwrap(conn.receive(inbox))
@@ -84,7 +84,7 @@ pub fn main(
     out: Stdout,
     tasks: Tasks,
     cores: Cores,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let name = option.unwrap(args.get(argv, 0))
     let width: u64 = int.parse(option.unwrap(args.get(argv, 1))) ?=> |_| "invalid width"
     if name == "generate" {

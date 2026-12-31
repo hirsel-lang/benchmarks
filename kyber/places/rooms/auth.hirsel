@@ -11,7 +11,7 @@ pub fn local_verifier(
     directory: Dir,
     clock: Clock,
     errors: Stderr,
-) -> Result[jwtbind.PublicVerifier, Exit] waits {
+) -> Result[runner.jwtbind.PublicVerifier, Exit] {
     let mut keys = string.new()
     if let Error(_) = std.file.read_string_bounded(directory, mut keys, "public.jwks", 65536u64) {
         let _ = stderr.write(
@@ -20,14 +20,14 @@ pub fn local_verifier(
         )
         return Error(Exit(status: 2u8))
     }
-    let mut issuer = jwtbind.issuer_defaults(
+    let mut issuer = runner.jwtbind.issuer_defaults(
         LOCAL_ISSUER_URL,
         LOCAL_AUDIENCE,
         LOCAL_ISSUER,
         std.jwt.allow(EdDsa),
     )
-    issuer.max_life_s = LOCAL_CREDENTIAL_MAX_LIFE_S
-    Ok(jwtbind.static_verifier(take issuer, keys, clock) ?=> |_| Exit(status: 2u8))
+    issuer.max_life_s = Some(LOCAL_CREDENTIAL_MAX_LIFE_S)
+    Ok(runner.jwtbind.static_verifier(take issuer, keys, clock) ?=> |_| Exit(status: 2u8))
 }
 
 pub fn can_edit(caller: runner.Caller) -> bool {

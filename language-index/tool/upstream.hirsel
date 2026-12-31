@@ -3,7 +3,7 @@
 pub const UPSTREAM: String = "target/upstream"
 
 /// Fetches the pinned commit, or confirms that the checkout already holds it unchanged.
-pub fn fetch(h: Host, pin: IndexPin) -> Result[(), String] waits {
+pub fn fetch(h: Host, pin: IndexPin) -> Result[(), String] {
     if result.is_err(std.dir.stat(h.root, "\(UPSTREAM)/.git")) {
         step(h, "git", ["init", "-q", clone(UPSTREAM)], "", 60)?
         step(
@@ -27,7 +27,7 @@ pub fn fetch(h: Host, pin: IndexPin) -> Result[(), String] waits {
 }
 
 /// Every kernel in task order. A task has its own C program or a function in programs.py.
-pub fn read_kernels(root: Dir, tasks: List[String]) -> Result[List[Kernel], String] waits {
+pub fn read_kernels(root: Dir, tasks: List[String]) -> Result[List[Kernel], String] {
     let programs = read_file(root, "\(UPSTREAM)/evaluation/matched/programs.py")?
     let shared = kernels(Indented, programs) ?=> |why| "programs.py: \(why)"
     let mut found: List[Kernel] = list.new()
@@ -57,7 +57,7 @@ pub fn read_kernels(root: Dir, tasks: List[String]) -> Result[List[Kernel], Stri
 }
 
 /// Writes the kernels as Hirsel, formats them and builds the release suite.
-pub fn build_suite(h: Host, hirsel: String, tasks: List[String]) -> Result[(), String] waits {
+pub fn build_suite(h: Host, hirsel: String, tasks: List[String]) -> Result[(), String] {
     let kernels = read_kernels(h.root, tasks)?
     step(h, "rm", ["-rf", "target/suite"], "", 60)?
     step(h, "cp", ["-R", "suite", "target/suite"], "", 60)?

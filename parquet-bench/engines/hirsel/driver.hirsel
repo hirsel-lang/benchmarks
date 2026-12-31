@@ -28,7 +28,7 @@ fn fail_exit(code: u8) -> Exit {
     Exit(status: code)
 }
 
-fn note_fault(d: Dir, code: u8, f: parquet.Fault) -> Exit waits {
+fn note_fault(d: Dir, code: u8, f: parquet.Fault) -> Exit {
     let text = match f {
         Truncated => "Truncated",
         Corrupt(m) => "Corrupt \(m)",
@@ -171,7 +171,7 @@ fn query_of(m: Mode) -> parquet.Query {
 
 // The file's [at, at + length). read_at fills the buffer's whole capacity, so each range
 // gets its own buffer, cut to length.
-fn load(mut fh: HostFile, at: u64, length: u64) -> Result[Bytes, Exit] waits {
+fn load(mut fh: HostFile, at: u64, length: u64) -> Result[Bytes, Exit] {
     let mut buf: Bytes = list.with_capacity(length)
     while list.len(buf) < length {
         let n = std.file.read_at(mut fh, at + list.len(buf), mut buf) ?=> |_| fail_exit(20)
@@ -185,7 +185,7 @@ fn load(mut fh: HostFile, at: u64, length: u64) -> Result[Bytes, Exit] waits {
 
 // Reads `spans` back to back, the layout parquet's staged calls take. One span is read in
 // place; several are copied together.
-fn load_spans(mut fh: HostFile, spans: parquet.Spans) -> Result[Bytes, Exit] waits {
+fn load_spans(mut fh: HostFile, spans: parquet.Spans) -> Result[Bytes, Exit] {
     if list.len(spans) == 1 {
         let (at, length) = spans[0]
         return load(mut fh, at, length)
@@ -203,7 +203,7 @@ fn load_spans(mut fh: HostFile, spans: parquet.Spans) -> Result[Bytes, Exit] wai
 
 // Opens the footer through read_at, loading exactly the ranges `open_staged` asks for.
 // Returns the file and the bytes read.
-fn open_ranges(d: Dir, mut fh: HostFile, size: u64) -> Result[(parquet.File, u64), Exit] waits {
+fn open_ranges(d: Dir, mut fh: HostFile, size: u64) -> Result[(parquet.File, u64), Exit] {
     let mut spans: parquet.Spans = list.new()
     let mut data: Bytes = list.new()
     let mut fetched = 0u64
@@ -227,7 +227,7 @@ type Source: shareable + cross {
     name: String,
 }
 
-fn load_range(s: Source, at: u64, length: u64, mut out: Bytes) -> Result[(), parquet.Fault] waits {
+fn load_range(s: Source, at: u64, length: u64, mut out: Bytes) -> Result[(), parquet.Fault] {
     let mut fh = std.file.open(s.d, s.name, Read) ?=> |_| parquet.Shape("open")
     let end = list.len(out) + length
     while list.len(out) < end {
@@ -240,13 +240,13 @@ fn load_range(s: Source, at: u64, length: u64, mut out: Bytes) -> Result[(), par
     Ok(())
 }
 
-fn file_size(d: Dir, name: String) -> Result[u64, Exit] waits {
+fn file_size(d: Dir, name: String) -> Result[u64, Exit] {
     let mut fh = std.file.open(d, name, Read) ?=> |_| fail_exit(5)
     let st = std.file.stat(mut fh) ?=> |_| fail_exit(5)
     Ok(st.size)
 }
 
-fn load_all(d: Dir, name: String, size: u64) -> Result[Bytes, Exit] waits {
+fn load_all(d: Dir, name: String, size: u64) -> Result[Bytes, Exit] {
     let mut fh = std.file.open(d, name, Read) ?=> |_| fail_exit(60)
     let mut buf: Bytes = list.with_capacity(size)
     while list.len(buf) < size {
@@ -295,7 +295,7 @@ fn empty_io_reader_pool() -> IoReaderPool {
     )
 }
 
-fn io_reader_unit(take init: IoUnitInit) waits {
+fn io_reader_unit(take init: IoUnitInit) {
     let IoUnitInit(worker_id, d, res_tx) = take init
     let Ok((take wtx, take rx)) = conn.new::[IoReq](64, bytes 262144) else {
         return
@@ -347,7 +347,7 @@ fn io_reader_unit(take init: IoUnitInit) waits {
     }
 }
 
-fn open_io_reader_pool(tasks: Tasks, d: Dir, workers: u64) -> IoReaderPool waits {
+fn open_io_reader_pool(tasks: Tasks, d: Dir, workers: u64) -> IoReaderPool {
     if workers <= 1 {
         return empty_io_reader_pool()
     }
@@ -410,7 +410,7 @@ fn open_io_reader_pool(tasks: Tasks, d: Dir, workers: u64) -> IoReaderPool waits
     )
 }
 
-fn close_io_reader_pool(take iop: IoReaderPool) waits {
+fn close_io_reader_pool(take iop: IoReaderPool) {
     let mut p = take iop
     list.clear(mut p.req_txs)
     p.res_rx = None
@@ -420,7 +420,7 @@ fn close_io_reader_pool(take iop: IoReaderPool) waits {
     }
 }
 
-fn io_pool_send(txs: List[Option[Client[IoReq]]], w: u64, take req: IoReq) -> bool waits {
+fn io_pool_send(txs: List[Option[Client[IoReq]]], w: u64, take req: IoReq) -> bool {
     match txs[w] {
         Some(tx) => match conn.send(tx, take req) {
             Ok(()) => true,
@@ -430,7 +430,7 @@ fn io_pool_send(txs: List[Option[Client[IoReq]]], w: u64, take req: IoReq) -> bo
     }
 }
 
-fn io_pool_bind(mut iop: IoReaderPool, name: String) -> Result[(), Exit] waits {
+fn io_pool_bind(mut iop: IoReaderPool, name: String) -> Result[(), Exit] {
     if iop.workers == 0 || iop.broken {
         return Ok(())
     }
@@ -443,7 +443,7 @@ fn io_pool_bind(mut iop: IoReaderPool, name: String) -> Result[(), Exit] waits {
     Ok(())
 }
 
-fn io_pool_unbind(iop: IoReaderPool) waits {
+fn io_pool_unbind(iop: IoReaderPool) {
     if iop.workers == 0 || iop.broken {
         return
     }
@@ -456,7 +456,7 @@ fn io_pool_read_batch(
     mut iop: IoReaderPool,
     mut fh: HostFile,
     batches: List[parquet.Spans],
-) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+) -> Result[List[Shared[Bytes]], parquet.Fault] {
     let n = list.len(batches)
     if n == 0 {
         return Ok(list.new())
@@ -580,7 +580,7 @@ fn empty_async_writer() -> AsyncWriter {
     AsyncWriter(active: false, req_tx: None, res_rx: None, handle: None)
 }
 
-fn async_writer_unit(take init: WrUnitInit) waits {
+fn async_writer_unit(take init: WrUnitInit) {
     let WrUnitInit(d, res_tx) = take init
     let Ok((take wtx, take rx)) = conn.new::[WrReq](64, bytes 131072) else {
         return
@@ -653,7 +653,7 @@ fn async_writer_unit(take init: WrUnitInit) waits {
     }
 }
 
-fn open_async_writer(tasks: Tasks, d: Dir, workers: u64) -> AsyncWriter waits {
+fn open_async_writer(tasks: Tasks, d: Dir, workers: u64) -> AsyncWriter {
     if workers <= 1 {
         return empty_async_writer()
     }
@@ -694,7 +694,7 @@ fn open_async_writer(tasks: Tasks, d: Dir, workers: u64) -> AsyncWriter waits {
     }
 }
 
-fn close_async_writer(take aw: AsyncWriter) waits {
+fn close_async_writer(take aw: AsyncWriter) {
     let mut w = take aw
     w.req_tx = None
     w.res_rx = None
@@ -703,7 +703,7 @@ fn close_async_writer(take aw: AsyncWriter) waits {
     }
 }
 
-fn async_writer_send(aw: AsyncWriter, take req: WrReq) -> bool waits {
+fn async_writer_send(aw: AsyncWriter, take req: WrReq) -> bool {
     match aw.req_tx {
         Some(tx) => match conn.send(tx, take req) {
             Ok(()) => true,
@@ -713,7 +713,7 @@ fn async_writer_send(aw: AsyncWriter, take req: WrReq) -> bool waits {
     }
 }
 
-fn async_writer_finish(mut aw: AsyncWriter) -> Result[u64, Exit] waits {
+fn async_writer_finish(mut aw: AsyncWriter) -> Result[u64, Exit] {
     if !async_writer_send(aw, WrClose) {
         aw.active = false
         return Error(fail_exit(12))
@@ -1138,7 +1138,7 @@ fn fold_file(
     mut pool: parquet.FoldPool[Source, Sums],
     m: Mode,
     size: u64,
-) -> Result[String, Exit] waits {
+) -> Result[String, Exit] {
     let mut fh = std.file.open(d, m.name, Read) ?=> |_| fail_exit(50)
     let (take f, _) = open_ranges(d, mut fh, size)?
     let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
@@ -1160,7 +1160,7 @@ fn fold_mem(
     mut pool: parquet.FoldPool[Source, Sums],
     m: Mode,
     data_sh: Shared[Bytes],
-) -> Result[String, Exit] waits {
+) -> Result[String, Exit] {
     let f = parquet.open(data_sh, lim()) ?=> |e| note_fault(d, 63, e)
     let p = parquet.plan(f, query_of(m)) ?=> |e| note_fault(d, 52, e)
     let parts = parquet.pool_fold_morsels_shared_parallel(
@@ -1177,7 +1177,7 @@ fn fold_mem(
     Ok(sums_text(f, p, merge_all(parts, list.len(p.columns))))
 }
 
-fn fetch_only(d: Dir, m: Mode, size: u64) -> Result[u64, Exit] waits {
+fn fetch_only(d: Dir, m: Mode, size: u64) -> Result[u64, Exit] {
     let mut fh = std.file.open(d, m.name, Read) ?=> |_| fail_exit(70)
     let (take f, opened) = open_ranges(d, mut fh, size)?
     let mut fetched = opened
@@ -1506,7 +1506,7 @@ fn preload_shared(
     name: String,
     size: u64,
     group_rows: u64,
-) -> Result[parquet.SharedColumns, Exit] waits {
+) -> Result[parquet.SharedColumns, Exit] {
     let data = load_all(d, name, size)?
     let f = parquet.open(data, lim()) ?=> |e| note_fault(d, 64, e)
     let p = parquet.plan(f, parquet.everything()) ?=> |e| note_fault(d, 66, e)
@@ -1557,7 +1557,7 @@ fn ram_write(
     m: Mode,
     batch: parquet.SharedColumns,
     to_file: bool,
-) -> Result[u64, Exit] waits {
+) -> Result[u64, Exit] {
     if !to_file {
         let mut written = 0u64
         let got = parquet.pool_write_columns_stream_parallel(
@@ -1566,7 +1566,7 @@ fn ram_write(
             m.comp,
             m.group_rows,
             list.new(),
-            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
                 written += list.len(chunk)
                 Ok(())
             },
@@ -1585,7 +1585,7 @@ fn ram_write(
             m.comp,
             m.group_rows,
             list.new(),
-            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
                 written += list.len(chunk)
                 std.file.write_all(mut fh, chunk) ?=> |_| parquet.Shape("write")
                 Ok(())
@@ -1607,7 +1607,7 @@ fn ram_write(
         m.comp,
         m.group_rows,
         list.new(),
-        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
             if !async_writer_send(aw, WrChunk(take chunk)) {
                 return Error(parquet.Shape("write"))
             }
@@ -1628,7 +1628,7 @@ fn stream_write(
     mut aw: AsyncWriter,
     m: Mode,
     size: u64,
-) -> Result[u64, Exit] waits {
+) -> Result[u64, Exit] {
     let mut fh_in = std.file.open(d, m.name, Read) ?=> |_| fail_exit(16)
     let (take f, _) = open_ranges(d, mut fh_in, size)?
     let p = parquet.plan(f, parquet.everything()) ?=> |e| note_fault(d, 17, e)
@@ -1642,10 +1642,10 @@ fn stream_write(
             m.comp,
             list.new(),
             lim(),
-            scoped fn(spans: parquet.Spans) -> Result[Bytes, parquet.Fault] waits {
+            scoped fn(spans: parquet.Spans) -> Result[Bytes, parquet.Fault] {
                 Ok(load_spans(mut fh_in, spans) ?=> |_| parquet.Shape("read"))
             },
-            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
                 written += list.len(chunk)
                 std.file.write_all(mut fh_out, chunk) ?=> |_| parquet.Shape("write")
                 Ok(())
@@ -1670,10 +1670,10 @@ fn stream_write(
             lim(),
             scoped fn(
                 batches: List[parquet.Spans],
-            ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+            ) -> Result[List[Shared[Bytes]], parquet.Fault] {
                 io_pool_read_batch(mut iop, mut fh_in, batches)
             },
-            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+            scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
                 written += list.len(chunk)
                 std.file.write_all(mut fh_out, chunk) ?=> |_| parquet.Shape("write")
                 Ok(())
@@ -1700,10 +1700,10 @@ fn stream_write(
         lim(),
         scoped fn(
             batches: List[parquet.Spans],
-        ) -> Result[List[Shared[Bytes]], parquet.Fault] waits {
+        ) -> Result[List[Shared[Bytes]], parquet.Fault] {
             io_pool_read_batch(mut iop, mut fh_in, batches)
         },
-        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] waits {
+        scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
             if !async_writer_send(aw, WrChunk(take chunk)) {
                 return Error(parquet.Shape("write"))
             }
@@ -1725,7 +1725,7 @@ type PageSlice {
     dict: List[u32],
 }
 
-fn page_row(d: Dir, clock: Clock, m: Mode, raw: Bytes) -> Result[String, Exit] waits {
+fn page_row(d: Dir, clock: Clock, m: Mode, raw: Bytes) -> Result[String, Exit] {
     let mut pages: List[PageSlice] = list.new()
     let mut at = 0u64
     let mut cap = 0u64
@@ -1811,7 +1811,7 @@ fn page_row(d: Dir, clock: Clock, m: Mode, raw: Bytes) -> Result[String, Exit] w
 
 // ---------------------------------------------------------------- driver
 
-pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit] waits {
+pub fn main(d: Dir, out: Stdout, tasks: Tasks, clock: Clock) -> Result[(), Exit] {
     let mut cmd = string.new()
     std.file.read_string(d, mut cmd, "mode.txt") ?=> |_| fail_exit(2)
     let m = parse_mode(cmd)?

@@ -23,7 +23,7 @@ type App: send {
 
 const BODY_MAX: u64 = 16384
 
-fn get(source: std.http_client.Endpoint, path: String, deadline: u64) -> Option[Bytes] waits {
+fn get(source: std.http_client.Endpoint, path: String, deadline: u64) -> Option[Bytes] {
     let request = std.http_client.Call(
         method: "GET",
         target: string.from(path),
@@ -61,7 +61,7 @@ fn handle[T, U](
     input: std.json.Format[Map[String, T]],
     output: std.json.Format[U],
     project: fn(take T) -> U,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut key = string.new()
     let Ok(true) = std.http.query_param(req, mut key, "symbol") else {
         return error_reply(400, b"400 Bad Request")
@@ -93,7 +93,7 @@ fn element(
     scratch: Region,
     mut out: std.http.Responder,
     app: App,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     handle(
         req,
         app.source,
@@ -109,11 +109,11 @@ fn shells(
     scratch: Region,
     mut out: std.http.Responder,
     app: App,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     handle(req, app.source, "/shells.json", app.formats.shells, app.formats.shell_list, shell_list)
 }
 
-pub fn main(net: Net, clock: Clock, tasks: Tasks, errors: Stderr) -> Result[(), Exit] waits {
+pub fn main(net: Net, clock: Clock, tasks: Tasks, errors: Stderr) -> Result[(), Exit] {
     let formats = arc
         .new(Formats(
         elements: result.unwrap(std.json.interop(IgnoreUnknown)),

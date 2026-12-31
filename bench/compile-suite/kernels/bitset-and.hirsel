@@ -21,7 +21,7 @@ fn common(a: List[u64], b: List[u64]) -> u64 {
     ones
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 10_000_000)
     let a = chosen(n, 0)
     let b = chosen(n, 999)

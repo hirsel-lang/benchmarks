@@ -42,7 +42,7 @@ fn latency(bins: List[u64], target: u64) -> u64 {
     fail("missing latency samples")
 }
 
-fn receive(take job: ReceiveJob) -> Sample waits {
+fn receive(take job: ReceiveJob) -> Sample {
     let ReceiveJob(socket: take incoming, clock, epoch, size, stop) = take job
     let mut socket = take incoming
     let mut data: Bytes = list.with_capacity(64 * size)
@@ -57,7 +57,20 @@ fn receive(take job: ReceiveJob) -> Sample waits {
         let count = match host.udp_recv(mut socket, mut data, mut packets, until) {
             Ok(n) => n,
             Error(TimedOut) => break,
-            Error(_) => fail("UDP receive failed")
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("UDP receive failed")
         }
         let now = host.mono_ns(clock) + epoch
         if count != list.len(packets) || list.len(data) != count * size {
@@ -102,7 +115,7 @@ fn number(mut line: String, value: u64) {
     string.push(mut line, "\(value)")
 }
 
-fn print_sample(out: Stdout, sample: Sample) waits {
+fn print_sample(out: Stdout, sample: Sample) {
     let count = sample.datagrams
     if count == 0 {
         fail("UDP receiver delivered no datagrams")
@@ -123,7 +136,7 @@ fn standalone(
     stop: u64,
     epoch: u64,
     high_rate: bool,
-) waits {
+) {
     let options = if high_rate {
         UdpOptions(
             slots: 8,
@@ -131,6 +144,7 @@ fn standalone(
             recv_bytes: 0,
             send_bytes: 0,
             busy_poll_us: 0,
+            reuse_port: false,
             stamps: None,
         )
     } else {
@@ -140,6 +154,7 @@ fn standalone(
             recv_bytes: 0,
             send_bytes: 0,
             busy_poll_us: 0,
+            reuse_port: false,
             stamps: None,
         )
     }
@@ -162,13 +177,14 @@ fn standalone(
 // Receives the tick load as a game server does: one waiting receive per wake, then
 // udp_try_recv until the queue is empty. A packet's delay is the time since its tick began,
 // so the largest delay of a tick is how long the server took to drain that burst.
-fn tick(net: Net, clock: Clock, out: Stdout, to: Addr, stop: u64, epoch: u64) waits {
+fn tick(net: Net, clock: Clock, out: Stdout, to: Addr, stop: u64, epoch: u64) {
     let options = UdpOptions(
         slots: 32,
         slot_bytes: 1536,
         recv_bytes: TICK_RECV_BYTES,
         send_bytes: 0,
         busy_poll_us: 0,
+        reuse_port: false,
         stamps: None,
     )
     let (take listener, _) = result.unwrap(host.udp_bind(net, to, options))
@@ -192,7 +208,20 @@ fn tick(net: Net, clock: Clock, out: Stdout, to: Addr, stop: u64, epoch: u64) wa
         let count = match received {
             Ok(n) => n,
             Error(TimedOut) => break,
-            Error(_) => fail("UDP receive failed")
+            Error(
+                Denied
+                    | Refused
+                    | Unreachable
+                    | InUse
+                    | Reset
+                    | Aborted
+                    | Other(..)
+                    | Tls(..)
+                    | BoundNotListening(..)
+                    | Oversize(..)
+                    | Exhausted
+                    | NoSpace,
+            ) => fail("UDP receive failed")
         }
         waiting = count == 0
         let now = host.mono_ns(clock) + epoch
@@ -233,13 +262,14 @@ fn tick(net: Net, clock: Clock, out: Stdout, to: Addr, stop: u64, epoch: u64) wa
     result.unwrap(stdout.write(out, line))
 }
 
-fn group(net: Net, clock: Clock, tasks: Tasks, out: Stdout, to: Addr, stop: u64, epoch: u64) waits {
+fn group(net: Net, clock: Clock, tasks: Tasks, out: Stdout, to: Addr, stop: u64, epoch: u64) {
     let options = UdpOptions(
         slots: 32,
         slot_bytes: 1536,
         recv_bytes: 0,
         send_bytes: 0,
         busy_poll_us: 0,
+        reuse_port: false,
         stamps: None,
     )
     let mut members: List[UdpSocket] = list.with_capacity(8)
@@ -248,7 +278,7 @@ fn group(net: Net, clock: Clock, tasks: Tasks, out: Stdout, to: Addr, stop: u64,
     for _ in 0u64 .. 4u64 {
         let socket = option.unwrap(list.pop(mut members))
         let job = ReceiveJob(socket: take socket, clock, epoch, size: S2_BYTES, stop)
-        let child = result.unwrap(task.spawn_unit(tasks, bytes 1048576, take job, receive))
+        let child = task.spawn_unit(tasks, bytes 1048576, take job, receive)
         list.push(mut remote, take child)
     }
     let mut local: List[Task[Sample]] = list.with_capacity(4)
@@ -278,15 +308,7 @@ fn group(net: Net, clock: Clock, tasks: Tasks, out: Stdout, to: Addr, stop: u64,
     host.sleep_until(clock, host.mono_ns(clock) + 5000000u64)
 }
 
-fn transmit(
-    net: Net,
-    clock: Clock,
-    out: Stdout,
-    to: Addr,
-    start: u64,
-    epoch: u64,
-    packets: u64,
-) waits {
+fn transmit(net: Net, clock: Clock, out: Stdout, to: Addr, start: u64, epoch: u64, packets: u64) {
     let mut socket = result
         .unwrap(host.udp_open(
         net,
@@ -297,6 +319,7 @@ fn transmit(
             recv_bytes: 0,
             send_bytes: 0,
             busy_poll_us: 0,
+            reuse_port: false,
             stamps: None,
         ),
     ))
@@ -342,7 +365,7 @@ const BURSTS: u64 = 512
 
 const WIDTH: u64 = 32
 
-fn drain_burst(take input: (UdpSocket, Clock, u64, bool)) -> (UdpSocket, u64, u64) waits {
+fn drain_burst(take input: (UdpSocket, Clock, u64, bool)) -> (UdpSocket, u64, u64) {
     let (take owned, clock, base, stamped) = take input
     let entered = host.mono_ns(clock)
     let mut socket = take owned
@@ -384,13 +407,14 @@ fn burst_p99(mut times: List[u64]) -> u64 {
     times[(99 * BURSTS - 1) / 100]
 }
 
-fn burst(net: Net, tasks: Tasks, clock: Clock, out: Stdout, to: Addr, stamped: bool) waits {
+fn burst(net: Net, tasks: Tasks, clock: Clock, out: Stdout, to: Addr, stamped: bool) {
     let opts = UdpOptions(
         slots: 32,
         slot_bytes: 1536,
         recv_bytes: 0,
         send_bytes: 0,
         busy_poll_us: 0,
+        reuse_port: false,
         stamps: None,
     )
     let mut sender = result.unwrap(host.udp_open(net, false, opts))
@@ -415,6 +439,7 @@ fn burst(net: Net, tasks: Tasks, clock: Clock, out: Stdout, to: Addr, stamped: b
         recv_bytes: 0,
         send_bytes: 0,
         busy_poll_us: 0,
+        reuse_port: false,
         stamps,
     )
     let (take bound, addr) = result.unwrap(host.udp_bind(net, to, rx))
@@ -462,7 +487,7 @@ pub fn main(
     input: Stdin,
     out: Stdout,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(mode) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

@@ -6,6 +6,6 @@ pub fn run(n: u64) -> u64 {
     xs[0] ^ xs[4095]
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     support.show(out, run(support.size(argv, 4_000_000)))
 }

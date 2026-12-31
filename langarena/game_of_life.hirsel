@@ -117,7 +117,7 @@ pub fn dispatch(
     Ok(compute_hash(cells) + alive)
 }
 
-pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     harness.main(
         out,
         d,

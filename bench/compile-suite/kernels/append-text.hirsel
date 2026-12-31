@@ -11,6 +11,6 @@ fn digest(n: u64) -> u64 {
     sum ^ string.byte_len(text)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     support.show(out, digest(support.size(argv, 1_000_000)))
 }

@@ -71,7 +71,7 @@ fn mint(s: Seed, h: lash.Handles, ctx: runner.TriggerContext) -> Result[Grants, 
     ))
 }
 
-fn read_notes(g: Grants, take args: Bytes) -> Result[Bytes, lash.Fault] waits {
+fn read_notes(g: Grants, take args: Bytes) -> Result[Bytes, lash.Fault] {
     if args != b"{\"path\":\"docs/settlement-notes.txt\"}" {
         return Error(BadArgs("read path"))
     }
@@ -83,7 +83,7 @@ fn model(
     g: Grants,
     take r: lash.Request,
     mut _sink: Option[lash.preview.Source],
-) -> Result[lash.Answer, lash.ModelFault] waits {
+) -> Result[lash.Answer, lash.ModelFault] {
     let compact = list.len(r.tools) == 0u64
     let m = lash.provider.Model(
         dialect: Anthropic,
@@ -173,7 +173,7 @@ fn effect(
     g: Grants,
     _caller: store.Caller,
     take key: lash.EffectKey,
-) -> Result[lash.Worked, Capacity] waits {
+) -> Result[lash.Worked, Capacity] {
     lash.effect(g.ctx, g.h, g, take key, agent(), code.describe(settle), None)
 }
 

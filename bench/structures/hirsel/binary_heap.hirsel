@@ -223,7 +223,7 @@ fn values_of(ks: List[i64]) -> List[i64] {
     vs
 }
 
-pub fn push_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn push_random(n: u64, mut g: support.Gate) -> support.Outcome {
     let ks = random_keys(n)
     let vs = values_of(ks)
     let mut acc = 0u64
@@ -245,7 +245,7 @@ pub fn push_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 8 * n, checksum: acc, verify: h)
 }
 
-pub fn pop_all(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn pop_all(n: u64, mut g: support.Gate) -> support.Outcome {
     let ks = random_keys(n)
     let mut hp = build(ks, values_of(ks))
     let t0 = support.start(mut g)
@@ -257,7 +257,7 @@ pub fn pop_all(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: n, checksum: acc, verify: verify_full(mut hp))
 }
 
-pub fn hold(n: u64, use_replace: bool, mut g: support.Gate) -> support.Outcome waits {
+pub fn hold(n: u64, use_replace: bool, mut g: support.Gate) -> support.Outcome {
     let step = 4096u64
     let span = n * step
     let ahead = span / 8 + 1
@@ -290,7 +290,7 @@ pub fn hold(n: u64, use_replace: bool, mut g: support.Gate) -> support.Outcome w
     support.Outcome(ops: n, checksum: acc, verify: verify_full(mut hp))
 }
 
-pub fn merge(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn merge(n: u64, mut g: support.Gate) -> support.Outcome {
     let k = support.min(n, 4096)
     let per = 4 * n / k
     let mut rk: List[i64] = list.with_capacity(k * per)

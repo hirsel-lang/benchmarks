@@ -1,5 +1,5 @@
 @test
-fn dataset_pins(root: Dir) -> Result[(), String] waits {
+fn dataset_pins(root: Dir) -> Result[(), String] {
     let scratch = result.unwrap(std.dir.create_dir_all(root, "target"))
     let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
     let tree = result.unwrap(std.dir.create_temp(scratch, mut name))

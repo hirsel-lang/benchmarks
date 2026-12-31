@@ -48,7 +48,7 @@ fn parsed(source: String) -> u64 {
     }
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let source = document(support.size(argv, 20_000))
     support.show(out, parsed(source))
 }

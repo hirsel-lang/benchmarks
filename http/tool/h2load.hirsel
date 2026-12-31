@@ -8,7 +8,7 @@ pub fn h2load(
     port: u16,
     cpus: String,
     load_args: List[String],
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let mut args: List[
         String,
     ] = [

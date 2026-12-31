@@ -18,7 +18,7 @@ pub type Ran {
     stderr: Bytes
 }
 
-fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] {
     let mut from = take pipe
     let mut data: Bytes = list.new()
     loop {
@@ -34,7 +34,7 @@ fn start(
     program: String,
     args: List[String],
     cwd: String,
-) -> Result[Spawned, ExecError] waits {
+) -> Result[Spawned, ExecError] {
     let mut words: List[Bytes] = list.new()
     for arg in args {
         list.push(mut words, string.into_bytes(clone(arg)))
@@ -63,7 +63,7 @@ fn finish(
     take spawned: Spawned,
     until: Until,
     seconds: u64,
-) -> Result[Ran, String] waits {
+) -> Result[Ran, String] {
     let Spawned(take child, _, take out, take err) = take spawned
     let mut child = take child
     let (Some(take out), Some(take err)) = (take out, take err) else {
@@ -88,7 +88,7 @@ pub fn run(
     args: List[String],
     cwd: String,
     seconds: u64,
-) -> Result[Ran, String] waits {
+) -> Result[Ran, String] {
     let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
     let spawned = start(h, program, args, cwd) ?=> |_| "cannot start \(program)"
     finish(h, program, take spawned, until, seconds)
@@ -108,7 +108,7 @@ pub fn step(
     args: List[String],
     cwd: String,
     seconds: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let ran = run(h, program, args, cwd, seconds)?
     if !succeeded(ran) {
         let mut why = "\(program) failed\n"
@@ -119,7 +119,7 @@ pub fn step(
     Ok(string.lossy_utf8(ran.stdout))
 }
 
-pub fn say(h: Host, line: String) -> Result[(), String] waits {
+pub fn say(h: Host, line: String) -> Result[(), String] {
     stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write to standard output"
     Ok(())
 }
@@ -223,7 +223,7 @@ fn read_control_line(
     mut buf: Bytes,
     clock: Clock,
     timeout_s: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let until: Until = At(clock, host.mono_ns(clock) + timeout_s * SECOND)
     loop {
         if let Some(nl) = std.list.find_bytes(buf, 0, b"\n") {
@@ -258,14 +258,14 @@ fn read_control_line(
     }
 }
 
-fn read_brief_stderr(mut pipe: ReadHalf, clock: Clock) -> String waits {
+fn read_brief_stderr(mut pipe: ReadHalf, clock: Clock) -> String {
     let mut data: Bytes = list.with_capacity(512)
     let until: Until = At(clock, host.mono_ns(clock) + 200 * MS)
     let _ = host.recv_bounded(mut pipe, mut data, 512, until)
     string.from(std.string.trim_ascii(string.lossy_utf8(data)))
 }
 
-fn stop_relay_child(mut child: Proc, clock: Clock) waits {
+fn stop_relay_child(mut child: Proc, clock: Clock) {
     let _ = exec.signal(mut child, SigTerm)
     let until: Until = At(clock, host.mono_ns(clock) + 500 * MS)
     if result.is_err(exec.wait(mut child, until)) {
@@ -274,7 +274,7 @@ fn stop_relay_child(mut child: Proc, clock: Clock) waits {
     }
 }
 
-pub fn perf_control_open(h: Host, spec: PerfControl) -> Result[PerfController, String] waits {
+pub fn perf_control_open(h: Host, spec: PerfControl) -> Result[PerfController, String] {
     let mut words: List[
         Bytes,
     ] = [
@@ -335,7 +335,7 @@ pub fn perf_control_open(h: Host, spec: PerfControl) -> Result[PerfController, S
     }
 }
 
-fn perf_control_exchange(mut c: PerfController, wire: String) -> Result[(), String] waits {
+fn perf_control_exchange(mut c: PerfController, wire: String) -> Result[(), String] {
     let until: Until = At(c.clock, host.mono_ns(c.clock) + PERF_CONTROL_TIMEOUT_S * SECOND)
     if let Some(mut input) = c.stdin {
         std.net.send_all(mut input, string.as_bytes(wire), b"", until)
@@ -347,17 +347,17 @@ fn perf_control_exchange(mut c: PerfController, wire: String) -> Result[(), Stri
     perf_window_check_reply(c.window, reply)
 }
 
-pub fn perf_control_enable(mut c: PerfController) -> Result[(), String] waits {
+pub fn perf_control_enable(mut c: PerfController) -> Result[(), String] {
     let wire = perf_window_begin(mut c.window)?
     perf_control_exchange(mut c, wire)
 }
 
-pub fn perf_control_disable(mut c: PerfController) -> Result[(), String] waits {
+pub fn perf_control_disable(mut c: PerfController) -> Result[(), String] {
     let wire = perf_window_end(mut c.window)?
     perf_control_exchange(mut c, wire)
 }
 
-pub fn perf_control_close(take c: PerfController) -> Result[(), String] waits {
+pub fn perf_control_close(take c: PerfController) -> Result[(), String] {
     let mut c = take c
     let mut first_err: Option[String] = None
     if c.window.state == Enabled {

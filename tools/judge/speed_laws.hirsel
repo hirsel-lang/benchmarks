@@ -48,7 +48,7 @@ fn no_speed(doc: std.json.Json, ops: List[String]) {
 }
 
 @test
-fn speed_gate(root: Dir) -> Result[(), String] waits {
+fn speed_gate(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
@@ -125,7 +125,7 @@ fn speed_gate(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn speed_withholding(root: Dir) -> Result[(), String] waits {
+fn speed_withholding(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
@@ -229,7 +229,7 @@ fn speed_withholding(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn speed_mandelbrot(root: Dir) -> Result[(), String] waits {
+fn speed_mandelbrot(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))
@@ -287,7 +287,7 @@ fn speed_mandelbrot(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn speed_missing_peer(root: Dir) -> Result[(), String] waits {
+fn speed_missing_peer(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/speedtest-results.json")?))

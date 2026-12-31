@@ -1,5 +1,5 @@
 // AWFY runs one verified inner loop per outer iteration.
-pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] {
     let Some(name) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

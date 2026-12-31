@@ -100,7 +100,7 @@ fn prepare(mut dst: Bytes, capacity: u64) {
     list.fill(mut dst, capacity, 0xe5)
 }
 
-pub fn run(dir: Dir, case: View[String], iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn run(dir: Dir, case: View[String], iters: u64, mut g: support.Gate) -> support.Outcome {
     let encode = case != "zstd-bench-decode"
     let fields = support.lines(dir, "zstd.profile")
     assert(list.len(fields) == 7)

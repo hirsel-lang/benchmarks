@@ -119,14 +119,14 @@ fn event(
     Ok(())
 }
 
-fn trace(root: Dir, path: String) -> Result[std.io.Lines, String] waits {
+fn trace(root: Dir, path: String) -> Result[std.io.Lines, String] {
     let Ok(take f) = host.open(root, path, Read) else {
         return Error("cannot open \(path)")
     }
     Ok(std.io.lines(File(take f), 65536))
 }
 
-fn markers(root: Dir, path: String) -> Result[Map[String, u64], String] waits {
+fn markers(root: Dir, path: String) -> Result[Map[String, u64], String] {
     let mut input = trace(root, path)?
     let mut marks: Map[String, u64] = map.new()
     let mut line = string.new()
@@ -185,7 +185,7 @@ fn phases(data: String) -> Result[List[Window], String] {
     Ok(take windows)
 }
 
-fn intervals(root: Dir, path: String, data: String) -> Result[List[Window], String] waits {
+fn intervals(root: Dir, path: String, data: String) -> Result[List[Window], String] {
     let mut bounds: Map[String, u64] = map.new()
     if data == "" {
         bounds = markers(root, path)?
@@ -255,7 +255,7 @@ fn emit(windows: List[Window], after: Counts, total: Counts, oltp: bool) -> Stri
     take output
 }
 
-pub fn replay(root: Dir, path: String, data: String, oltp: bool) -> Result[String, String] waits {
+pub fn replay(root: Dir, path: String, data: String, oltp: bool) -> Result[String, String] {
     let mut windows = if oltp {
         intervals(root, path, data)?
     } else {

@@ -15,10 +15,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/sqlite",
                 major: 1,
-                root: "sha256:3a42c51599728a5cb43d15dd51f0b711f4f3ad05b09e7f7b45a27f9506023ab8",
+                root: "sha256:c8bb879ea8f05834d4123a95a1fb9317188a5dec5bc6fb6a589bb1ac5a1db620",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/sqlite",
-                    rev: "a845637deaa65bdf8de2a461f281f82692e4edf5",
+                    rev: "a2c1b15725409e19fc154cec00f8a4237b253944",
                 ),
                 authority: [Dir, Foreign],
             ),

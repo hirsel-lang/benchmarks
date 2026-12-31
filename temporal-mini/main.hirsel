@@ -13,11 +13,11 @@ fn seq3(mut b: wal.Batch, id: u64) {
     wal.result_bytes(mut b, string.as_bytes(c))
 }
 
-fn discard(_data: Bytes) -> Result[(), String] waits {
+fn discard(_data: Bytes) -> Result[(), String] {
     Ok(())
 }
 
-pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] {
     if args.len(argv) != 3 {
         return Error("expected mode workflows batch")
     }

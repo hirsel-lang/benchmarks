@@ -20,7 +20,7 @@ fn bench_number(argv: Args, index: u64) -> u64 {
     result.unwrap(int.parse(value))
 }
 
-fn bench_print(out: Stdout, line: String) -> () waits {
+fn bench_print(out: Stdout, line: String) -> () {
     result.unwrap(stdout.write(out, "\(line)\n"))
 }
 
@@ -93,7 +93,7 @@ fn bench_footprint(front: bool) -> u64 {
     )
 }
 
-pub fn front_gzip_bench_main(argv: Args, input: Stdin, out: Stdout) -> Result[(), Exit] waits {
+pub fn front_gzip_bench_main(argv: Args, input: Stdin, out: Stdout) -> Result[(), Exit] {
     let Some(mode) = args.get(argv, 0u64) else {
         return Error(Exit(status: 2))
     }

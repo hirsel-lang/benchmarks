@@ -3,7 +3,7 @@ fn call[A: codec, R: codec](
     entry: runner.client.Callee[A, R],
     take arg: A,
     operation: String,
-) -> R waits {
+) -> R {
     let runner.client.Replied(
         answer: take answer,
         ..,
@@ -32,7 +32,7 @@ fn write_turn(
     mut caller: runner.client.Client,
     clock: Clock,
     take turn: workload.Turn,
-) -> workload.WriteSample waits {
+) -> workload.WriteSample {
     let id = result
         .unwrap(call(
         mut caller,
@@ -59,7 +59,7 @@ fn number[A: integer](a: Args, index: u64) -> A {
     result.unwrap(int.parse(value))
 }
 
-fn receipt(out: Stdout, take label: String, fields: List[u64]) waits {
+fn receipt(out: Stdout, take label: String, fields: List[u64]) {
     let mut line = take label
     for field in fields {
         string.push(mut line, " ")
@@ -76,7 +76,7 @@ pub fn main(
     r: Random,
     tasks: Tasks,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let port: u16 = number(a, 0u64)
     if args.len(a) == 2u64 || args.len(a) == 3u64 {
         let which = match args.get(a, 1u64) {

@@ -37,14 +37,14 @@ fn plaintext(
     _r: Region,
     mut _b: std.http.Responder,
     _s: Service,
-) -> Reply waits {
+) -> Reply {
     let mut r = std.http.response_frozen(200, b"Hello, World!", false)?
     std.http.header(mut r, b"server", b"Hirsel")?
     std.http.header(mut r, b"content-type", b"text/plain")?
     Ok(Reply(take r))
 }
 
-fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Service) -> Reply waits {
+fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Service) -> Reply {
     let Ok(
         take r,
     ) = std.http.response_typed(200, s.message, Message(message: "Hello, World!")) else {
@@ -60,7 +60,7 @@ fn ping_post(
     _r: Region,
     mut b: std.http.Responder,
     s: Service,
-) -> Reply waits {
+) -> Reply {
     let mut body: Bytes = list.new()
     if let Error(e) = std.http.read_body(mut b, mut body) {
         return std.http.empty_reply(e.status, e.close)
@@ -82,7 +82,7 @@ fn ping_post(
 }
 
 /// The same reply as `/plaintext`, with a header whose value depends on the path.
-fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Service) -> Reply waits {
+fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Service) -> Reply {
     let Some(number) = std.http.capture(req, "n") else {
         return std.http.empty_reply(404, true)
     }
@@ -123,7 +123,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     err: Stderr,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let mut c = std.http.defaults()
     let (
         Some(port),

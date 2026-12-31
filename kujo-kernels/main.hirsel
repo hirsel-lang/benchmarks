@@ -131,7 +131,7 @@ fn sort_case() -> Result[(u64, u64), String] {
     Ok((checksum, list.len(values)))
 }
 
-fn json_count(root: Dir, path: String) -> Result[(u64, u64), String] waits {
+fn json_count(root: Dir, path: String) -> Result[(u64, u64), String] {
     let mut input = string.new()
     std.file.read_string(root, mut input, path) ?=> |_| "cannot read payload"
     region r {
@@ -143,7 +143,7 @@ fn json_count(root: Dir, path: String) -> Result[(u64, u64), String] waits {
     }
 }
 
-pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] {
     let Some(name) = args.get(argv, 0) else {
         return Error("case")
     }

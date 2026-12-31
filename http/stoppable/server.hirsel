@@ -8,20 +8,20 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
     process: Process,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let running = task.spawn(tasks, bytes 1000000000, argv, net, clock, tasks, err, served.main)
     until_first(tasks, process, take running)
     Ok(())
 }
 
-fn stopped(process: Process) -> Result[(), Exit] waits {
+fn stopped(process: Process) -> Result[(), Exit] {
     let mut stops = host.stops(process)
     let _ = host.next_stop(mut stops)
     Ok(())
 }
 
 /// Waits for SIGTERM or for the server's own end, and ends the other.
-fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) waits {
+fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) {
     let mut both: TaskSet[Result[(), Exit]] = result.unwrap(task.set(2))
     let _ = task.add(mut both, take running)
     let _ = task.add(mut both, task.spawn(tasks, bytes 65536, process, stopped))

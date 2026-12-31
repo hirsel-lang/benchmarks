@@ -27,7 +27,7 @@ type CounterSource {
     pending: List[(ReadHalf, WriteHalf)]
 }
 
-fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) waits {
+fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) {
     let written = result
         .unwrap(store.run(
         mut db,
@@ -43,7 +43,7 @@ fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) waits
     }
 }
 
-fn get_counter(db: store.Db, table: store.Table[u64, u64]) -> u64 waits {
+fn get_counter(db: store.Db, table: store.Table[u64, u64]) -> u64 {
     let read = result
         .unwrap(store.look(
         result.unwrap(store.reader(db)),
@@ -65,7 +65,7 @@ fn receive_counter(
     table: store.Table[u64, u64],
     mut source: CounterSource,
     wait: bool,
-) -> Option[(Socket, u64)] waits {
+) -> Option[(Socket, u64)] {
     loop {
         let (take reader, take writer) = match list.pop(mut source.pending) {
             Some(take pair) => take pair,
@@ -107,7 +107,7 @@ fn receive_counter(
     }
 }
 
-fn deliver_counter(mut source: CounterSource, take request: (Socket, u64)) waits {
+fn deliver_counter(mut source: CounterSource, take request: (Socket, u64)) {
     let (take socket, value) = take request
     list.clear(mut source.buffer)
     let mut rest = value
@@ -135,7 +135,7 @@ fn deliver_counter(mut source: CounterSource, take request: (Socket, u64)) waits
     }
 }
 
-fn place_writer(take job: PlaceJob) waits {
+fn place_writer(take job: PlaceJob) {
     let PlaceJob(
         dir: dir,
         clock: clock,
@@ -212,7 +212,7 @@ fn place_writer(take job: PlaceJob) waits {
 fn place_increment(
     place: Service,
     deadline: u64,
-) -> Result[Option[Bytes], std.http.ResponseError] waits {
+) -> Result[Option[Bytes], std.http.ResponseError] {
     let connected = host.connect(place.net, place.address, At(place.clock, deadline))
     let socket = match take connected {
         Ok(take s) => take s,
@@ -312,7 +312,7 @@ fn stored_counter(
     scratch: Region,
     mut out: std.http.Responder,
     state: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let stored = place_increment(state, std.http.handler_deadline(request))?
     match take stored {
         Some(take payload) => reply(200, "text/plain", take payload),
@@ -329,7 +329,7 @@ pub fn main(
     dir: Dir,
     random: Random,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let mut group = false
     let mut bulk_enabled = false
     for i in 0u64 .. args.len(argv) {

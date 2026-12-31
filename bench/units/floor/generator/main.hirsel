@@ -73,7 +73,7 @@ type WriterResult: send {
     short: u64,
 }
 
-fn run_writer(take a: WriterArgs) -> WriterResult waits {
+fn run_writer(take a: WriterArgs) -> WriterResult {
     let WriterArgs(
         w: take wh,
         due: due,
@@ -135,7 +135,7 @@ fn drive(
     due: Shared[List[u64]],
     count: u64,
     tracing: bool,
-) -> DriveResult waits {
+) -> DriveResult {
     let mono = native.mono_ns(s)
     let start_rel = host.mono_ns(clock)
     assert(mono >= start_rel)
@@ -193,7 +193,7 @@ pub fn main(
     clock: Clock,
     out: Stdout,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let count_args = args.len(argv)
     assert(count_args == 5 || count_args == 6)
     let Some(addr_str) = args.get(argv, 0) else { fail("missing address") }

@@ -76,7 +76,7 @@ fn multiply(
     n: u64,
     v: Shared[List[f64]],
     transpose: bool,
-) -> Shared[List[f64]] waits {
+) -> Shared[List[f64]] {
     let mut work: List[task.Work[Rows]] = list.with_capacity(PARTS)
     for part in 0 .. PARTS {
         let (start, end) = task.part_range(n, PARTS, part)
@@ -93,7 +93,7 @@ fn multiply(
     shared.new(take out)
 }
 
-fn spectral_norm(tasks: Tasks, n: u64) -> f64 waits {
+fn spectral_norm(tasks: Tasks, n: u64) -> f64 {
     let t = shared.new(triangular(n))
     let mut ones = vector(n)
     list.fill_slice(mut ones, 0, n, 1.0)
@@ -114,7 +114,7 @@ fn spectral_norm(tasks: Tasks, n: u64) -> f64 waits {
     float.sqrt(uv / vv)
 }
 
-pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     let n = match args.get(argv, 0) {
         None => 5500u64,
         Some(arg) => match (int.parse(arg) : Result[u64, ParseError]) {

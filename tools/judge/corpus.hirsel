@@ -88,7 +88,7 @@ fn judgments(text: String, marco: bool) -> Result[String, String] {
     Ok(j.array(rows))
 }
 
-pub fn run(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+pub fn run(a: Args, input: Stdin, out: Stdout) -> Result[(), String] {
     let Some(mode) = args.get(a, 1) else {
         return Error("expected corpus input mode")
     }

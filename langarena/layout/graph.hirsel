@@ -149,7 +149,7 @@ fn snapshots_arc(n: u64, versions: u64) -> Result[u64, Capacity] {
     Ok(sum)
 }
 
-fn show(out: Stdout, value: Result[u64, Capacity]) -> Result[(), Exit] waits {
+fn show(out: Stdout, value: Result[u64, Capacity]) -> Result[(), Exit] {
     let n = match value {
         Ok(n) => n,
         Error(_) => return Error(Exit(status: 2))
@@ -163,19 +163,19 @@ fn show(out: Stdout, value: Result[u64, Capacity]) -> Result[(), Exit] waits {
     }
 }
 
-pub fn exclusive_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn exclusive_main(out: Stdout) -> Result[(), Exit] {
     show(out, exclusive(graph_inputs.EXCLUSIVE_NODES, graph_inputs.EXCLUSIVE_ROUNDS))
 }
 
-pub fn churn_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn churn_main(out: Stdout) -> Result[(), Exit] {
     show(out, churn(graph_inputs.CHURN_NODES, graph_inputs.CHURN_ROUNDS))
 }
 
-pub fn rc_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn rc_main(out: Stdout) -> Result[(), Exit] {
     show(out, snapshots_rc(graph_inputs.SNAPSHOT_NODES, graph_inputs.SNAPSHOT_VERSIONS))
 }
 
-pub fn arc_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn arc_main(out: Stdout) -> Result[(), Exit] {
     show(out, snapshots_arc(graph_inputs.SNAPSHOT_NODES, graph_inputs.SNAPSHOT_VERSIONS))
 }
 
@@ -188,7 +188,7 @@ pub fn small_law() -> bool {
 
 const SNAPSHOT_BUDGET: u64 = (31 + 256 * 33) * 32 + 256 * 8
 
-pub fn charges_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn charges_main(out: Stdout) -> Result[(), Exit] {
     let churn_ok = match (
         bound bytes 212992 {
             churn(graph_inputs.CHURN_NODES, graph_inputs.CHURN_ROUNDS)
@@ -290,7 +290,7 @@ fn lifetime() -> Result[u64, Capacity] {
     Ok(a + b + c + d)
 }
 
-pub fn lifetime_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn lifetime_main(out: Stdout) -> Result[(), Exit] {
     show(out, lifetime())
 }
 
@@ -465,7 +465,7 @@ pub fn malformed_graph_input() -> bool {
 }
 
 // expect: run small_law() = true
-pub fn graph_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn graph_capacity_main(out: Stdout) -> Result[(), Exit] {
     let mask = (
         if exclusive_refusal() {
             1u64
@@ -497,7 +497,7 @@ pub fn graph_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     show(out, Ok(mask))
 }
 
-pub fn graph_malformed_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn graph_malformed_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         Ok(
@@ -510,7 +510,7 @@ pub fn graph_malformed_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn exclusive_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn exclusive_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         Ok(
@@ -523,7 +523,7 @@ pub fn exclusive_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn churn_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn churn_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         Ok(
@@ -536,7 +536,7 @@ pub fn churn_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn rc_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn rc_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         Ok(
@@ -549,7 +549,7 @@ pub fn rc_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn arc_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn arc_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         Ok(

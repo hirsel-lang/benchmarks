@@ -6,7 +6,7 @@ fn identity(take value: u64) -> u64 {
     value
 }
 
-fn spawn_join(tasks: Tasks, rounds: u64, lane: u64) -> (u64, u64) waits {
+fn spawn_join(tasks: Tasks, rounds: u64, lane: u64) -> (u64, u64) {
     let mut sum: u64 = 0
     let mut completed: u64 = 0
     for i in 0 .. rounds {
@@ -23,12 +23,12 @@ type Chain: send {
     lane: u64
 }
 
-fn chain(take job: Chain) -> u64 waits {
+fn chain(take job: Chain) -> u64 {
     let (sum, _) = spawn_join(job.tasks, job.rounds, job.lane)
     sum
 }
 
-fn spawn_chain(tasks: Tasks, rounds: u64) -> u64 waits {
+fn spawn_chain(tasks: Tasks, rounds: u64) -> u64 {
     let mut jobs: List[Task[u64]] = list.new()
     for lane in 0 .. LANES {
         let job = Chain(tasks: tasks, rounds: rounds, lane: lane)
@@ -48,14 +48,14 @@ type Echo: send {
     rounds: u64
 }
 
-fn echo(take job: Echo) -> () waits {
+fn echo(take job: Echo) -> () {
     for _ in 0 .. job.rounds {
         let value = result.unwrap(channel.receive(job.requests))
         result.unwrap(channel.send(job.replies, value + 1))
     }
 }
 
-fn ping_pong(tasks: Tasks, rounds: u64, batch: u64) -> (u64, u64) waits {
+fn ping_pong(tasks: Tasks, rounds: u64, batch: u64) -> (u64, u64) {
     let (take send, take requests): (Sender[u64], Receiver[u64]) = channel.new(batch)
     let (take replies, take receive): (Sender[u64], Receiver[u64]) = channel.new(batch)
     let job = Echo(requests: take requests, replies: take replies, rounds: rounds)
@@ -103,13 +103,13 @@ type Producer: send {
     lane: u64
 }
 
-fn produce(take job: Producer) -> () waits {
+fn produce(take job: Producer) -> () {
     for i in 0 .. job.rounds {
         result.unwrap(channel.send(job.send, job.lane * job.rounds + i + 1))
     }
 }
 
-fn fan_in(tasks: Tasks, rounds: u64, capacity: u64) -> u64 waits {
+fn fan_in(tasks: Tasks, rounds: u64, capacity: u64) -> u64 {
     let (take send, take receive): (Sender[u64], Receiver[u64]) = channel.new(capacity)
     let mut jobs: List[Task[()]] = list.new()
     for lane in 0 .. LANES {
@@ -127,7 +127,7 @@ fn fan_in(tasks: Tasks, rounds: u64, capacity: u64) -> u64 waits {
     sum
 }
 
-pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] {
     let Some(case) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

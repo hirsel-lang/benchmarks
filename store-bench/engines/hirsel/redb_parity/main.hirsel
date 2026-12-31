@@ -175,7 +175,7 @@ fn put_random(
     t: store.Table[Bytes, Bytes],
     state: u64,
     n: u64,
-) -> (u64, store.Ticket) waits {
+) -> (u64, store.Ticket) {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -201,7 +201,7 @@ fn delete_random(
     t: store.Table[Bytes, Bytes],
     state: u64,
     n: u64,
-) -> (u64, store.Ticket) waits {
+) -> (u64, store.Ticket) {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -238,7 +238,7 @@ fn put_chunked(
     t: store.Table[Bytes, Bytes],
     state: u64,
     total: u64,
-) -> (u64, Option[store.Ticket], u64) waits {
+) -> (u64, Option[store.Ticket], u64) {
     let mut s = state
     let mut left = total
     let mut last: Option[store.Ticket] = None
@@ -254,7 +254,7 @@ fn put_chunked(
     (s, last, commits)
 }
 
-fn settle(mut db: store.Db, last: Option[store.Ticket]) waits {
+fn settle(mut db: store.Db, last: Option[store.Ticket]) {
     if let Some(ticket) = last {
         result.unwrap(store.durable(mut db, ticket))
     }
@@ -281,7 +281,7 @@ fn walk_chunk(
     hi: Bytes,
     chunk: u64,
     offset: u64,
-) -> (Walk, store.Ticket) waits {
+) -> (Walk, store.Ticket) {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -328,7 +328,7 @@ fn walk(
     t: store.Table[Bytes, Bytes],
     lo: Bytes,
     hi: Bytes,
-) -> (u64, u64, Option[store.Ticket]) waits {
+) -> (u64, u64, Option[store.Ticket]) {
     let mut lo_kind = if list.len(lo) == 0 {
         0u8
     } else {
@@ -362,7 +362,7 @@ fn pop_chunk(
     t: store.Table[Bytes, Bytes],
     n: u64,
     offset: u64,
-) -> store.Ticket waits {
+) -> store.Ticket {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -394,7 +394,7 @@ fn delete_edge(
     n: u64,
     front: bool,
     last: store.Ticket,
-) -> store.Ticket waits {
+) -> store.Ticket {
     let mut left = n
     let mut ticket = last
     while left > 0 {
@@ -439,7 +439,7 @@ fn put_sorted(
     state: u64,
     start: u64,
     n: u64,
-) -> (u64, store.Ticket) waits {
+) -> (u64, store.Ticket) {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -472,12 +472,12 @@ fn random_reads(
     t: store.Table[Bytes, Bytes],
     state: u64,
     n: u64,
-) -> Result[u64, store.Error] waits {
+) -> Result[u64, store.Error] {
     store.with_bound_table(
         r,
         s,
         t,
-        scoped fn(bound: store.BoundTable[Bytes, Bytes]) -> Result[u64, store.Error] waits {
+        scoped fn(bound: store.BoundTable[Bytes, Bytes]) -> Result[u64, store.Error] {
             let mut fold = 0u64
             let mut rng = Rng(s: state)
             let mut checksum = 0u64
@@ -515,7 +515,7 @@ fn is_full(why: store.Error) -> bool {
 
 // A reader unit: attach to the shared capture, check it holds every element, report
 // ready, wait for the writer's release, then read its shard of the stream.
-fn read_unit(take job: UnitRead) -> UnitDone waits {
+fn read_unit(take job: UnitRead) -> UnitDone {
     let UnitRead(
         capture: take capture,
         c: c,
@@ -575,7 +575,7 @@ fn range_reads(
     s: store.Snapshot,
     t: store.Table[Bytes, Bytes],
     n: u64,
-) -> (u64, u64) waits {
+) -> (u64, u64) {
     let mut rng = Rng(s: SEED)
     let mut sum = 0u64
     let mut rows = 0u64
@@ -613,7 +613,7 @@ fn range_reads(
 }
 
 // FP1 (METHOD.md §4): sha256 over u32le(len k) k u32le(len v) v in key order, and the count.
-fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
+fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) {
     let r = result.unwrap(store.reader(db))
     let s = store.snapshot(db)
     let mut rows = result.unwrap(store.scan(r, s, t, Unbounded, Unbounded))
@@ -643,7 +643,7 @@ fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
     (n, std.hex.encode(raw))
 }
 
-fn emit(out: Stdout, take line: String) waits {
+fn emit(out: Stdout, take line: String) {
     result.unwrap(stdout.write(out, line))
 }
 
@@ -677,7 +677,7 @@ fn rate(
     unit: String,
     commits: u64,
     durability: String,
-) waits {
+) {
     rate_sampled(out, phase, count, ns, unit, commits, durability, 0)
 }
 
@@ -691,7 +691,7 @@ fn rate_sampled(
     commits: u64,
     durability: String,
     sampled: u64,
-) waits {
+) {
     let mut s = head(phase)
     text(mut s, "kind", "throughput")
     field(mut s, "count", count)
@@ -707,7 +707,7 @@ fn rate_sampled(
 }
 
 // What each reader of a phase handed back: its rows and the ordered fold.
-fn reads_line(out: Stdout, phase: String, take seen: List[(u64, u64)]) waits {
+fn reads_line(out: Stdout, phase: String, take seen: List[(u64, u64)]) {
     let mut s = head(phase)
     text(mut s, "kind", "reads")
     string.push(mut s, ",\"reads\":[")
@@ -728,7 +728,7 @@ fn reads_line(out: Stdout, phase: String, take seen: List[(u64, u64)]) waits {
     emit(out, take s)
 }
 
-fn latency(out: Stdout, phase: String, ns: u64) waits {
+fn latency(out: Stdout, phase: String, ns: u64) {
     let mut s = head(phase)
     text(mut s, "kind", "latency")
     field(mut s, "ns", ns)
@@ -743,7 +743,7 @@ fn digest_line(
     phase: String,
     affected: u64,
     on: bool,
-) waits {
+) {
     if !on {
         return
     }
@@ -777,7 +777,7 @@ fn phase_bulk(
     s: u64,
     k: Consts,
     digests: bool,
-) -> u64 waits {
+) -> u64 {
     let t0 = host.mono_ns(c)
     let (next, last, commits) = put_chunked(mut db, steps, t, s, k.bulk)
     settle(mut db, last)
@@ -797,7 +797,7 @@ fn phase_writes(
     state: u64,
     k: Consts,
     digests: bool,
-) -> u64 waits {
+) -> u64 {
     let mut s = state
     let t0 = host.mono_ns(c)
     for _ in 0u64 .. k.individual {
@@ -865,7 +865,7 @@ fn phase_reads(
     t: store.Table[Bytes, Bytes],
     k: Consts,
     elements: u64,
-) waits {
+) {
     let r = result.unwrap(store.reader(db))
     let snap = store.snapshot(db)
     let t0 = host.mono_ns(c)
@@ -935,7 +935,7 @@ fn phase_threads(
     tiered: bool,
     pool: u64,
     elements: u64,
-) waits {
+) {
     let mut previous: Option[store.SharedCapture] = None
     for threads in [4u64, 8u64, 16u64, 32u64] {
         let per = elements / threads
@@ -1146,7 +1146,7 @@ fn phase_removals(
     t: store.Table[Bytes, Bytes],
     elements: u64,
     digests: bool,
-) waits {
+) {
     let deletes = elements / 2
     let t0 = host.mono_ns(c)
     let mut s = SEED
@@ -1175,7 +1175,7 @@ fn phase_retain(
     t: store.Table[Bytes, Bytes],
     s: u64,
     digests: bool,
-) -> u64 waits {
+) -> u64 {
     let t0 = host.mono_ns(c)
     let (removed, commits, last) = walk(mut db, steps, t, list.new(), list.new())
     settle(mut db, last)
@@ -1196,7 +1196,7 @@ fn phase_extract(
     t: store.Table[Bytes, Bytes],
     s: u64,
     digests: bool,
-) -> u64 waits {
+) -> u64 {
     let mut lo: Bytes = list.with_capacity(KEY_SIZE)
     list.fill(mut lo, KEY_SIZE, 0x55u8)
     let mut hi: Bytes = list.with_capacity(KEY_SIZE)
@@ -1223,7 +1223,7 @@ fn phase_pop(
     s: u64,
     k: Consts,
     digests: bool,
-) -> u64 waits {
+) -> u64 {
     let t0 = host.mono_ns(c)
     let mut done = order.min(k.pop_sample, k.pops)
     let mut last = pop_chunk(mut db, steps, t, done, 0)
@@ -1265,7 +1265,7 @@ fn phase_sorted(
     state: u64,
     k: Consts,
     digests: bool,
-) waits {
+) {
     let t0 = host.mono_ns(c)
     let mut s = state
     let mut i = 0u64
@@ -1305,7 +1305,7 @@ pub fn main(
     rnd: Random,
     tasks: Tasks,
     a: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let scale = arg(a, 0)
     let resident = arg(a, 1)
     let digests = arg(a, 2) == 1

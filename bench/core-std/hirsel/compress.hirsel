@@ -6,7 +6,7 @@ fn decoded(out: Bytes, i: u64, mut h: u64) {
     support.fold(mut h, int.widen(out[(i * 4099) % n]))
 }
 
-pub fn zstd_decode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn zstd_decode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let src = support.read(dir, "text.zst")
     let mut out: Bytes = list.with_capacity(131072)
     let mut h = support.FOLD_INIT
@@ -20,7 +20,7 @@ pub fn zstd_decode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.Outcome(size: iters * list.len(out), checksum: h, extra: list.len(src), dump: take out)
 }
 
-pub fn zstd_encode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn zstd_encode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let src = support.read(dir, "text.bin")
     let level = option.unwrap(std.zstd.checked_level(3))
     let mut out: Bytes = list.with_capacity(131072)
@@ -36,7 +36,7 @@ pub fn zstd_encode(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.Outcome(size: iters * list.len(src), checksum: h, extra: n, dump: take out)
 }
 
-pub fn gzip_inflate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn gzip_inflate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let src = support.read(dir, "text.gz")
     let mut out: Bytes = list.with_capacity(131072)
     let mut h = support.FOLD_INIT
@@ -55,7 +55,7 @@ pub fn gzip_inflate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcom
     )
 }
 
-pub fn gzip_deflate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn gzip_deflate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let src = support.read(dir, "text.bin")
     let level = option.unwrap(std.flate.checked_level(6))
     let mut out: Bytes = list.with_capacity(131072)

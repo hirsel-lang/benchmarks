@@ -756,7 +756,7 @@ fn query_keys(case: String, keys: Keys, n: u64) -> Keys {
     q
 }
 
-fn queries(case: String, t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) waits {
+fn queries(case: String, t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) {
     let mut acc = 0u64
     if case == "get_hit" {
         let mut indices: List[u64] = list.with_capacity(n)
@@ -833,7 +833,7 @@ type Op {
     value: i64
 }
 
-fn mixed(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) waits {
+fn mixed(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) {
     let mut q = key_list()
     let mut ops: List[Op] = list.with_capacity(n)
     for j in 0u64 .. n {
@@ -894,7 +894,7 @@ fn mixed(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) wa
     (n, acc)
 }
 
-fn churn(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) waits {
+fn churn(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) {
     let count = 3 * n
     let domain = key_count(keys)
     let mut ops: List[Op] = list.with_capacity(count)
@@ -922,7 +922,7 @@ fn churn(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) wa
     (count, acc)
 }
 
-fn insert_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) waits {
+fn insert_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) {
     let order = permutation(n, 1)
     let mut values: List[i64] = list.with_capacity(n)
     for j in 0u64 .. n {
@@ -937,7 +937,7 @@ fn insert_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u
     (n, acc)
 }
 
-fn remove_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) waits {
+fn remove_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u64) {
     let order = permutation(n, 8)
     let mut acc = 0u64
     let start = support.start(mut g)
@@ -948,7 +948,7 @@ fn remove_case(mut t: Radix, keys: Keys, n: u64, mut g: support.Gate) -> (u64, u
     (n, acc)
 }
 
-pub fn run(case: String, n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn run(case: String, n: u64, mut g: support.Gate) -> support.Outcome {
     let seeds = if case == "churn" {
         support.min(n, 16384)
     } else {

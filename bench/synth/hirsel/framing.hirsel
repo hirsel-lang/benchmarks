@@ -58,7 +58,7 @@ fn poll(mut d: Decoder, part: Bytes) -> bool {
     d.need != 0 && list.len(d.buf) == d.need
 }
 
-fn frames(step: u64, clock: Clock, mut r: bench.Run) -> u64 waits {
+fn frames(step: u64, clock: Clock, mut r: bench.Run) -> u64 {
     assert(step == 47 || step == 211)
     let mut src: Bytes = list.new()
     list.put_word_le(mut src, 256u16)
@@ -121,7 +121,7 @@ fn frames(step: u64, clock: Clock, mut r: bench.Run) -> u64 waits {
     256
 }
 
-pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 {
     let (kind, size) = bench.parts(name)
     let n = bench.number(size)
     if kind == "poll" {

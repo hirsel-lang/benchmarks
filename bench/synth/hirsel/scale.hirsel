@@ -76,7 +76,7 @@ fn value(path: String, i: u64) -> u64 {
     xs[i % 10]
 }
 
-pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 {
     let (kind, path) = bench.parts(name)
     if kind == "select" || kind == "setup" {
         let n = bench.number(path)

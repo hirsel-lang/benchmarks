@@ -11,7 +11,7 @@ fn digest(raw: Bytes) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let raw = support.noise(support.size(argv, 2_097_152))
     support.show(out, digest(raw))
 }

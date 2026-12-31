@@ -60,7 +60,7 @@ pub fn validate_member_path(raw: Bytes) -> Result[String, String] {
 }
 
 /// Ensures every parent directory of `rel_path` exists under `dest`.
-fn ensure_parents(dest: Dir, rel_path: String) -> Result[(), String] waits {
+fn ensure_parents(dest: Dir, rel_path: String) -> Result[(), String] {
     let parts = std.string.split(rel_path, "/")
     let count = std.string.piece_count(parts)
     if count <= 1 {
@@ -84,7 +84,7 @@ fn ensure_parents(dest: Dir, rel_path: String) -> Result[(), String] waits {
 
 /// Deterministically packs `dir_path` under `root` into a sorted USTAR tar compressed with Zstd (level 3).
 /// Returns `(zstd_bytes, sha256_hex)`.
-pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String), String] waits {
+pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String), String] {
     let d = std.dir.narrow(root, dir_path) ?=> |_| "cannot open \(dir_path)"
     let mut names: List[String] = list.new()
     let mut is_dir_map: Map[String, bool] = map.new()
@@ -147,8 +147,8 @@ pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String),
             i: u64,
             at: u64,
             n: u64,
-            put: scoped fn(Bytes) -> Result[(), archive.limits.Error] waits,
-        ) -> Result[(), archive.limits.Error] waits {
+            put: scoped fn(Bytes) -> Result[(), archive.limits.Error],
+        ) -> Result[(), archive.limits.Error] {
             let total = list.len(bodies[i])
             if at > total || n > total - at {
                 return Error(EntryLimit)
@@ -172,7 +172,7 @@ pub fn pack_dir_tar_zstd(root: Dir, dir_path: String) -> Result[(Bytes, String),
 }
 
 /// Verifies optional SHA-256 digest of a raw tar or tar+zstd payload and safely unpacks tar bytes into `dest`.
-pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String] waits {
+pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String] {
     let mut files_count = 0u64
     let mut total_bytes = 0u64
     let mut reader = archive.tar.reader(tar_data, limits(), 0)
@@ -183,7 +183,7 @@ pub fn unpack_tar_safe(dest: Dir, tar_data: Bytes) -> Result[(u64, u64), String]
         scoped fn(
             m: archive.tar.Entry,
             body: View[Bytes],
-        ) -> Result[(), archive.limits.Error] waits {
+        ) -> Result[(), archive.limits.Error] {
             if let Error(
                 take message,
             ) = unpack_entry(dest, m, body, mut files_count, mut total_bytes) {
@@ -202,7 +202,7 @@ pub fn verify_and_unpack_tar_zstd(
     dest: Dir,
     zstd_bytes: Bytes,
     expected_sha256: Option[String],
-) -> Result[(u64, u64), String] waits {
+) -> Result[(u64, u64), String] {
     if let Some(want) = expected_sha256 {
         let got = std.sha256.hex(zstd_bytes)
         if got != want {
@@ -301,7 +301,7 @@ fn unpack_entry(
     payload: View[Bytes],
     mut files_count: u64,
     mut total_bytes: u64,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let clean = validate_member_path(clone(m.name))?
     match m.kind {
         Folder => {

@@ -2,7 +2,7 @@ const PART_BYTES: u64 = 8388608
 
 const PARTS: u64 = 64
 
-fn make_set(mut c: s3.Client, until: u64) -> Result[(), s3.Error] waits {
+fn make_set(mut c: s3.Client, until: u64) -> Result[(), s3.Error] {
     let mut u = s3.upload(mut c, "set", NoClobber, until)?
     let mut buffers: List[Bytes] = list.with_capacity(8)
     for _ in 0u64 .. 8 {
@@ -22,7 +22,7 @@ fn make_set(mut c: s3.Client, until: u64) -> Result[(), s3.Error] waits {
     Ok(())
 }
 
-fn read_set(mut c: s3.Client, time: Clock, until: u64, out: Stdout) -> Result[(), Exit] waits {
+fn read_set(mut c: s3.Client, time: Clock, until: u64, out: Stdout) -> Result[(), Exit] {
     let mut buffers: List[Bytes] = list.with_capacity(PARTS)
     for _ in 0u64 .. PARTS {
         list.push(mut buffers, list.with_capacity(PART_BYTES))
@@ -57,7 +57,7 @@ pub fn main(
     root: Secret[Bytes],
     a: Args,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(operation) = args.get(a, 0) else {
         return Error(Exit(status: 2))
     }

@@ -93,7 +93,7 @@ fn chunk(take job: Job) -> Score {
     score
 }
 
-pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] {
     let Some(number) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }
@@ -109,7 +109,7 @@ pub fn main(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
     let mut jobs: List[Task[Score]] = list.with_capacity(blocks)
     for block in 0 .. blocks {
         let job = Job(n, block, size)
-        let h = result.unwrap(task.spawn_unit(tasks, bytes 65536, job, chunk))
+        let h = task.spawn_unit(tasks, bytes 65536, job, chunk)
         list.push(mut jobs, take h)
     }
     let mut score = Score(checksum: 0, flips: 0)

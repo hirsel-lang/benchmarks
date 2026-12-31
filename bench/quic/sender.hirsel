@@ -24,7 +24,7 @@ fn argument(a: Args, i: u64) -> String {
     string.from(v)
 }
 
-fn say(out: Stdout, text: String) waits {
+fn say(out: Stdout, text: String) {
     let mut line = string.from(text)
     string.push(mut line, "\n")
     result.unwrap(stdout.write(out, line))
@@ -79,7 +79,7 @@ fn transport() -> quic.TransportConfig {
     )
 }
 
-pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(), Exit] {
     let port: u16 = result.unwrap(int.parse(argument(a, 0)))
     let pin = argument(a, 1)
     let total: u64 = result.unwrap(int.parse(argument(a, 2)))
@@ -96,6 +96,7 @@ pub fn main(a: Args, n: Net, clock: Clock, r: Random, out: Stdout) -> Result[(),
             recv_bytes: 0,
             send_bytes: 0,
             busy_poll_us: 0,
+            reuse_port: false,
             stamps: None,
         ),
     ) {

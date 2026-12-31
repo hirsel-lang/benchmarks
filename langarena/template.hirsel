@@ -104,7 +104,7 @@ pub fn dispatch(
     Ok(int.wrapping_add(checksum, helper.checksum_str(rendered)))
 }
 
-pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     harness.main(
         out,
         d,

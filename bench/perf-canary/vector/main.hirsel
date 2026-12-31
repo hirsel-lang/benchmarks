@@ -27,7 +27,7 @@ fn batch(
     checksum
 }
 
-pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), WriteError] {
     let operation = option.unwrap(args.get(argv, 0))
     let metric: score.Metric = if operation == "dot" {
         Dot

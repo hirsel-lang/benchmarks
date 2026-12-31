@@ -12,7 +12,7 @@ fn first_byte(data: Bytes, octet: u8) -> bool {
     true
 }
 
-fn live_objects(mut c: s3.Client, until: u64) -> bool waits {
+fn live_objects(mut c: s3.Client, until: u64) -> bool {
     let body = string.into_bytes(string.from("Tigris object round trip"))
     let (stored, back) = s3.store(mut c, "simple", take body, until)
     if let Error(_) = stored {
@@ -80,7 +80,7 @@ fn live_objects(mut c: s3.Client, until: u64) -> bool waits {
     false
 }
 
-fn erase_live(mut c: s3.Client, until: u64) -> bool waits {
+fn erase_live(mut c: s3.Client, until: u64) -> bool {
     let one = s3.erase(mut c, "simple", until)
     let two = s3.erase(mut c, "conditional", until)
     let three = s3.erase(mut c, "parts", until)
@@ -98,7 +98,7 @@ pub fn main(
     root: Secret[Bytes],
     a: Args,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(endpoint) = args.get(a, 0) else {
         return Error(Exit(status: 2))
     }

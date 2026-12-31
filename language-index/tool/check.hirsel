@@ -34,7 +34,7 @@ fn count_before(text: String, words: String) -> Result[u64, String] {
 }
 
 // Prepares what the stand-in delivers: the suite itself, or the stand-in in its place.
-fn prepare_tools(h: Host, folder: String, recorded: bool) -> Result[(), String] waits {
+fn prepare_tools(h: Host, folder: String, recorded: bool) -> Result[(), String] {
     step(h, "rm", ["-rf", clone(folder)], "", 60)?
     step(h, "mkdir", ["-p", "\(folder)/bin", "\(folder)/delivery"], "", 60)?
     step(h, "cp", [clone(STAND_IN), "\(folder)/bin/cc"], "", 60)?
@@ -47,7 +47,7 @@ fn prepare_tools(h: Host, folder: String, recorded: bool) -> Result[(), String] 
     Ok(())
 }
 
-fn upstream_check(h: Host, checkout: String, tools: String) -> Result[Verdict, String] waits {
+fn upstream_check(h: Host, checkout: String, tools: String) -> Result[Verdict, String] {
     step(h, "rm", ["-f", clone(PORT)], checkout, 60)?
     step(h, "python3", ["-B", "tools/new.py", "Hirsel"], checkout, 60)?
     let ran = run(
@@ -74,7 +74,7 @@ fn expect_pass(v: Verdict) -> Result[(), String] {
     Error("upstream's checker rejected the suite:\n\(v.report)")
 }
 
-fn check_held_out_seed(h: Host, seed: String) -> Result[Verdict, String] waits {
+fn check_held_out_seed(h: Host, seed: String) -> Result[Verdict, String] {
     step(h, "rm", ["-rf", clone(FRESH)], "", 60)?
     step(h, "git", ["clone", "-q", clone(UPSTREAM), clone(FRESH)], "", 60)?
     let path = "\(FRESH)/evaluation/matched/correctness.py"
@@ -89,7 +89,7 @@ fn check_held_out_seed(h: Host, seed: String) -> Result[Verdict, String] waits {
     upstream_check(h, FRESH, "tools/direct")
 }
 
-pub fn read_inputs(root: Dir, task: u64, set: String) -> Result[List[String], String] waits {
+pub fn read_inputs(root: Dir, task: u64, set: String) -> Result[List[String], String] {
     let text = read_file(root, "\(UPSTREAM)/.try/build/hirsel/inputs-\(task)-\(set)")?
     let mut inputs: List[String] = list.new()
     let pieces = std.string.split(text, "\0")
@@ -110,7 +110,7 @@ pub fn launch_words(task: u64, inputs: List[String]) -> List[String] {
     take words
 }
 
-fn answers(h: Host, task: u64, inputs: List[String]) -> Result[String, String] waits {
+fn answers(h: Host, task: u64, inputs: List[String]) -> Result[String, String] {
     let ran = run(
         h,
         "target/hirsel-suite",
@@ -145,7 +145,7 @@ fn case_list(inputs: List[String], lines: std.string.Pieces, count: u64) -> Byte
     take out
 }
 
-fn check_digests(h: Host, frame: Frame, held: Map[String, HeldOut]) -> Result[u64, String] waits {
+fn check_digests(h: Host, frame: Frame, held: Map[String, HeldOut]) -> Result[u64, String] {
     let mut checked = 0u64
     for i in 0 .. list.len(frame.tasks) {
         let task = clone(frame.tasks[i])
@@ -187,7 +187,7 @@ pub fn check(
     frame: Frame,
     held: Map[String, HeldOut],
     seed: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     step(
         h,
         hirsel,

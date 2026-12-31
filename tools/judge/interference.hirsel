@@ -13,7 +13,7 @@ type Logs {
     errors: bool,
 }
 
-fn available(root: Dir, name: String) -> Result[bool, String] waits {
+fn available(root: Dir, name: String) -> Result[bool, String] {
     match std.dir.stat(root, name) {
         Ok(info) => match info.kind {
             File => Ok(true),
@@ -172,7 +172,7 @@ fn pinned(doc: std.json.Json, groups: std.json.Json) -> Result[List[Interval], S
     Ok(take rows)
 }
 
-fn logs(root: Dir) -> Result[Option[Logs], String] waits {
+fn logs(root: Dir) -> Result[Option[Logs], String] {
     for name in [
         "outside-cpu.jsonl",
         "benchmark-cgroups.jsonl",
@@ -344,7 +344,7 @@ fn key(x: std.json.Json) -> Result[String, String] {
     Ok(j.array([j.val(x, "engine"), j.val(x, "round"), j.val(x, "cell")]))
 }
 
-pub fn read(root: Dir) -> Result[String, String] waits {
+pub fn read(root: Dir) -> Result[String, String] {
     let text = j.jsonl(root, "raw.jsonl")?
     let extra = if available(root, "interference.json")? {
         j.read(root, "interference.json")?

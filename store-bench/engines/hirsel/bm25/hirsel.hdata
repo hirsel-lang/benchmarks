@@ -12,8 +12,12 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/search",
                 major: 1,
-                root: "sha256:891ec5228c85b96cffe21c6f9977dfab27daaaadb33b0ed1f5d77a679e5f35ad",
-                locator: Archive("vendor/search-1.1.2.hpkg"),
+                root: "sha256:3422f5b79c890370da540ebd09bb052f1e0432f8a32c2768b46b8c9a94a1d59e",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/search",
+                    rev: "fa75e7ab5548fe7138eefcdc0767b85136527db6",
+                    dir: Some("search"),
+                ),
                 authority: [Dir, Clock, Random, Tasks],
             ),
         ),

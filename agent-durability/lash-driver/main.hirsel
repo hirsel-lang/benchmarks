@@ -17,7 +17,7 @@ type Host {
     telemetry: Telemetry
 }
 
-fn open(h: Host, memory: bool, fresh: bool) -> Session waits {
+fn open(h: Host, memory: bool, fresh: bool) -> Session {
     let kind: store.Kind = if memory {
         Memory
     } else {
@@ -103,13 +103,13 @@ fn open(h: Host, memory: bool, fresh: bool) -> Session waits {
     )
 }
 
-fn close(take s: Session) waits {
+fn close(take s: Session) {
     let Session(db: take db, grants: take grants, ..) = take s
     runner.stop_grants(Some(take grants))
     result.unwrap(store.close(take db))
 }
 
-fn submit(mut db: store.Db, handles: lash.Handles, turn: u64, compact: bool) waits {
+fn submit(mut db: store.Db, handles: lash.Handles, turn: u64, compact: bool) {
     let ran = store.run(
         mut db,
         None,
@@ -148,7 +148,7 @@ type Step {
     first_ns: u64
 }
 
-fn step(take s: Session, h: Host, turn: u64, compact: bool) -> (Session, Step) waits {
+fn step(take s: Session, h: Host, turn: u64, compact: bool) -> (Session, Step) {
     let Session(
         db: take opened,
         handles,
@@ -248,7 +248,7 @@ fn step(take s: Session, h: Host, turn: u64, compact: bool) -> (Session, Step) w
     )
 }
 
-fn resume_report(s: Session, initial: store.Snapshot, h: Host) waits {
+fn resume_report(s: Session, initial: store.Snapshot, h: Host) {
     let current = store.version(store.snapshot(s.db))
     let opened = store.version(initial)
     say(h.out, "versions \(opened) \(current)")
@@ -276,7 +276,7 @@ fn resume_report(s: Session, initial: store.Snapshot, h: Host) waits {
     }
 }
 
-fn checkpoint(input: Stdin, out: Stdout, name: String) waits {
+fn checkpoint(input: Stdin, out: Stdout, name: String) {
     say(out, name)
     let mut ack: Bytes = list.with_capacity(1u64)
     if result.unwrap(stdin.read(input, mut ack, Never)) != 1u64 {
@@ -284,7 +284,7 @@ fn checkpoint(input: Stdin, out: Stdout, name: String) waits {
     }
 }
 
-fn say(out: Stdout, text: String) waits {
+fn say(out: Stdout, text: String) {
     let _ = stdout.write(out, "\(text)\n")
 }
 
@@ -304,7 +304,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     telemetry: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let main_ns = host.mono_ns(clock)
     let arm = option.unwrap(args.get(argv, 0u64))
     let mode = option.unwrap(args.get(argv, 1u64))

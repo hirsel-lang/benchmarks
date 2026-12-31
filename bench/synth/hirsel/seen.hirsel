@@ -97,7 +97,7 @@ fn input(kind: String, j: u64, cap: u64) -> Key {
     key(id)
 }
 
-pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 {
     let (size, kind) = bench.parts(name)
     let cap = bench.number(size)
     assert(cap == 4096 || cap == 65536)

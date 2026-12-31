@@ -2,7 +2,7 @@ fn local() -> runner.Caller {
     store.Caller(issuer: 2u8, subject: b"local")
 }
 
-fn test_store(clock: Clock, random: Random) -> Result[(store.Db, Tables), store.Error] waits {
+fn test_store(clock: Clock, random: Random) -> Result[(store.Db, Tables), store.Error] {
     let options = store.writer_opening(Memory, 16777216u64, store.default_settings())
     let mut db = result.unwrap(store.memory(clock, random, options))
     let mut declaration = store.declare(db, Migrate)?
@@ -42,7 +42,7 @@ fn reads_author(s: store.Snapshot, t: Tables, reads: List[store.Read], id: u32) 
 fn ordered_join_tracks_only_room_authors(
     clock: Clock,
     random: Random,
-) -> Result[(), store.Error] waits {
+) -> Result[(), store.Error] {
     let (opened, t) = test_store(clock, random)?
     let mut db = take opened
     let Committed(_) = store.run(
@@ -147,7 +147,7 @@ fn ordered_join_tracks_only_room_authors(
 }
 
 @test
-fn independent_item_tables(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+fn independent_item_tables(clock: Clock, random: Random) -> Result[(), store.Error] {
     let (opened, t) = test_store(clock, random)?
     let mut db = take opened
     let Committed(_) = store.run(

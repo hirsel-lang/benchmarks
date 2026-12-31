@@ -29,7 +29,7 @@ fn valid(data: Bytes) -> bool {
     }
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let good = mixed(support.size(argv, 16_777_216))
     let bad: List[
         Bytes,

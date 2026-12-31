@@ -22,7 +22,7 @@ type Connection: send {
     done: Client[Message],
 }
 
-fn serve(take c: Connection) waits {
+fn serve(take c: Connection) {
     let Connection(
         socket: take socket,
         clock: clock,
@@ -76,7 +76,7 @@ type Worker: cross {
     ready: Client[Client[Message]],
 }
 
-fn worker(take job: Worker) waits {
+fn worker(take job: Worker) {
     let (tx, inbox): (Client[Message], Inbox[Message]) = result.unwrap(conn.new(256, bytes 0))
     result.unwrap(conn.send(job.ready, conn.client(tx)))
     let mut active: Map[u64, Task[()]] = map.new()
@@ -110,7 +110,7 @@ pub fn main(
     clock: Clock,
     err: Stderr,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(p) = args.get(argv, 0) else {
         fail("missing port")
     }
@@ -143,7 +143,7 @@ pub fn main(
         )
         list.push(
             mut handles,
-            result.unwrap(task.spawn_unit(tasks, bytes 960 * 1024 * 1024 / count, take w, worker)),
+            task.spawn_unit(tasks, bytes 960 * 1024 * 1024 / count, take w, worker),
         )
         list.push(mut clients, result.unwrap(conn.receive(workers)))
     }

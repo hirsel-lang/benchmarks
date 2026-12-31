@@ -3,16 +3,7 @@ pub fn main(
     d: Dir,
     argv: Args,
     dispatch: scoped fn(helper.Settings, String, u64, u64) -> Result[u32, helper.Error],
-) -> Result[(), Exit] waits {
-    main_wait(out, d, argv, dispatch)
-}
-
-pub fn main_wait(
-    out: Stdout,
-    d: Dir,
-    argv: Args,
-    dispatch: scoped fn(helper.Settings, String, u64, u64) -> Result[u32, helper.Error] waits,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     match execute(out, d, argv, dispatch) {
         Ok(()) => Ok(()),
         Error(_) => Error(Exit(status: 1)),
@@ -23,8 +14,8 @@ fn execute(
     out: Stdout,
     d: Dir,
     argv: Args,
-    dispatch: scoped fn(helper.Settings, String, u64, u64) -> Result[u32, helper.Error] waits,
-) -> Result[(), helper.Error] waits {
+    dispatch: scoped fn(helper.Settings, String, u64, u64) -> Result[u32, helper.Error],
+) -> Result[(), helper.Error] {
     let Some(path) = args.get(argv, 0) else {
         return Error(Config)
     }

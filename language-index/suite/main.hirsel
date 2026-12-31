@@ -8,7 +8,7 @@ fn integer(input: String) -> Result[i64, String] {
     Ok(value)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), String] {
     let Some(first) = args.get(argv, 0) else {
         return Error("the first argument is a task number")
     }

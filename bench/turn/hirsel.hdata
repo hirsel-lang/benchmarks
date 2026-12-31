@@ -10,9 +10,13 @@ pkg_v1.Package(
             "turn",
             Published(
                 package: "hirsel.ai/turn",
-                major: 1,
-                root: "sha256:672e60617ccb036ac3a7035dda8f3fc7f5ba280491e7987a3fd3d35189da7128",
-                locator: Store,
+                major: 2,
+                root: "sha256:5916beaed6d881f9902402c45dda312154852b8ebeeae45287405de6e71509fd",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/realtime",
+                    rev: "8eceef0da2aad58bd56ef5cdf511970174caa93c",
+                    dir: Some("turn"),
+                ),
                 authority: [Random, Secret],
             ),
         ),

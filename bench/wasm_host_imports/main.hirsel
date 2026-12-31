@@ -91,7 +91,7 @@ fn roundtrip(f: Foreign[Buffer], clock: Clock, mut text: String) {
     report(mut text, "roundtrip", 1, mut times, digest)
 }
 
-fn lifecycle(f: Foreign[Box], tasks: Tasks, clock: Clock, mode: String, mut text: String) waits {
+fn lifecycle(f: Foreign[Box], tasks: Tasks, clock: Clock, mode: String, mut text: String) {
     let mut cold: List[u64] = list.with_capacity(SAMPLES)
     let mut reused: List[u64] = list.with_capacity(SAMPLES)
     let mut reset: List[u64] = list.with_capacity(SAMPLES)
@@ -109,7 +109,7 @@ fn lifecycle(f: Foreign[Box], tasks: Tasks, clock: Clock, mode: String, mut text
     report(mut text, "\(mode)/reset", CALLS, mut reset, "\(entries.2)")
 }
 
-fn peak(proc: Dir) -> u64 waits {
+fn peak(proc: Dir) -> u64 {
     let mut status = string.new()
     result.unwrap(std.file.read_string(proc, mut status, "status"))
     let mut at = 0u64
@@ -131,7 +131,7 @@ pub fn main(
     clock: Clock,
     out: Stdout,
     proc: Dir,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let mut text = string.new()
     roundtrip(owned, clock, mut text)
     lifecycle(f, tasks, clock, "memory", mut text)

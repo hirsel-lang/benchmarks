@@ -6,24 +6,24 @@ fn pattern_bytes(len: u64, seed: u64) -> Bytes {
     take out
 }
 
-fn fresh_case_dir(root: Dir, name: String) -> Dir waits {
+fn fresh_case_dir(root: Dir, name: String) -> Dir {
     let base = "target/test-archive-\(name)"
     let _ = std.dir.remove_all(root, base)
     result.unwrap(std.dir.create_dir_all(root, base))
 }
 
-fn cleanup_case_dir(root: Dir, name: String) waits {
+fn cleanup_case_dir(root: Dir, name: String) {
     let _ = std.dir.remove_all(root, "target/test-archive-\(name)")
 }
 
-fn read_file_bytes(d: Dir, p: String) -> Bytes waits {
+fn read_file_bytes(d: Dir, p: String) -> Bytes {
     let mut out: Bytes = []
     result.unwrap(std.file.read(d, mut out, p))
     take out
 }
 
 @test
-fn tar_empty_and_512_byte_boundary_and_multichunk_files(root: Dir) waits {
+fn tar_empty_and_512_byte_boundary_and_multichunk_files(root: Dir) {
     let case_dir = fresh_case_dir(root, "boundaries")
     let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
     let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
@@ -47,7 +47,7 @@ fn tar_empty_and_512_byte_boundary_and_multichunk_files(root: Dir) waits {
 }
 
 @test
-fn tar_nested_directories_and_empty_dirs(root: Dir) waits {
+fn tar_nested_directories_and_empty_dirs(root: Dir) {
     let case_dir = fresh_case_dir(root, "nested")
     let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
     let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
@@ -68,7 +68,7 @@ fn tar_nested_directories_and_empty_dirs(root: Dir) waits {
 }
 
 @test
-fn tar_long_paths_over_100_and_over_255_bytes_ustar_and_pax(root: Dir) waits {
+fn tar_long_paths_over_100_and_over_255_bytes_ustar_and_pax(root: Dir) {
     let case_dir = fresh_case_dir(root, "longpaths")
     let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
     let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))
@@ -105,7 +105,7 @@ fn tar_long_paths_over_100_and_over_255_bytes_ustar_and_pax(root: Dir) waits {
 }
 
 @test
-fn tar_bad_header_checksum_and_truncation_rejection(root: Dir) waits {
+fn tar_bad_header_checksum_and_truncation_rejection(root: Dir) {
     let case_dir = fresh_case_dir(root, "badtar")
     let src = result.unwrap(std.dir.create_dir_all(case_dir, "src"))
     let dst = result.unwrap(std.dir.create_dir_all(case_dir, "dst"))

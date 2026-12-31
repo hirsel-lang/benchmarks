@@ -4,7 +4,7 @@ const MAP_N: u64 = 10000
 
 const CODEC_N: u64 = 1000
 
-pub fn sort_u64(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn sort_u64(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut src: List[u64] = list.with_capacity(SORT_N)
     for i in 0u64 .. SORT_N {
         list.push(mut src, support.mix64(i))
@@ -28,7 +28,7 @@ pub fn sort_integer(
     dir: Dir,
     iters: u64,
     mut g: support.Gate,
-) -> support.Outcome waits {
+) -> support.Outcome {
     if case == "sort-packed" {
         let data = support.read(dir, "sort-u64.le")
         if list.is_empty(data) || list.len(data) % 8 != 0 {
@@ -100,7 +100,7 @@ fn integer_trial[T: integer](
     iters: u64,
     mut g: support.Gate,
     word: scoped fn(T) -> u64,
-) -> support.Outcome waits {
+) -> support.Outcome {
     let n = list.len(src)
     let mut work: List[T] = list.with_capacity(n)
     let mut h = support.FOLD_INIT
@@ -128,7 +128,7 @@ fn integer_trial[T: integer](
     support.outcome(iters * n, h)
 }
 
-pub fn sort_stable(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn sort_stable(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut src: List[(u64, u64)] = list.with_capacity(SORT_N)
     for i in 0u64 .. SORT_N {
         list.push(mut src, (support.mix64(i) >> 60, i))
@@ -156,7 +156,7 @@ pub fn sort_stable(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * SORT_N, h)
 }
 
-pub fn map(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn map(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
     for _ in 0u64 .. iters {
@@ -176,7 +176,7 @@ pub fn map(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * 3 * MAP_N, h)
 }
 
-pub fn set(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn set(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
     for _ in 0u64 .. iters {
@@ -194,7 +194,7 @@ pub fn set(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * 3 * MAP_N, h)
 }
 
-pub fn omap(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn omap(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
     for _ in 0u64 .. iters {
@@ -267,7 +267,7 @@ fn kind_index(k: Kind) -> u64 {
     }
 }
 
-pub fn codec(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn codec(iters: u64, mut g: support.Gate) -> support.Outcome {
     let recs = records()
     let c: std.codec.Codec[List[Rec]] = std.codec.of()
     let mut out: Bytes = list.with_capacity(65536)
@@ -328,7 +328,7 @@ fn key32_list(
     take ks
 }
 
-pub fn key32_eq(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_eq(iters: u64, mut g: support.Gate) -> support.Outcome {
     let ks = key32_list(KEY_OPS, 1, 0, false, true)
     let same = key32_list(KEY_OPS, 1, 0, false, true)
     let mut h = support.FOLD_INIT
@@ -344,7 +344,7 @@ pub fn key32_eq(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * 2 * KEY_OPS, h)
 }
 
-pub fn key32_build(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_build(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
     for i in 0u64 .. iters {
@@ -365,7 +365,7 @@ fn key32_lookups(
     n: u64,
     qs: List[Inline[u8, 32]],
     scattered: bool,
-) -> support.Outcome waits {
+) -> support.Outcome {
     let mut m: Map[Inline[u8, 32], u64] = map.new()
     for i in 0u64 .. n {
         map.insert(mut m, key32(i, scattered), i + 1)
@@ -385,7 +385,7 @@ fn key32_lookups(
     support.outcome(iters * KEY_OPS, h)
 }
 
-pub fn key32_fold(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_fold(iters: u64, mut g: support.Gate) -> support.Outcome {
     let qs = key32_list(KEY_OPS, 1, 1, false, true)
     key32_lookups(iters, mut g, 1, qs, false)
 }
@@ -396,22 +396,22 @@ pub fn key32_hit(
     n: u64,
     scattered: bool,
     seq: bool,
-) -> support.Outcome waits {
+) -> support.Outcome {
     let qs = key32_list(n, 1, 0, scattered, seq)
     key32_lookups(iters, mut g, n, qs, scattered)
 }
 
-pub fn key32_miss(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_miss(iters: u64, mut g: support.Gate) -> support.Outcome {
     let qs = key32_list(65536, 1, 65536, false, false)
     key32_lookups(iters, mut g, 65536, qs, false)
 }
 
-pub fn key32_repeat(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_repeat(iters: u64, mut g: support.Gate) -> support.Outcome {
     let qs = key32_list(1, 1, 7, false, true)
     key32_lookups(iters, mut g, 65536, qs, false)
 }
 
-pub fn key32_singleton(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn key32_singleton(iters: u64, mut g: support.Gate) -> support.Outcome {
     let qs = key32_list(KEY_OPS, 1, 0, false, false)
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)

@@ -12,7 +12,7 @@ fn digest(data: Bytes) -> String {
     out
 }
 
-pub fn main(argv: Args, clock: Clock, files: Dir, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(argv: Args, clock: Clock, files: Dir, out: Stdout) -> Result[(), Exit] {
     let mut wire: Bytes = list.new()
     result.unwrap(std.file.read(files, mut wire, option.unwrap(args.get(argv, 0))))
     let size = result.unwrap(int.parse::[u64](option.unwrap(args.get(argv, 1))))

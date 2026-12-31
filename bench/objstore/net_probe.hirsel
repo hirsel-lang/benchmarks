@@ -1,6 +1,6 @@
 const BODY: u64 = 8388608
 
-fn transfer(mut client: s3.Client, take buf: Bytes, put: bool) -> Bytes waits {
+fn transfer(mut client: s3.Client, take buf: Bytes, put: bool) -> Bytes {
     let until = s3.deadline_after_ms(client, 10000)
     let (received, data) = if put {
         s3.store(mut client, "object", take buf, until)
@@ -14,14 +14,14 @@ fn transfer(mut client: s3.Client, take buf: Bytes, put: bool) -> Bytes waits {
     take data
 }
 
-fn gate(input: Stdin, mut byte: Bytes) waits {
+fn gate(input: Stdin, mut byte: Bytes) {
     list.clear(mut byte)
     if result.unwrap(stdin.read(input, mut byte, Never)) != 1 {
         fail("missing measurement gate byte")
     }
 }
 
-fn publish(out: Stdout, mark: String, ns: u64) waits {
+fn publish(out: Stdout, mark: String, ns: u64) {
     let mut line = string.from(mark)
     string.push(mut line, "\(ns)")
     string.push_char(mut line, '\n')
@@ -38,7 +38,7 @@ fn profile(
     port: u16,
     count: u64,
     put: bool,
-) waits {
+) {
     let mut url = string.from("http://localhost:")
     string.push(mut url, "\((int.widen(port): u64))")
     let bucket = s3.Bucket(
@@ -93,7 +93,7 @@ type Upload: send {
     blocked: Sender[()]
 }
 
-fn stalled_upload(take upload: Upload) -> (u64, Bytes) waits {
+fn stalled_upload(take upload: Upload) -> (u64, Bytes) {
     let Upload(write: take half, body: take body, time, blocked: take blocked) = take upload
     let mut write = take half
     let end = cancelled_send(mut write, body, time, blocked)
@@ -105,7 +105,7 @@ fn cancelled_send(
     body: Bytes,
     time: Clock,
     blocked: Sender[()],
-) -> u64 waits {
+) -> u64 {
     let empty = string.as_bytes("")
     let mut sent = 0u64
     while sent < BODY - 1 {
@@ -138,7 +138,7 @@ fn abort_put(
     port: u16,
     count: u64,
     measure: bool,
-) waits {
+) {
     let put_start: Bytes =
         b"PUT /object HTTP/1.1\r\nHost: localhost\r\nContent-Length: 8388608\r\n\r\n\xa5"
     let mut body: Bytes = list.with_capacity(BODY)
@@ -196,7 +196,7 @@ pub fn main(
     input: Stdin,
     out: Stdout,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(method) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }

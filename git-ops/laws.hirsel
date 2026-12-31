@@ -4,7 +4,7 @@ type CmdResult {
     stderr: Bytes
 }
 
-fn drain(take pipe: ReadHalf, clock: Clock) -> Bytes waits {
+fn drain(take pipe: ReadHalf, clock: Clock) -> Bytes {
     let mut r = take pipe
     let until = At(clock, host.mono_ns(clock) + 15000000000)
     let mut out: Bytes = list.with_capacity(16384)
@@ -25,7 +25,7 @@ fn run_cmd(
     program: String,
     args_list: List[String],
     stdin_data: Bytes,
-) -> CmdResult waits {
+) -> CmdResult {
     let mut raw_args: List[Bytes] = list.with_capacity(list.len(args_list))
     for a in args_list {
         list.push(mut raw_args, clone(string.as_bytes(a)))
@@ -71,7 +71,7 @@ fn run_ok(
     program: String,
     args_list: List[String],
     stdin_data: Bytes,
-) -> Bytes waits {
+) -> Bytes {
     let res = run_cmd(e, c, t, program, args_list, stdin_data)
     if res.code != 0 {
         let err_s = result.unwrap_or(string.from_utf8(clone(res.stderr)), string.from("<bin>"))
@@ -80,7 +80,7 @@ fn run_ok(
     clone(res.stdout)
 }
 
-fn init_repo(target: Dir, e: Exec, c: Clock, t: Tasks, name: String) -> (String, Dir) waits {
+fn init_repo(target: Dir, e: Exec, c: Clock, t: Tasks, name: String) -> (String, Dir) {
     let sub = "test-git-\(name)"
     let rel = "target/\(sub)"
     let _ = std.dir.remove_all(target, sub)
@@ -96,7 +96,7 @@ fn init_repo(target: Dir, e: Exec, c: Clock, t: Tasks, name: String) -> (String,
     (take rel, take repo_dir)
 }
 
-fn fast_import(e: Exec, c: Clock, t: Tasks, repo: String, stream: String) waits {
+fn fast_import(e: Exec, c: Clock, t: Tasks, repo: String, stream: String) {
     let _ = run_ok(
         e,
         c,
@@ -108,7 +108,7 @@ fn fast_import(e: Exec, c: Clock, t: Tasks, repo: String, stream: String) waits 
     let _ = run_ok(e, c, t, string.from("git"), ["-C", clone(repo), "reset", "-q", "--hard", "HEAD"], b"")
 }
 
-fn assert_git_parity(e: Exec, c: Clock, t: Tasks, repo: String, sub_args: List[String]) -> Bytes waits {
+fn assert_git_parity(e: Exec, c: Clock, t: Tasks, repo: String, sub_args: List[String]) -> Bytes {
     let mut g_args: List[String] = ["-C", clone(repo)]
     let mut h_args: List[String] = ["-C", clone(repo)]
     for a in sub_args {
@@ -126,7 +126,7 @@ fn assert_git_parity(e: Exec, c: Clock, t: Tasks, repo: String, sub_args: List[S
 }
 
 @test
-fn clean_vs_dirty_working_tree_status_parity(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+fn clean_vs_dirty_working_tree_status_parity(root: Dir, e: Exec, c: Clock, t: Tasks) {
     let (repo, dir) = init_repo(root, e, c, t, string.from("status"))
     let stream = "commit refs/heads/main\ncommitter Test <t@example.org> 1700000100 +0000\ndata 4\ninit\nM 100644 inline keep.txt\ndata 5\nkeep\n\nM 100644 inline mod_work.txt\ndata 5\nbase\n\nM 100644 inline mod_idx.txt\ndata 5\nbase\n\nM 100644 inline mod_both.txt\ndata 5\nbase\n\nM 100644 inline del_idx.txt\ndata 4\ndel\n\nM 100644 inline del_work.txt\ndata 4\ndel\n\nM 100644 inline old_name.txt\ndata 22\nunique rename content\n\n\ndone\n"
     fast_import(e, c, t, clone(repo), stream)
@@ -176,7 +176,7 @@ fn clean_vs_dirty_working_tree_status_parity(root: Dir, e: Exec, c: Clock, t: Ta
 }
 
 @test
-fn multi_hunk_add_delete_and_rename_diff_parity(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+fn multi_hunk_add_delete_and_rename_diff_parity(root: Dir, e: Exec, c: Clock, t: Tasks) {
     let (repo, dir) = init_repo(root, e, c, t, string.from("diff"))
     let mut base_lines = string.new()
     for i in 1u64 .. 41u64 {
@@ -236,7 +236,7 @@ fn commit_ancestry_traversal_order_merge_dag_loose_and_packed(
     e: Exec,
     c: Clock,
     t: Tasks,
-) waits {
+) {
     let (repo, _dir) = init_repo(root, e, c, t, string.from("log"))
     // Build a diamond merge DAG with interleaved timestamps:
     // C0 (100) -> C1 (200) -> C3 (400) -> M(C3, C4) (600) -> C5 (700)
@@ -269,7 +269,7 @@ fn commit_ancestry_traversal_order_merge_dag_loose_and_packed(
 }
 
 @test
-fn corrupt_and_missing_object_rejection(root: Dir, e: Exec, c: Clock, t: Tasks) waits {
+fn corrupt_and_missing_object_rejection(root: Dir, e: Exec, c: Clock, t: Tasks) {
     let (repo, dir) = init_repo(root, e, c, t, string.from("corrupt"))
     // Use git add + git commit so objects are stored as LOOSE objects under .git/objects/xx/
     result.unwrap(std.file.write(dir, "payload.txt", b"hello git objects\n"))

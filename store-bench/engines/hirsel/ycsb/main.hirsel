@@ -63,7 +63,7 @@ type Env {
 }
 
 // 1000 bytes: 125 splitmix64 words from the seed, little-endian (trace.rs `value`).
-fn read_file(d: Dir, path: String) -> Bytes waits {
+fn read_file(d: Dir, path: String) -> Bytes {
     let mut raw: Bytes = list.new()
     result.unwrap(std.file.read(d, mut raw, path))
     take raw
@@ -122,7 +122,7 @@ fn put_one(
     t: store.Table[Bytes, Bytes],
     k: Bytes,
     v: Bytes,
-) -> store.Ticket waits {
+) -> store.Ticket {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -143,7 +143,7 @@ fn rmw_one(
     t: store.Table[Bytes, Bytes],
     k: Bytes,
     v: Bytes,
-) -> (u64, u64, store.Ticket) waits {
+) -> (u64, u64, store.Ticket) {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -168,7 +168,7 @@ fn load_chunk(
     t: store.Table[Bytes, Bytes],
     chunk: List[(Bytes, Bytes)],
     before: u64,
-) -> store.Ticket waits {
+) -> store.Ticket {
     let o = result
         .unwrap(store.run(
         mut db,
@@ -184,7 +184,7 @@ fn load_chunk(
     done_of(take o, "load after \(before) records").ticket
 }
 
-fn settle(mut db: store.Db, last: Option[store.Ticket]) waits {
+fn settle(mut db: store.Db, last: Option[store.Ticket]) {
     if let Some(ticket) = last {
         result.unwrap(store.durable(mut db, ticket))
     }
@@ -195,7 +195,7 @@ fn read_word(
     s: store.Snapshot,
     t: store.Table[Bytes, Bytes],
     k: Bytes,
-) -> Option[u64] waits {
+) -> Option[u64] {
     match result.unwrap(store.get(r, s, t, k)) {
         Some(v) => Some(first_word(v)),
         None => None,
@@ -218,7 +218,7 @@ fn tally(mut d: Digest, got: Option[u64]) {
 // The peers' wait (engines/ycsb/src/main.rs wait_until): sleep to 100 µs before the deadline
 // when it is more than 200 µs away, then spin on the clock, so the timer's wake-up slack is
 // not charged to the op.
-fn wait_until(c: Clock, deadline: u64) waits {
+fn wait_until(c: Clock, deadline: u64) {
     loop {
         let now = host.mono_ns(c)
         if now >= deadline {
@@ -244,7 +244,7 @@ fn pass(
     lat: Dir,
     stage: String,
     name: String,
-) waits {
+) {
     let mut d = Digest(reads: 0, found: 0, scans: 0, scan_rows: 0, sum: 0)
     let mut recs: Bytes = list.with_capacity((to - from) * 32)
     let mut last: Option[store.Ticket] = None
@@ -347,7 +347,7 @@ fn load(
     t: store.Table[Bytes, Bytes],
     raw: Bytes,
     stage: String,
-) waits {
+) {
     let n = list.len(raw) / RECORD
     let mut from = 0u64
     let mut commits = 0u64
@@ -380,7 +380,7 @@ fn load(
 }
 
 // FP1 (METHOD.md §4): sha256 over u32le(len k) k u32le(len v) v in key order, and the count.
-fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
+fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) {
     let r = result.unwrap(store.reader(db))
     let s = store.snapshot(db)
     let mut rows = result.unwrap(store.scan(r, s, t, Unbounded, Unbounded))
@@ -410,7 +410,7 @@ fn fp1(db: store.Db, t: store.Table[Bytes, Bytes]) -> (u64, String) waits {
     (n, std.hex.encode(raw))
 }
 
-fn state(env: Env, db: store.Db, t: store.Table[Bytes, Bytes], stage: String) waits {
+fn state(env: Env, db: store.Db, t: store.Table[Bytes, Bytes], stage: String) {
     let (n, digest) = fp1(db, t)
     let mut row = head(env, stage, "state")
     field(mut row, "count", n)
@@ -419,7 +419,7 @@ fn state(env: Env, db: store.Db, t: store.Table[Bytes, Bytes], stage: String) wa
     emit(env.out, take row)
 }
 
-fn emit(out: Stdout, take line: String) waits {
+fn emit(out: Stdout, take line: String) {
     result.unwrap(stdout.write(out, line))
 }
 
@@ -476,7 +476,7 @@ fn open_store(
     rnd: Random,
     options: store.Opening,
     tiered: bool,
-) -> (store.Db, store.Table[Bytes, Bytes]) waits {
+) -> (store.Db, store.Table[Bytes, Bytes]) {
     // mkdtemp writes its suffix into the name in place, so the name needs the room.
     let mut name = string.with_capacity(64)
     string.push(mut name, "ycsb-")
@@ -507,7 +507,7 @@ pub fn main(
     rnd: Random,
     tasks: Tasks,
     a: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(run) = args.get(a, 0) else {
         fail("usage: ycsb RUN RESIDENT_LIMIT DURABLE TIERED")
     }

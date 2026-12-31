@@ -144,7 +144,7 @@ fn compact_streaming(n: u64) -> Result[u64, BuildError] {
     }
 }
 
-fn show(out: Stdout, n: u64) -> Result[(), Exit] waits {
+fn show(out: Stdout, n: u64) -> Result[(), Exit] {
     let mut s = string.new()
     string.push(mut s, "\(n)")
     string.push(mut s, "\n")
@@ -154,7 +154,7 @@ fn show(out: Stdout, n: u64) -> Result[(), Exit] waits {
     }
 }
 
-pub fn ordinary_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn ordinary_main(out: Stdout) -> Result[(), Exit] {
     let mut sum: u64 = 0
     for _ in 0u64 .. 64 {
         sum += match ordinary(8192) {
@@ -165,7 +165,7 @@ pub fn ordinary_main(out: Stdout) -> Result[(), Exit] waits {
     show(out, sum)
 }
 
-pub fn sized_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn sized_main(out: Stdout) -> Result[(), Exit] {
     let mut sum: u64 = 0
     for _ in 0u64 .. 64 {
         sum += match compact_sized(8192) {
@@ -176,7 +176,7 @@ pub fn sized_main(out: Stdout) -> Result[(), Exit] waits {
     show(out, sum)
 }
 
-pub fn streaming_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn streaming_main(out: Stdout) -> Result[(), Exit] {
     let mut sum: u64 = 0
     for _ in 0u64 .. 64 {
         sum += match compact_streaming(8192) {
@@ -294,7 +294,7 @@ pub fn malformed_document_input() -> bool {
 }
 
 // expect: run small_law() = true
-pub fn document_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn document_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         (
@@ -321,7 +321,7 @@ pub fn document_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn document_malformed_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn document_malformed_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         if malformed_document_input() {
@@ -332,7 +332,7 @@ pub fn document_malformed_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn ordinary_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn ordinary_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         if ordinary_refusal() {
@@ -343,7 +343,7 @@ pub fn ordinary_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn sized_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn sized_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         if sized_refusal_prefix() {
@@ -354,7 +354,7 @@ pub fn sized_capacity_main(out: Stdout) -> Result[(), Exit] waits {
     )
 }
 
-pub fn streaming_capacity_main(out: Stdout) -> Result[(), Exit] waits {
+pub fn streaming_capacity_main(out: Stdout) -> Result[(), Exit] {
     show(
         out,
         if streaming_refusal_prefix() {

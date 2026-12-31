@@ -159,7 +159,7 @@ pub fn dispatch(
     helper.checksum_f64(sum)
 }
 
-pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     harness.main(
         out,
         d,

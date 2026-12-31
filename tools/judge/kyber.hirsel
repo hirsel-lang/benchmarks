@@ -45,7 +45,7 @@ fn valid_host(host: std.json.Json) -> bool {
         && j.nat(host, "memory_bytes") > 0
 }
 
-fn file(root: Dir, doc: std.json.Json) -> String waits {
+fn file(root: Dir, doc: std.json.Json) -> String {
     if j.str(doc, "schema") != "hirsel-kyber/results/1"
         || j.str(doc, "suite") != "kyber"
         || j.str(doc, "upstream_repo") != "https://github.com/reylosql/kyber"
@@ -318,7 +318,7 @@ fn workload(name: String, w: std.json.Json) -> bool {
     }
 }
 
-pub fn check(root: Dir, doc: std.json.Json) -> String waits {
+pub fn check(root: Dir, doc: std.json.Json) -> String {
     let problem = file(root, doc)
     let mut rows: List[String] = list.new()
     let mut issues: List[String] = list.new()

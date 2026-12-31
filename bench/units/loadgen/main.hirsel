@@ -182,7 +182,7 @@ fn make_turn(run: u64, id: u64, f_permille: u64, par: bool, table: Bytes) -> Tur
     TurnSpec(id, seed: h, ncalls, shared, expected: acc, frame)
 }
 
-fn read_epoch(input: Stdin) -> u64 waits {
+fn read_epoch(input: Stdin) -> u64 {
     let mut buf: Bytes = list.with_capacity(64)
     let mut value: u64 = 0
     let mut digits: u64 = 0
@@ -335,7 +335,7 @@ fn parse_config(argv: Args) -> Config {
     )
 }
 
-fn connect_client(nw: Net, clock: Clock, port: u16, client: u64) -> Socket waits {
+fn connect_client(nw: Net, clock: Clock, port: u16, client: u64) -> Socket {
     let addr = std.net.localhost(port)
     let started = host.mono_ns(clock)
     let mut sock_opt: Option[Socket] = None
@@ -362,7 +362,7 @@ fn connect_client(nw: Net, clock: Clock, port: u16, client: u64) -> Socket waits
     result.unwrap(net.join(take rh, take w))
 }
 
-fn read_ready_ack(mut r: ReadHalf, client: u64) waits {
+fn read_ready_ack(mut r: ReadHalf, client: u64) {
     let mut ack: Bytes = list.with_capacity(8)
     let Ok(true) = std.net.read_exact(mut r, mut ack, 8, Never) else {
         fail("ready ack EOF")
@@ -423,7 +423,7 @@ type PipeWriterArgs: send {
     deadline_rel: u64,
 }
 
-fn pipe_writer(take a: PipeWriterArgs) -> bool waits {
+fn pipe_writer(take a: PipeWriterArgs) -> bool {
     let PipeWriterArgs(
         w: take wh,
         rx: rx,
@@ -503,7 +503,7 @@ type SessionArgs: send {
     deadline_abs: u64,
 }
 
-fn run_session(take a: SessionArgs) -> SessionResult waits {
+fn run_session(take a: SessionArgs) -> SessionResult {
     let SessionArgs(
         sid: sid,
         local_idx: local_idx,
@@ -698,7 +698,7 @@ type ForwardArgs: send {
     ev: Sender[WorkerEvent],
 }
 
-fn forward_inbox(take a: ForwardArgs) waits {
+fn forward_inbox(take a: ForwardArgs) {
     let ForwardArgs(inbox: inbox, ev: ev) = take a
     loop {
         match conn.receive(inbox) {
@@ -728,7 +728,7 @@ type WorkerArgs: cross {
     epoch: u64,
 }
 
-fn run_worker(take a: WorkerArgs) -> WorkerReport waits {
+fn run_worker(take a: WorkerArgs) -> WorkerReport {
     let WorkerArgs(
         worker_id: worker_id,
         local_count: local_count,
@@ -933,7 +933,7 @@ type ChurnArgs: send {
     inbox: Inbox[ChurnEvent],
 }
 
-fn run_churn(take a: ChurnArgs) -> ChurnSummary waits {
+fn run_churn(take a: ChurnArgs) -> ChurnSummary {
     let ChurnArgs(sessions: sessions, inbox: inbox) = take a
     let mut live = sessions
     let mut min_live = sessions
@@ -987,7 +987,7 @@ pub fn main(
     out: Stdout,
     err: Stderr,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let cfg = parse_config(argv)
     let epoch = read_epoch(input)
     let table = shared.new(build_digest_table())
@@ -1052,7 +1052,7 @@ pub fn main(
             clock,
             epoch,
         )
-        list.push(mut worker_handles, result.unwrap(task.spawn_unit(tasks, bytes unit_budget, take wargs, run_worker)))
+        list.push(mut worker_handles, task.spawn_unit(tasks, bytes unit_budget, take wargs, run_worker))
         list.push(mut worker_clients, result.unwrap(conn.receive(ready_rx)))
     }
 

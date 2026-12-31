@@ -46,13 +46,13 @@ type Replica: cross {
     ready: Client[Client[u64]]
 }
 
-fn entries(d: Dir) -> List[std.dir.Entry] waits {
+fn entries(d: Dir) -> List[std.dir.Entry] {
     let mut found: List[std.dir.Entry] = list.new()
     result.unwrap(std.dir.list(d, mut found, None))
     take found
 }
 
-fn read_file(d: Dir, path: String) -> Bytes waits {
+fn read_file(d: Dir, path: String) -> Bytes {
     let mut raw: Bytes = list.new()
     result.unwrap(std.file.read(d, mut raw, path))
     take raw
@@ -142,7 +142,7 @@ fn put_rows(
     dims: u64,
     first: u64,
     mutations: bool,
-) waits {
+) {
     let answer = result
         .unwrap(store.run(
         mut db,
@@ -176,7 +176,7 @@ fn put_rows(
     result.unwrap(store.durable(mut db, done.ticket))
 }
 
-fn publish(mut db: store.Db) -> (u64, u64) waits {
+fn publish(mut db: store.Db) -> (u64, u64) {
     let mut published = 0u64
     let mut steps = 0u64
     loop {
@@ -206,7 +206,7 @@ fn check_tail(
     points: Points,
     idx: Index,
     expected: u64,
-) waits {
+) {
     if let Ivf(_, projection) = idx {
         let env = (store.copy_env(points), store.copy_env(projection))
         let looked = result
@@ -256,7 +256,7 @@ fn search(
     q: List[i8],
     probes: u64,
     filter: vector.Filter,
-) -> List[vector.Hit[u64]] waits {
+) -> List[vector.Hit[u64]] {
     let env = (store.copy_env(idx), store.copy_env(q), probes, store.copy_env(filter))
     let looked = result
         .unwrap(store.look(
@@ -308,7 +308,7 @@ fn window_name(phase: String, id: u64, readers: u64, worker: u64) -> String {
     take name
 }
 
-fn wait_until(clock: Clock, deadline: u64) waits {
+fn wait_until(clock: Clock, deadline: u64) {
     loop {
         let now = host.mono_ns(clock)
         if now >= deadline {
@@ -330,13 +330,7 @@ type ReadPass {
     worker: u64
 }
 
-fn window(
-    pass: ReadPass,
-    case: SearchCase,
-    filter: vector.Filter,
-    zero: u64,
-    open_loop: bool,
-) waits {
+fn window(pass: ReadPass, case: SearchCase, filter: vector.Filter, zero: u64, open_loop: bool) {
     let w = view pass.windows
     let count = if open_loop {
         list.len(w.schedule) / 8
@@ -396,7 +390,7 @@ fn window(
     result.unwrap(std.file.write(w.out, name, ranks))
 }
 
-fn passes(pass: ReadPass, ready: Option[Client[Client[u64]]]) waits {
+fn passes(pass: ReadPass, ready: Option[Client[Client[u64]]]) {
     let w = view pass.windows
     for case in w.cases {
         let filter = filter_for(w.rows, case.threshold)
@@ -422,7 +416,7 @@ fn passes(pass: ReadPass, ready: Option[Client[Client[u64]]]) waits {
     }
 }
 
-fn replica(take job: Replica) -> () waits {
+fn replica(take job: Replica) -> () {
     let dir = result.unwrap(host.open_dir(job.windows.out, filename("replica-", job.worker, "")))
     let mut db = result
         .unwrap(store.open(
@@ -452,7 +446,7 @@ fn replica(take job: Replica) -> () waits {
     result.unwrap(store.close(take db))
 }
 
-fn copy_tree(source: Dir, target: Dir) waits {
+fn copy_tree(source: Dir, target: Dir) {
     for entry in entries(source) {
         match entry.kind {
             Directory => {
@@ -477,12 +471,12 @@ fn copy_tree(source: Dir, target: Dir) waits {
                 result.unwrap(std.file.close(take src))
                 result.unwrap(std.file.close(take dst))
             },
-            _ => fail("unexpected entry in vector store"),
+            Symlink | Other => fail("unexpected entry in vector store"),
         }
     }
 }
 
-fn parallel(w: Windows, shape: Shape, random: Random, tasks: Tasks, dir: Dir, tail: u64) waits {
+fn parallel(w: Windows, shape: Shape, random: Random, tasks: Tasks, dir: Dir, tail: u64) {
     let (
         ready,
         inbox,
@@ -506,10 +500,7 @@ fn parallel(w: Windows, shape: Shape, random: Random, tasks: Tasks, dir: Dir, ta
             worker: i,
             ready: conn.client(ready),
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(tasks, bytes unit_bytes, take job, replica)),
-        )
+        list.push(mut jobs, task.spawn_unit(tasks, bytes unit_bytes, take job, replica))
     }
     let _ = take ready
     for _ in 0u64 .. 2 * list.len(w.cases) {
@@ -540,7 +531,7 @@ fn read_state(
     tasks: Tasks,
     dir: Dir,
     tail: u64,
-) waits {
+) {
     let reader = result.unwrap(store.reader(db))
     let snap = store.snapshot(db)
     check_tail(reader, snap, points, idx, tail)
@@ -558,32 +549,24 @@ fn read_state(
     parallel(w, shape, random, tasks, dir, tail)
 }
 
-fn checkpoint(mut db: store.Db) waits {
+fn checkpoint(mut db: store.Db) {
     let ticket = result.unwrap(store.checkpoint(mut db))
     result.unwrap(store.durable(mut db, ticket))
 }
 
-fn store_bytes(dir: Dir) -> u64 waits {
+fn store_bytes(dir: Dir) -> u64 {
     let mut total = 0u64
     for entry in entries(dir) {
         total += match entry.kind {
             Directory => store_bytes(result.unwrap(host.open_dir(dir, entry.name))),
             File => result.unwrap(host.stat(dir, entry.name)).size,
-            _ => fail("unexpected entry in vector store"),
+            Symlink | Other => fail("unexpected entry in vector store"),
         }
     }
     total
 }
 
-fn record(
-    out: Stdout,
-    name: String,
-    ns: u64,
-    publishes: u64,
-    steps: u64,
-    tail: u64,
-    size: u64,
-) waits {
+fn record(out: Stdout, name: String, ns: u64, publishes: u64, steps: u64, tail: u64, size: u64) {
     let mut line = string.from("{\"phase\":\"")
     string.push(mut line, name)
     string.push(mut line, "\",\"ns\":")
@@ -601,7 +584,7 @@ fn record(
 }
 
 // Reads every stored point back after the last window, so that no window's cache is warmed by it.
-fn record_rows(out: Stdout, db: store.Db, points: Points) waits {
+fn record_rows(out: Stdout, db: store.Db, points: Points) {
     let reader = result.unwrap(store.reader(db))
     let mut rows = 0u64
     let visited = store.visit_scan(
@@ -634,7 +617,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     a: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let input = result.unwrap(host.open_dir(d, arg(a, 0)))
     let target = result.unwrap(host.open_dir(d, arg(a, 1)))
     let flat = arg(a, 2) == "hirsel-flat"

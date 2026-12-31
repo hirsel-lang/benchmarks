@@ -157,7 +157,7 @@ pub fn dispatch(
     Ok(int.wrapping_add(b << 5u32, int.narrow(c.size)))
 }
 
-pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     harness.main(
         out,
         d,

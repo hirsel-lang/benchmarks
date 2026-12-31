@@ -388,7 +388,7 @@ fn compact_buf(mut buf: Bytes, cur: u64) -> u64 {
     cur
 }
 
-fn ws_connect(nw: Net, rng: Random, url: String, cred_hex: Option[String], use_proto: bool) -> Result[WsConn, String] waits {
+fn ws_connect(nw: Net, rng: Random, url: String, cred_hex: Option[String], use_proto: bool) -> Result[WsConn, String] {
     let Ok(ep) = std.websocket.endpoint(url) else {
         return Error("invalid websocket url")
     }
@@ -465,7 +465,7 @@ fn fresh_mask(rng: Random) -> Inline[u8, 4] {
     [b[0], b[1], b[2], b[3]]
 }
 
-fn ws_send_raw(mut ws: WsConn, opcode: u8, payload: Bytes) -> Result[(), String] waits {
+fn ws_send_raw(mut ws: WsConn, opcode: u8, payload: Bytes) -> Result[(), String] {
     let mut out: Bytes = list.with_capacity(list.len(payload) + 14u64)
     let mask = fresh_mask(ws.rng)
     let Ok(()) = std.websocket.encode_client(mut ws.enc, mut out, true, opcode, payload, mask) else {
@@ -477,7 +477,7 @@ fn ws_send_raw(mut ws: WsConn, opcode: u8, payload: Bytes) -> Result[(), String]
     Ok(())
 }
 
-fn ws_next_bin(mut ws: WsConn, until: Until) -> Result[Option[Bytes], String] waits {
+fn ws_next_bin(mut ws: WsConn, until: Until) -> Result[Option[Bytes], String] {
     loop {
         match std.websocket.next(mut ws.dec, ws.rbuf, mut ws.rcur) {
             Need => {
@@ -503,7 +503,7 @@ fn ws_next_bin(mut ws: WsConn, until: Until) -> Result[Option[Bytes], String] wa
     }
 }
 
-fn ws_close(mut ws: WsConn) waits {
+fn ws_close(mut ws: WsConn) {
     let _ = ws_send_raw(mut ws, 8u8, b"")
 }
 
@@ -538,7 +538,7 @@ type WireClient: send {
     def_head: u64,
 }
 
-fn wc_read_frame_timed(mut ws: WsConn, clock: Clock, until: Until) -> Result[(u64, runner.Frame), String] waits {
+fn wc_read_frame_timed(mut ws: WsConn, clock: Clock, until: Until) -> Result[(u64, runner.Frame), String] {
     let Some(take raw) = ws_next_bin(mut ws, until)? else {
         return Error("connection ended before expected frame")
     }
@@ -555,7 +555,7 @@ fn wc_connect(
     wants: List[runner.Want],
     cred_opt: Option[String],
     bookmark: Option[store.Position],
-) -> Result[WireClient, String] waits {
+) -> Result[WireClient, String] {
     let cred_hex = match cred_opt {
         Some(h) => string.from(h),
         None => to_hex_lower(random_bytes(rng, 16u64)),
@@ -630,14 +630,14 @@ fn wc_can_send(c: WireClient, amount: u64) -> bool noalloc {
         && amount + CALL_FRAME_HEADER_BYTES <= fm
 }
 
-fn wc_send_timed(mut c: WireClient, clock: Clock, frame: runner.Frame) -> Result[u64, String] waits {
+fn wc_send_timed(mut c: WireClient, clock: Clock, frame: runner.Frame) -> Result[u64, String] {
     let payload = encode_frame(frame)
     let at = host.mono_ns(clock)
     let _ = ws_send_raw(mut c.ws, 2u8, payload)?
     Ok(at)
 }
 
-fn wc_read_update(mut c: WireClient, clock: Clock, until: Until) -> Result[Option[DeferredFrame], String] waits {
+fn wc_read_update(mut c: WireClient, clock: Clock, until: Until) -> Result[Option[DeferredFrame], String] {
     let (at, take f) = wc_read_frame_timed(mut c.ws, clock, until)?
     match f {
         Credit(ep, g) => {
@@ -652,7 +652,7 @@ fn wc_read_update(mut c: WireClient, clock: Clock, until: Until) -> Result[Optio
     }
 }
 
-fn wc_subscribe(mut c: WireClient, clock: Clock) -> Result[(), String] waits {
+fn wc_subscribe(mut c: WireClient, clock: Clock) -> Result[(), String] {
     c.sub += 1u32
     c.pending = true
     c.subscribed = true
@@ -662,7 +662,7 @@ fn wc_subscribe(mut c: WireClient, clock: Clock) -> Result[(), String] waits {
     Ok(())
 }
 
-fn wc_receive_timed(mut c: WireClient, clock: Clock, until: Until) -> Result[(u64, runner.Frame), String] waits {
+fn wc_receive_timed(mut c: WireClient, clock: Clock, until: Until) -> Result[(u64, runner.Frame), String] {
     let mut got_opt: Option[DeferredFrame] = None
     if c.def_head < list.len(c.deferred) {
         let h = c.def_head
@@ -723,7 +723,7 @@ fn wc_receive_timed(mut c: WireClient, clock: Clock, until: Until) -> Result[(u6
     Ok((at, take frame))
 }
 
-fn wc_snapshot(mut c: WireClient, clock: Clock) -> Result[u64, String] waits {
+fn wc_snapshot(mut c: WireClient, clock: Clock) -> Result[u64, String] {
     let _ = wc_subscribe(mut c, clock)?
     loop {
         let (_, take f) = wc_receive_timed(mut c, clock, Never)?
@@ -745,7 +745,7 @@ fn wc_snapshot(mut c: WireClient, clock: Clock) -> Result[u64, String] waits {
     }
 }
 
-fn wc_spend(mut c: WireClient, clock: Clock, amount: u64) -> Result[(), String] waits {
+fn wc_spend(mut c: WireClient, clock: Clock, amount: u64) -> Result[(), String] {
     if !wc_can_send(c, amount) {
         let fm: u64 = int.widen(c.win_frame_max)
         if amount + CALL_FRAME_HEADER_BYTES > fm {
@@ -778,7 +778,7 @@ fn wc_spend(mut c: WireClient, clock: Clock, amount: u64) -> Result[(), String] 
     Ok(())
 }
 
-fn wc_start_call_timed(mut c: WireClient, clock: Clock, p: u64, bit: u32) -> Result[u64, String] waits {
+fn wc_start_call_timed(mut c: WireClient, clock: Clock, p: u64, bit: u32) -> Result[u64, String] {
     let amount: u64 = 52u64
     let _ = wc_spend(mut c, clock, amount)?
     let mut arg: Bytes = list.with_capacity(4)
@@ -796,7 +796,7 @@ fn wc_start_call_timed(mut c: WireClient, clock: Clock, p: u64, bit: u32) -> Res
     wc_send_timed(mut c, clock, Call(take starts, list.new()))
 }
 
-fn wc_finish_call(mut c: WireClient, clock: Clock, p: u64) -> Result[bool, String] waits {
+fn wc_finish_call(mut c: WireClient, clock: Clock, p: u64) -> Result[bool, String] {
     loop {
         let (_, take f) = wc_receive_timed(mut c, clock, Never)?
         match f {
@@ -822,7 +822,7 @@ fn wc_finish_call(mut c: WireClient, clock: Clock, p: u64) -> Result[bool, Strin
 }
 
 // ---- Mode: codec ----
-fn run_codec(inp: Stdin, out: Stdout) -> Result[(), String] waits {
+fn run_codec(inp: Stdin, out: Stdout) -> Result[(), String] {
     let mut raw: Bytes = list.with_capacity(4096)
     let mut chunk: Bytes = list.with_capacity(4096)
     loop {
@@ -852,7 +852,7 @@ type EchoServerArgs: send {
     expected: Addr,
 }
 
-fn run_echo_server(take a: EchoServerArgs) waits {
+fn run_echo_server(take a: EchoServerArgs) {
     let EchoServerArgs(listener: take l, expected: expected) = take a
     let mut listener = take l
     let mut sock_opt: Option[Socket] = None
@@ -910,7 +910,7 @@ fn run_echo_server(take a: EchoServerArgs) waits {
     }
 }
 
-fn run_echo(s: Foreign[samples.Session], tasks: Tasks, nw: Net, clock: Clock, rng: Random, out: Stdout, samples: u64) -> Result[(), String] waits {
+fn run_echo(s: Foreign[samples.Session], tasks: Tasks, nw: Net, clock: Clock, rng: Random, out: Stdout, samples: u64) -> Result[(), String] {
     if samples == 0u64 {
         return Error("echo needs samples")
     }
@@ -1035,7 +1035,7 @@ type ConvergeRes: send {
     res: Result[(WireClient, List[u32]), String],
 }
 
-fn run_converge_worker(take a: ConvergeArgs) -> ConvergeRes waits {
+fn run_converge_worker(take a: ConvergeArgs) -> ConvergeRes {
     let ConvergeArgs(
         id: id,
         client: take c0,
@@ -1118,7 +1118,7 @@ fn run_converge(
     n: u64,
     toggles: u64,
     pace: u32,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     if n < 2u64 || toggles < 2u64 || pace == 0u32 {
         return Error("converge requires >=2 clients, >=2 toggles, positive rate")
     }
@@ -1207,7 +1207,7 @@ type IdleArgs: send {
     clock: Clock,
 }
 
-fn run_hold_idle(take a: IdleArgs) waits {
+fn run_hold_idle(take a: IdleArgs) {
     let IdleArgs(ws: take w0, stop: stop, ended: ended, clock: clock) = take a
     let mut ws = take w0
     loop {
@@ -1261,7 +1261,7 @@ fn run_hold_idle(take a: IdleArgs) waits {
 }
 
 // ---- Mode: memory ----
-fn barrier_phase(err: Stderr, inp: Stdin, name: String) waits {
+fn barrier_phase(err: Stderr, inp: Stdin, name: String) {
     result.unwrap(stderr.write(err, "MEM_PHASE \(name)\n"))
     let mut b: Bytes = list.with_capacity(16)
     loop {
@@ -1292,7 +1292,7 @@ fn run_memory(
     wants: List[runner.Want],
     count: u64,
     subscribed: bool,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let wall0 = host.mono_ns(clock)
     let mut base_chunk: u32 = 0u32
     while base_chunk < CHUNKS {
@@ -1440,7 +1440,7 @@ type CallerRes: send {
     res: Result[WsConn, String],
 }
 
-fn run_caller(take a: CallerArgs) -> CallerRes waits {
+fn run_caller(take a: CallerArgs) -> CallerRes {
     let CallerArgs(owner: owner, client: take c0, jobs: jobs, events: events, clock: clock) = take a
     let mut c = take c0
     loop {
@@ -1503,7 +1503,7 @@ type ObsRes: send {
     res: Result[(), String],
 }
 
-fn run_observer(take a: ObsArgs) -> ObsRes waits {
+fn run_observer(take a: ObsArgs) -> ObsRes {
     let ObsArgs(client: take c0, events: events, stop: stop, clock: clock) = take a
     let mut c = take c0
     let mut has_final = false
@@ -1604,7 +1604,7 @@ fn find_obs(vers: List[u64], target: u64) -> Option[u64] noalloc {
     if best == n { None } else { Some(best) }
 }
 
-fn run_collect(take a: CollectArgs) -> CollectRes waits {
+fn run_collect(take a: CollectArgs) -> CollectRes {
     let CollectArgs(rx: rx) = take a
     let mut pending: List[PendingItem] = list.new()
     let mut obs_ver: List[u64] = list.new()
@@ -1731,7 +1731,7 @@ fn run_load(
     clients_n: u64,
     rate: u32,
     seconds: u32,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     if clients_n < 2u64 || rate == 0u32 || seconds == 0u32 {
         return Error("load requires >=2 clients and positive rate/seconds")
     }
@@ -1926,7 +1926,7 @@ pub fn main(
     out: Stdout,
     err: Stderr,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let n = args.len(argv)
     let Some(mode_v) = args.get(argv, 0u64) else {
         let _ = stderr.write(err, "wire-load converge|run|memory-subscribed|memory-unsubscribed|echo|codec [options]\n")

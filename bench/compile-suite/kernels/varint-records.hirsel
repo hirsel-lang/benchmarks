@@ -79,7 +79,7 @@ fn decode(data: Bytes, n: u64) -> Result[u64, std.cursor.Error] {
     Ok(support.chain(state, list.len(data) - std.cursor.remaining(c)))
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 250_000)
     let (records, payload) = batch(n)
     let digest = match encode(records, payload) {

@@ -6,7 +6,7 @@ type Visit: send {
     stop: Sender[u64]
 }
 
-fn visit(take v: Visit) waits {
+fn visit(take v: Visit) {
     let got = exchange(
         v.net,
         v.addr,
@@ -17,7 +17,7 @@ fn visit(take v: Visit) waits {
 }
 
 /// All the server sends for one `GET /health`, or what arrived before an error.
-fn exchange(n: Net, addr: Addr, until: Until) -> Bytes waits {
+fn exchange(n: Net, addr: Addr, until: Until) -> Bytes {
     let mut got: Bytes = list.with_capacity(4096)
     let Ok(take socket) = host.connect(n, addr, until) else {
         return take got
@@ -51,7 +51,7 @@ fn a_failed_ping_answers_degraded(
     clock: Clock,
     tasks: Tasks,
     err: Stderr,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let (jobs_tx, jobs): (Sender[database.Job], Receiver[database.Job]) = channel.new(4)
     let (opened, opened_rx): (Sender[Option[String]], Receiver[Option[String]]) = channel.new(1)
     let owner = database.Owner(
@@ -77,7 +77,7 @@ fn a_failed_ping_answers_degraded(
         visit,
     )
     let key = result.unwrap(secret.seal(string.into_bytes(string.from("unused")), "verify"))
-    let make: scoped[view] fn() -> Client = fn() -> Client {
+    let make: scoped[view] fn() -> Client nowait = fn() -> Client {
         Client(
             jobs: channel.sender(jobs_tx),
             key: secret.share(key),
@@ -157,14 +157,14 @@ type Guest: send {
     output: WriteHalf
 }
 
-fn join(c: Crowd, until: Until) -> Result[Guest, String] waits {
+fn join(c: Crowd, until: Until) -> Result[Guest, String] {
     let socket = std.test.expect_ok(host.connect(c.net, c.addr, until))?
     let (take input, take output) = net.split(take socket)
     Ok(Guest(input: take input, output: take output))
 }
 
 /// The start of the response to one request on a connection that stays open.
-fn answer(mut g: Guest, until: Until) -> String waits {
+fn answer(mut g: Guest, until: Until) -> String {
     let request = b"GET /missing HTTP/1.1\r\nHost: a\r\n\r\n"
     let mut got: Bytes = list.with_capacity(1024)
     let _ = host.send_pair(mut g.output, request, b"", until)
@@ -174,7 +174,7 @@ fn answer(mut g: Guest, until: Until) -> String waits {
 
 /// Opens every allowed connection, asks each again while all are open, and checks that one more
 /// is refused until one of them ends.
-fn fill(c: Crowd) -> Result[(), String] waits {
+fn fill(c: Crowd) -> Result[(), String] {
     let until = At(c.clock, std.clock.deadline_after_ms(host.mono_ns(c.clock), 60000))
     let mut guests: List[Guest] = list.with_capacity(c.limit)
     for _ in 0 .. c.limit {
@@ -192,7 +192,7 @@ fn fill(c: Crowd) -> Result[(), String] waits {
     std.test.str_starts_with(answer(mut next, until), "HTTP/1.1 404")
 }
 
-fn crowd(take c: Crowd) waits {
+fn crowd(take c: Crowd) {
     let _ = channel.try_send(c.report, fill(c))
     let _ = channel.try_send(c.stop, 0)
 }
@@ -203,7 +203,7 @@ fn more_than_4096_connections_stay_open_and_one_too_many_is_refused(
     clock: Clock,
     tasks: Tasks,
     err: Stderr,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let limit: u64 = 4200
     let (listener, addr) = result.unwrap(host.listen(net, std.net.localhost(0), 4096))
     let mut listeners: List[Listener] = list.with_capacity(1)
@@ -222,7 +222,7 @@ fn more_than_4096_connections_stay_open_and_one_too_many_is_refused(
     // No request in this test reaches the database.
     let (jobs_tx, _jobs): (Sender[database.Job], Receiver[database.Job]) = channel.new(1)
     let key = result.unwrap(secret.seal(string.into_bytes(string.from("unused")), "verify"))
-    let make: scoped[view] fn() -> Client = fn() -> Client {
+    let make: scoped[view] fn() -> Client nowait = fn() -> Client {
         Client(
             jobs: channel.sender(jobs_tx),
             key: secret.share(key),

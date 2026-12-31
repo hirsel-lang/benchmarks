@@ -16,28 +16,22 @@ generator before prepare and again after warmup; use an explicit helper.Lcg
 created/reset at those same points. Do not reset accumulated results unless
 the upstream task does.
 
-The port's entry is:
+Every port enters through `harness.main`. The compiler infers whether its
+dispatcher may suspend.
 
-    pub fn main(out:Stdout,d:Dir,argv:Args)->Result[(),Exit] waits {
-        harness.main(out,d,argv,fn(c:String,n:String,w:u64,i:u64)
-            ->Result[u32,helper.Error] {dispatch(c,n,w,i)})
+    pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
+        harness.main(out, d, argv, dispatch)
     }
 
-A port that spawns or joins tasks uses `harness.main_wait`. Its callback has the
-same arguments and result as the ordinary dispatcher, with `waits` on its type.
-The entry borrows its Tasks capability in the scoped closure:
+A port that spawns or joins tasks borrows its Tasks capability in the scoped
+closure. The dispatch arguments and result stay the same.
 
-    pub fn main(tasks:Tasks,out:Stdout,d:Dir,argv:Args)->Result[(),Exit] waits {
-        harness.main_wait(out,d,argv,
-            fn(c:String,n:String,w:u64,i:u64)->Result[u32,helper.Error] waits {
-                dispatch_wait(tasks,c,n,w,i)
+    pub fn main(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
+        harness.main(out, d, argv,
+            fn(c: helper.Settings, n: String, w: u64, i: u64) -> Result[u32, helper.Error] {
+                dispatch(tasks, c, n, w, i)
             })
     }
-
-Here `dispatch_wait(tasks:Tasks,config:String,name:String,warmup:u64,iterations:u64)`
-returns `Result[u32,helper.Error] waits`. Both harness entries call the same private
-config reader and driver. The existing non-waiting entry and ports need no change.
-The laws grant Tasks for either entry.
 
 The command-line arguments are a config filename relative to the granted Dir,
 then the exact task name. The harness reads the config, obtains counts and expected

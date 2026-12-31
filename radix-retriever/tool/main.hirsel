@@ -59,18 +59,18 @@ type Stats {
     max_ns: u64
 }
 
-fn read_text(root: Dir, path: String) -> Result[String, String] waits {
+fn read_text(root: Dir, path: String) -> Result[String, String] {
     let mut text = string.new()
     std.file.read_string(root, mut text, path) ?=> |_| "cannot read \(path)"
     Ok(take text)
 }
 
-fn write_text(root: Dir, path: String, text: String) -> Result[(), String] waits {
+fn write_text(root: Dir, path: String, text: String) -> Result[(), String] {
     std.file.write(root, path, string.as_bytes(text)) ?=> |_| "cannot write \(path)"
     Ok(())
 }
 
-fn load_pins(root: Dir) -> Result[Pins, String] waits {
+fn load_pins(root: Dir) -> Result[Pins, String] {
     let text = read_text(root, "pins.json")?
     let format: std.json.Format[
         Pins,
@@ -79,7 +79,7 @@ fn load_pins(root: Dir) -> Result[Pins, String] waits {
     Ok(take parsed)
 }
 
-fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] {
     let mut from = take pipe
     let mut data: Bytes = list.new()
     loop {
@@ -95,7 +95,7 @@ fn run_cmd(
     program: String,
     argv: List[String],
     seconds: u64,
-) -> Result[Ran, String] waits {
+) -> Result[Ran, String] {
     let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
     let mut words: List[Bytes] = list.new()
     for arg in argv {
@@ -147,7 +147,7 @@ fn step(
     program: String,
     argv: List[String],
     seconds: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let ran = run_cmd(h, program, argv, seconds)?
     if !succeeded(ran) {
         let mut why = "\(program) failed\n"
@@ -158,7 +158,7 @@ fn step(
     Ok(string.lossy_utf8(ran.stdout))
 }
 
-fn say(h: Host, line: String) -> Result[(), String] waits {
+fn say(h: Host, line: String) -> Result[(), String] {
     stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write stdout"
     Ok(())
 }
@@ -249,7 +249,7 @@ fn compute_stats(xs: List[u64]) -> Result[Stats, String] {
     ))
 }
 
-fn verify_fixture(root: Dir, path: String, pin: FixturePin) -> Result[(), String] waits {
+fn verify_fixture(root: Dir, path: String, pin: FixturePin) -> Result[(), String] {
     let mut data: Bytes = list.new()
     std.file.read(root, mut data, path) ?=> |_| "cannot read fixture \(path)"
     if list.len(data) != pin.bytes {
@@ -262,7 +262,7 @@ fn verify_fixture(root: Dir, path: String, pin: FixturePin) -> Result[(), String
     Ok(())
 }
 
-fn ensure_fixture(h: Host, path: String, pin: FixturePin) -> Result[(), String] waits {
+fn ensure_fixture(h: Host, path: String, pin: FixturePin) -> Result[(), String] {
     if result.is_err(std.dir.stat(h.root, path)) {
         if let Some((parent, _)) = std.string.rsplit_once(path, "/") {
             let _ = step(h, "mkdir", ["-p", clone(parent)], 30)?
@@ -272,14 +272,14 @@ fn ensure_fixture(h: Host, path: String, pin: FixturePin) -> Result[(), String] 
     verify_fixture(h.root, path, pin)
 }
 
-fn build_bench(h: Host, hirsel: String) -> Result[u64, String] waits {
+fn build_bench(h: Host, hirsel: String) -> Result[u64, String] {
     let _ = step(h, "mkdir", ["-p", "target"], 30)?
     let _ = step(h, hirsel, ["build", "--release", "bench", "-o", clone(BENCH_BIN)], 600)?
     let st = std.dir.stat(h.root, BENCH_BIN) ?=> |_| "cannot stat \(BENCH_BIN)"
     Ok(st.size)
 }
 
-fn host_processor(h: Host) -> String waits {
+fn host_processor(h: Host) -> String {
     let ran = match run_cmd(h, "cat", ["/proc/cpuinfo"], 10) {
         Ok(take r) => take r,
         Error(_) => return "unknown",
@@ -300,14 +300,14 @@ fn host_processor(h: Host) -> String waits {
     "unknown"
 }
 
-fn host_kernel(h: Host) -> String waits {
+fn host_kernel(h: Host) -> String {
     match step(h, "uname", ["-srm"], 10) {
         Ok(s) => clone(std.string.trim_ascii(s)),
         Error(_) => "unknown",
     }
 }
 
-fn host_nproc(h: Host) -> u64 waits {
+fn host_nproc(h: Host) -> u64 {
     match step(h, "nproc", list.new(), 10) {
         Ok(s) => result.unwrap_or(int.parse(std.string.trim_ascii(s)), 0),
         Error(_) => 0,
@@ -367,12 +367,12 @@ fn check_load1(text: String) -> Result[String, String] {
     Ok(token)
 }
 
-fn host_load1(h: Host) -> Result[String, String] waits {
+fn host_load1(h: Host) -> Result[String, String] {
     let raw = step(h, "cat", ["/proc/loadavg"], 10)?
     check_load1(raw)
 }
 
-fn hirsel_version_line(h: Host, hirsel: String) -> String waits {
+fn hirsel_version_line(h: Host, hirsel: String) -> String {
     let text = match step(h, hirsel, ["--version"], 15) {
         Ok(s) => s,
         Error(_) => return "unknown",
@@ -519,12 +519,12 @@ fn format_results_json(
     Ok(take out)
 }
 
-fn cmd_fetch(h: Host, pins: Pins, input: String) -> Result[(), String] waits {
+fn cmd_fetch(h: Host, pins: Pins, input: String) -> Result[(), String] {
     ensure_fixture(h, input, pins.fixture)?;
     say(h, "verified \(input) (\(pins.fixture.bytes) bytes, sha256 \(pins.fixture.sha256))")
 }
 
-fn cmd_check(h: Host, pins: Pins, hirsel: String, input: String) -> Result[(), String] waits {
+fn cmd_check(h: Host, pins: Pins, hirsel: String, input: String) -> Result[(), String] {
     ensure_fixture(h, input, pins.fixture)?;
     let _ = build_bench(h, hirsel)?;
     let out64 = step(h, BENCH_BIN, ["--check", "--width", "64", "--input", clone(input)], 120)?
@@ -547,7 +547,7 @@ fn cmd_measure(
     rounds: u64,
     width: u64,
     cpu_pin: Option[u64],
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     if rounds == 0 {
         return Error("--rounds must be at least 1")
     }
@@ -628,7 +628,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     exec: HostExec,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: exec)
     let Some(cmd) = args.get(argv, 0) else {
         return Error("usage: radix-retriever <fetch|check|measure> [options]")

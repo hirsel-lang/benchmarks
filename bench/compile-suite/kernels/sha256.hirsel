@@ -1,4 +1,4 @@
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let data = support.noise(support.size(argv, 16_777_216))
     let hash = std.sha256.hash(data)
     let mut state = support.BASIS

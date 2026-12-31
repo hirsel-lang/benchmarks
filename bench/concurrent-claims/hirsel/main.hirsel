@@ -388,7 +388,7 @@ fn receive_with_policy[T: cross](
     inbox: Inbox[T],
     policy: u64,
     mut stats: WaitStats,
-) -> Option[T] waits {
+) -> Option[T] {
     let limit = if policy == POLICY_PARKED {
         0u64
     } else if policy == POLICY_FIXED {
@@ -424,7 +424,7 @@ fn receive_with_policy[T: cross](
     }
 }
 
-fn owner_unit(take setup: OwnerSetup) -> Service waits {
+fn owner_unit(take setup: OwnerSetup) -> Service {
     let OwnerSetup(
         ready: take ready,
         warm_ops,
@@ -518,7 +518,7 @@ fn owner_unit(take setup: OwnerSetup) -> Service waits {
     service
 }
 
-fn caller_unit(take job: CallerJob) -> CallerReport waits {
+fn caller_unit(take job: CallerJob) -> CallerReport {
     let CallerJob(
         id,
         mode,
@@ -839,7 +839,7 @@ fn percentile(sorted: List[u64], num: u64, den: u64) -> u64 noalloc {
     sorted[idx]
 }
 
-fn gate(input: Stdin, out: Stdout, mark: String, expected: u8) waits {
+fn gate(input: Stdin, out: Stdout, mark: String, expected: u8) {
     let mut byte: Bytes = list.with_capacity(1)
     result.unwrap(stdout.write(out, mark))
     assert(result.unwrap(stdin.read(input, mut byte, Never)) == 1 && byte[0] == expected)
@@ -853,7 +853,7 @@ pub fn main(
     out: Stdout,
     err: Stderr,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let mut mode: u64 = MODE_MIXED
     let mut callers: u64 = 4
     let mut ops: u64 = 4000

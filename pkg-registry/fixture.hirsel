@@ -66,7 +66,7 @@ pub fn deps_for(i: u64, n: u64) -> List[u64] {
     deps
 }
 
-fn ensure_dir_chain(root: Dir, path: String) -> Result[(), String] waits {
+fn ensure_dir_chain(root: Dir, path: String) -> Result[(), String] {
     let parts = std.string.split(path, "/")
     let count = std.string.piece_count(parts)
     let mut cur = string.new()
@@ -94,7 +94,7 @@ pub fn generate_corpus(
     out_dir: String,
     n_total: u64,
     pack_count: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     if n_total < 10 {
         return Error("corpus size must be >= 10")
     }
@@ -243,7 +243,7 @@ pub fn generate_publishable_packages(
     scope: String,
     count: u64,
     payload_kb: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     ensure_dir_chain(root, out_dir)?
     let mut hasher = std.sha256.start()
     // Build a deterministic extra source block so published archives have realistic size (~4-32 KiB)
@@ -273,7 +273,7 @@ pub fn generate_publishable_packages(
     Ok(std.sha256.hex_of(std.sha256.finish(hasher)))
 }
 
-fn write_pkg(root: Dir, dir: String, name: String, ver: String, deps_block: String, mod_name: String, body: String) -> Result[(), String] waits {
+fn write_pkg(root: Dir, dir: String, name: String, ver: String, deps_block: String, mod_name: String, body: String) -> Result[(), String] {
     ensure_dir_chain(root, dir)?
     let manifest = "pkg_v1.Package(\n    name: \"\(name)\",\n    version: \"\(ver)\",\n    min_hirsel: \"0.6.0\",\n    charge: ChargeV1,\n    sources: [(\"lib.hirsel\", \"\(mod_name)\")],\n    dependencies: [\n\(deps_block)    ],\n)\n"
     std.file.write(root, "\(dir)/hirsel.hdata", string.as_bytes(manifest)) ?=> |_| "write \(dir)/hirsel.hdata"
@@ -287,7 +287,7 @@ fn write_pkg(root: Dir, dir: String, name: String, ver: String, deps_block: Stri
 ///   - `cycle_2`: 2-node dependency cycle (A -> B -> A)
 ///   - `cycle_3`: 3-node dependency cycle (A -> B -> C -> A)
 ///   - `major_conflict`: incompatible major version constraint on shared diamond dependency D (1 vs 2)
-pub fn generate_edge_fixtures(root: Dir, out_dir: String) -> Result[(), String] waits {
+pub fn generate_edge_fixtures(root: Dir, out_dir: String) -> Result[(), String] {
     // 1. diamond_ok
     let d_ok = "\(out_dir)/diamond_ok"
     write_pkg(root, "\(d_ok)/d", "local/edge_d", "1.2.0", "", "edge_d", "pub fn v() -> u64 { 7 }\n")?

@@ -11,7 +11,7 @@ fn digest(parts: List[String], separators: List[String], n: u64) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let parts = support.numbered("part", 8)
     let separators = support.numbered(",", 64)
     support.show(out, digest(parts, separators, support.size(argv, 200_000)))

@@ -358,7 +358,7 @@ fn once(mut s: Setup, kernel: String, n: u64) -> Option[u64] {
     }
 }
 
-pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), Exit] {
     let (
         Some(kernel),
         Some(size),

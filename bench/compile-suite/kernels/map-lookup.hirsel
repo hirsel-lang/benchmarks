@@ -8,7 +8,7 @@ fn total(m: Map[u64, u64], n: u64) -> u64 {
     sum
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 200_000)
     let mut m: Map[u64, u64] = map.new()
     for i in 0 .. n {

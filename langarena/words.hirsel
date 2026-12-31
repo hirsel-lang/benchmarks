@@ -65,7 +65,7 @@ pub fn dispatch(
     Ok(checksum)
 }
 
-pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     harness.main(
         out,
         d,

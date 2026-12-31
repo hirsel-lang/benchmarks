@@ -17,7 +17,7 @@ fn frames(run: control_grid.grid.Run, warm: u64, count: u64) -> u64 {
     flipped
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] {
     let count = result.unwrap(int.parse::[u64](option.unwrap(args.get(argv, 1))))
     let (run, warm): (control_grid.grid.Run, u64) = match option.unwrap(args.get(argv, 0)) {
         "pointer" => (Pointing, 576),

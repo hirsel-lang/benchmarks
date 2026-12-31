@@ -48,7 +48,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     args: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(
         _,
     ) = runner.launch_factory(
@@ -70,7 +70,7 @@ fn serve(
     tasks: Tasks,
     args: Args,
     entry: places.ServingEntry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     runner.serve_checked(
         entry,
         args,

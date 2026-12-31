@@ -130,7 +130,7 @@ fn execute(mut db: Store, buf: Bytes, fields: List[Span], mut resp3: bool, mut o
     }
 }
 
-fn owner(take inbox: Receiver[Batch]) waits {
+fn owner(take inbox: Receiver[Batch]) {
     let mut db: Store = map.new()
     let mut fields: List[Span] = list.with_capacity(8)
     loop {
@@ -159,7 +159,7 @@ fn owner(take inbox: Receiver[Batch]) waits {
     }
 }
 
-fn client(take socket: Socket, take queue: Sender[Batch]) waits {
+fn client(take socket: Socket, take queue: Sender[Batch]) {
     let (take reader, take writer) = net.split(take socket)
     let mut r = take reader
     let mut w = take writer
@@ -198,7 +198,7 @@ fn client(take socket: Socket, take queue: Sender[Batch]) waits {
     }
 }
 
-pub fn main(n: Net, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(n: Net, tasks: Tasks) -> Result[(), Exit] {
     let (take l, _) = host.listen(n, std.net.localhost(32756), 1024) ?=> |_| Exit(status: 1)
     let mut listener = take l
     let (tx, rx): (Sender[Batch], Receiver[Batch]) = channel.new(256)

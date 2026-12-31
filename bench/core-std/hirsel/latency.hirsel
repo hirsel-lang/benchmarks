@@ -4,7 +4,7 @@ fn finish(
     mut times: List[u64],
     ops: u64,
     h: u64,
-) -> support.Outcome waits {
+) -> support.Outcome {
     support.stop(mut g, start)
     let n = list.len(times)
     list.sort_ordered(mut times)
@@ -26,7 +26,7 @@ fn finish(
     support.outcome(n * ops, h)
 }
 
-pub fn fees(iters: u64, mut g: support.Gate, edges: bool) -> support.Outcome waits {
+pub fn fees(iters: u64, mut g: support.Gate, edges: bool) -> support.Outcome {
     let rows: List[(u64, u64, u64, u64, u64)] = if edges {
         [
             (0, 9999, 10000, 0, 0),
@@ -79,7 +79,7 @@ pub fn fees(iters: u64, mut g: support.Gate, edges: bool) -> support.Outcome wai
     finish(mut g, start, mut times, list.len(rows), h)
 }
 
-pub fn routes(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn routes(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut table: List[(String, String)] = [("GET", "/items/{id}"), ("POST", "/items/{id}")]
     for i in 0u64 .. 256u64 {
         list.push(mut table, ("GET", "/items/\(i)"))
@@ -120,7 +120,7 @@ pub fn routes(iters: u64, mut g: support.Gate) -> support.Outcome waits {
 
 const READERS: u64 = 4096
 
-pub fn readers(iters: u64, mut g: support.Gate, promoted: bool) -> support.Outcome waits {
+pub fn readers(iters: u64, mut g: support.Gate, promoted: bool) -> support.Outcome {
     let classes: List[
         std.net.ServiceClass,
     ] = [std.net.ServiceClass(round_budget_bytes: 4096, max_take_bytes: 1)]

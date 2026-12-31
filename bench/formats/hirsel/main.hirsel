@@ -8,7 +8,7 @@ type Outcome {
 
 const ROOMY: u64 = 1073741824
 
-fn load(d: Dir, path: String) -> Bytes waits {
+fn load(d: Dir, path: String) -> Bytes {
     let mut raw: Bytes = list.new()
     result.unwrap(std.file.read(d, mut raw, path))
     take raw
@@ -30,7 +30,7 @@ fn weigh(b: Bytes, sums: bool) -> u64 {
     }
 }
 
-fn read_zip(data: Bytes, sums: bool) -> u64 waits {
+fn read_zip(data: Bytes, sums: bool) -> u64 {
     let mut h = 0u64
     result
         .unwrap(archive.zip.read(
@@ -55,7 +55,7 @@ fn read_zip(data: Bytes, sums: bool) -> u64 waits {
     h
 }
 
-fn read_tar(data: Bytes, sums: bool) -> u64 waits {
+fn read_tar(data: Bytes, sums: bool) -> u64 {
     let mut h = 0u64
     let mut reader = result.unwrap(archive.tar.reader(data, archive.limits.defaults(), 0))
     while result
@@ -64,7 +64,7 @@ fn read_tar(data: Bytes, sums: bool) -> u64 waits {
         scoped fn(
             m: archive.tar.Entry,
             body: View[Bytes],
-        ) -> Result[(), archive.limits.Error] waits {
+        ) -> Result[(), archive.limits.Error] {
             h += weigh(m.name, sums)
             h += weigh(body, sums)
             Ok(())
@@ -73,7 +73,7 @@ fn read_tar(data: Bytes, sums: bool) -> u64 waits {
     h
 }
 
-fn zips(data: Bytes, rounds: u64, clock: Clock) -> Outcome waits {
+fn zips(data: Bytes, rounds: u64, clock: Clock) -> Outcome {
     let check = read_zip(data, true)
     let mut got = 0u64
     let t0 = host.mono_ns(clock)
@@ -83,7 +83,7 @@ fn zips(data: Bytes, rounds: u64, clock: Clock) -> Outcome waits {
     Outcome(got, ns: host.mono_ns(clock) - t0, check)
 }
 
-fn tars(data: Bytes, rounds: u64, clock: Clock) -> Outcome waits {
+fn tars(data: Bytes, rounds: u64, clock: Clock) -> Outcome {
     let check = read_tar(data, true)
     let mut got = 0u64
     let t0 = host.mono_ns(clock)
@@ -321,7 +321,7 @@ fn snappy_refused(rounds: u64, clock: Clock) -> Outcome {
     Outcome(got, ns: host.mono_ns(clock) - t0, check: total(dst))
 }
 
-pub fn main(d: Dir, argv: Args, out: Stdout, clock: Clock) -> Result[(), String] waits {
+pub fn main(d: Dir, argv: Args, out: Stdout, clock: Clock) -> Result[(), String] {
     let name = string.from(option.unwrap(args.get(argv, 0)))
     let rounds: u64 = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 1)), 10))
     let r = match name {

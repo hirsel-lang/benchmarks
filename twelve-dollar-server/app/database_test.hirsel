@@ -1,5 +1,5 @@
 /// Serves jobs like `run`, on a new database whose ping statement SQLite fails to run.
-pub fn run_with_failing_ping(take owner: Owner) waits {
+pub fn run_with_failing_ping(take owner: Owner) {
     let mut store = result.unwrap(open_with_failing_ping(owner.f, owner.dir, owner.name))
     let _ = channel.try_send(owner.opened, None)
     serve(mut store, owner.jobs, owner.batch, owner.clock)
@@ -9,7 +9,7 @@ fn open_with_failing_ping(
     f: Foreign[sqlite.Sqlite],
     dir: Dir,
     name: String,
-) -> Result[Store, sqlite.SqliteError] waits {
+) -> Result[Store, sqlite.SqliteError] {
     let mut db = sqlite.open(f, dir, name)?
     sqlite.exec(
         mut db,
@@ -26,7 +26,7 @@ fn mixed_write_batch(
     f: Foreign[sqlite.Sqlite],
     d: Dir,
     clock: Clock,
-) -> Result[(), sqlite.SqliteError] waits {
+) -> Result[(), sqlite.SqliteError] {
     let mut store = open_with_failing_ping(f, d, "writes.db")?
     sqlite.exec(mut store.db, "insert into users values (1,'one')")?
     let (to, replies): (Sender[Answer], Receiver[Answer]) = channel.new(12)

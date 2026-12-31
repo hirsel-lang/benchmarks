@@ -58,7 +58,7 @@ fn ranked(v: std.json.Json, partial: bool) {
 }
 
 @test
-fn rotated_rounds(root: Dir) -> Result[(), String] waits {
+fn rotated_rounds(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(
@@ -98,7 +98,7 @@ fn rotated_rounds(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn peer_baseline(root: Dir) -> Result[(), String] waits {
+fn peer_baseline(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(

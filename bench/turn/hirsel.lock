@@ -1,28 +1,28 @@
 // hirsel.lock: written by hirsel; do not edit.
 pkg_v1.Lock(
     packages: [
-        ("hirsel.ai/stun_ice@1", LockRow(
+        ("hirsel.ai/stun_ice@2", LockRow(
             kind: Published(
-                version: "1.0.4",
-                root: "sha256:56a7a064d0df4edff474fb1304ee4072a6e0370e86d83a7b4d6a5ea037d55372",
-                source: Via("hirsel.ai/turn@1"),
+                version: "2.0.0",
+                root: "sha256:34f7d334d261c9478e308d6e0bb60e73771d0e430e248aa21a4b2f7f45ca290b",
+                source: Via("hirsel.ai/turn@2"),
             ),
             edges: ["std@1"],
         )),
-        ("hirsel.ai/turn@1", LockRow(
+        ("hirsel.ai/turn@2", LockRow(
             kind: Published(
-                version: "1.0.5",
-                root: "sha256:672e60617ccb036ac3a7035dda8f3fc7f5ba280491e7987a3fd3d35189da7128",
-                source: Store,
+                version: "2.0.0",
+                root: "sha256:5916beaed6d881f9902402c45dda312154852b8ebeeae45287405de6e71509fd",
+                source: Git(url: "https://github.com/hirsel-lang/realtime", rev: "8eceef0da2aad58bd56ef5cdf511970174caa93c", dir: Some("turn")),
             ),
-            edges: ["hirsel.ai/stun_ice@1", "std@1"],
+            edges: ["hirsel.ai/stun_ice@2", "std@1"],
         )),
         ("local/bench_turn@1", LockRow(
             kind: Member(
                 version: "1.0.0",
                 dir: ".",
             ),
-            edges: ["hirsel.ai/turn@1", "std@1"],
+            edges: ["hirsel.ai/turn@2", "std@1"],
         )),
         ("std@1", LockRow(
             kind: Toolchain,

@@ -16,7 +16,7 @@ type Reading {
     driver_main_cpu_percent: List[f64],
 }
 
-fn read(d: Dir, path: String) -> Result[String, String] waits {
+fn read(d: Dir, path: String) -> Result[String, String] {
     let mut s = string.new()
     let Ok(()) = std.file.read_string(d, mut s, path) else {
         return Error("cannot read \(path)")
@@ -72,7 +72,7 @@ fn usage(s: String) -> Result[u64, String] {
     Error("missing usage_usec")
 }
 
-fn cpu(groups: Dir, group: String) -> Result[u64, String] waits {
+fn cpu(groups: Dir, group: String) -> Result[u64, String] {
     let path = if group == "." {
         "cpu.stat"
     } else {
@@ -90,7 +90,7 @@ fn sample(
     drivers: List[(String, u64)],
     block: String,
     at_ms: u64,
-) -> Result[Sample, String] waits {
+) -> Result[Sample, String] {
     let now = host.wall_ms(clock)
     if now < at_ms {
         let Some(delay) = int.checked_mul(at_ms - now, 1000000u64) else {
@@ -164,7 +164,7 @@ pub fn main(
     clock: Clock,
     out: Stdout,
     a: Args,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     if args.len(a) < 7 || args.len(a) % 2 != 1 {
         return Error("expected DEVICE START_MS DURATION_MS CLK_TCK PLACE [DRIVER_GROUP PID]...")
     }

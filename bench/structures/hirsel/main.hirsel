@@ -26,7 +26,7 @@ fn run(
     case: View[String],
     n: u64,
     mut g: support.Gate,
-) -> support.Outcome waits {
+) -> support.Outcome {
     if structure == "hashmap" {
         if case == "get_hit" {
             return hash_map.get_case(n, true, mut g)
@@ -101,7 +101,7 @@ fn run(
     fail("unknown case")
 }
 
-pub fn main(argv: Args, out: Stdout, dir: Dir, clock: Clock) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, dir: Dir, clock: Clock) -> Result[(), Exit] {
     let structure = option.unwrap(args.get(argv, 0))
     let case = option.unwrap(args.get(argv, 1))
     let count = option.unwrap(args.get(argv, 2))

@@ -30,7 +30,7 @@ pub fn launch_environment() -> List[(String, Bytes)] {
     ]
 }
 
-fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] waits {
+fn drain(take pipe: ReadHalf, until: Until) -> Result[Bytes, NetError] {
     let mut from = take pipe
     let mut data: Bytes = list.new()
     loop {
@@ -47,7 +47,7 @@ fn start(
     args: List[String],
     cwd: String,
     only: Option[List[(String, Bytes)]],
-) -> Result[Spawned, ExecError] waits {
+) -> Result[Spawned, ExecError] {
     let mut words: List[Bytes] = list.new()
     for arg in args {
         list.push(mut words, string.into_bytes(clone(arg)))
@@ -79,7 +79,7 @@ fn finish(
     take spawned: Spawned,
     until: Until,
     seconds: u64,
-) -> Result[Ran, String] waits {
+) -> Result[Ran, String] {
     let Spawned(take child, _, take out, take err) = take spawned
     let mut child = take child
     let (Some(take out), Some(take err)) = (take out, take err) else {
@@ -106,7 +106,7 @@ pub fn run(
     cwd: String,
     only: Option[List[(String, Bytes)]],
     seconds: u64,
-) -> Result[Ran, String] waits {
+) -> Result[Ran, String] {
     let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
     let spawned = start(h, program, args, cwd, only) ?=> |_| "cannot start \(program)"
     finish(h, program, take spawned, until, seconds)
@@ -118,7 +118,7 @@ pub fn run_each(
     program: String,
     calls: List[List[String]],
     seconds: u64,
-) -> Result[List[Ran], String] waits {
+) -> Result[List[Ran], String] {
     let until: Until = At(h.clock, host.mono_ns(h.clock) + seconds * 1000000000)
     let mut done: List[Ran] = list.new()
     let mut at = 0u64
@@ -155,7 +155,7 @@ pub fn step(
     args: List[String],
     cwd: String,
     seconds: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let ran = run(h, program, args, cwd, None, seconds)?
     if !succeeded(ran) {
         let mut why = "\(program) failed\n"
@@ -166,7 +166,7 @@ pub fn step(
     Ok(string.lossy_utf8(ran.stdout))
 }
 
-pub fn say(h: Host, line: String) -> Result[(), String] waits {
+pub fn say(h: Host, line: String) -> Result[(), String] {
     stdout.write(h.out, "\(line)\n") ?=> |_| "cannot write to standard output"
     Ok(())
 }

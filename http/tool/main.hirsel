@@ -208,7 +208,7 @@ fn port(argv: Args, i: u64) -> Result[u16, String] {
     Ok(int.truncate(n))
 }
 
-fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] waits {
+fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] {
     match word(argv, 0) {
         "load" => {
             let test: Test = match word(argv, 2) {
@@ -340,7 +340,7 @@ pub fn main(
     tasks: Tasks,
     random: Random,
     host_exec: HostExec,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let h = Host(
         root: root,
         out: out,

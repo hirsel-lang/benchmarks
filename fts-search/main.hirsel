@@ -50,7 +50,7 @@ fn corpus() -> String {
     take s
 }
 
-fn build(mut db: store.Db, pages: store.Table[u64, Page], data: List[Page]) waits {
+fn build(mut db: store.Db, pages: store.Table[u64, Page], data: List[Page]) {
     let mut start = 0u64
     while start < list.len(data) {
         let end = order.min(start + 128, list.len(data))
@@ -75,7 +75,7 @@ fn build(mut db: store.Db, pages: store.Table[u64, Page], data: List[Page]) wait
     while !store.idle(result.unwrap(store.tend(mut db, limits))) {}
 }
 
-fn ask(db: store.Db, index: Index, prompt: String, kind: u64) -> Hits waits {
+fn ask(db: store.Db, index: Index, prompt: String, kind: u64) -> Hits {
     let looked = result
         .unwrap(store.look_scoped(
         result.unwrap(store.reader(db)),
@@ -116,7 +116,7 @@ pub fn main(
     clock: Clock,
     random: Random,
     out: Stdout,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let path = "target/articles.txt"
     if args.get(argv, 0) == Some("generate") {
         std.file.write(root, path, string.as_bytes(corpus())) ?=> |_| "cannot write fixture"

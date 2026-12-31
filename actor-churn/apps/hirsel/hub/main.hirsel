@@ -33,7 +33,7 @@ fn admit(
     _snapshot: store.Snapshot,
     _host: places.PlaceKey,
     take ask: runner.FrontConsult,
-) -> Result[runner.WireDecision, Capacity] waits {
+) -> Result[runner.WireDecision, Capacity] {
     let challenge = clone(ask.challenge)
     let credential = clone(ask.credential)
     let held = clone(ask.held)
@@ -153,7 +153,7 @@ fn answer(status: String, reach: places.Reach, instance: u64) -> String {
 fn expose(
     actors: places.Places,
     reach: places.Reach,
-) -> Result[places.Route, places.Refused] waits {
+) -> Result[places.Route, places.Refused] {
     places.expose(
         actors,
         places.generation(actors),
@@ -200,7 +200,7 @@ fn granted(
     status: String,
     reach: places.Reach,
     take route: Result[places.Route, places.Refused],
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     match take route {
         Ok(take route) => match places.grant(route, Calls(false)) {
             Ok(instance) => reply(200u16, answer(status, reach, instance)),
@@ -215,7 +215,7 @@ fn actor_route(
     _scratch: Region,
     mut _out: std.http.Responder,
     state: runner.HttpConnection[(), Handles, HubApp],
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let app = runner.http_app(state)
     let Some(key) = std.http.field(req, b"x-actor-key") else {
         return reply(400u16, string.from("missing x-actor-key"))
@@ -471,7 +471,7 @@ pub fn main(
     errors: Stderr,
     actors: places.Places,
     pin: Secret[Bytes],
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(
         _,
     ) = runner.launch_factory(
@@ -498,7 +498,7 @@ fn serve(
     actors: places.Places,
     pin: Secret[Bytes],
     entry: places.ServingEntry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let _ = secret.share(pin)
     runner.serve_checked(
         entry,

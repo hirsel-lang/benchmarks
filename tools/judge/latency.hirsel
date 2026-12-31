@@ -313,7 +313,7 @@ fn render(a: Args, data: Bytes) -> Result[String, String] {
     )
 }
 
-pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] {
     if arg(a, 0) == "schedule" && args.len(a) == 5 {
         let data = schedule(count(a, 1)?, rate(a, 2)?, count(a, 3)?, arg(a, 4))?
         if result.is_err(stdout.write_bytes(out, data)) {

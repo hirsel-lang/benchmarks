@@ -27,7 +27,7 @@ fn internal() -> Reply {
     refuse(500, "internal server error")
 }
 
-fn ask(c: Client, take work: database.Work) -> database.Answer waits {
+fn ask(c: Client, take work: database.Work) -> database.Answer {
     let (tx, rx): (Sender[database.Answer], Receiver[database.Answer]) = channel.new(1)
     if let Error(_) = channel.send(c.jobs, database.Job(work: take work, reply: take tx)) {
         return Failed(string.from("database closed"))
@@ -43,7 +43,7 @@ fn health(
     _r: Region,
     mut _b: std.http.Responder,
     c: Client,
-) -> Reply waits {
+) -> Reply {
     let found = ask(c, Ping)
     let mut b = std.json.builder()
     std.json.begin_object(mut b)
@@ -73,7 +73,7 @@ fn health(
     json(status, string.into_bytes(std.json.finish_builder(take b)))
 }
 
-fn feed(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply waits {
+fn feed(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply {
     match ask(c, Feed) {
         Document(take body) => json(200, take body),
         database.Alive
@@ -93,7 +93,7 @@ fn read_post(
     _r: Region,
     mut _b: std.http.Responder,
     c: Client,
-) -> Reply waits {
+) -> Reply {
     let Some(id) = post_id(req) else {
         return refuse(400, "invalid post id")
     }
@@ -137,7 +137,7 @@ fn create(
     _r: Region,
     mut out: std.http.Responder,
     c: Client,
-) -> Reply waits {
+) -> Reply {
     let claims = match authorize(req, c) {
         Ok(take k) => take k,
         Error(e) => return unauthorized(e),
@@ -197,7 +197,7 @@ fn create(
     }
 }
 
-fn like(req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply waits {
+fn like(req: std.http.Request, _r: Region, mut _b: std.http.Responder, c: Client) -> Reply {
     let claims = match authorize(req, c) {
         Ok(take k) => take k,
         Error(e) => return unauthorized(e),
@@ -236,7 +236,7 @@ fn unknown(
     _r: Region,
     mut _b: std.http.Responder,
     _c: Client,
-) -> Reply waits {
+) -> Reply {
     refuse(404, "not found")
 }
 
@@ -294,7 +294,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     err: Stderr,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let started_ns = host.mono_ns(clock)
     let Ok(
         jwt_secret,
@@ -350,7 +350,7 @@ pub fn main(
     }
     let mut listeners: List[Listener] = list.with_capacity(1)
     list.push(mut listeners, take listener)
-    let make: scoped[view] fn() -> Client = fn() -> Client {
+    let make: scoped[view] fn() -> Client nowait = fn() -> Client {
         Client(
             jobs: channel.sender(jobs_tx),
             key: secret.share(jwt_secret),

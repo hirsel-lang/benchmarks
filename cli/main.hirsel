@@ -87,7 +87,7 @@ fn run(
     stdin_data: Bytes,
     suite: String,
     v3: bool,
-) -> Result[u64, String] waits {
+) -> Result[u64, String] {
     let mut args: List[Bytes] = []
     let mut selected = clone(row.args)
     if let Some(options) = row.overrides {
@@ -172,7 +172,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     exec: Exec,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mut text = string.new()
     std.file.read_string(root, mut text, "cases.json") ?=> |_| "cannot read cases.json"
     let format: std.json.Format[

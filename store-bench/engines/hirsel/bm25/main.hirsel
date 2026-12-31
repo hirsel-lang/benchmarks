@@ -18,13 +18,13 @@ type Job: send {
     worker: u64
 }
 
-fn entries(d: Dir) -> List[std.dir.Entry] waits {
+fn entries(d: Dir) -> List[std.dir.Entry] {
     let mut found: List[std.dir.Entry] = list.new()
     result.unwrap(std.dir.list(d, mut found, None))
     take found
 }
 
-fn read_file(d: Dir, path: String) -> Bytes waits {
+fn read_file(d: Dir, path: String) -> Bytes {
     let mut raw: Bytes = list.new()
     result.unwrap(std.file.read(d, mut raw, path))
     take raw
@@ -71,7 +71,7 @@ fn insert(
     from: u64,
     to: u64,
     first_key: u64,
-) waits {
+) {
     let mut batch: List[String] = list.with_capacity(to - from)
     for i in from .. to {
         list.push(mut batch, clone(values[i]))
@@ -94,7 +94,7 @@ fn insert(
     result.unwrap(store.durable(mut db, done.ticket))
 }
 
-fn load(mut db: store.Db, docs: store.Table[u64, String], input: Dir, shards: u64) -> u64 waits {
+fn load(mut db: store.Db, docs: store.Table[u64, String], input: Dir, shards: u64) -> u64 {
     let mut count = 0u64
     for shard in 0u64 .. shards {
         let batch = strings(read_file(input, file_name("docs-", shard, ".bin")))
@@ -104,7 +104,7 @@ fn load(mut db: store.Db, docs: store.Table[u64, String], input: Dir, shards: u6
     count
 }
 
-fn publish(mut db: store.Db) -> u64 waits {
+fn publish(mut db: store.Db) -> u64 {
     let mut count = 0u64
     loop {
         match store.tend(mut db, store.Limits(rows: 32, byte_limit: 1048576, postings: 4096)) {
@@ -124,13 +124,13 @@ fn publish(mut db: store.Db) -> u64 waits {
     }
 }
 
-fn bytes_on_disk(dir: Dir) -> u64 waits {
+fn bytes_on_disk(dir: Dir) -> u64 {
     let mut size = 0u64
     for entry in entries(dir) {
         size += match entry.kind {
             Directory => bytes_on_disk(result.unwrap(host.open_dir(dir, entry.name))),
             File => result.unwrap(host.stat(dir, entry.name)).size,
-            _ => 0u64,
+            Symlink | Other => 0u64,
         }
     }
     size
@@ -141,7 +141,7 @@ fn query(
     snapshot: store.Snapshot,
     index: search.Text[u64, String],
     text: String,
-) -> List[search.Hit[u64]] waits {
+) -> List[search.Hit[u64]] {
     let env = (store.copy_env(index), store.copy_env(text))
     let looked = result
         .unwrap(store.look(
@@ -180,7 +180,7 @@ fn rankings(
     snap: store.Snapshot,
     index: search.Text[u64, String],
     queries: List[String],
-) waits {
+) {
     let mut rows = string.from("")
     for text in queries {
         let hits = query(reader, snap, index, text)
@@ -196,7 +196,7 @@ fn rankings(
     result.unwrap(std.file.write(out, name, string.into_bytes(take rows)))
 }
 
-fn wait_until(clock: Clock, deadline: u64) waits {
+fn wait_until(clock: Clock, deadline: u64) {
     loop {
         let now = host.mono_ns(clock)
         if now >= deadline {
@@ -208,7 +208,7 @@ fn wait_until(clock: Clock, deadline: u64) waits {
     }
 }
 
-fn worker(take launch: (Job, Inbox[u64], Client[u64])) -> u64 waits {
+fn worker(take launch: (Job, Inbox[u64], Client[u64])) -> u64 {
     let (take job, take go, take ready) = take launch
     let _ = query(job.reader, job.snapshot, job.index, job.queries[0])
     result.unwrap(conn.send(ready, 1u64))
@@ -216,7 +216,7 @@ fn worker(take launch: (Job, Inbox[u64], Client[u64])) -> u64 waits {
     query_window(take job, zero)
 }
 
-fn query_window(take job: Job, zero: u64) -> u64 waits {
+fn query_window(take job: Job, zero: u64) -> u64 {
     let texts = list.len(job.queries)
     let mut records: Bytes = list.with_capacity(((job.count + job.threads - 1) / job.threads) * 32)
     wait_until(job.clock, zero)
@@ -267,7 +267,7 @@ fn field(mut row: String, name: String, value: u64) {
     string.push(mut row, "\(value)")
 }
 
-fn emit(out: Stdout, take row: String) waits {
+fn emit(out: Stdout, take row: String) {
     let mut line = take row
     string.push(mut line, "}\n")
     result.unwrap(stdout.write(out, line))
@@ -288,7 +288,7 @@ fn pass(
     ingest: List[String],
     first_key: u64,
     ingest_batches: u64,
-) waits {
+) {
     let (ready, inbox): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
     let (begin, go): (Client[u64], Inbox[u64]) = result.unwrap(conn.new(1, bytes 0))
     let job = Job(
@@ -334,7 +334,7 @@ fn pass(
     emit(run.out, take row)
 }
 
-fn copy_tree(source: Dir, target: Dir) waits {
+fn copy_tree(source: Dir, target: Dir) {
     for entry in entries(source) {
         match entry.kind {
             Directory => {
@@ -346,7 +346,7 @@ fn copy_tree(source: Dir, target: Dir) waits {
             },
             File => result
                 .unwrap(std.file.write(target, entry.name, read_file(source, entry.name))),
-            _ => fail("unexpected index directory entry"),
+            Symlink | Other => fail("unexpected index directory entry"),
         }
     }
 }
@@ -364,7 +364,7 @@ type Replica: cross {
     ready: Client[Client[u64]]
 }
 
-fn replica(take item: Replica) -> u64 waits {
+fn replica(take item: Replica) -> u64 {
     let dir = result.unwrap(host.open_dir(item.out, file_name("replica-", item.worker, "")))
     let mut db = result
         .unwrap(store.open(item.tasks, dir, item.clock, item.random, options(item.resident)))
@@ -411,14 +411,7 @@ fn replica(take item: Replica) -> u64 waits {
     end
 }
 
-fn parallel(
-    run: Run,
-    random: Random,
-    resident: u64,
-    texts: Bytes,
-    schedule: Bytes,
-    count: u64,
-) waits {
+fn parallel(run: Run, random: Random, resident: u64, texts: Bytes, schedule: Bytes, count: u64) {
     let (
         ready,
         inbox,
@@ -440,10 +433,7 @@ fn parallel(
             worker: i,
             ready: conn.client(ready),
         )
-        list.push(
-            mut jobs,
-            result.unwrap(task.spawn_unit(run.tasks, bytes unit_bytes, take item, replica)),
-        )
+        list.push(mut jobs, task.spawn_unit(run.tasks, bytes unit_bytes, take item, replica))
     }
     let _ = take ready
     let mut starts: List[Client[u64]] = list.with_capacity(8)
@@ -485,7 +475,7 @@ fn check_tail(
     docs: store.Table[u64, String],
     projection: store.ProjectionDecl,
     expected: u64,
-) waits {
+) {
     let env = (store.copy_env(docs), store.copy_env(projection))
     let looked = result
         .unwrap(store.look(
@@ -558,7 +548,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     a: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let input = result.unwrap(host.open_dir(d, arg(a, 0)))
     let target = result.unwrap(host.open_dir(d, arg(a, 1)))
     let shards = number(a, 2)

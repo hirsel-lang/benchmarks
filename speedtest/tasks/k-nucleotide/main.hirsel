@@ -23,7 +23,7 @@ fn is_three(reader: records.Reader) -> bool {
         && (list.len(name) == 5 || name[5] == b' ' || name[5] == b'\t')
 }
 
-fn read_three(input: Stdin, mut data: Bytes) waits {
+fn read_three(input: Stdin, mut data: Bytes) {
     let mut reader = records.reader(HEADER_LIMIT)
     let mut buf: Bytes = list.with_capacity(1048576)
     let mut selected = false
@@ -176,7 +176,7 @@ type Row {
     count: u64,
 }
 
-fn frequencies(out: Stdout, table: Inline[u64, 16], length: u64, size: u64) waits {
+fn frequencies(out: Stdout, table: Inline[u64, 16], length: u64, size: u64) {
     let mut rows: List[Row] = list.new()
     for key in 0 .. (1u64 << (2 * size)) {
         let count = table[key]
@@ -206,7 +206,7 @@ fn frequencies(out: Stdout, table: Inline[u64, 16], length: u64, size: u64) wait
     result.unwrap(stdout.write_line(out, ""))
 }
 
-pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     // Reserve room for the full selected record without copying it as it grows.
     let mut data: Bytes = list.with_capacity(128 * 1024 * 1024)
     read_three(input, mut data)
@@ -214,13 +214,13 @@ pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
     let sequence = shared.new(take data)
     let singles = Job(data: shared.share(sequence), size: 1)
     let pairs = Job(data: shared.share(sequence), size: 2)
-    let one = result.unwrap(task.spawn_unit(tasks, bytes 65536, take singles, frequencies_for))
-    let two = result.unwrap(task.spawn_unit(tasks, bytes 65536, take pairs, frequencies_for))
+    let one = task.spawn_unit(tasks, bytes 65536, take singles, frequencies_for)
+    let two = task.spawn_unit(tasks, bytes 65536, take pairs, frequencies_for)
     let mut jobs: Deque[Task[u64]] = deque.new()
     let sizes: Inline[u64, 5] = [3, 4, 6, 12, 18]
     for size in sizes {
         let job = Job(data: shared.share(sequence), size: size)
-        let h = result.unwrap(task.spawn_unit(tasks, bytes 65536, take job, occurrences))
+        let h = task.spawn_unit(tasks, bytes 65536, take job, occurrences)
         deque.push_back(mut jobs, take h)
     }
     frequencies(out, result.unwrap(task.join(take one)), length, 1)

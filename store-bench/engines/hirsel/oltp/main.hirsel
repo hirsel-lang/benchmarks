@@ -1,6 +1,6 @@
 // Tier 1c single-owner Store driver. Client tasks queue transactions in-process.
 
-fn read_file(d: Dir, path: String) -> Bytes waits {
+fn read_file(d: Dir, path: String) -> Bytes {
     let mut raw: Bytes = list.new()
     result.unwrap(std.file.read(d, mut raw, path))
     take raw
@@ -18,7 +18,7 @@ fn done_of[R](take o: store.Outcome[R, store.Error], what: String) -> store.Done
     fail(take m)
 }
 
-fn wait_until(c: Clock, deadline: u64) waits {
+fn wait_until(c: Clock, deadline: u64) {
     loop {
         let now = host.mono_ns(c)
         if now >= deadline {
@@ -43,7 +43,7 @@ fn open_store(
     c: Clock,
     rnd: Random,
     options: store.Opening,
-) -> (store.Db, store.Table[Bytes, Bytes]) waits {
+) -> (store.Db, store.Table[Bytes, Bytes]) {
     // mkdtemp writes its suffix into the name in place, so the name needs the room.
     let mut name = string.with_capacity(64)
     string.push(mut name, "oltp-")
@@ -129,7 +129,7 @@ fn slice(raw: Bytes, at: u64, n: u64) -> Bytes {
     v
 }
 
-fn populate(mut db: store.Db, t: store.Table[Bytes, Bytes], raw: Bytes, row_size: u64) waits {
+fn populate(mut db: store.Db, t: store.Table[Bytes, Bytes], raw: Bytes, row_size: u64) {
     let count = list.len(raw) / row_size
     for chunk in 0u64 .. (count + CHUNK - 1) / CHUNK {
         let from = chunk * CHUNK
@@ -367,7 +367,7 @@ fn record_name(prefix: String, worker: u64, suffix: String) -> String {
     take name
 }
 
-fn client(take input: WorkerInput) -> u64 waits {
+fn client(take input: WorkerInput) -> u64 {
     let prefix = if input.open {
         "open"
     } else {
@@ -443,7 +443,7 @@ fn window(
     end: u64,
     open: bool,
     duration: u64,
-) -> (u64, u64) waits {
+) -> (u64, u64) {
     let (to, rx): (Client[Request], Inbox[Request]) = result.unwrap(conn.new(clients, bytes 0))
     let (
         ready,
@@ -488,8 +488,7 @@ fn window(
             open: open,
             duration: duration,
         )
-        let handle = result
-            .unwrap(task.spawn_unit(tasks, bytes (8388608 + capacity * 160), take input, client))
+        let handle = task.spawn_unit(tasks, bytes (8388608 + capacity * 160), take input, client)
         list.push(mut children, take handle)
     }
     for _ in 0u64 .. clients {
@@ -553,11 +552,11 @@ fn field(mut row: String, name: String, n: u64) {
     string.push(mut row, "\(n)")
 }
 
-fn emit(out: Stdout, take row: String) waits {
+fn emit(out: Stdout, take row: String) {
     result.unwrap(stdout.write(out, row))
 }
 
-fn trace_mark(out: Stdout, phase: String, edge: String) waits {
+fn trace_mark(out: Stdout, phase: String, edge: String) {
     let mut row = string.from("@oltp ")
     string.push(mut row, phase)
     string.push(mut row, " ")
@@ -566,7 +565,7 @@ fn trace_mark(out: Stdout, phase: String, edge: String) waits {
     emit(out, take row)
 }
 
-fn interval(out: Stdout, name: String, from: u64, to: u64) waits {
+fn interval(out: Stdout, name: String, from: u64, to: u64) {
     let mut row = string.from("{\"kind\":\"")
     string.push(mut row, name)
     string.push(mut row, "\"")
@@ -577,7 +576,7 @@ fn interval(out: Stdout, name: String, from: u64, to: u64) waits {
     emit(out, take row)
 }
 
-fn state(out: Stdout, db: store.Db, table: store.Table[Bytes, Bytes], mode: u64) waits {
+fn state(out: Stdout, db: store.Db, table: store.Table[Bytes, Bytes], mode: u64) {
     let r = result.unwrap(store.reader(db))
     let snapshot = store.snapshot(db)
     let mut rows = result.unwrap(store.scan(r, snapshot, table, Unbounded, Unbounded))
@@ -635,7 +634,7 @@ pub fn main(
     rnd: Random,
     tasks: Tasks,
     a: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(path) = args.get(a, 0) else {
         fail("usage: OLTP WORKDIR RESIDENT_LIMIT WORKLOAD_KIND CLIENTS CLOSED_OPS")
     }

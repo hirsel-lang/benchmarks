@@ -6,7 +6,7 @@ fn filled(salt: u64) -> u64 {
     map.len(m) + std.map.get_or(m, (salt + 5) * 2_654_435_761, 0)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut sum: u64 = 0
     for salt in 0 .. support.size(argv, 1024) {
         sum += filled(salt)

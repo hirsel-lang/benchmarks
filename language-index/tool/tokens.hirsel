@@ -158,7 +158,7 @@ pub fn count_tokens(v: Vocabulary, text: String) -> Result[u64, String] {
 }
 
 /// Reads one vocabulary, fetching it when it is absent, and refuses any other content.
-pub fn vocabulary(h: Host, pin: VocabularyPin) -> Result[Vocabulary, String] waits {
+pub fn vocabulary(h: Host, pin: VocabularyPin) -> Result[Vocabulary, String] {
     let path = "target/\(pin.name).tiktoken"
     if result.is_err(std.dir.stat(h.root, path)) {
         let _ = step(h, "curl", ["-fsSL", "-o", clone(path), clone(pin.url)], "", 300)?

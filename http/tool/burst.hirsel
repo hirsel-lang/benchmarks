@@ -188,7 +188,7 @@ fn count_reply(
     }
 }
 
-fn open_some(take o: Opening) -> Opened waits {
+fn open_some(take o: Opening) -> Opened {
     let mut sockets: List[Socket] = list.new()
     let mut t = none_tried()
     let until: Until = At(o.clock, o.start + OPEN_LIMIT)
@@ -253,7 +253,7 @@ fn net_word(e: NetError) -> String {
     }
 }
 
-fn open_share(take o: Opening) -> Opened waits {
+fn open_share(take o: Opening) -> Opened {
     let lanes = order.max(OPENING / o.step, 1)
     let mut running: List[Task[Opened]] = list.new()
     for n in 0 .. lanes {
@@ -327,7 +327,7 @@ type Replies: send {
 }
 
 /// All requests of one socket. After the first one without a right reply, the others stay unsent.
-fn ask_socket(take a: Asker) -> Replies waits {
+fn ask_socket(take a: Asker) -> Replies {
     let Asker(burst: b, clock, socket: take socket, index, go) = take a
     let (take input, take output) = net.split(take socket)
     let mut input = take input
@@ -391,7 +391,7 @@ fn trade(
     mut buf: Bytes,
     clock: Clock,
     until: Until,
-) -> Option[Verdict] waits {
+) -> Option[Verdict] {
     list.clear(mut buf)
     if let Error(_) = std.net.send_all(mut output, request, b"", until) {
         return None
@@ -432,7 +432,7 @@ fn none_answered() -> Answered {
 }
 
 /// Asks on every socket and returns those that are still open.
-fn ask_share(take a: Asking) -> (Answered, List[Socket]) waits {
+fn ask_share(take a: Asking) -> (Answered, List[Socket]) {
     let Asking(burst: b, clock, tasks, sockets: take sockets, first, step, go) = take a
     let mut running: List[Task[Replies]] = list.new()
     let mut index = first
@@ -481,7 +481,7 @@ fn ask_share(take a: Asking) -> (Answered, List[Socket]) waits {
 type Word: cross = AllOpen(tried: Tried, back: Client[u64]) | AllAnswered(Answered)
 
 /// One unit opens every `step`-th socket on one core, asks on them, and keeps them until it is told.
-fn hold_share(take o: Opening, take to: Client[Word]) waits {
+fn hold_share(take o: Opening, take to: Client[Word]) {
     let made: Result[(Client[u64], Inbox[u64]), Capacity] = conn.new(1, bytes 0)
     let Ok((take back, take orders)) = made else {
         return
@@ -515,7 +515,7 @@ fn hold_share(take o: Opening, take to: Client[Word]) waits {
 }
 
 /// `VmRSS` or `VmHWM` of a process.
-fn resident(h: Host, pid: Option[u64], what: String) -> Result[u64, String] waits {
+fn resident(h: Host, pid: Option[u64], what: String) -> Result[u64, String] {
     let Some(pid) = pid else {
         return Ok(0)
     }
@@ -525,14 +525,14 @@ fn resident(h: Host, pid: Option[u64], what: String) -> Result[u64, String] wait
     Ok(kib)
 }
 
-fn server_ns(h: Host, pid: Option[u64]) -> Result[u64, String] waits {
+fn server_ns(h: Host, pid: Option[u64]) -> Result[u64, String] {
     match pid {
         Some(pid) => Ok(own_time(h, pid)?.0),
         None => Ok(0),
     }
 }
 
-pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstReport, String] waits {
+pub fn burst(h: Host, n: Net, b: Burst, server: Option[u64]) -> Result[BurstReport, String] {
     burst_controlled(h, n, b, server, None)
 }
 
@@ -542,7 +542,7 @@ pub fn burst_controlled(
     b: Burst,
     server: Option[u64],
     perf_control: Option[PerfControl],
-) -> Result[BurstReport, String] waits {
+) -> Result[BurstReport, String] {
     if b.sockets == 0 || b.requests == 0 || b.units == 0 || b.sockets > MOST_SOCKETS {
         return Error("a burst needs 1 to \(MOST_SOCKETS) sockets, requests and units")
     }

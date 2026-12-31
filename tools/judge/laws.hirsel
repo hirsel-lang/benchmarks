@@ -194,7 +194,7 @@ fn check(doc: std.json.Json, actual: std.json.Json, expected: std.json.Json) {
 }
 
 @test
-fn fixtures(root: Dir) -> Result[(), String] waits {
+fn fixtures(root: Dir) -> Result[(), String] {
     let base = "tools/fixtures/speedtest-contract/"
     let source = j.read(root, "\(base)cases.json")?
     region r {
@@ -226,7 +226,7 @@ fn fixtures(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn receipts(root: Dir) -> Result[(), String] waits {
+fn receipts(root: Dir) -> Result[(), String] {
     let source = j.read(root, "tools/fixtures/cold-deploy.json")?
     region r {
         let doc = result.unwrap(std.json.parse(r, source))
@@ -252,7 +252,7 @@ fn receipts(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn manifests(tools: Dir, work: Dir) -> Result[(), String] waits {
+fn manifests(tools: Dir, work: Dir) -> Result[(), String] {
     let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
     let root = result.unwrap(std.dir.create_temp(work, mut name))
     let path = "actor-churn/results/run/receipt.json"
@@ -325,7 +325,7 @@ fn parquet_doc(want: std.json.Json, column: String, delta: u64) -> String {
 // is the same f64, so a judge comparing through canonical JSON (f64 numbers)
 // would pass a wrong peer; the oracle's own sums must still be accepted.
 @test
-fn parquet(root: Dir) -> Result[(), String] waits {
+fn parquet(root: Dir) -> Result[(), String] {
     let text = j.read(root, "parquet-bench/datasets/MANIFEST.json")?
     region r {
         let m = result.unwrap(std.json.parse(r, text))

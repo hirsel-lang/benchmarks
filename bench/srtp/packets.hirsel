@@ -129,7 +129,7 @@ fn number(argv: Args, index: u64) -> u64 {
     result.unwrap(int.parse(value))
 }
 
-pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] {
     let profile: schedule.SrtpProfile = match number(argv, 0) {
         0 => Aes128CmHmacSha1_80,
         1 => AeadAes128Gcm,

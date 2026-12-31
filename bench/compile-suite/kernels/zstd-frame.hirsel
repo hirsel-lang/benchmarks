@@ -11,7 +11,7 @@ fn digest(data: Bytes) -> u64 {
 }
 
 /// Decodes `frame.zst` as many times as the first argument says.
-pub fn main(argv: Args, dir: Dir, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, dir: Dir, out: Stdout) -> Result[(), WriteError] {
     let mut frame: Bytes = list.new()
     if !result.is_ok(std.file.read(dir, mut frame, "frame.zst")) {
         fail("frame.zst cannot be read")

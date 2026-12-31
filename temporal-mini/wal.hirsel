@@ -33,8 +33,8 @@ pub fn run(
     count: u64,
     batch: u64,
     workflow: scoped fn(mut Batch, u64),
-    commit: scoped fn(Bytes) -> Result[(), String] waits,
-) -> Result[Batch, String] waits {
+    commit: scoped fn(Bytes) -> Result[(), String],
+) -> Result[Batch, String] {
     let mut b = Batch(
         data: list.with_capacity(524288),
         events: 0,
@@ -63,12 +63,12 @@ pub fn write(
     count: u64,
     batch: u64,
     workflow: scoped fn(mut Batch, u64),
-) -> Result[Batch, String] waits {
+) -> Result[Batch, String] {
     let mut file = std.file.open(root, path, CreateNew) ?=> |_| "cannot create WAL"
     std.file.write_all(mut file, b"BFWAL001") ?=> |_| "cannot write WAL header"
     let b = run(
         count, batch, workflow,
-        scoped fn(data: Bytes) -> Result[(), String] waits {
+        scoped fn(data: Bytes) -> Result[(), String] {
             std.file.write_all(mut file, data) ?=> |_| "cannot write WAL batch"
             if sync {
                 host.sync(mut file) ?=> |_| "cannot sync WAL"

@@ -92,7 +92,7 @@ fn burst_turn(axum: bool, round: u64) -> List[Contender] {
 }
 
 /// Builds Hirsel's server from a copy whose manifest has a wider memory limit.
-fn build_wide(h: Host) -> Result[(), String] waits {
+fn build_wide(h: Host) -> Result[(), String] {
     let stage = "target/server-\(WIDE_GIB)g-source"
     step(h, "rm", ["-rf", clone(stage)], "", 60)?
     step(h, "cp", ["-r", "server", clone(stage)], "", 60)?
@@ -117,7 +117,7 @@ fn build_wide(h: Host) -> Result[(), String] waits {
 }
 
 /// How Hirsel's server waits for its sockets, from the files it has open.
-fn reactor(h: Host) -> Result[String, String] waits {
+fn reactor(h: Host) -> Result[String, String] {
     let name = container(h, Hirsel, Plain)?
     let files = step(h, "docker", ["exec", name, "ls", "-l", "/proc/1/fd"], "", 60)?
     if std.string.contains(files, "io_uring") {
@@ -142,7 +142,7 @@ fn spaced_column(line: String, n: u64) -> String {
 }
 
 /// Refuses a generator that may not open this many sockets.
-fn enough_files(h: Host, sockets: u64) -> Result[(), String] waits {
+fn enough_files(h: Host, sockets: u64) -> Result[(), String] {
     let text = step(h, "cat", ["/proc/\(own_pid(h)?)/limits"], "", 10)?
     let most = spaced_column(after(text, "Max open files"), 0)
     if most == "unlimited" {
@@ -156,7 +156,7 @@ fn enough_files(h: Host, sockets: u64) -> Result[(), String] waits {
 }
 
 /// The length of the queue for new connections, as the kernel cut it.
-fn listen_queue(h: Host, port: u16) -> Result[u64, String] waits {
+fn listen_queue(h: Host, port: u16) -> Result[u64, String] {
     let shown = step(h, "ss", ["-Hltn", "sport = :\(port)"], "", 10)?
     let n: u64 = int.parse(spaced_column(shown, 2)) ?=> |_| "ss gave no queue for port \(port)"
     Ok(n)
@@ -197,7 +197,7 @@ fn burst_run(
     c: Contender,
     l: BurstLoad,
     round: u64,
-) -> Result[BurstRun, String] waits {
+) -> Result[BurstRun, String] {
     let limits = open_limits(sockets, c.root_gib)
     let pid = start_server(h, net, p, Tests, c.server, Plain, at.port, at.server_cpu, limits)?
     let port = port_of(c.server, at.port)
@@ -250,7 +250,7 @@ fn write_bursts(
     sockets: u64,
     runs: List[BurstRun],
     since: Since,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let receipt = BurstReceipt(
         kind: "loopback, one server CPU, many open sockets",
         pins: clone(p),
@@ -275,7 +275,7 @@ fn write_bursts(
     Ok(())
 }
 
-fn burst_all(h: Host, net: Net, p: Pins, at: Placed, sockets: u64) -> Result[(), String] waits {
+fn burst_all(h: Host, net: Net, p: Pins, at: Placed, sockets: u64) -> Result[(), String] {
     build_wide(h)?
     let since = since_now(h, at)?
     let mut runs: List[BurstRun] = list.new()
@@ -303,7 +303,7 @@ fn burst_all(h: Host, net: Net, p: Pins, at: Placed, sockets: u64) -> Result[(),
     say(h, "wrote target/burst.json")
 }
 
-pub fn compare_bursts(h: Host, net: Net, setup: Setup, sockets: u64) -> Result[(), String] waits {
+pub fn compare_bursts(h: Host, net: Net, setup: Setup, sockets: u64) -> Result[(), String] {
     enough_files(h, sockets)?
     let (take held, p, at) = place(h, net, setup)?
     let found = burst_all(h, net, p, at, sockets)

@@ -1,6 +1,6 @@
 // Checksums, hashes, KDF, AEAD, key agreement, KEM and signature verification.
 // Hash loops feed byte 0 of each digest back into the input so no call is hoisted.
-pub fn crc32(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn crc32(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -13,7 +13,7 @@ pub fn crc32(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn crc32c(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn crc32c(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -26,7 +26,7 @@ pub fn crc32c(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome wait
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn crc64nvme(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn crc64nvme(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -39,7 +39,7 @@ pub fn crc64nvme(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome w
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn xxh3(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn xxh3(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let n = list.len(b)
     let mut h = support.FOLD_INIT
@@ -53,7 +53,7 @@ pub fn xxh3(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits 
     support.outcome(iters * n, h)
 }
 
-pub fn sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -66,7 +66,7 @@ pub fn sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome wait
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn sha512(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn sha512(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -79,7 +79,7 @@ pub fn sha512(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome wait
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn sha3_256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn sha3_256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -92,7 +92,7 @@ pub fn sha3_256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome wa
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn hmac_sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn hmac_sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut key: Bytes = list.with_capacity(32)
     for i in 0u64 .. 32 {
         list.push(mut key, int.truncate(i))
@@ -111,7 +111,7 @@ pub fn hmac_sha256(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn argon2id(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn argon2id(iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut password: Bytes = list.new()
     list.append(mut password, b"correct horse battery")
     let mut salt: Bytes = list.with_capacity(16)
@@ -132,7 +132,7 @@ pub fn argon2id(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * 4096 * 1024, h)
 }
 
-pub fn aes256gcm_seal(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn aes256gcm_seal(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut raw: Bytes = list.with_capacity(32)
     for i in 0u64 .. 32 {
         list.push(mut raw, int.truncate(i * 7 + 1))
@@ -165,7 +165,7 @@ pub fn aes256gcm_seal(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outc
     support.outcome(iters * n, h)
 }
 
-pub fn ed25519_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn ed25519_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let key = support.read(dir, "ed25519.key")
     let msg = support.read(dir, "msg.bin")
     let sig = support.read(dir, "ed25519.sig")
@@ -178,7 +178,7 @@ pub fn ed25519_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outc
     support.outcome(iters, h)
 }
 
-pub fn p256_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn p256_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let key = support.read(dir, "p256.key")
     let msg = support.read(dir, "msg.bin")
     let sig = support.read(dir, "p256.sig")
@@ -191,7 +191,7 @@ pub fn p256_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.outcome(iters, h)
 }
 
-pub fn rsa2048_pss_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn rsa2048_pss_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let n = support.read(dir, "rsa.n")
     let e = support.read(dir, "rsa.e")
     let msg = support.read(dir, "msg.bin")
@@ -205,7 +205,7 @@ pub fn rsa2048_pss_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.
     support.outcome(iters, h)
 }
 
-pub fn mldsa65_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn mldsa65_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let key = support.read(dir, "mldsa.key")
     let msg = support.read(dir, "mldsa.msg")
     let sig = support.read(dir, "mldsa.sig")
@@ -219,7 +219,7 @@ pub fn mldsa65_verify(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outc
 }
 
 // One fresh X25519 key share and one agreement with a fixed peer per iteration.
-pub fn x25519_agree(dir: Dir, r: Random, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn x25519_agree(dir: Dir, r: Random, iters: u64, mut g: support.Gate) -> support.Outcome {
     let peer = support.read(dir, "x25519.peer")
     let mut public: Bytes = list.with_capacity(32)
     let mut h = support.FOLD_INIT
@@ -239,7 +239,7 @@ pub fn x25519_agree(dir: Dir, r: Random, iters: u64, mut g: support.Gate) -> sup
 
 // ML-KEM-768 KeyGen, Encaps and Decaps per iteration. A Secret has no equality, so the
 // last pair's agreement is checked after the timed loop through an HMAC of each side.
-pub fn mlkem768(r: Random, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn mlkem768(r: Random, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut public: Bytes = list.with_capacity(1184)
     let mut wire: Bytes = list.with_capacity(1088)
     let mut h = support.FOLD_INIT

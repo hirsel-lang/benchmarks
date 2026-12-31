@@ -47,7 +47,7 @@ fn base(
     ))
 }
 
-pub fn main(d: Dir, c: Clock, r: Random, tasks: Tasks, a: Args) -> Result[(), Exit] waits {
+pub fn main(d: Dir, c: Clock, r: Random, tasks: Tasks, a: Args) -> Result[(), Exit] {
     let Some(
         _,
     ) = runner.launch_factory(
@@ -69,7 +69,7 @@ fn serve(
     tasks: Tasks,
     a: Args,
     entry: places.ServingEntry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     runner.serve_checked(
         entry,
         a,

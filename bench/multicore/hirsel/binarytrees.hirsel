@@ -59,7 +59,7 @@ fn batch(take job: Job) -> u64 {
     sum
 }
 
-fn write_tree(out: Stdout, prefix: String, depth: u64, checked: u64) waits {
+fn write_tree(out: Stdout, prefix: String, depth: u64, checked: u64) {
     let mut line = string.from(prefix)
     string.push(mut line, "\(depth)")
     string.push(mut line, "\t check: ")
@@ -76,7 +76,7 @@ fn batch_bytes(depth: u64) -> u64 {
     tree_bytes(depth) + 65536
 }
 
-fn run_depth(take job: DepthJob) -> u64 waits {
+fn run_depth(take job: DepthJob) -> u64 {
     let mut jobs: List[Task[u64]] = list.with_capacity(BLOCKS)
     for _ in 0 .. BLOCKS {
         let range = Job(depth: job.depth, iterations: job.iterations / BLOCKS)
@@ -94,7 +94,7 @@ fn run_depth(take job: DepthJob) -> u64 waits {
     sum
 }
 
-fn run_depths(tasks: Tasks, out: Stdout, maximum: u64, local: bool) waits {
+fn run_depths(tasks: Tasks, out: Stdout, maximum: u64, local: bool) {
     let depths = maximum / 2 - 1
     let mut jobs: List[Task[u64]] = list.with_capacity(depths)
     for i in 0 .. depths {
@@ -126,7 +126,7 @@ fn run_depths(tasks: Tasks, out: Stdout, maximum: u64, local: bool) waits {
     }
 }
 
-pub fn run(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn run(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] {
     let local = args.get(argv, 2) == Some("local")
     let Some(number) = args.get(argv, 1) else {
         return Error(Exit(status: 2))

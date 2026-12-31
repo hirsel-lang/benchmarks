@@ -18,12 +18,12 @@ fn spread(take xs: List[u64]) -> String {
     "\(rank(s, 50)) \(rank(s, 99)) \(s[list.len(s) - 1])"
 }
 
-fn mark(err: Stderr, word: String, name: String) waits {
+fn mark(err: Stderr, word: String, name: String) {
     result.unwrap(stderr.write(err, "\(word) \(name)\n"))
 }
 
 /// `clock SHELL N`: N back-to-back monotonic reads; p50, p99 and max of the gaps in ns.
-pub fn clock(shell: String, n: u64, clock: Clock, err: Stderr) -> String waits {
+pub fn clock(shell: String, n: u64, clock: Clock, err: Stderr) -> String {
     let mut gaps: List[u64] = list.with_capacity(n)
     for _ in 0u64 .. 256u64 {
         let _ = host.mono_ns(clock)
@@ -56,7 +56,7 @@ fn nest(d: u64) -> u64 {
 }
 
 /// `limit ROUNDS DEPTH`: nested byte limits; ns per round p50, p99 and max.
-pub fn limit(rounds: u64, depth: u64, clock: Clock, err: Stderr) -> String waits {
+pub fn limit(rounds: u64, depth: u64, clock: Clock, err: Stderr) -> String {
     let want = (depth + 1) * (depth + 2) / 2
     assert(nest(depth) == want)
     let mut ns: List[u64] = list.with_capacity(rounds)
@@ -75,7 +75,7 @@ type Waiter: send {
     clock: Clock
 }
 
-fn park(take w: Waiter) -> u64 waits {
+fn park(take w: Waiter) -> u64 {
     let Waiter(tx: take tx, clock) = take w
     match channel.send(tx, 1u64) {
         Ok(()) => host.mono_ns(clock),
@@ -85,7 +85,7 @@ fn park(take w: Waiter) -> u64 waits {
 
 /// `waiters ROUNDS W`: W senders park on a full channel; one receive wakes the first, then the
 /// other W-1 are cancelled and joined. Wake ns, then sweep ns per cancelled waiter.
-pub fn waiters(rounds: u64, w: u64, tasks: Tasks, clock: Clock, err: Stderr) -> String waits {
+pub fn waiters(rounds: u64, w: u64, tasks: Tasks, clock: Clock, err: Stderr) -> String {
     assert(w > 0)
     let mut wake: List[u64] = list.with_capacity(rounds)
     let mut sweep: List[u64] = list.with_capacity(rounds)

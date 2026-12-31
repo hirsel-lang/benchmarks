@@ -116,7 +116,7 @@ fn sessions_snapshot(ships: u64, tick: u64) -> Bytes {
     take image
 }
 
-fn sessions_print(out: Stdout, mut line: String) -> () waits {
+fn sessions_print(out: Stdout, mut line: String) -> () {
     string.push(mut line, "\n")
     result.unwrap(stdout.write(out, line))
 }
@@ -126,7 +126,7 @@ fn sessions_print(out: Stdout, mut line: String) -> () waits {
 fn sessions_read(
     mut seat: room_client.Membership[Bytes, Bytes],
     mut events: List[room_client.RoomIn[Bytes, Bytes]],
-) -> Option[(u64, u64)] waits {
+) -> Option[(u64, u64)] {
     let mut alive = true
     for _ in 0u64 .. 8u64 {
         match room_client.try_next(mut seat, mut events) {
@@ -161,7 +161,7 @@ fn sessions_serve(
     net: Net,
     out: Stdout,
     trace_sink: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let ships = sessions_number(argv, 1u64)
     let seconds = sessions_number(argv, 2u64)
     let running = result
@@ -213,7 +213,7 @@ fn sessions_load(
     tasks: Tasks,
     net: Net,
     out: Stdout,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let port: u16 = int.narrow(sessions_number(argv, 1u64))
     let ships = sessions_number(argv, 2u64)
     let seconds = sessions_number(argv, 3u64)
@@ -273,7 +273,7 @@ pub fn place_sessions_main(
     net: Net,
     out: Stdout,
     trace_sink: Telemetry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(mode) = args.get(argv, 0u64) else {
         return Error(Exit(status: 2u8))
     }
@@ -285,7 +285,7 @@ pub fn place_sessions_main(
         clock,
         code.describe(sessions_entries),
         code.describe(sessions_schema),
-        scoped fn() -> Result[(), Exit] waits {
+        scoped fn() -> Result[(), Exit] {
             sessions_serve(argv, clock, random, tasks, net, out, trace_sink)
         },
     )

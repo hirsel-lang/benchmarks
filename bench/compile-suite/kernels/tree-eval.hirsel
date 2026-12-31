@@ -211,7 +211,7 @@ fn constants(nodes: List[Node]) -> u64 {
     sum
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let rounds = support.size(argv, 4)
     let mut state: u64 = 0x123456789abcdef0
     let mut nodes: List[Node] = list.with_capacity(100_000)

@@ -1,4 +1,4 @@
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 8_388_608)
     let a = support.noise(n)
     let b = support.noise(n)

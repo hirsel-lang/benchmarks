@@ -10,7 +10,7 @@ fn token(s: String) -> bool {
     true
 }
 
-fn pin(root: Dir, name: String, entry: std.json.Json) -> Result[String, String] waits {
+fn pin(root: Dir, name: String, entry: std.json.Json) -> Result[String, String] {
     let role = j.str(entry, "role")
     let digest = j.str(entry, "sha256")
     let mirror = if j.has(entry, "mirror") {
@@ -53,7 +53,7 @@ pub fn plan(
     manifest: String,
     section: String,
     dataset: String,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     if section != "datasets" && section != "vector_datasets" {
         return Error("unknown section")
     }

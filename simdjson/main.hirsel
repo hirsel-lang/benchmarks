@@ -97,7 +97,7 @@ fn walk(x: std.json.Json, h: u64) -> u64 {
     }
 }
 
-pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] {
     for name in ["canada", "twitter", "citm_catalog"] {
         let path = "target/\(name).json"
         if args.get(argv, 0) == Some("generate") {

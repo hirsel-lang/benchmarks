@@ -54,7 +54,7 @@ fn parse_options(argv: Args) -> Result[Options, String] {
     Ok(Options(input: take input, width: width, check_only: check_only))
 }
 
-fn load_image(root: Dir, path: String) -> Result[Bytes, String] waits {
+fn load_image(root: Dir, path: String) -> Result[Bytes, String] {
     let mut image: Bytes = list.new()
     std.file.read(root, mut image, path) ?=> |_| "cannot read fixture: \(path)"
     if list.len(image) != PIXEL_COUNT {
@@ -426,7 +426,7 @@ fn run_u32(image: Bytes, clock: Clock, check_only: bool) -> Result[String, Strin
     Ok(take output)
 }
 
-pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] {
     let opts = parse_options(argv)?
     let image = load_image(root, opts.input)?
     let text = if opts.width == 64 {

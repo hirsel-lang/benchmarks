@@ -1,4 +1,4 @@
-fn placement(proc: Dir, kernel: Dir) -> String waits {
+fn placement(proc: Dir, kernel: Dir) -> String {
     let mut status = string.new()
     let mut name = string.new()
     result.unwrap(std.file.read_string(proc, mut status, "status"))
@@ -14,7 +14,7 @@ fn placement(proc: Dir, kernel: Dir) -> String waits {
     fail("missing placement")
 }
 
-fn empty(clock: Clock, mut r: bench.Run) -> u64 waits {
+fn empty(clock: Clock, mut r: bench.Run) -> u64 {
     for i in 0u64 .. 256u64 {
         let a = host.mono_ns(clock)
         let b = host.mono_ns(clock)
@@ -30,7 +30,7 @@ pub fn main(
     clock: Clock,
     proc: Dir,
     kernel: Dir,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let row = option.unwrap(args.get(argv, 0))
     let mode = option.unwrap(args.get(argv, 1))
     assert(mode == "check" || mode == "dry" || mode == "sample" || mode == "tails")

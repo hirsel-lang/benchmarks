@@ -204,7 +204,7 @@ fn explain(samples: List[u64], expected: String) -> String {
     text
 }
 
-pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] {
     let mode = if args.len(argv) == 0 {
         "sample"
     } else {

@@ -295,7 +295,7 @@ pub fn mode_report(
     }
 }
 
-pub fn image(d: Dir, path: String, expected: String) -> Result[String, String] waits {
+pub fn image(d: Dir, path: String, expected: String) -> Result[String, String] {
     let data = read(d, path)?
     region r {
         let doc = std.json.parse(r, data) ?=> |_| "invalid release build"

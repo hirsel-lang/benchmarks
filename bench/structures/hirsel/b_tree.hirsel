@@ -419,7 +419,7 @@ fn filled(n: u64) -> BTree {
     t
 }
 
-pub fn insert_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn insert_random(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut ks: List[i64] = list.with_capacity(n)
     let mut vs: List[i64] = list.with_capacity(n)
     for i in 0u64 .. n {
@@ -437,7 +437,7 @@ pub fn insert_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: n, checksum: acc, verify: verify_full(n, t))
 }
 
-pub fn get_hit(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn get_hit(n: u64, mut g: support.Gate) -> support.Outcome {
     let t = filled(n)
     let mut q: List[i64] = list.with_capacity(n)
     for j in 0u64 .. n {
@@ -452,7 +452,7 @@ pub fn get_hit(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: n, checksum: acc, verify: verify_full(n, t))
 }
 
-pub fn range_short(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn range_short(n: u64, mut g: support.Gate) -> support.Outcome {
     let t = filled(n)
     let mut sorted: List[i64] = list.with_capacity(n)
     for i in 0u64 .. n {
@@ -479,7 +479,7 @@ pub fn range_short(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: q, checksum: acc, verify: verify_full(n, t))
 }
 
-pub fn delete_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn delete_random(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut t = filled(n)
     let m = n / 2
     let mut d: List[i64] = list.with_capacity(m)
@@ -506,7 +506,7 @@ pub fn delete_random(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: m, checksum: acc, verify: h)
 }
 
-pub fn mixed(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn mixed(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut t = filled(n)
     let span = (support.I64_MAX / support.s(n + 64)) * 64
     let mut op: List[u8] = list.with_capacity(n)

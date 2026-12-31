@@ -9,7 +9,7 @@ pub fn size(argv: Args, default: u64) -> u64 {
     }
 }
 
-pub fn show(out: Stdout, answer: u64) -> Result[(), WriteError] waits {
+pub fn show(out: Stdout, answer: u64) -> Result[(), WriteError] {
     stdout.write(out, "\(answer)\n")
 }
 

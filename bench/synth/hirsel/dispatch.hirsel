@@ -51,7 +51,7 @@ fn step(mut s: State, op: Op, x: u64) -> u64 {
     }
 }
 
-pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 {
     let extra: Op = match name {
         "control" => Add,
         "wide-arith" => Wide,

@@ -286,7 +286,7 @@ fn render(hosts: std.json.Json, rows: std.json.Json) -> Result[String, String] {
     Ok(take report)
 }
 
-pub fn summary(root: Dir, a: Args) -> Result[String, String] waits {
+pub fn summary(root: Dir, a: Args) -> Result[String, String] {
     let mut hosts: List[String] = list.new()
     let mut timed: List[String] = list.new()
     let mut diag: List[String] = list.new()

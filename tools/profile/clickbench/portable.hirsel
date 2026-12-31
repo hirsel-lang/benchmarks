@@ -210,7 +210,7 @@ fn add_portable(
     mut functions: String,
     name: String,
     fixture: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let path = "target/\(run_name(name)?)"
     let files = profile.evidence.read(d, "\(path)/source.sha256")?
     let hashes = digests(files)?

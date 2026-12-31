@@ -9,7 +9,7 @@ fn run(
     r: Random,
     iters: u64,
     mut g: support.Gate,
-) -> support.Outcome waits {
+) -> support.Outcome {
     if case == "readers-equal" || case == "readers-promoted" {
         return latency.readers(iters, mut g, case == "readers-promoted")
     }
@@ -225,7 +225,7 @@ pub fn main(
     clock: Clock,
     r: Random,
     n: Net,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let case = option.unwrap(args.get(argv, 0))
     if case == "live" {
         return live.run(argv, out, clock, dir, r, n)

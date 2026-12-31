@@ -163,15 +163,15 @@ EXACT = {
 
 
 def suite_source():
-    lines = ['pub fn dispatch(tasks:Tasks,pool:Cores,c:helper.Settings,n:String,w:u64,i:u64)->Result[u32,helper.Error] waits {']
+    lines = ['pub fn dispatch(tasks:Tasks,pool:Cores,c:helper.Settings,n:String,w:u64,i:u64)->Result[u32,helper.Error] {']
     for prefix, module in GROUPS:
         lines.append(f'if string.starts_with(n,"{prefix}") {{return {module}.dispatch(c,n,w,i)}}')
     for name, module in EXACT.items():
         lines.append(f'if n=="{name}" {{return {module}.dispatch(c,n,w,i)}}')
     lines += ['if string.starts_with(n,"Matmul::") {return matmul.dispatch_wait(tasks,pool,c,n,w,i)}',
               'Error(UnknownTask)', '}',
-              'pub fn main(tasks:Tasks,pool:Cores,out:Stdout,d:Dir,argv:Args)->Result[(),Exit] waits {',
-              'harness.main_wait(out,d,argv,fn(c:helper.Settings,n:String,w:u64,i:u64)->Result[u32,helper.Error] waits {dispatch(tasks,pool,c,n,w,i)})', '}']
+              'pub fn main(tasks:Tasks,pool:Cores,out:Stdout,d:Dir,argv:Args)->Result[(),Exit] {',
+              'harness.main(out,d,argv,fn(c:helper.Settings,n:String,w:u64,i:u64)->Result[u32,helper.Error] {dispatch(tasks,pool,c,n,w,i)})', '}']
     return '\n'.join(lines) + '\n'
 
 

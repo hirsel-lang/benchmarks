@@ -33,7 +33,7 @@ fn lengths(text: String) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let text = prose(support.size(argv, 4_194_304))
     support.show(out, lengths(text))
 }

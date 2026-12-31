@@ -2,7 +2,7 @@ const NONE: u64 = 0xFFFFFFFFFFFFFFFFu64
 
 const NEEDLE: String = " quixotic zephyr"
 
-pub fn json_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn json_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let doc = support.read_text(dir, "doc.json")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -115,7 +115,7 @@ fn read_records(s: String, mut c: std.json.Cursor) -> Result[List[Record], std.j
     Ok(take out)
 }
 
-pub fn json_cursor(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn json_cursor(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let doc = support.read_text(dir, "doc.json")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -250,7 +250,7 @@ fn render(mut out: String, data: List[Row]) {
     )
 }
 
-pub fn json_writer(iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn json_writer(iters: u64, mut g: support.Gate) -> support.Outcome {
     let data = rows()
     let mut out = string.with_capacity(65536)
     let mut h = support.FOLD_INIT
@@ -271,7 +271,7 @@ fn skip_document(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error
     std.json.skip_value(s, mut c)
 }
 
-pub fn json_skip(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn json_skip(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let doc = support.read_text(dir, "doc.json")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -286,7 +286,7 @@ pub fn json_skip(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome w
     support.outcome(iters * string.byte_len(doc), h)
 }
 
-pub fn http1_request(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn http1_request(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let b = support.read(dir, "request.http")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -301,7 +301,7 @@ pub fn http1_request(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outco
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn http1_response(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn http1_response(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let b = support.read(dir, "response.http")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -316,7 +316,7 @@ pub fn http1_response(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outc
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn equal_ascii(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn equal_ascii(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let rows = support.lines(dir, "headers.txt")
     let mut left: List[Bytes] = list.new()
     let mut right: List[Bytes] = list.new()
@@ -344,7 +344,7 @@ pub fn equal_ascii(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.outcome(iters * n, h)
 }
 
-pub fn ws_mask(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn ws_mask(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let all = support.read(dir, "random.bin")
     let mut payload: Bytes = list.with_capacity(16384)
     list.append(mut payload, list.slice(all, 0, 16384))
@@ -376,7 +376,7 @@ fn span_len(s: Option[std.http1.Span]) -> u64 {
     }
 }
 
-pub fn uri_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn uri_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let uris = support.lines(dir, "uris.txt")
     let mut total = 0u64
     for u in uris {
@@ -413,7 +413,7 @@ pub fn uri_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome w
     support.outcome(iters * total, h)
 }
 
-pub fn string_find(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn string_find(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let text = support.read_text(dir, "text.bin")
     let step = string.byte_len(NEEDLE)
     let mut h = support.FOLD_INIT
@@ -431,7 +431,7 @@ pub fn string_find(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.outcome(iters * string.byte_len(text), h)
 }
 
-pub fn nfc(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn nfc(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let s = support.read_text(dir, "nfc.txt")
     let mut out = string.with_capacity(string.byte_len(s))
     let mut h = support.FOLD_INIT
@@ -445,7 +445,7 @@ pub fn nfc(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * string.byte_len(s), h)
 }
 
-pub fn case_fold(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn case_fold(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let s = support.read_text(dir, "fold.txt")
     let mut out = string.with_capacity(2 * string.byte_len(s))
     let mut h = support.FOLD_INIT
@@ -461,7 +461,7 @@ pub fn case_fold(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome w
     support.outcome(iters * string.byte_len(s), h)
 }
 
-pub fn int(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn int(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let values = support.lines(dir, "ints.txt")
     let mut total = 0u64
     for v in values {
@@ -487,7 +487,7 @@ pub fn int(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * total, h)
 }
 
-pub fn float_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn float_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let values = support.lines(dir, "floats.txt")
     let mut total = 0u64
     for v in values {
@@ -504,7 +504,7 @@ pub fn float_parse(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome
     support.outcome(iters * total, h)
 }
 
-pub fn float_format(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn float_format(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let lines = support.lines(dir, "floats.txt")
     let mut values: List[f64] = list.with_capacity(list.len(lines))
     for s in lines {

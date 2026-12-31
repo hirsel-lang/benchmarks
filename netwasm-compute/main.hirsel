@@ -31,7 +31,7 @@ fn orbit_sample(clock: Clock) -> Sample {
     Sample(checksum: bits, work_count: work, kernel_ns: elapsed)
 }
 
-pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] {
     if args.len(argv) != 1 {
         return Error("expected one NetWasm compute scenario")
     }

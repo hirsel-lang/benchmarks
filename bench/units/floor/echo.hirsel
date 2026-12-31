@@ -4,7 +4,7 @@ type Echo: send {
     address: Addr,
 }
 
-fn echo(take job: Echo) -> u64 waits {
+fn echo(take job: Echo) -> u64 {
     let (take l, _) = result.unwrap(host.listen(job.nw, job.address, 1))
     let mut listener = take l
     let (take socket, _) = result.unwrap(host.accept(mut listener, Never))
@@ -27,7 +27,7 @@ fn echo(take job: Echo) -> u64 waits {
     }
 }
 
-pub fn main(tasks: Tasks, c: Cores, nw: Net, argv: Args) -> Result[(), Exit] waits {
+pub fn main(tasks: Tasks, c: Cores, nw: Net, argv: Args) -> Result[(), Exit] {
     let Some(text) = args.get(argv, 0) else {
         return Ok(())
     }

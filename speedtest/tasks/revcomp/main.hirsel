@@ -152,7 +152,7 @@ fn begin(mut column: u64, mut dst: Bytes, mut header: Bytes) {
 
 // Chunks are submitted in stream order. Joining from the back reverses
 // the record and lets one column carry across chunk boundaries.
-fn emit(out: Stdout, mut jobs: List[Task[Shared[Packed]]], mut column: u64, mut dst: Bytes) waits {
+fn emit(out: Stdout, mut jobs: List[Task[Shared[Packed]]], mut column: u64, mut dst: Bytes) {
     while let Some(take h) = list.pop(mut jobs) {
         let block = result.unwrap(task.join(take h))
         wrap(mut column, mut dst, list.slice(block.data, block.start, list.len(block.data)))
@@ -166,7 +166,7 @@ fn emit(out: Stdout, mut jobs: List[Task[Shared[Packed]]], mut column: u64, mut 
     }
 }
 
-pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     let mut column = 0u64
     let mut jobs: List[Task[Shared[Packed]]] = list.new()
     let mut dst: Bytes = list.with_capacity(BLOCK + BLOCK / WIDTH + 4096)
@@ -201,7 +201,7 @@ pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
                 if end > at {
                     let chunk = Chunk(data: shared.share(data), start: at, end: end)
                     let budget = end - at + 65536
-                    let h = result.unwrap(task.spawn_unit(tasks, bytes budget, take chunk, reverse))
+                    let h = task.spawn_unit(tasks, bytes budget, take chunk, reverse)
                     list.push(mut jobs, take h)
                 }
                 if end == n {

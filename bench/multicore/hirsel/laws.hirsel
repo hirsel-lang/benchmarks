@@ -23,7 +23,7 @@ fn exact_wave_and_identity() -> Result[(), String] {
 }
 
 @test
-fn cross_unit_sequences(tasks: Tasks) -> Result[(), String] waits {
+fn cross_unit_sequences(tasks: Tasks) -> Result[(), String] {
     negative(tasks)
     let rows = fan_in(tasks, 65, 0)
     assert(validate(rows, 1040, 0, 1, 0, 0) == Some(541320u64))

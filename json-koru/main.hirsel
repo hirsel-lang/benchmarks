@@ -22,7 +22,7 @@ type Sample {
     detail: u64
 }
 
-fn run(mode: Mode, input: String, clock: Clock) -> Result[Sample, String] waits {
+fn run(mode: Mode, input: String, clock: Clock) -> Result[Sample, String] {
     let t = host.mono_ns(clock)
     match mode {
         Recognize => {
@@ -62,7 +62,7 @@ fn run(mode: Mode, input: String, clock: Clock) -> Result[Sample, String] waits 
     }
 }
 
-pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), String] {
     let Some(name) = args.get(argv, 0) else {
         return Error("missing mode")
     }

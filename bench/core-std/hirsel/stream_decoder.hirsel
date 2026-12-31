@@ -227,7 +227,7 @@ fn fold_spans(input: Bytes, xs: List[Span]) -> u64 noalloc {
     h
 }
 
-pub fn checksum(chunk: u64, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn checksum(chunk: u64, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut c = checked(chunk)
     let xs = spans(c.input, c.ends)
     let last = xs[list.len(xs) - 1]
@@ -244,7 +244,7 @@ pub fn checksum(chunk: u64, iters: u64, mut g: support.Gate) -> support.Outcome 
     support.outcome(iters * BYTES, h)
 }
 
-pub fn stream(chunk: u64, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn stream(chunk: u64, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut c = checked(chunk)
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)

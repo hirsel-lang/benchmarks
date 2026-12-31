@@ -45,7 +45,7 @@ fn digest(s: Slot) -> u64 {
     int.wrapping_add(int.wrapping_add(numbers, label), pairs)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let steps = support.size(argv, 200_000)
     let mut ring: List[Slot] = list.with_capacity(SLOTS)
     for i in 0 .. SLOTS {

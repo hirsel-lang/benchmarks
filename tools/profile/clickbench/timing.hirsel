@@ -101,7 +101,7 @@ fn all_ids(query: String) -> Result[List[u64], String] {
     Ok([q])
 }
 
-fn open_run(d: Dir, path: String, refs: List[String]) -> Result[Run, String] waits {
+fn open_run(d: Dir, path: String, refs: List[String]) -> Result[Run, String] {
     let (config, n) = settings(profile.evidence.read(d, "\(path)/settings.txt")?)?
     let pairs = n ?=> |_| "missing pair count"
     let keys = all_ids(config.query)?
@@ -191,7 +191,7 @@ fn scan(line: String, q: u64, ns: u64) -> Result[List[u64], String] {
     Ok(take numbers)
 }
 
-fn arm(d: Dir, root: String, run: Run) -> Result[List[u64], String] waits {
+fn arm(d: Dir, root: String, run: Run) -> Result[List[u64], String] {
     let results = profile.evidence.read(d, "\(root).answers")?
     if results != run.answers {
         return Error("answer drift in \(root)")
@@ -231,7 +231,7 @@ fn sample_table(data: String) -> Result[Map[(String, u64, u64), u64], String] {
     Ok(take out)
 }
 
-fn add_pairs(d: Dir, mut b: std.json.Builder, run: Run, root: String) -> Result[(), String] waits {
+fn add_pairs(d: Dir, mut b: std.json.Builder, run: Run, root: String) -> Result[(), String] {
     let samples = sample_table(profile.evidence.read(d, "\(root)/samples.csv")?)?
     let width = list.len(run.keys)
     if map.len(samples) % (2 * width) != 0 || map.len(samples) / (2 * width) != run.pairs {

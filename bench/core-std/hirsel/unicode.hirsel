@@ -28,7 +28,7 @@ type Scratch {
     seen: Bytes
 }
 
-fn load(dir: Dir, group: View[String]) -> Inputs waits {
+fn load(dir: Dir, group: View[String]) -> Inputs {
     let mut base = string.new()
     string.push(mut base, "unicode/")
     string.push(mut base, group)
@@ -456,7 +456,7 @@ fn sweep(op: u64, len: u64, place: u64) -> support.Outcome {
     support.Outcome(size: examined, checksum: h, extra: radix * per, dump: take dump)
 }
 
-pub fn run(dir: Dir, case: View[String], iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn run(dir: Dir, case: View[String], iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut at = 2u64
     if string.byte_len(case) > 8 && string.slice(case, 2, 8) == "sweep:" {
         at = 8

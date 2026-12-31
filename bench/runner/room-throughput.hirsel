@@ -85,12 +85,12 @@ fn throughput_take(mut owner: RoomOwner, check: bool) -> (u64, u64) {
     (msgs, gap)
 }
 
-fn throughput_print(out: Stdout, mut line: String) -> () waits {
+fn throughput_print(out: Stdout, mut line: String) -> () {
     string.push(mut line, "\n")
     result.unwrap(stdout.write(out, line))
 }
 
-pub fn room_throughput_main(argv: Args, input: Stdin, out: Stdout) -> Result[(), Exit] waits {
+pub fn room_throughput_main(argv: Args, input: Stdin, out: Stdout) -> Result[(), Exit] {
     let watchers = throughput_number(argv, 0u64)
     let message: u32 = int.narrow(throughput_number(argv, 1u64))
     let count = throughput_number(argv, 2u64)

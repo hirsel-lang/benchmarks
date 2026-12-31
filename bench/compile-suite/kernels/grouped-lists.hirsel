@@ -59,7 +59,7 @@ fn sorted_digest(mut group: List[u64]) -> u64 {
     support.chain(ends, group[n - 1] ^ sum)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let names = symbols(2000)
     let mut groups = grouped(names, support.size(argv, 200_000))
     let mut state = support.BASIS

@@ -1,4 +1,4 @@
-pub fn find_byte(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn find_byte(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let b = support.read(dir, "text.bin")
     let n = list.len(b)
     let mut h = support.FOLD_INIT
@@ -11,7 +11,7 @@ pub fn find_byte(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome w
     support.outcome(iters * n, h)
 }
 
-pub fn utf8_validate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn utf8_validate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "mixed.txt")
     let mut h = support.FOLD_INIT
     let t = support.start(mut g)
@@ -27,7 +27,7 @@ pub fn utf8_validate(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outco
     support.outcome(iters * list.len(b), h)
 }
 
-pub fn base64(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn base64(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let n = list.len(b)
     let mut s = string.with_capacity(n * 4 / 3 + 4)
@@ -49,7 +49,7 @@ pub fn base64(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome wait
     support.outcome(iters * n, h)
 }
 
-pub fn hex(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn hex(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
     let mut b = support.read(dir, "random.bin")
     let n = list.len(b)
     let mut s = string.with_capacity(2 * n)

@@ -123,7 +123,7 @@ pub fn ask_two(mut k: Two, kind: u64) -> Result[Option[u64], Trouble] {
     }
 }
 
-pub fn flush_two(mut k: Two, until: Until) -> Result[(), Trouble] waits {
+pub fn flush_two(mut k: Two, until: Until) -> Result[(), Trouble] {
     let _ = h2.engine.write_credit(mut k.c, mut k.pool, 4096, mut k.out)
     if !list.is_empty(k.out) {
         write(mut k.stream, k.out, until)?
@@ -154,7 +154,7 @@ pub fn hear_two(
     mut s: Seen,
     mut done: List[Done],
     until: Until,
-) -> Result[(), Trouble] waits {
+) -> Result[(), Trouble] {
     read(mut k.stream, mut k.plain, clock, until)?
     while ready(k.stream) && list.len(k.plain) < 4 * RECORD {
         read(mut k.stream, mut k.plain, clock, until)?
@@ -242,7 +242,7 @@ fn sealed_key(random: Random, uses: String) -> Result[Secret[Bytes], Trouble] {
 }
 
 /// One UDP socket with a QUIC endpoint, for one connection at a time.
-pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, Trouble] waits {
+pub fn three(net: Net, random: Random, test: Test, port: u16) -> Result[Three, Trouble] {
     let config = quic.EndpointConfig(
         member: 0,
         members: 1,
@@ -305,7 +305,7 @@ fn transport() -> quic.TransportConfig {
     )
 }
 
-fn drive(mut k: Three, clock: Clock, until: u64) -> Result[(), Trouble] waits {
+fn drive(mut k: Three, clock: Clock, until: u64) -> Result[(), Trouble] {
     list.clear(mut k.events)
     quic.drive(mut k.q, clock, mut k.socket, mut k.events, until) ?=> |_| Lost
     for e in k.events {
@@ -360,7 +360,7 @@ pub fn dial_three(
     pin: Inline[u8, 32],
     resume: bool,
     until: u64,
-) -> Result[Evidence, Trouble] waits {
+) -> Result[Evidence, Trouble] {
     let to = std.net.localhost(port)
     let now = host.mono_ns(clock)
     let session = if resume {
@@ -459,7 +459,7 @@ pub fn hear_three(
     mut s: Seen,
     mut done: List[Done],
     until: u64,
-) -> Result[(), Trouble] waits {
+) -> Result[(), Trouble] {
     drive(mut k, clock, until)?
     let wall = host.wall_ms(clock)
     list.clear(mut k.found)
@@ -531,7 +531,7 @@ fn asked_at(open: List[(quic.StreamId, Message)], id: quic.StreamId) -> Option[u
 }
 
 /// Ends the connection. The socket stays for the next one.
-pub fn hang_up(mut k: Three, clock: Clock) waits {
+pub fn hang_up(mut k: Three, clock: Clock) {
     if let Some(c) = k.c {
         quic.close(mut k.q, c, h3.wire.H3_NO_ERROR, b"")
         k.c = None

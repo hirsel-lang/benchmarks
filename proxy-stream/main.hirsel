@@ -11,7 +11,7 @@ type Pool: send {
     requests: Receiver[RequestSlot]
 }
 
-fn recycle(take p: Pool) waits {
+fn recycle(take p: Pool) {
     loop {
         let Ok((take slot, end)) = channel.receive(p.requests) else {
             return
@@ -45,7 +45,7 @@ fn forward(
     _scratch: Region,
     mut _out: std.http.Responder,
     s: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let end = std.http.handler_deadline(req)
     let mut raw_fields: List[(Bytes, Bytes)] = []
     std.http.relay_fields(req, mut raw_fields)
@@ -94,7 +94,7 @@ fn serve_proxy(
     tasks: Tasks,
     err: Stderr,
     take stop: Option[Receiver[u64]],
-) -> Result[(), std.http.ServeError] waits {
+) -> Result[(), std.http.ServeError] {
     let (release, idle): (Sender[Upstream], Receiver[Upstream]) = channel.new(64)
     let (checkout, requests): (Sender[RequestSlot], Receiver[RequestSlot]) = channel.new(64)
     let pool = task.spawn(
@@ -133,7 +133,7 @@ fn serve_proxy(
     res
 }
 
-pub fn main(n: Net, c: Clock, tasks: Tasks, err: Stderr) -> Result[(), Exit] waits {
+pub fn main(n: Net, c: Clock, tasks: Tasks, err: Stderr) -> Result[(), Exit] {
     let (take bound, _) = host.listen(n, std.net.localhost(32754), 1024) ?=> |_| Exit(status: 1)
     serve_proxy(
         take bound,

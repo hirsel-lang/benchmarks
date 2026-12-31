@@ -2,7 +2,7 @@ fn path(i: u64) -> String {
     "src/group-\(i % 64)/unit-\(i).txt"
 }
 
-pub fn main(out: Stdout) -> Result[(), String] waits {
+pub fn main(out: Stdout) -> Result[(), String] {
     let mut stream = string.new()
     for i in 0u64 .. 3072 {
         let body = "package batch\n\nrecord \(i)\nshared line\nindex \(i * 13)\n"

@@ -106,7 +106,7 @@ fn header(w: std.json.Json, actors: u64) -> Result[String, String] {
     Ok(take line)
 }
 
-pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+pub fn main(a: Args, input: Stdin, out: Stdout) -> Result[(), String] {
     if args.len(a) != 1 {
         return Error("expected actor count")
     }

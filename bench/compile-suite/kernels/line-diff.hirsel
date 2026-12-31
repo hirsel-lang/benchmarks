@@ -119,7 +119,7 @@ fn digest(before: String, after: String) -> u64 {
 }
 
 /// Every twentieth line changes and one is added at the end.
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut before = string.new()
     let mut after = string.new()
     for i in 0 .. support.size(argv, 10_000) {

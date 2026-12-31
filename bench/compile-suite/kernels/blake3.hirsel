@@ -177,7 +177,7 @@ fn tree(data: Bytes, from: u64, end: u64, last: u32) -> Words {
     parent(tree(data, from, from + left, 0), tree(data, from + left, end, 0), last)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let data = support.noise(support.size(argv, 16_777_216))
     let hash = tree(data, 0, list.len(data), ROOT)
     let mut state: u64 = 0

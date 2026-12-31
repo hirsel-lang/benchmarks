@@ -11,7 +11,7 @@ fn polynomial(sorted: List[String]) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let rounds = support.size(argv, 200)
     let mut keys: List[String] = list.new()
     for i in 0u64 .. 256u64 {

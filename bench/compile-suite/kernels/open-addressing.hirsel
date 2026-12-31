@@ -25,7 +25,7 @@ fn lookup(keys: List[u64], values: List[u64], key: u64) -> u64 noalloc {
     0
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 262_144)
     let mut state: u64 = 3
     let mut inputs: List[u64] = list.with_capacity(n)

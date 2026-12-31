@@ -1,4 +1,4 @@
-fn check_carrier(worker: Worker, which: LinkLaw) -> Result[(), String] waits {
+fn check_carrier(worker: Worker, which: LinkLaw) -> Result[(), String] {
     let reading = runner.client.unrecovered_entry(code.describe(read))
     let keys: List[Bytes] = [runner.client.entry_key(reading)]
     match which {
@@ -73,7 +73,7 @@ fn rendezvous(
     mut output: WriteHalf,
     phase: Bytes,
     until: Until,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let Ok(1u64) = host.send_pair(mut output, phase, b"", until) else {
         return Error("the holder controller did not take the phase")
     }
@@ -87,7 +87,7 @@ fn rendezvous(
     Ok(())
 }
 
-fn check_in_flight(worker: Worker, port: u16, which: LinkLaw) -> Result[(), String] waits {
+fn check_in_flight(worker: Worker, port: u16, which: LinkLaw) -> Result[(), String] {
     let read_entry = runner.client.unrecovered_entry(code.describe(read))
     let write_entry = runner.client.transact_entry(code.describe(write))
     let keys: List[
@@ -204,7 +204,7 @@ fn read_size(
     Ok(current_value(tx, tables) + list.len(arg))
 }
 
-fn check_covered_reads(worker: Worker) -> Result[(), String] waits {
+fn check_covered_reads(worker: Worker) -> Result[(), String] {
     for near in [true, false] {
         let class = if near {
             worker.near

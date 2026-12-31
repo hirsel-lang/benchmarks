@@ -217,7 +217,7 @@ fn filled(count: u64) -> HashMap {
     m
 }
 
-pub fn insert_case(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn insert_case(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut ks: List[i64] = list.with_capacity(n)
     let mut vs: List[i64] = list.with_capacity(n)
     for i in 0u64 .. n {
@@ -246,7 +246,7 @@ pub fn insert_case(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 2 * n, checksum: acc, verify: h)
 }
 
-pub fn get_case(n: u64, hit: bool, mut g: support.Gate) -> support.Outcome waits {
+pub fn get_case(n: u64, hit: bool, mut g: support.Gate) -> support.Outcome {
     let passes = if hit {
         8u64
     } else {
@@ -290,7 +290,7 @@ fn run_ops(mut m: HashMap, op: List[u8], a: List[i64], b: List[i64]) -> u64 {
     acc
 }
 
-pub fn mixed_case(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn mixed_case(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut m = filled(n)
     let mut op: List[u8] = list.with_capacity(n)
     let mut a: List[i64] = list.with_capacity(n)
@@ -319,7 +319,7 @@ pub fn mixed_case(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 4 * n, checksum: acc, verify: verify_full(n, mut m))
 }
 
-pub fn churn_case(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn churn_case(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut m = new()
     let domain = support.max(n / 4, 1)
     let count = 2 * n

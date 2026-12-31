@@ -384,7 +384,7 @@ fn run_case(name: String) -> Result[u64, Exit] {
     }
 }
 
-pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] {
     if args.len(argv) != 1 { return Error(Exit(status: 2)) }
     let value = run_case(option.unwrap(args.get(argv, 0)))?
     stdout.write(out, "\(value)\n") ?=> |_| Exit(status: 1)

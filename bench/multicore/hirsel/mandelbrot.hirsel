@@ -51,7 +51,7 @@ pub fn run(
     err: Stderr,
     clock: Clock,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let local = args.get(argv, 2) == Some("local")
     let Some(number) = args.get(argv, 1) else {
         return Error(Exit(status: 2))

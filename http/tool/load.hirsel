@@ -350,7 +350,7 @@ fn connect(
     mut k: Lines,
     resume: bool,
     until: u64,
-) -> Result[Option[Evidence], Trouble] waits {
+) -> Result[Option[Evidence], Trouble] {
     let s = l.spec
     if s.protocol == Http3 {
         if option.is_none(k.three) {
@@ -396,7 +396,7 @@ fn connect(
 }
 
 /// Opens a connection and compares it with what the run asks for.
-fn dial(l: Lane, mut k: Lines, mut t: Tally, resume: bool, until: u64) -> bool waits {
+fn dial(l: Lane, mut k: Lines, mut t: Tally, resume: bool, until: u64) -> bool {
     match connect(l, mut k, resume, until) {
         Ok(None) => true,
         Ok(Some(e)) => match differs(l.spec, e, resume) {
@@ -424,7 +424,7 @@ fn dial(l: Lane, mut k: Lines, mut t: Tally, resume: bool, until: u64) -> bool w
 }
 
 /// Closes the connection, and keeps the newest session it gave.
-fn hang_up_any(l: Lane, mut k: Lines) waits {
+fn hang_up_any(l: Lane, mut k: Lines) {
     k.plain = None
     if let Some(take s) = replace(mut k.safe, None) {
         keep_session(mut k, take s)
@@ -486,7 +486,7 @@ fn no_lines(l: Lane) -> Lines {
     )
 }
 
-fn run_any(take l: Lane) -> Tally waits {
+fn run_any(take l: Lane) -> Tally {
     match (l.spec.protocol, l.spec.shape) {
         (Http2 | Http3, Kept) => run_streams(take l),
         (
@@ -542,7 +542,7 @@ fn settle(
 }
 
 /// Opens a first session, so that each later connection has one to resume.
-fn prime(l: Lane, mut k: Lines, mut t: Tally, mut check: Seen) waits {
+fn prime(l: Lane, mut k: Lines, mut t: Tally, mut check: Seen) {
     let mut first = no_tally()
     if !dial(l, mut k, mut first, false, l.start) {
         unlike(
@@ -587,7 +587,7 @@ fn has_session(k: Lines) -> bool {
 
 /// Sends one batch per turn. Runs HTTP/1.1, and every protocol when each request has a connection of
 /// its own.
-fn run_lane(take l: Lane) -> Tally waits {
+fn run_lane(take l: Lane) -> Tally {
     let s = l.spec
     let mut t = no_tally()
     let mut check = seen(s.test)
@@ -658,7 +658,7 @@ fn run_lane(take l: Lane) -> Tally waits {
 }
 
 /// Keeps a closed loop from spinning on a server that takes no connection.
-fn rest(l: Lane) waits {
+fn rest(l: Lane) {
     if l.spec.rate == 0 {
         host.sleep_until(l.clock, host.mono_ns(l.clock) + RETRY)
     }
@@ -673,7 +673,7 @@ fn exchange_any(
     mut t: Tally,
     mut check: Seen,
     mut buf: Bytes,
-) -> bool waits {
+) -> bool {
     match l.spec.protocol {
         Plain | Http1 => exchange(l, mut k, due, mut t, mut check, mut buf),
         Http2 | Http3 => exchange_one(l, mut k, due, mut t, mut check),
@@ -681,7 +681,7 @@ fn exchange_any(
 }
 
 /// Sends one request on a stream of its own and waits for the reply.
-fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) -> bool waits {
+fn exchange_one(l: Lane, mut k: Lines, due: u64, mut t: Tally, mut check: Seen) -> bool {
     let sent = host.mono_ns(l.clock)
     let mut done: List[Done] = list.new()
     let found = ask(mut k, l.spec.test)
@@ -732,7 +732,7 @@ fn hear(
     mut check: Seen,
     mut done: List[Done],
     until: u64,
-) -> Result[(), Trouble] waits {
+) -> Result[(), Trouble] {
     if let Some(mut c) = k.two {
         flush_two(mut c, At(l.clock, host.mono_ns(l.clock) + GIVE_UP))?
         return hear_two(mut c, l.clock, mut check, mut done, At(l.clock, until))
@@ -744,7 +744,7 @@ fn hear(
 }
 
 /// Keeps up to `streams` requests in flight on one HTTP/2 or HTTP/3 connection.
-fn run_streams(take l: Lane) -> Tally waits {
+fn run_streams(take l: Lane) -> Tally {
     let s = l.spec
     let mut t = no_tally()
     let mut check = seen(s.test)
@@ -863,7 +863,7 @@ fn run_streams(take l: Lane) -> Tally waits {
 }
 
 /// Gives up a connection and every request on it.
-fn lose(l: Lane, mut k: Lines, mut t: Tally, mut flights: List[Flight]) waits {
+fn lose(l: Lane, mut k: Lines, mut t: Tally, mut flights: List[Flight]) {
     let now = host.mono_ns(l.clock)
     for f in flights {
         settle(l.spec, l.start, mut t, None, f.due, f.sent, now)
@@ -873,7 +873,7 @@ fn lose(l: Lane, mut k: Lines, mut t: Tally, mut flights: List[Flight]) waits {
 }
 
 /// Sends the batch that begins with this kind.
-fn put(mut k: Lines, kind: u64, until: Until) -> Result[(), bool] waits {
+fn put(mut k: Lines, kind: u64, until: Until) -> Result[(), bool] {
     if let Some(mut c) = k.plain {
         return match std.net.send_all(mut c.output, k.batches[kind], b"", until) {
             Ok(()) => Ok(()),
@@ -889,7 +889,7 @@ fn put(mut k: Lines, kind: u64, until: Until) -> Result[(), bool] waits {
     Error(false)
 }
 
-fn receive(l: Lane, mut k: Lines, mut buf: Bytes, until: Until) -> bool waits {
+fn receive(l: Lane, mut k: Lines, mut buf: Bytes, until: Until) -> bool {
     if let Some(mut c) = k.plain {
         list.reserve(mut buf, RECEIVE)
         return match host.recv_bounded(mut c.input, mut buf, RECEIVE, until) {
@@ -911,7 +911,7 @@ fn exchange(
     mut t: Tally,
     mut check: Seen,
     mut buf: Bytes,
-) -> bool waits {
+) -> bool {
     let sent = host.mono_ns(l.clock)
     let until: Until = At(l.clock, due + GIVE_UP)
     let mut left = l.spec.pipeline
@@ -983,7 +983,7 @@ type Share: cross {
 }
 
 /// One unit drives every `units`-th connection on one core.
-fn run_share(take h: Share) -> Tally waits {
+fn run_share(take h: Share) -> Tally {
     let mut lanes: List[Task[Tally]] = list.new()
     let mut i = h.first
     while i < h.spec.connections {
@@ -1038,13 +1038,13 @@ fn stat_field(line: String, n: u64) -> Result[u64, String] {
 }
 
 /// User and system time of a process, in ticks of 10 ms.
-fn cpu_ticks(h: Host, pid: u64) -> Result[u64, String] waits {
+fn cpu_ticks(h: Host, pid: u64) -> Result[u64, String] {
     let line = step(h, "cat", ["/proc/\(pid)/stat"], "", 10)?
     Ok(stat_field(line, 11)? + stat_field(line, 12)?)
 }
 
 /// How long this process's threads have run, and how long they were ready but had no CPU, in ns.
-fn own_time(h: Host, me: u64) -> Result[(u64, u64), String] waits {
+fn own_time(h: Host, me: u64) -> Result[(u64, u64), String] {
     let threads = "/proc/\(me)/task"
     let text = step(
         h,
@@ -1081,12 +1081,12 @@ fn own_time(h: Host, me: u64) -> Result[(u64, u64), String] waits {
 }
 
 /// This process's id, which is the parent of the program that reads it.
-pub fn own_pid(h: Host) -> Result[u64, String] waits {
+pub fn own_pid(h: Host) -> Result[u64, String] {
     stat_field(step(h, "cat", ["/proc/self/stat"], "", 10)?, 1)
 }
 
 /// The path this program was started with.
-pub fn own_path(h: Host) -> Result[String, String] waits {
+pub fn own_path(h: Host) -> Result[String, String] {
     Ok(piece(step(h, "cat", ["/proc/\(own_pid(h)?)/cmdline"], "", 10)?, "\0", 0))
 }
 
@@ -1108,11 +1108,11 @@ fn scheduled_counts(s: Spec, start: u64, batches: u64, t: Tally) -> (u64, u64) {
     }
 }
 
-pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] waits {
+pub fn load(h: Host, net: Net, s: Spec, server: Option[u64]) -> Result[Report, String] {
     load_controlled(h, net, s, server, None)
 }
 
-fn close_perf_best_effort(mut controller: Option[PerfController]) waits {
+fn close_perf_best_effort(mut controller: Option[PerfController]) {
     if let Some(take c) = replace(mut controller, None) {
         let _ = perf_control_close(take c)
     }
@@ -1124,7 +1124,7 @@ pub fn load_controlled(
     s: Spec,
     server: Option[u64],
     perf_control: Option[PerfControl],
-) -> Result[Report, String] waits {
+) -> Result[Report, String] {
     if s.connections == 0
         || s.pipeline == 0
         || s.units == 0

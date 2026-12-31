@@ -70,7 +70,7 @@ fn pi_digits(n: u64) -> Result[String, bigint.Error] {
     Ok(report)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] {
     let Some(arg) = args.get(argv, 0) else {
         return Error(Exit(status: 1))
     }

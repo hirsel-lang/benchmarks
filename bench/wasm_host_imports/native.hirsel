@@ -1,7 +1,7 @@
-pub fn sum(f: Foreign[main.Box], b: Bytes) -> Result[u64, foreign.GuestStop]
+pub fn sum(f: Foreign[main.Box], b: Bytes) -> Result[u64, foreign.GuestStop] nowait
 
-pub fn trap(f: Foreign[main.Box], k: u32) -> Result[i32, foreign.GuestStop]
+pub fn trap(f: Foreign[main.Box], k: u32) -> Result[i32, foreign.GuestStop] nowait
 
-pub fn clock(f: Foreign[main.Box]) -> Result[i32, foreign.GuestStop]
+pub fn clock(f: Foreign[main.Box]) -> Result[i32, foreign.GuestStop] nowait
 
-pub fn count(f: Foreign[main.Box]) -> Result[u64, foreign.GuestStop]
+pub fn count(f: Foreign[main.Box]) -> Result[u64, foreign.GuestStop] nowait

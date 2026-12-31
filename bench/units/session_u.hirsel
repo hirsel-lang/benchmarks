@@ -65,7 +65,7 @@ fn local_addr(port: u64) -> Addr {
     std.net.localhost(int.truncate(port))
 }
 
-fn connect_retry(nw: Net, clock: Clock, a: Addr) -> Socket waits {
+fn connect_retry(nw: Net, clock: Clock, a: Addr) -> Socket {
     loop {
         match host.connect(nw, a, Never) {
             Ok(take s) => return take s,
@@ -74,14 +74,14 @@ fn connect_retry(nw: Net, clock: Clock, a: Addr) -> Socket waits {
     }
 }
 
-fn send_all(mut w: WriteHalf, b: Bytes) waits {
+fn send_all(mut w: WriteHalf, b: Bytes) {
     let n = result.unwrap(host.send_pair(mut w, b, string.as_bytes(""), Never))
     if n != list.len(b) {
         fail("short send")
     }
 }
 
-fn recv_exact(mut r: ReadHalf, mut buf: Bytes, size: u64) -> bool waits {
+fn recv_exact(mut r: ReadHalf, mut buf: Bytes, size: u64) -> bool {
     list.clear(mut buf)
     while list.len(buf) < size {
         let want = size - list.len(buf)
@@ -128,7 +128,7 @@ fn partition_name(p: u64) -> String {
     s
 }
 
-fn partition(take job: Partition) -> u64 waits {
+fn partition(take job: Partition) -> u64 {
     let Partition(d: d, p: p, clock: clock, timed: timed, hello: hello) = take job
     let mut file = result.unwrap(host.open(d, partition_name(p), Write))
     let (
@@ -184,7 +184,7 @@ type Service: cross {
     hello: Client[Client[SvcReq]]
 }
 
-fn service(take job: Service) -> u64 waits {
+fn service(take job: Service) -> u64 {
     let Service(hello: hello) = take job
     let (c, input): (Client[SvcReq], Inbox[SvcReq]) = result.unwrap(conn.new(SVC_CAP, bytes 0))
     result.unwrap(conn.send(hello, take c))
@@ -204,7 +204,7 @@ type Tool: send {
     buf: Bytes,
 }
 
-fn tool_call(mut t: Tool, size: u64, seed: u64) -> (u64, u64) waits {
+fn tool_call(mut t: Tool, size: u64, seed: u64) -> (u64, u64) {
     let mut req: Bytes = list.with_capacity(16)
     list.put_word_le(mut req, size)
     list.put_word_le(mut req, seed)
@@ -232,14 +232,14 @@ type Done: send {
     held: u64,
 }
 
-fn call_task(take c: Call) -> Done waits {
+fn call_task(take c: Call) -> Done {
     let Call(tool: take t, size: size, seed: seed) = take c
     let mut tool = take t
     let (d, h) = tool_call(mut tool, size, seed)
     Done(tool: take tool, digest: d, held: h)
 }
 
-fn open_tool(nw: Net, clock: Clock, port: u64) -> Tool waits {
+fn open_tool(nw: Net, clock: Clock, port: u64) -> Tool {
     let s = connect_retry(nw, clock, local_addr(port))
     let (rh, wh) = net.split(take s)
     Tool(r: take rh, w: take wh, buf: list.with_capacity(65536 + 8))
@@ -259,7 +259,7 @@ type Session: send {
     ready_ack: bool,
 }
 
-fn session(take job: Session) -> u64 waits {
+fn session(take job: Session) -> u64 {
     let Session(
         tasks: tasks,
         nw: nw,
@@ -382,7 +382,7 @@ type FrontWiring: cross {
 // The hello, tolerating a connection the client dropped (a retried connect
 // the server had already accepted) or one that sends nothing: false when it
 // does not arrive whole by `until`.
-fn read_hello(mut s: ReadHalf, mut buf: Bytes, until: Until) -> bool waits {
+fn read_hello(mut s: ReadHalf, mut buf: Bytes, until: Until) -> bool {
     list.clear(mut buf)
     while list.len(buf) < 8 {
         let want = 8 - list.len(buf)
@@ -398,7 +398,7 @@ fn read_hello(mut s: ReadHalf, mut buf: Bytes, until: Until) -> bool waits {
     true
 }
 
-fn front(take job: Front) -> u64 waits {
+fn front(take job: Front) -> u64 {
     let Front(
         tasks: tasks,
         nw: nw,
@@ -505,7 +505,7 @@ type OwnedSession: cross {
     ready_ack: bool,
 }
 
-fn owned_session(take job: OwnedSession) -> u64 waits {
+fn owned_session(take job: OwnedSession) -> u64 {
     let OwnedSession(
         tasks: tasks,
         nw: nw,
@@ -562,7 +562,7 @@ fn serve_clients(
     ready_ack: bool,
     commits: List[Client[Commit]],
     svc: Client[SvcReq],
-) -> u64 waits {
+) -> u64 {
     let (take l, _) = result.unwrap(host.listen(nw, local_addr(port), 4096))
     let mut listener = take l
     let mut jobs: List[Task[u64]] = list.new()
@@ -590,7 +590,7 @@ fn serve_clients(
             par: par,
             ready_ack: ready_ack,
         )
-        let h = result.unwrap(task.spawn_unit(tasks, bytes per, take one, owned_session))
+        let h = task.spawn_unit(tasks, bytes per, take one, owned_session)
         let reg = result.unwrap(conn.receive(clients))
         if reg.sid < sessions {
             result.unwrap(conn.send(reg.assign, conn.client(commits[reg.sid % list.len(commits)])))
@@ -604,7 +604,7 @@ fn serve_clients(
     join_all(take jobs)
 }
 
-fn join_all(take pending: List[Task[u64]]) -> u64 waits {
+fn join_all(take pending: List[Task[u64]]) -> u64 {
     let mut jobs = take pending
     let mut sum = 0u64
     while let Some(take h) = list.pop(mut jobs) {
@@ -620,7 +620,7 @@ pub fn main(
     err: Stderr,
     d: Dir,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let port = arg(argv, 0)
     let sessions = arg(argv, 1)
     if sessions == 0 {
@@ -649,7 +649,7 @@ pub fn main(
         let job = Partition(d: d, p: p, clock: clock, timed: k == 0, hello: conn.client(ph))
         list.push(
             mut parts,
-            result.unwrap(task.spawn_unit(tasks, bytes COMMIT_BYTES, take job, partition)),
+            task.spawn_unit(tasks, bytes COMMIT_BYTES, take job, partition),
         )
         list.push(mut commits, result.unwrap(conn.receive(ph_in)))
     }
@@ -657,8 +657,7 @@ pub fn main(
         sh,
         sh_in,
     ): (Client[Client[SvcReq]], Inbox[Client[SvcReq]]) = result.unwrap(conn.new(1, bytes 0))
-    let svc_task = result
-        .unwrap(task.spawn_unit(tasks, bytes UNIT_BYTES, Service(hello: take sh), service))
+    let svc_task = task.spawn_unit(tasks, bytes UNIT_BYTES, Service(hello: take sh), service)
     let svc = result.unwrap(conn.receive(sh_in))
     let turns = if k == 0 {
         serve_clients(tasks, nw, clock, port, sessions, tool_port, par, ready_ack, commits, svc)
@@ -694,8 +693,7 @@ pub fn main(
             )
             list.push(
                 mut fronts,
-                result
-                    .unwrap(task.spawn_unit(tasks, bytes UNIT_BYTES + mine * per, take job, front)),
+                task.spawn_unit(tasks, bytes UNIT_BYTES + mine * per, take job, front),
             )
             let FrontWiring(commits: wiring, sockets: sockets) = result.unwrap(conn.receive(fh_in))
             list.push(mut clients, take sockets)

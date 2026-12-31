@@ -1,4 +1,4 @@
-fn fixture(root: Dir) -> Result[(), String] waits {
+fn fixture(root: Dir) -> Result[(), String] {
     let mut corpus: Bytes = list.with_capacity(8388608)
     let mut state = 17u64
     for group in 0u64 .. 100 {
@@ -30,7 +30,7 @@ fn limits() -> archive.limits.Limits {
     caps
 }
 
-fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
+fn create(root: Dir, path: String) -> Result[Bytes, String] {
     let d = std.dir.narrow(root, path) ?=> |_| "open source"
     let mut members: List[archive.tar.Member] = list.with_capacity(10100)
     let mut bodies: List[Bytes] = list.with_capacity(10100)
@@ -70,8 +70,8 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
             i: u64,
             at: u64,
             n: u64,
-            put: scoped fn(Bytes) -> Result[(), archive.limits.Error] waits,
-        ) -> Result[(), archive.limits.Error] waits {
+            put: scoped fn(Bytes) -> Result[(), archive.limits.Error],
+        ) -> Result[(), archive.limits.Error] {
             let total = list.len(bodies[i])
             if at > total || n > total - at {
                 return Error(EntryLimit)
@@ -90,7 +90,7 @@ fn create(root: Dir, path: String) -> Result[Bytes, String] waits {
     Ok(take tar)
 }
 
-fn ensure_parent_dir(root: Dir, path: String) -> Result[(), archive.limits.Error] waits {
+fn ensure_parent_dir(root: Dir, path: String) -> Result[(), archive.limits.Error] {
     let mut last_slash: Option[u64] = None
     let raw = string.as_bytes(path)
     for i in 0u64 .. list.len(raw) {
@@ -106,14 +106,14 @@ fn ensure_parent_dir(root: Dir, path: String) -> Result[(), archive.limits.Error
     Ok(())
 }
 
-fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
+fn extract(root: Dir, data: Bytes) -> Result[(), String] {
     let mut reader = archive.tar.reader(data, limits(), 0) ?=> |_| "tar reader"
     while archive.tar.next(
         mut reader,
         scoped fn(
             m: archive.tar.Entry,
             body: View[Bytes],
-        ) -> Result[(), archive.limits.Error] waits {
+        ) -> Result[(), archive.limits.Error] {
             let path = string.from_utf8(clone(m.name)) ?=> |_| Invalid
             match m.kind {
                 Folder => {
@@ -144,7 +144,7 @@ fn extract(root: Dir, data: Bytes) -> Result[(), String] waits {
     Ok(())
 }
 
-pub fn main(argv: Args, root: Dir) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir) -> Result[(), String] {
     let Some(op) = args.get(argv, 0) else {
         return Error("missing operation")
     }

@@ -6,7 +6,7 @@ fn total(xs: List[u64]) -> u64 noalloc {
     sum
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 4_000_000)
     let mut xs: List[u64] = list.with_capacity(n)
     for i in 0 .. n {

@@ -84,7 +84,7 @@ fn open_pool(
     tasks: Tasks,
     root: Dir,
     ca_path: String,
-) -> Result[std.http_client.Pool, String] waits {
+) -> Result[std.http_client.Pool, String] {
     let mut cfg = std.http_client.limits(67108864)
     cfg.decode = false
     cfg.redirects = Return
@@ -108,7 +108,7 @@ fn do_one(
     method: String,
     url: String,
     take headers: List[std.http_client.Header],
-) -> Result[(u16, Option[String], Bytes), String] waits {
+) -> Result[(u16, Option[String], Bytes), String] {
     let req = std.http_client.Fetch(method: clone(method), url: clone(url), headers: take headers, body: [])
     let mut body: Bytes = list.with_capacity(4096)
     let deadline = host.mono_ns(clock) + 15_000_000_000
@@ -119,7 +119,7 @@ fn do_one(
     Ok((status, take etag, take body))
 }
 
-fn read_worker(take cfg: WorkerCfg) -> WorkerOut waits {
+fn read_worker(take cfg: WorkerCfg) -> WorkerOut {
     let mut lat_ns: List[u64] = list.with_capacity(cfg.reqs)
     let mut s200 = 0u64
     let mut s304 = 0u64
@@ -226,7 +226,7 @@ pub fn run_read_bench(
     path_alt_a: String,
     path_alt_b: String,
     path_alt_c: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let pool = open_pool(net, clock, tasks, root, ca_path)?
     let client = std.http_client.handle(pool)
 
@@ -330,7 +330,7 @@ pub fn run_server_check(
     pkg_name: String,
     pkg_root_hex: String,
     want_archive_sha: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let pool = open_pool(net, clock, tasks, root, ca_path)?
     let client = std.http_client.handle(pool)
 
@@ -470,7 +470,7 @@ pub fn run_server_check(
     Ok(())
 }
 
-fn stress_reader_worker(take cfg: StressCfg) -> StressOut waits {
+fn stress_reader_worker(take cfg: StressCfg) -> StressOut {
     let mut lat_ns: List[u64] = list.with_capacity(4096)
     let mut ok_verified = 0u64
     let mut s429 = 0u64
@@ -579,7 +579,7 @@ pub fn run_publish_stress_reader(
     vkey_path: String,
     workers: u64,
     duration_ms: u64,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let pool = open_pool(net, clock, tasks, root, ca_path)?
     let client = std.http_client.handle(pool)
 

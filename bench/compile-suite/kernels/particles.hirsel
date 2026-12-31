@@ -35,7 +35,7 @@ fn below(mut state: u64, n: u64) -> i64 {
     int.narrow((support.next(mut state) >> 33) % n)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut state: u64 = 1
     let mut all: List[Particle] = list.with_capacity(4096)
     for _ in 0u64 .. 4096u64 {

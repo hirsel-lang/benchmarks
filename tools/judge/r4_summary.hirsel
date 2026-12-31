@@ -301,7 +301,7 @@ fn render(mut rows: List[Row]) -> String {
     take text
 }
 
-fn summarize(d: Dir, a: Args) -> Result[String, String] waits {
+fn summarize(d: Dir, a: Args) -> Result[String, String] {
     let mut rows: List[Row] = list.new()
     let mut out = string.new()
     let mut index = 1u64

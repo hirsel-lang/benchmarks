@@ -14,7 +14,7 @@ pub fn build(keys: List[i64], values: List[i64]) -> Heap {
     for i in 0 .. n {
         list.push(mut entries, (keys[i], values[i]))
     }
-    Heap(items: collections.heap.from_list(take entries))
+    Heap(items: heap.from_list(take entries))
 }
 
 pub fn push(mut h: Heap, key: i64, value: i64) {

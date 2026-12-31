@@ -32,14 +32,14 @@ fn start(tasks: Tasks, mut t: std.tally.Tally[u64]) -> Result[Task[()], AppError
     Ok(task.spawn(tasks, bytes 4096, take h, worker))
 }
 
-fn joined(take t: Task[()]) -> Result[(), AppError] waits {
+fn joined(take t: Task[()]) -> Result[(), AppError] {
     match task.join(take t) {
         Ok(()) => Ok(()),
         Error(e) => Error(Join(e)),
     }
 }
 
-pub fn main(out: Stdout, tasks: Tasks) -> Result[(), AppError] waits {
+pub fn main(out: Stdout, tasks: Tasks) -> Result[(), AppError] {
     let mut t: std.tally.Tally[u64] = std.tally.new(4, zero, sum)
     let a = start(tasks, mut t)?
     let b = start(tasks, mut t)?

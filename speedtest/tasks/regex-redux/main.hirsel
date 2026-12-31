@@ -32,7 +32,7 @@ fn replaced_length(take sequence: Shared[Sequence]) -> u64 {
     string.byte_len(a)
 }
 
-pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     let mut data: Bytes = list.new()
     std.io.read_all(input, mut data) ?=> |_| Exit(status: 1)
     let text = string.from_utf8(take data) ?=> |_| Exit(status: 1)
@@ -55,13 +55,12 @@ pub fn main(input: Stdin, out: Stdout, tasks: Tasks) -> Result[(), Exit] waits {
         "agggta[cgt]a|t[acg]taccct",
         "agggtaa[cgt]|[acg]ttaccct",
     ]
-    let pipeline = result
-        .unwrap(task.spawn_unit(tasks, bytes 536870912, shared.share(sequence), replaced_length))
+    let pipeline = task.spawn_unit(tasks, bytes 536870912, shared.share(sequence), replaced_length)
     // Spawn in reverse order so popping the handles preserves the report order.
     let mut scans: List[Task[u64]] = list.with_capacity(9)
     for i in 0u64 .. 9 {
         let scan = Scan(sequence: shared.share(sequence), pattern: string.from(variants[8 - i]))
-        let job = result.unwrap(task.spawn_unit(tasks, bytes 8388608, take scan, count_variant))
+        let job = task.spawn_unit(tasks, bytes 8388608, take scan, count_variant)
         list.push(mut scans, take job)
     }
     let mut report = string.new()

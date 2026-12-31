@@ -27,7 +27,7 @@ fn multiply_rows(take job: Job) -> List[f64] {
     take rows
 }
 
-fn multiply(tasks: Tasks, local: bool, take values: List[f64], transpose: bool) -> List[f64] waits {
+fn multiply(tasks: Tasks, local: bool, take values: List[f64], transpose: bool) -> List[f64] {
     let n = list.len(values)
     let mut jobs: List[Task[List[f64]]] = list.with_capacity(BLOCKS)
     for index in 0 .. BLOCKS {
@@ -53,7 +53,7 @@ fn multiply(tasks: Tasks, local: bool, take values: List[f64], transpose: bool) 
     take output
 }
 
-pub fn run(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn run(tasks: Tasks, out: Stdout, argv: Args) -> Result[(), Exit] {
     let local = args.get(argv, 2) == Some("local")
     let Some(number) = args.get(argv, 1) else {
         return Error(Exit(status: 2))

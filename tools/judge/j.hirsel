@@ -133,7 +133,7 @@ pub fn number(n: f64) -> String {
     take s
 }
 
-pub fn read(root: Dir, path: String) -> Result[String, String] waits {
+pub fn read(root: Dir, path: String) -> Result[String, String] {
     let mut s = string.new()
     let Ok(()) = std.file.read_string(root, mut s, path) else {
         return Error("cannot read \(path)")
@@ -141,7 +141,7 @@ pub fn read(root: Dir, path: String) -> Result[String, String] waits {
     Ok(take s)
 }
 
-pub fn archive(root: Dir, path: String, meta: std.json.Json) -> bool waits {
+pub fn archive(root: Dir, path: String, meta: std.json.Json) -> bool {
     if path == ""
         || string.starts_with(path, "/")
         || string.contains("/\(path)/", "/../")
@@ -194,13 +194,13 @@ pub fn lines(mut rows: List[String], text: String) {
     }
 }
 
-pub fn jsonl(d: Dir, name: String) -> Result[String, String] waits {
+pub fn jsonl(d: Dir, name: String) -> Result[String, String] {
     let mut rows: List[String] = list.new()
     lines(mut rows, read(d, name)?)
     Ok(array(rows))
 }
 
-pub fn file_digest(root: Dir, path: String) -> Result[(String, u64), String] waits {
+pub fn file_digest(root: Dir, path: String) -> Result[(String, u64), String] {
     let Ok(take file) = host.open(root, path, Read) else {
         return Error("cannot open \(path)")
     }

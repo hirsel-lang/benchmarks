@@ -16,7 +16,7 @@ fn digest(names: List[String]) -> u64 {
     support.chain(sum, map.len(ids))
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let names = support.numbered("k", support.size(argv, 100_000))
     support.show(out, digest(names))
 }

@@ -16,7 +16,7 @@ fn count(words: List[String], n: u64) -> Map[String, u64] {
     counts
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut words: List[String] = list.new()
     for i in 100u64 .. 356u64 {
         list.push(mut words, "word\(i)")

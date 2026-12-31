@@ -31,7 +31,7 @@ const SCORE_REPS: u64 = 16384
 
 /// Prints the median nanoseconds of one call of each kernel. Each call follows a store to its
 /// input, so no call can reuse the last one's answer, and every trial checks every output word.
-pub fn main(clock: Clock, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(clock: Clock, out: Stdout) -> Result[(), Exit] {
     let n = 32u64
     let h = 512u64
     let mut a = filled(n * n, 0.5)

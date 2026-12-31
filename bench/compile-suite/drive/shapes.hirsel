@@ -28,7 +28,7 @@ fn program(take body: String) -> List[File] {
 }
 
 const PRINT: String =
-    "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(all(args.len(a)))\\n\")\n}\n"
+    "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] {\n    stdout.write(out, \"\\(all(args.len(a)))\\n\")\n}\n"
 
 /// `all(x)` threads `x` through `unit0 .. unit(n-1)`, in groups so that no one function grows
 /// with `n` faster than the units do.
@@ -51,7 +51,7 @@ fn chain(mut out: String, n: u64) {
 
 fn hello() -> List[File] {
     program(string.from(
-        "fn greeting() -> String {\n    \"hello\\n\"\n}\n\npub fn main(out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, greeting())\n}\n",
+        "fn greeting() -> String {\n    \"hello\\n\"\n}\n\npub fn main(out: Stdout) -> Result[(), WriteError] {\n    stdout.write(out, greeting())\n}\n",
     ))
 }
 
@@ -215,7 +215,7 @@ fn sibling(n: u64) -> List[File] {
         File(
             path: "main.hirsel",
             text: string.from(
-                "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(near(big.total(args.len(a))))\\n\")\n}\n",
+                "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] {\n    stdout.write(out, \"\\(near(big.total(args.len(a))))\\n\")\n}\n",
             ),
         ),
         File(path: "big.hirsel", text: take big),
@@ -240,7 +240,7 @@ fn files(n: u64) -> List[File] {
         mut out,
         File(
             path: "main.hirsel",
-            text: "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\nfn rest(x: u64) -> u64 {\n    let mut s = x\n\(calls)    s\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(near(rest(args.len(a))))\\n\")\n}\n",
+            text: "fn near(x: u64) -> u64 {\n    x ^ 17u64\n}\n\nfn rest(x: u64) -> u64 {\n    let mut s = x\n\(calls)    s\n}\n\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] {\n    stdout.write(out, \"\\(near(rest(args.len(a))))\\n\")\n}\n",
         ),
     )
     out
@@ -269,12 +269,12 @@ fn authority(n: u64) -> List[File] {
             "step\(i + 1u64)(clock, out, key)"
         }
         string.push(
-            mut out, "\nfn step\(i)(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] waits {\n    if host.mono_ns(clock) == \(i)u64 {\n        stdout.write(out, \"step \(i)\\n\")?\n    }\n    \(next)\n}\n",
+            mut out, "\nfn step\(i)(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] {\n    if host.mono_ns(clock) == \(i)u64 {\n        stdout.write(out, \"step \(i)\\n\")?\n    }\n    \(next)\n}\n",
         )
     }
     string.push(
         mut out,
-        "\npub fn main(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] waits {\n    step0(clock, out, key)\n}\n",
+        "\npub fn main(clock: Clock, out: Stdout, key: Secret[Bytes]) -> Result[(), WriteError] {\n    step0(clock, out, key)\n}\n",
     )
     program(take out)
 }
@@ -283,7 +283,7 @@ fn authority(n: u64) -> List[File] {
 /// line breaks tell the two apart, so they must compile alike.
 fn literal(n: u64, broken: bool) -> List[File] {
     let mut out = string.from(
-        "pub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    let texts: List[String] = [",
+        "pub fn main(a: Args, out: Stdout) -> Result[(), WriteError] {\n    let texts: List[String] = [",
     )
     for i in 0u64 .. n {
         if i > 0u64 {
@@ -336,12 +336,12 @@ fn tasks(n: u64) -> List[File] {
             "    let child = task.spawn(tasks, bytes 4096, (tasks, x ^ \(i)u64), level\(i + 1u64))\n    match task.join(take child) {\n        Ok(y) => y,\n        Error(_) => \(i)u64,\n    }"
         }
         string.push(
-            mut out, "\nfn level\(i)(take given: (Tasks, u64)) -> u64 waits {\n    let (tasks, x) = take given\n\(body)\n}\n",
+            mut out, "\nfn level\(i)(take given: (Tasks, u64)) -> u64 {\n    let (tasks, x) = take given\n\(body)\n}\n",
         )
     }
     string.push(
         mut out,
-        "\npub fn main(tasks: Tasks, out: Stdout) -> Result[(), WriteError] waits {\n    stdout.write(out, \"\\(level0((tasks, 1u64)))\\n\")\n}\n",
+        "\npub fn main(tasks: Tasks, out: Stdout) -> Result[(), WriteError] {\n    stdout.write(out, \"\\(level0((tasks, 1u64)))\\n\")\n}\n",
     )
     program(take out)
 }
@@ -430,7 +430,7 @@ fn diamond(n: u64, twin: bool) -> List[File] {
             "app"
                 | "twin" => string.push(
                 mut text,
-                "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] waits {\n    let x = all(args.len(a))\n    stdout.write(out, \"\\(left.total(x) ^ right.total(x))\\n\")\n}\n",
+                "\npub fn main(a: Args, out: Stdout) -> Result[(), WriteError] {\n    let x = all(args.len(a))\n    stdout.write(out, \"\\(left.total(x) ^ right.total(x))\\n\")\n}\n",
             ),
             _ => string.push(
                 mut text,

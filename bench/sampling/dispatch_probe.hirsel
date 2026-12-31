@@ -5,7 +5,7 @@ fn arg_u64(argv: Args, index: u64) -> u64 {
     result.unwrap(int.parse(raw))
 }
 
-fn read_epoch(input: Stdin) -> u64 waits {
+fn read_epoch(input: Stdin) -> u64 {
     let mut buf: Bytes = list.with_capacity(64)
     let mut value: u64 = 0
     let mut digits: u64 = 0
@@ -61,7 +61,7 @@ pub fn main(
     input: Stdin,
     out: Stdout,
     argv: Args,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let epoch = read_epoch(input)
     let start_offset = arg_u64(argv, 0)
     let dur = arg_u64(argv, 1)

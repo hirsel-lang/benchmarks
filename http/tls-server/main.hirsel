@@ -107,14 +107,14 @@ fn plaintext(
     _r: Region,
     mut _b: std.http.Responder,
     _s: Site,
-) -> Reply waits {
+) -> Reply {
     let mut r = std.http.response_frozen(200, b"Hello, World!", false)?
     std.http.header(mut r, b"server", b"Hirsel")?
     std.http.header(mut r, b"content-type", b"text/plain")?
     Ok(Reply(take r))
 }
 
-fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Site) -> Reply waits {
+fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Site) -> Reply {
     let Ok(
         take r,
     ) = std.http.response_typed(200, s.message, Message(message: "Hello, World!")) else {
@@ -126,7 +126,7 @@ fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Site)
 }
 
 /// The same reply as `/plaintext`, with a header whose value depends on the path.
-fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Site) -> Reply waits {
+fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Site) -> Reply {
     let Some(number) = std.http.capture(req, "n") else {
         return std.http.empty_reply(404, true)
     }
@@ -155,7 +155,7 @@ fn serve_h1(
     take identity: std.https.Identity,
     tasks: Tasks,
     err: Stderr,
-) -> bool waits {
+) -> bool {
     let Some(take server) = std.https.server([take identity]) else {
         return false
     }
@@ -181,7 +181,7 @@ fn serve_h1(
 
 // HTTP/2
 
-fn respond(s: Site, take stream: h2.conn.Stream) waits {
+fn respond(s: Site, take stream: h2.conn.Stream) {
     let mut path: Bytes = list.new()
     loop {
         match h2.conn.next(stream) {
@@ -246,7 +246,7 @@ fn direct_into(
 
 /// The library's default budget serves 26 streams a connection. Its README gives 8 MiB for a few
 /// busy connections with up to 120.
-fn make_h2(take seed: (Options, Clock), _index: u64) -> Option[(h2.conn.Options, Site)] waits {
+fn make_h2(take seed: (Options, Clock), _index: u64) -> Option[(h2.conn.Options, Site)] {
     let (o, clock) = take seed
     let mut options = h2.conn.options()
     if o.streams > 26 {
@@ -262,7 +262,7 @@ fn serve_h2(
     take identity: std.https.Identity,
     tasks: Tasks,
     err: Stderr,
-) -> bool waits {
+) -> bool {
     let (take ready, take _started): (Sender[()], Receiver[()]) = channel.new(1)
     let (take _stop, take stopped): (Sender[Until], Receiver[Until]) = channel.new(1)
     let limits = h2_server.ServerLimits(
@@ -354,7 +354,7 @@ fn handle(
     mut h: h3.Connection,
     mut q: quic.Endpoint,
     event: h3.Event,
-) -> Result[(), h3.Error] waits {
+) -> Result[(), h3.Error] {
     if !s.tickets {
         enable_tickets(mut s, mut q)
     }
@@ -399,7 +399,7 @@ fn handle(
 fn make_h3(
     take seed: (Options, Clock, Random),
     _index: u64,
-) -> Option[(h3_server.Options, Endpoint)] waits {
+) -> Option[(h3_server.Options, Endpoint)] {
     let (o, clock, random) = take seed
     let transport = quic.TransportConfig(
         max_idle_ms: 30000,
@@ -434,7 +434,7 @@ fn serve_h3(
     tasks: Tasks,
     err: Stderr,
     random: Random,
-) -> bool waits {
+) -> bool {
     let (take ready, take _started): (Sender[()], Receiver[()]) = channel.new(1)
     let (take _stop, take stopped): (Sender[Until], Receiver[Until]) = channel.new(1)
     let limits = h3_server.ServerLimits(
@@ -471,7 +471,7 @@ fn number(argv: Args, i: u64) -> Option[u64] {
 }
 
 /// The certificate and its PKCS #8 key, both DER, from the working directory.
-fn identity(d: Dir) -> Option[std.https.Identity] waits {
+fn identity(d: Dir) -> Option[std.https.Identity] {
     let mut leaf: Bytes = list.new()
     let mut key: Bytes = list.new()
     let Ok(()) = std.file.read(d, mut leaf, "leaf.der") else {
@@ -495,7 +495,7 @@ pub fn run(
     tasks: Tasks,
     err: Stderr,
     random: Random,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let (
         Some(port),
         Some(connections),
@@ -552,6 +552,6 @@ pub fn main(
     err: Stderr,
     random: Random,
     _cores: Cores,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     run(argv, d, n, clock, tasks, err, random)
 }

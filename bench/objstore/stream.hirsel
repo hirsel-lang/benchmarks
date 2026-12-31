@@ -1,15 +1,15 @@
-fn wait(input: Stdin) waits {
+fn wait(input: Stdin) {
     let mut gate: Bytes = list.with_capacity(1)
     assert(result.unwrap(stdin.read(input, mut gate, Never)) == 1)
 }
 
-fn begin(input: Stdin, out: Stdout, clock: Clock) -> u64 waits {
+fn begin(input: Stdin, out: Stdout, clock: Clock) -> u64 {
     result.unwrap(stdout.write(out, "READY\n"))
     wait(input)
     host.mono_ns(clock)
 }
 
-fn finish(input: Stdin, out: Stdout, clock: Clock, start: u64) waits {
+fn finish(input: Stdin, out: Stdout, clock: Clock, start: u64) {
     let elapsed = host.mono_ns(clock) - start
     result.unwrap(stdout.write(out, "STOP\n"))
     wait(input)
@@ -23,7 +23,7 @@ fn transfer(
     expected: Bytes,
     mut rx: Bytes,
     until: Until,
-) waits {
+) {
     result.unwrap(std.net.send_all(mut writer, tx, b"", until))
     list.clear(mut rx)
     let Complete = result
@@ -40,7 +40,7 @@ pub fn main(
     clock: Clock,
     d: Dir,
     n: Net,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let op = option.unwrap(args.get(argv, 0))
     let handshake = op == "handshake"
     assert(handshake || op == "get" || op == "put")

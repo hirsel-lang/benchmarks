@@ -1,4 +1,4 @@
-fn records(mut g: support.Gate, d: Dir, suite: u64, size: u64, count: u64, sealing: bool) waits {
+fn records(mut g: support.Gate, d: Dir, suite: u64, size: u64, count: u64, sealing: bool) {
     let (alg, name): (AeadAlg, String) = match suite {
         1 => (Aes128Gcm, "aes128-gcm"),
         2 => (Aes256Gcm, "aes256-gcm"),
@@ -51,7 +51,7 @@ fn records(mut g: support.Gate, d: Dir, suite: u64, size: u64, count: u64, seali
     }
 }
 
-fn hash(mut g: support.Gate, d: Dir, op: String, count: u64) waits {
+fn hash(mut g: support.Gate, d: Dir, op: String, count: u64) {
     let input = support.read(d, "input")
     let expected = support.read(d, "wire")
     let mut dst: Bytes = list.with_capacity(list.len(expected))
@@ -75,7 +75,7 @@ fn hash(mut g: support.Gate, d: Dir, op: String, count: u64) waits {
     assert(dst == expected)
 }
 
-fn hmac_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
+fn hmac_sha256(mut g: support.Gate, d: Dir, count: u64) {
     let key = result.unwrap(secret.seal(support.read(d, "key"), "mac"))
     let input = support.read(d, "input")
     let expected = support.read(d, "wire")
@@ -89,7 +89,7 @@ fn hmac_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
     assert(dst == expected)
 }
 
-fn hkdf_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
+fn hkdf_sha256(mut g: support.Gate, d: Dir, count: u64) {
     let parent = result.unwrap(secret.seal(support.read(d, "key"), "kdf"))
     let salt = support.read(d, "iv")
     let info = support.read(d, "input")
@@ -103,7 +103,7 @@ fn hkdf_sha256(mut g: support.Gate, d: Dir, count: u64) waits {
     support.stop_live(mut g, start)
 }
 
-fn verify(mut g: support.Gate, d: Dir, count: u64) waits {
+fn verify(mut g: support.Gate, d: Dir, count: u64) {
     let input = support.read(d, "input")
     let key = support.read(d, "key")
     let mut sig = support.read(d, "wire")
@@ -117,7 +117,7 @@ fn verify(mut g: support.Gate, d: Dir, count: u64) waits {
     support.stop_live(mut g, start)
 }
 
-fn sign_ed25519(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+fn sign_ed25519(mut g: support.Gate, d: Dir, r: Random, count: u64) {
     let seed = result.unwrap(secret.seal(support.read(d, "key"), "seed(ed25519)"))
     let mut pk: Bytes = list.with_capacity(32)
     let key = result.unwrap(secret.sign_key_from_seed(Ed25519, seed, "sign(ed25519)", mut pk))
@@ -134,7 +134,7 @@ fn sign_ed25519(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
     assert(sig == expected)
 }
 
-fn verify_p256(mut g: support.Gate, d: Dir, count: u64) waits {
+fn verify_p256(mut g: support.Gate, d: Dir, count: u64) {
     let input = support.read(d, "input")
     let key = support.read(d, "key")
     let mut sig = support.read(d, "wire")
@@ -149,7 +149,7 @@ fn verify_p256(mut g: support.Gate, d: Dir, count: u64) waits {
     support.stop_live(mut g, start)
 }
 
-fn verify_rsa2048(mut g: support.Gate, d: Dir, count: u64) waits {
+fn verify_rsa2048(mut g: support.Gate, d: Dir, count: u64) {
     let input = support.read(d, "input")
     let modulus = support.read(d, "key")
     let exp = support.read(d, "iv")
@@ -164,7 +164,7 @@ fn verify_rsa2048(mut g: support.Gate, d: Dir, count: u64) waits {
     support.stop_live(mut g, start)
 }
 
-fn sign_rsa(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+fn sign_rsa(mut g: support.Gate, d: Dir, r: Random, count: u64) {
     let key = result.unwrap(secret.seal(support.read(d, "key"), "sign(rs256)"))
     let input = support.read(d, "input")
     let expected = support.read(d, "wire")
@@ -179,13 +179,13 @@ fn sign_rsa(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
     assert(sig == expected)
 }
 
-fn serve_once(mut l: Listener, chain: List[Bytes], key: Secret[Bytes]) waits {
+fn serve_once(mut l: Listener, chain: List[Bytes], key: Secret[Bytes]) {
     let (socket, _) = result.unwrap(host.accept(mut l, Never))
     let hello = result.unwrap(tls.hello(take socket, Never))
     let _ = result.unwrap(tls.accept(take hello, chain, key, [], Never))
 }
 
-fn serve_rsa(mut g: support.Gate, d: Dir, n: Net, count: u64) waits {
+fn serve_rsa(mut g: support.Gate, d: Dir, n: Net, count: u64) {
     let key = result.unwrap(secret.seal(support.read(d, "key"), "tls_serve"))
     let chain: List[Bytes] = [support.read(d, "leaf")]
     let (opened, at) = result.unwrap(host.listen(n, std.net.localhost(0), 1))
@@ -199,7 +199,7 @@ fn serve_rsa(mut g: support.Gate, d: Dir, n: Net, count: u64) waits {
     support.stop_live(mut g, start)
 }
 
-fn agree(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+fn agree(mut g: support.Gate, d: Dir, r: Random, count: u64) {
     let peer = support.read(d, "key")
     let mut shares: Bytes = list.with_capacity(64 * count)
     let mut public: Bytes = list.with_capacity(32)
@@ -216,7 +216,7 @@ fn agree(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
     result.unwrap(stdout.write(g.out, "AGREE \(shares:x)\n"))
 }
 
-fn agree_p256(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
+fn agree_p256(mut g: support.Gate, d: Dir, r: Random, count: u64) {
     let peer = support.read(d, "key")
     let mut shares: Bytes = list.with_capacity(97 * count)
     let mut public: Bytes = list.with_capacity(65)
@@ -233,7 +233,7 @@ fn agree_p256(mut g: support.Gate, d: Dir, r: Random, count: u64) waits {
     result.unwrap(stdout.write(g.out, "AGREE \(shares:x)\n"))
 }
 
-fn decode(mut g: support.Gate, d: Dir, size: u64, count: u64) waits {
+fn decode(mut g: support.Gate, d: Dir, size: u64, count: u64) {
     let input = support.read(d, "input")
     let wire = support.read(d, "wire")
     let mut decoder = result.unwrap(std.zstd.try_decoder(23, size, list.len(wire)))
@@ -265,7 +265,7 @@ pub fn run(
     d: Dir,
     r: Random,
     n: Net,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let op = option.unwrap(args.get(argv, 1))
     let suite: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 2))))
     let size: u64 = result.unwrap(int.parse(option.unwrap(args.get(argv, 3))))
@@ -319,7 +319,7 @@ fn protect(m: packet.HeaderMask, mut row: Bytes) {
     }
 }
 
-fn packets(mut g: support.Gate, d: Dir, op: String, count: u64) waits {
+fn packets(mut g: support.Gate, d: Dir, op: String, count: u64) {
     let sealing = string.starts_with(op, "packet-seal")
     let into = string.ends_with(op, "-into")
     assert(sealing || string.starts_with(op, "packet-open"))

@@ -25,7 +25,7 @@ fn run_phase_profile(
     src_dir: String,
     scratch_dir: String,
     rounds: u64,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let _ = std.dir.create_dir(root, scratch_dir)
     let mut pack_ns = 0u64
     let mut hash_ns = 0u64
@@ -74,7 +74,7 @@ pub fn main(
     clock: Clock,
     net: Net,
     tasks: Tasks,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let op = arg_req(argv, 0, "subcommand")?
     match op {
         "fixture" => {

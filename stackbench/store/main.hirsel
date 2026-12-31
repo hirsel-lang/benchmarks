@@ -73,7 +73,7 @@ fn rows(input: String, mut cursor: std.json.Cursor) -> Result[List[Table], std.j
     )
 }
 
-fn execute(mut db: store.Db, req: Request) -> Result[(u16, String), store.Error] waits {
+fn execute(mut db: store.Db, req: Request) -> Result[(u16, String), store.Error] {
     let snap = store.snapshot(db)
     let version = store.version(snap)
     let reader = store.reader(db)?
@@ -176,7 +176,7 @@ fn execute(mut db: store.Db, req: Request) -> Result[(u16, String), store.Error]
     Ok((200, string.from("true")))
 }
 
-fn serve_store(take w: Worker) waits {
+fn serve_store(take w: Worker) {
     let opening = store.writer_opening(Directory, 268435456, store.default_settings())
     let Ok(take opened) = store.open(w.tasks, w.dir, w.clock, w.random, opening) else {
         let _ = stderr.write(w.err, "store open failed\n")
@@ -202,7 +202,7 @@ fn respond(
     _scratch: Region,
     mut responder: std.http.Responder,
     state: Client,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     if std.http.target(req) != string.as_bytes(state.path)
         || std.http.field(req, b"authorization") != Some(string.as_bytes(state.auth)) {
         return Ok(Reply(std.http.response(403, b"null", true)?))
@@ -250,7 +250,7 @@ pub fn main(
     dir: Dir,
     random: Random,
     vars: Env,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Ok(Some(auth)) = env.get(vars, "STORE_AUTH") else {
         return Error(Exit(status: 2))
     }

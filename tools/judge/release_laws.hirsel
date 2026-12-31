@@ -8,7 +8,7 @@ const PAIRED_FILE: String = "kyber/results/paired/results.json"
 
 const OTHER_FILE: String = "speedtest/results/targeted/results.json"
 
-fn put(root: Dir, path: String, data: String) waits {
+fn put(root: Dir, path: String, data: String) {
     if let Some(parent) = std.path.parent(path) {
         let _ = result.unwrap(std.dir.create_dir_all(root, parent))
     }
@@ -16,14 +16,14 @@ fn put(root: Dir, path: String, data: String) waits {
 }
 
 // The laws see the repository's tools directory, so a repository path loses that prefix.
-fn fixture(tools: Dir, path: String) -> Result[String, String] waits {
+fn fixture(tools: Dir, path: String) -> Result[String, String] {
     match string.strip_prefix(path, "tools/") {
         Some(rest) => j.read(tools, string.from(rest)),
         None => Error("\(path) is outside tools"),
     }
 }
 
-fn release(root: Dir, paths: List[String], tag: String, source: String) -> String waits {
+fn release(root: Dir, paths: List[String], tag: String, source: String) -> String {
     result
         .unwrap(manifest.build(
         root,
@@ -58,7 +58,7 @@ fn missing_vx() -> List[String] {
 }
 
 @test
-fn release_snapshots(tools: Dir, work: Dir) -> Result[(), String] waits {
+fn release_snapshots(tools: Dir, work: Dir) -> Result[(), String] {
     let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
     let tree = result.unwrap(std.dir.create_temp(work, mut name))
     let speed_raw = fixture(tools, "tools/fixtures/speedtest-results.json")?
@@ -130,7 +130,7 @@ fn release_snapshots(tools: Dir, work: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn release_selection(tools: Dir, work: Dir) -> Result[(), String] waits {
+fn release_selection(tools: Dir, work: Dir) -> Result[(), String] {
     let mut name = string.with_capacity(host.TEMP_NAME_SPARE_BYTES)
     let tree = result.unwrap(std.dir.create_temp(work, mut name))
     let raw = fixture(tools, "tools/fixtures/speedtest-results.json")?

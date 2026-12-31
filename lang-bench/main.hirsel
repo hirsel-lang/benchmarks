@@ -226,7 +226,7 @@ pub fn compute_sinks(
     )
 }
 
-pub fn main(out: Stdout, clock: Clock, e: Env) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, clock: Clock, e: Env) -> Result[(), Exit] {
     let word_seed_mul = env_u64(e, "WORD_SEED_MUL", DEFAULT_WORD_SEED_MUL)?
     let hay_seed = env_u64(e, "AC_HAY_SEED", DEFAULT_AC_HAY_SEED)?
     let bt_seed = env_u64(e, "BT_SEED", DEFAULT_BT_SEED)?

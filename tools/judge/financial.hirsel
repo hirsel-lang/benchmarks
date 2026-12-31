@@ -129,7 +129,7 @@ fn number(a: Args, n: u64) -> Result[u64, String] {
     Ok(value)
 }
 
-pub fn main(a: Args, out: Stdout) -> Result[(), String] waits {
+pub fn main(a: Args, out: Stdout) -> Result[(), String] {
     if args.len(a) != 5 {
         return Error("expected transfer|smallbank ACCOUNTS OPS SEED uniform|zipf")
     }

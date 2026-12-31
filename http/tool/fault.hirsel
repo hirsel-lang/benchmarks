@@ -159,7 +159,7 @@ fn reply(test: Test, f: Fault, extra: String, wall_ms: u64) -> Bytes {
     take out
 }
 
-fn serve_faults(take s: Served) waits {
+fn serve_faults(take s: Served) {
     let Served(take socket, clock, fault, every) = take s
     let (take input, take output) = net.split(take socket)
     let mut input = take input
@@ -208,7 +208,7 @@ fn serve_faults(take s: Served) waits {
 }
 
 /// Serves until it is cancelled.
-pub fn run_faults(take f: Faults) -> Result[(), String] waits {
+pub fn run_faults(take f: Faults) -> Result[(), String] {
     let Ok((take bound, _)) = host.listen(f.net, std.net.localhost(f.port), 1024) else {
         return Error("cannot listen on port \(f.port)")
     }
@@ -230,7 +230,7 @@ type FaultSite: shareable + send {
     fault: Fault
 }
 
-fn answer_h2(s: FaultSite, take stream: h2.conn.Stream) waits {
+fn answer_h2(s: FaultSite, take stream: h2.conn.Stream) {
     let mut asked: Option[u64] = None
     loop {
         match h2.conn.next(stream) {
@@ -277,7 +277,7 @@ fn answer_h2(s: FaultSite, take stream: h2.conn.Stream) waits {
 fn make_fault_site(
     take seed: (Clock, Fault),
     _index: u64,
-) -> Option[(h2.conn.Options, FaultSite)] waits {
+) -> Option[(h2.conn.Options, FaultSite)] {
     let (clock, fault) = take seed
     let mut options = h2.conn.options()
     options.task_bytes = 8388608
@@ -285,7 +285,7 @@ fn make_fault_site(
 }
 
 /// Serves `/vary/N` over HTTP/2 with the servers' own certificate, until it is cancelled.
-pub fn run_h2_faults(take f: Faults, root: Dir, err: Stderr) -> Result[(), String] waits {
+pub fn run_h2_faults(take f: Faults, root: Dir, err: Stderr) -> Result[(), String] {
     let mut leaf: Bytes = list.new()
     let mut key: Bytes = list.new()
     std.file.read(root, mut leaf, "target/tls/leaf.der") ?=> |_| "cannot read the certificate"

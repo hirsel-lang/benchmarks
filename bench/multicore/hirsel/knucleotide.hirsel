@@ -14,7 +14,7 @@ fn base(c: u8) -> u8 {
     (c & 6u8) >> 1u8
 }
 
-fn extract(take file: HostFile) -> Bytes waits {
+fn extract(take file: HostFile) -> Bytes {
     let mut input = std.io.buffered_input(File(take file), 8192)
     let mut dna: Bytes = list.with_capacity(65536)
     let mut line: Bytes = list.with_capacity(64)
@@ -128,7 +128,7 @@ fn frequencies(mut line: String, table: Counts, k: u64) {
     string.push(mut line, "\n")
 }
 
-pub fn run(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
+pub fn run(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
     let local = args.get(argv, 2) == Some("local")
     let Some(path) = args.get(argv, 1) else {
         return Error(Exit(status: 2))

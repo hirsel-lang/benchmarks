@@ -2,7 +2,7 @@ const REVISION: String = "1163d25ed7fd1151459fc48aa21dac0392a6eb7f"
 
 const INVENTORY: String = "ffd0b597c4b12b6e7bfd4a8127ab95c70877be3614f73ff457b9e701f1d21816"
 
-fn checked(source: Dir, row: String) -> Result[(String, Bytes), String] waits {
+fn checked(source: Dir, row: String) -> Result[(String, Bytes), String] {
     let Some((name, ids)) = string.split_once(row, "\t") else {
         return Error("missing blob id")
     }
@@ -21,7 +21,7 @@ fn checked(source: Dir, row: String) -> Result[(String, Bytes), String] waits {
     Ok((string.from(name), take data))
 }
 
-pub fn main(pins: Dir, source: Dir, parent: Dir, a: Args, out: Stdout) -> Result[(), String] waits {
+pub fn main(pins: Dir, source: Dir, parent: Dir, a: Args, out: Stdout) -> Result[(), String] {
     let Some(dest) = args.get(a, 0) else {
         return Error("expected destination directory name")
     }

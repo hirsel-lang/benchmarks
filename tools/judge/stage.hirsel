@@ -3,7 +3,7 @@ pub fn peer(
     manifest: String,
     name: String,
     commit: String,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     region r {
         let Ok(doc) = std.json.parse(r, manifest) else {
             return Error("invalid manifest")
@@ -107,7 +107,7 @@ pub fn image_digest(data: Bytes) -> String {
     std.sha256.hex_of(std.sha256.finish(h))
 }
 
-pub fn tree_digest(root: Dir) -> Result[String, String] waits {
+pub fn tree_digest(root: Dir) -> Result[String, String] {
     let mut walk = std.dir.walk(root, None)
     let mut h = std.sha256.start()
     loop {

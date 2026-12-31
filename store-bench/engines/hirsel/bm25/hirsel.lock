@@ -15,27 +15,43 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/bitpack@1", LockRow(
             kind: Published(
-                version: "1.1.0",
-                root: "sha256:b6d1d3d7d874d5b52da18e06d1849a47140833cc071ba9ae295b9b292e9f1eb5",
+                version: "1.1.2",
+                root: "sha256:e6b28211153315640fa2714d25e006781507a5a3558fdad70bd1ad792d6a1ef4",
+                source: Via("hirsel.ai/search@1"),
+            ),
+            edges: ["std@1"],
+        )),
+        ("hirsel.ai/collections@1", LockRow(
+            kind: Published(
+                version: "1.2.0",
+                root: "sha256:ecc248d4753da489732216cb177779e162471cc7d4774fd37ef1fadc1e5fd31c",
                 source: Via("hirsel.ai/search@1"),
             ),
             edges: ["std@1"],
         )),
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
-                version: "2.0.1",
-                root: "sha256:2c08ac7047a7671861aa00d1619d709ba25af46ca466a38013b1f93cfbcb2786",
+                version: "2.1.1",
+                root: "sha256:f291b38cf5f7fbd0c981c017470562d1a6493fa310da07686b9ed6522bc46f95",
                 source: Via("store@1"),
             ),
-            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+            edges: ["hirsel.ai/aws_sigv4@1", "hirsel.ai/xml@3", "std@1"],
         )),
         ("hirsel.ai/search@1", LockRow(
             kind: Published(
-                version: "1.1.2",
-                root: "sha256:891ec5228c85b96cffe21c6f9977dfab27daaaadb33b0ed1f5d77a679e5f35ad",
-                source: Archive("vendor/search-1.1.2.hpkg"),
+                version: "1.1.6",
+                root: "sha256:3422f5b79c890370da540ebd09bb052f1e0432f8a32c2768b46b8c9a94a1d59e",
+                source: Git(url: "https://github.com/hirsel-lang/search", rev: "fa75e7ab5548fe7138eefcdc0767b85136527db6", dir: Some("search")),
             ),
-            edges: ["hirsel.ai/bitpack@1", "std@1", "store@1"],
+            edges: ["hirsel.ai/bitpack@1", "hirsel.ai/collections@1", "std@1", "store@1"],
+        )),
+        ("hirsel.ai/xml@3", LockRow(
+            kind: Published(
+                version: "3.2.0",
+                root: "sha256:36fc7db83f600038389c78d74fef48603f681911565f944909dbb4c22d0878d3",
+                source: Via("hirsel.ai/s3@2"),
+            ),
+            edges: [],
         )),
         ("local/store_bench_bm25@1", LockRow(
             kind: Member(

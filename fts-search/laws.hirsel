@@ -4,7 +4,7 @@ fn open_test_db(
     clock: Clock,
     random: Random,
     docs: List[String],
-) -> (store.Db, Index) waits {
+) -> (store.Db, Index) {
     let mut db = result.unwrap(store.memory(
         clock,
         random,
@@ -37,7 +37,7 @@ fn ask_limit(
     prompt: String,
     kind: u64,
     limit: u64,
-) -> Hits waits {
+) -> Hits {
     let looked = result.unwrap(store.look_scoped(
         result.unwrap(store.reader(db)),
         store.snapshot(db),
@@ -75,7 +75,7 @@ fn stop_terms(_id: u64, p: Page) -> Result[search.Terms, Capacity] {
 }
 
 @test
-fn empty_index_and_empty_result_sets(clock: Clock, random: Random) waits {
+fn empty_index_and_empty_result_sets(clock: Clock, random: Random) {
     // 1. Completely empty index (0 documents)
     let (take empty_db, empty_idx) = open_test_db(clock, random, [])
     assert(list.is_empty(ask(empty_db, empty_idx, "glacier", 0)))
@@ -106,7 +106,7 @@ fn empty_index_and_empty_result_sets(clock: Clock, random: Random) waits {
 }
 
 @test
-fn unicode_punctuation_and_case_folding_tokenization(clock: Clock, random: Random) waits {
+fn unicode_punctuation_and_case_folding_tokenization(clock: Clock, random: Random) {
     let (take db, idx) = open_test_db(
         clock,
         random,
@@ -145,7 +145,7 @@ fn unicode_punctuation_and_case_folding_tokenization(clock: Clock, random: Rando
 }
 
 @test
-fn phrase_word_order_and_adjacency_rejection(clock: Clock, random: Random) waits {
+fn phrase_word_order_and_adjacency_rejection(clock: Clock, random: Random) {
     let (take db, idx) = open_test_db(
         clock,
         random,
@@ -182,7 +182,7 @@ fn phrase_word_order_and_adjacency_rejection(clock: Clock, random: Random) waits
 }
 
 @test
-fn stopword_and_case_folding_consistency(clock: Clock, random: Random) waits {
+fn stopword_and_case_folding_consistency(clock: Clock, random: Random) {
     // 1. Benchmark tokenizer (no stopwords): exact case-folding consistency across queries
     let (take db, idx) = open_test_db(
         clock,
@@ -250,7 +250,7 @@ fn stopword_and_case_folding_consistency(clock: Clock, random: Random) waits {
 }
 
 @test
-fn filtered_bm25_whole_corpus_idf_invariant(clock: Clock, random: Random) waits {
+fn filtered_bm25_whole_corpus_idf_invariant(clock: Clock, random: Random) {
     // 16 docs with varied doc lengths and term frequencies across id % 4 == 1 and != 1
     let docs: List[String] = [
         "glacier alpine lake river valley forest coast", // id 1 (1%4==1)

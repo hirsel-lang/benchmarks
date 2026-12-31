@@ -15,11 +15,19 @@ pkg_v1.Lock(
         )),
         ("hirsel.ai/s3@2", LockRow(
             kind: Published(
-                version: "2.0.1",
-                root: "sha256:2c08ac7047a7671861aa00d1619d709ba25af46ca466a38013b1f93cfbcb2786",
+                version: "2.1.1",
+                root: "sha256:f291b38cf5f7fbd0c981c017470562d1a6493fa310da07686b9ed6522bc46f95",
                 source: Via("store@1"),
             ),
-            edges: ["hirsel.ai/aws_sigv4@1", "std@1"],
+            edges: ["hirsel.ai/aws_sigv4@1", "hirsel.ai/xml@3", "std@1"],
+        )),
+        ("hirsel.ai/xml@3", LockRow(
+            kind: Published(
+                version: "3.2.0",
+                root: "sha256:36fc7db83f600038389c78d74fef48603f681911565f944909dbb4c22d0878d3",
+                source: Via("hirsel.ai/s3@2"),
+            ),
+            edges: [],
         )),
         ("local/store_bench_oltp@1", LockRow(
             kind: Member(

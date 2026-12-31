@@ -1,5 +1,5 @@
 @test
-fn ranking_and_edits(clock: Clock, random: Random) -> Result[(), store.Error] waits {
+fn ranking_and_edits(clock: Clock, random: Random) -> Result[(), store.Error] {
     let options = store.writer_opening(Memory, PLACE_BYTES, store.default_settings())
     let mut db = store.memory(clock, random, options)?
     let mut declaration = store.declare(db, Migrate)?

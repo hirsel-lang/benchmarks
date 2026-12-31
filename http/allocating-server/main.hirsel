@@ -12,7 +12,7 @@ fn plaintext(
     _r: Region,
     mut _b: std.http.Responder,
     s: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] waits {
+) -> Result[std.http.Outcome, std.http.HandlerError] {
     let mut body: Bytes = b"Hello, World!"
     for _ in 0 .. s.lists {
         let mut next: Bytes = list.with_capacity(SIZE)
@@ -32,7 +32,7 @@ fn serve(
     clock: Clock,
     tasks: Tasks,
     err: Stderr,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let mut b: std.router.Builder[Service] = std.router.builder()
     let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
     let routes = result.unwrap(std.router.build(take b))
@@ -65,7 +65,7 @@ pub fn main(
     tasks: Tasks,
     err: Stderr,
     process: Process,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let (Some(port), Some(lists)) = (number(argv, 0), number(argv, 1)) else {
         let _ = stderr.write(err, "usage: allocating-server PORT LISTS\n")
         return Error(Exit(status: 2))
@@ -76,14 +76,14 @@ pub fn main(
     Ok(())
 }
 
-fn stopped(process: Process) -> Result[(), Exit] waits {
+fn stopped(process: Process) -> Result[(), Exit] {
     let mut stops = host.stops(process)
     let _ = host.next_stop(mut stops)
     Ok(())
 }
 
 /// Waits for SIGTERM or for the server's own end, and ends the other.
-fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) waits {
+fn until_first(tasks: Tasks, process: Process, take running: Task[Result[(), Exit]]) {
     let mut both: TaskSet[Result[(), Exit]] = result.unwrap(task.set(2))
     let _ = task.add(mut both, take running)
     let _ = task.add(mut both, task.spawn(tasks, bytes 65536, process, stopped))

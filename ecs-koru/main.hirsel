@@ -55,7 +55,7 @@ fn run(name: String, clock: Clock) -> Result[Sample, String] {
     Ok(output)
 }
 
-pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] {
     if args.len(argv) != 1 {
         return Error("expected one ECS workload id")
     }

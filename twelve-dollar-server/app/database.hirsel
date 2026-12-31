@@ -30,7 +30,7 @@ fn open_store(
     f: Foreign[sqlite.Sqlite],
     dir: Dir,
     name: String,
-) -> Result[Store, sqlite.SqliteError] waits {
+) -> Result[Store, sqlite.SqliteError] {
     let mut db = sqlite.open(f, dir, name)?
     sqlite.exec(
         mut db,
@@ -67,7 +67,7 @@ fn open_store(
 /// The most one result may take: twenty posts of 500 characters fit many times over.
 const RESULT: u64 = 1048576
 
-fn document(mut s: sqlite.Stmt, mut rows: sqlite.Rows) -> Result[Answer, sqlite.SqliteError] waits {
+fn document(mut s: sqlite.Stmt, mut rows: sqlite.Rows) -> Result[Answer, sqlite.SqliteError] {
     sqlite.collect(mut s, mut rows, RESULT)?
     if sqlite.row_count(rows) == 0 {
         return Ok(Missing)
@@ -80,7 +80,7 @@ fn document(mut s: sqlite.Stmt, mut rows: sqlite.Rows) -> Result[Answer, sqlite.
 }
 
 /// Each row is one post's JSON.
-fn feed(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
+fn feed(mut store: Store) -> Result[Answer, sqlite.SqliteError] {
     sqlite.collect(mut store.feed, mut store.rows, RESULT)?
     let mut body = string.into_bytes(string.from("{\"posts\":["))
     for i in 0 .. sqlite.row_count(store.rows) {
@@ -95,12 +95,12 @@ fn feed(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
     Ok(Document(take body))
 }
 
-fn post(mut store: Store, id: i64) -> Result[Answer, sqlite.SqliteError] waits {
+fn post(mut store: Store, id: i64) -> Result[Answer, sqlite.SqliteError] {
     sqlite.bind_i64(mut store.post, 1, id)?
     document(mut store.post, mut store.rows)
 }
 
-fn ping(mut store: Store) -> Result[Answer, sqlite.SqliteError] waits {
+fn ping(mut store: Store) -> Result[Answer, sqlite.SqliteError] {
     sqlite.collect(mut store.ping, mut store.rows, RESULT)?
     Ok(Alive)
 }
@@ -128,7 +128,7 @@ const NOT_NULL: i32 = 1299
 
 const FOREIGN_KEY: i32 = 787
 
-fn missing(mut store: Store, id: i64) -> Result[bool, sqlite.SqliteError] waits {
+fn missing(mut store: Store, id: i64) -> Result[bool, sqlite.SqliteError] {
     sqlite.bind_i64(mut store.exists, 1, id)?
     sqlite.collect(mut store.exists, mut store.rows, 16)?
     Ok(sqlite.row_count(store.rows) == 0)
@@ -141,7 +141,7 @@ fn write_answer(
     results: List[Result[sqlite.Outcome, sqlite.SqliteError]],
     at: u64,
     now: String,
-) -> Answer waits {
+) -> Answer {
     match results[at] {
         Error(e) => {
             if let Like(_, id) = work {
@@ -173,7 +173,7 @@ fn write_answer(
 }
 
 /// Runs the waiting writes in one transaction. No reply leaves before its commit.
-fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) waits {
+fn commit(mut store: Store, clock: Clock, take jobs: List[Job]) {
     let count = list.len(jobs)
     // A later create could change the answer to an earlier like's existence check.
     let mut after_creates = count
@@ -260,7 +260,7 @@ pub type Owner: send {
 }
 
 /// Owns the only connection.
-pub fn run(take owner: Owner) waits {
+pub fn run(take owner: Owner) {
     let mut store = match open_store(owner.f, owner.dir, owner.name) {
         Ok(take s) => take s,
         Error(e) => {
@@ -273,7 +273,7 @@ pub fn run(take owner: Owner) waits {
 }
 
 /// Reads run in arrival order, each with its own query, and see committed rows only.
-fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) waits {
+fn serve(mut store: Store, jobs: Receiver[Job], batch: u64, clock: Clock) {
     while let Ok(take first) = channel.receive(jobs) {
         let queued = channel.depth(jobs)
         if queued > 0 && queued + 1 < batch {

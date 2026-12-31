@@ -50,7 +50,7 @@ pub fn main(
     tasks: Tasks,
     args: Args,
     pin: Secret[Bytes],
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let Some(
         _,
     ) = runner.launch_factory(
@@ -74,7 +74,7 @@ fn serve(
     args: Args,
     pin: Secret[Bytes],
     entry: places.ServingEntry,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let _ = secret.share(pin)
     runner.serve_checked(
         entry,

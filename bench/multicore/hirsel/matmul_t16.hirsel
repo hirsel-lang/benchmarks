@@ -48,7 +48,7 @@ fn valid(start: u64, values: List[f64]) -> bool {
     true
 }
 
-pub fn run(t: Tasks, rounds: u64, negative: bool) -> u64 waits {
+pub fn run(t: Tasks, rounds: u64, negative: bool) -> u64 {
     let mut a: List[f64] = list.with_capacity(N * N)
     for i in 0 .. N {
         for j in 0 .. N {

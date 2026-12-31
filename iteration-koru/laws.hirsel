@@ -1,5 +1,5 @@
 @test
-fn iteration_and_channel_oracles(tasks: Tasks) -> Result[(), String] waits {
+fn iteration_and_channel_oracles(tasks: Tasks) -> Result[(), String] {
     for name in ["fms-range-literal", "fms-hash-literal", "producer-split-literal", "find-tail-literal"] {
         let expected = match name {
             "find-tail-literal" => scanned(9999999, 9999998),

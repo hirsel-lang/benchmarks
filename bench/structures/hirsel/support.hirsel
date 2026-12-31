@@ -74,7 +74,7 @@ pub type Gate {
     clock: Clock
 }
 
-pub fn gate(dir: Dir, name: View[String], out: Stdout, clock: Clock) -> Gate waits {
+pub fn gate(dir: Dir, name: View[String], out: Stdout, clock: Clock) -> Gate {
     Gate(
         file: result.unwrap(host.open(dir, name, Read)),
         byte: list.with_capacity(1),
@@ -83,20 +83,20 @@ pub fn gate(dir: Dir, name: View[String], out: Stdout, clock: Clock) -> Gate wai
     )
 }
 
-fn wait(mut g: Gate) waits {
+fn wait(mut g: Gate) {
     list.clear(mut g.byte)
     if result.unwrap(host.read(mut g.file, mut g.byte)) != 1 {
         fail("gate closed")
     }
 }
 
-pub fn start(mut g: Gate) -> u64 waits {
+pub fn start(mut g: Gate) -> u64 {
     result.unwrap(stdout.write(g.out, "READY\n"))
     wait(mut g)
     host.mono_ns(g.clock)
 }
 
-pub fn stop(mut g: Gate, t0: u64) waits {
+pub fn stop(mut g: Gate, t0: u64) {
     let ns = host.mono_ns(g.clock) - t0
     let mut line = string.new()
     string.push(mut line, "DONE ")

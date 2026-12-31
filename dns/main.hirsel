@@ -25,7 +25,7 @@ fn answer(packet: Bytes, zone: std.dns.Name) -> Option[Bytes] {
     result.ok(dnswire.wire.encode(m, true))
 }
 
-fn stream(take s: Socket, zone: std.dns.Name) waits {
+fn stream(take s: Socket, zone: std.dns.Name) {
     let (take reader, take writer) = net.split(take s)
     let mut r = take reader
     let mut w = take writer
@@ -50,7 +50,7 @@ fn stream(take s: Socket, zone: std.dns.Name) waits {
     }
 }
 
-fn tcp(take l: Listener) waits {
+fn tcp(take l: Listener) {
     let zone = result.unwrap(std.dns.presentation_name("bench.test"))
     let mut listener = take l
     loop {
@@ -61,7 +61,7 @@ fn tcp(take l: Listener) waits {
     }
 }
 
-pub fn main(n: Net, tasks: Tasks) -> Result[(), Exit] waits {
+pub fn main(n: Net, tasks: Tasks) -> Result[(), Exit] {
     let at = std.net.localhost(32753)
     let (take l, _) = host.listen(n, at, 64) ?=> |_| Exit(status: 1)
     let (take s, _) = host.udp_bind(n, at, net.udp_defaults()) ?=> |_| Exit(status: 1)

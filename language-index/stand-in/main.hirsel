@@ -7,7 +7,7 @@
 
 const DELIVERY: String = "../../tools/Hirsel/delivery/."
 
-fn read_all(take pipe: ReadHalf) -> Result[Bytes, String] waits {
+fn read_all(take pipe: ReadHalf) -> Result[Bytes, String] {
     let mut from = take pipe
     let mut data: Bytes = list.new()
     loop {
@@ -20,7 +20,7 @@ fn read_all(take pipe: ReadHalf) -> Result[Bytes, String] waits {
     }
 }
 
-fn run(host_exec: HostExec, program: String, args: List[String]) -> Result[Bytes, String] waits {
+fn run(host_exec: HostExec, program: String, args: List[String]) -> Result[Bytes, String] {
     let mut words: List[Bytes] = list.new()
     for arg in args {
         list.push(mut words, string.into_bytes(clone(arg)))
@@ -54,7 +54,7 @@ fn run(host_exec: HostExec, program: String, args: List[String]) -> Result[Bytes
 }
 
 // The checker launches each task twice: the measured cases, then the held-out ones.
-fn record(root: Dir, task: String, inputs: List[String]) -> Result[bool, String] waits {
+fn record(root: Dir, task: String, inputs: List[String]) -> Result[bool, String] {
     let measured = "inputs-\(task)-measured"
     let is_first = match std.dir.stat(root, measured) {
         Ok(_) => false,
@@ -77,7 +77,7 @@ fn change_last(output: String) -> Result[String, String] {
     Ok("\(before)\n\(answer + 1)\n")
 }
 
-pub fn main(argv: Args, root: Dir, out: Stdout, host_exec: HostExec) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, out: Stdout, host_exec: HostExec) -> Result[(), String] {
     let mut words: List[String] = list.new()
     for i in 0 .. args.len(argv) {
         if let Some(word) = args.get(argv, i) {

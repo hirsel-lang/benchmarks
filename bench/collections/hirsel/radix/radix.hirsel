@@ -23,7 +23,10 @@ pub fn remove(mut t: RadixTree, key: Bytes) -> bool {
 }
 
 pub fn longest_prefix(t: RadixTree, key: Bytes) -> Option[(u64, i64)] {
-    collections.radix.longest_prefix(t.tree, key)
+    match collections.radix.longest_prefix(t.tree, key) {
+        Some((length, value)) => Some((length, value)),
+        None => None,
+    }
 }
 
 pub fn prefix_count(t: RadixTree, prefix: Bytes) -> u64 {

@@ -261,7 +261,7 @@ fn render(
     Ok((take s, clean))
 }
 
-fn read_run(root: Dir, path: String) -> Result[(String, String), String] waits {
+fn read_run(root: Dir, path: String) -> Result[(String, String), String] {
     if path == "." {
         return Ok((interference.read(root)?, j.read(root, "host.json")?))
     }
@@ -276,7 +276,7 @@ pub fn report(
     manifest: String,
     path: String,
     baseline: String,
-) -> Result[(String, bool), String] waits {
+) -> Result[(String, bool), String] {
     let (take raw, take info) = read_run(root, path)?
     let (take previous, take meta) = if baseline == "" {
         ("[]", "{}")

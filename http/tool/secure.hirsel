@@ -223,7 +223,7 @@ fn trouble(e: NetError) -> Trouble {
 }
 
 /// The next whole record with its header.
-fn record(mut w: Wire, encrypted: bool, until: Until) -> Result[Bytes, Trouble] waits {
+fn record(mut w: Wire, encrypted: bool, until: Until) -> Result[Bytes, Trouble] {
     loop {
         let found = std.tls_record.next_record(w.raw, w.at, encrypted, false)
             ?=> |_| Unlike("a broken TLS record")
@@ -279,7 +279,7 @@ fn sealed(
     Ok(())
 }
 
-fn send(mut output: WriteHalf, data: Bytes, until: Until) -> Result[(), Trouble] waits {
+fn send(mut output: WriteHalf, data: Bytes, until: Until) -> Result[(), Trouble] {
     match std.net.send_all(mut output, data, b"", until) {
         Ok(()) => Ok(()),
         Error(_) => Error(Lost),
@@ -297,7 +297,7 @@ fn hello_reply(
     mut w: Wire,
     mut pending: std.tls_record.HandshakeBuffer,
     until: Until,
-) -> Result[std.tls_record.HandshakeMessage, Trouble] waits {
+) -> Result[std.tls_record.HandshakeMessage, Trouble] {
     loop {
         let frame = record(mut w, false, until)?
         let body = list.slice(frame, 5, list.len(frame))
@@ -335,7 +335,7 @@ fn authenticated(
     pin: Inline[u8, 32],
     resumed: bool,
     until: Until,
-) -> Result[String, Trouble] waits {
+) -> Result[String, Trouble] {
     let rx = schedule.opener(keys, Handshake) ?=> |_| Unlike("no handshake keys")
     let mut received = 0u64
     let mut pending = std.tls_record.handshake_buffer()
@@ -412,7 +412,7 @@ pub fn secure(
     alpn: String,
     resume: Option[Session],
     until: Until,
-) -> Result[(Secure, Evidence), Trouble] waits {
+) -> Result[(Secure, Evidence), Trouble] {
     let (take input, take half) = net.split(take socket)
     let mut output = take half
     let mut w = Wire(input: take input, raw: list.with_capacity(RECEIVE), at: 0)
@@ -501,7 +501,7 @@ pub fn secure(
 }
 
 /// Sends `data` in as few records as they need. Nothing left when it returns `Slow`.
-pub fn write(mut s: Secure, data: Bytes, until: Until) -> Result[(), Trouble] waits {
+pub fn write(mut s: Secure, data: Bytes, until: Until) -> Result[(), Trouble] {
     let mut out: Bytes = list.with_capacity(list.len(data) + 64)
     let mut at = 0u64
     while at < list.len(data) {
@@ -548,7 +548,7 @@ pub fn read(
     mut into: Bytes,
     clock: Clock,
     until: Until,
-) -> Result[(), Trouble] waits {
+) -> Result[(), Trouble] {
     loop {
         let found = std.tls_record.next_record(s.raw, s.at, true, false)
             ?=> |_| Unlike("a broken TLS record")

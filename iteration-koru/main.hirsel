@@ -153,7 +153,7 @@ fn pump[T: send](n: u64, issue: fn(u64) -> T, consume: fn(take T) -> u64) -> Out
     delivered(sent, got, sum, 1, full)
 }
 
-fn send_lane(take tx: Sender[u64], lane: u64, n: u64) -> u64 waits {
+fn send_lane(take tx: Sender[u64], lane: u64, n: u64) -> u64 {
     let mut id = lane
     let mut sent = 0u64
     while id < n {
@@ -164,7 +164,7 @@ fn send_lane(take tx: Sender[u64], lane: u64, n: u64) -> u64 waits {
     sent
 }
 
-fn fan_in(tasks: Tasks, n: u64) -> Outcome waits {
+fn fan_in(tasks: Tasks, n: u64) -> Outcome {
     let (tx, rx): (Sender[u64], Receiver[u64]) = channel.new(CAPACITY)
     let mut jobs: List[Task[u64]] = list.with_capacity(SENDERS)
     let mut next: List[u64] = list.with_capacity(SENDERS)
@@ -192,7 +192,7 @@ fn fan_in(tasks: Tasks, n: u64) -> Outcome waits {
     delivered(sent, got, sum, joined, 0)
 }
 
-fn run(name: String, n: u64, data: List[u64], tasks: Tasks) -> Result[Outcome, String] waits {
+fn run(name: String, n: u64, data: List[u64], tasks: Tasks) -> Result[Outcome, String] {
     if string.ends_with(name, "-literal") && n != SIZE {
         return Error("literal rows require 10000000")
     }
@@ -214,7 +214,7 @@ fn run(name: String, n: u64, data: List[u64], tasks: Tasks) -> Result[Outcome, S
     }
 }
 
-pub fn main(argv: Args, tasks: Tasks, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, tasks: Tasks, clock: Clock, out: Stdout) -> Result[(), String] {
     let (Some(name), Some(text), None) = (args.get(argv, 0), args.get(argv, 1), args.get(argv, 2)) else {
         return Error("expected ROW COUNT")
     }

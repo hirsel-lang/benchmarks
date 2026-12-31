@@ -14,7 +14,7 @@ fn pipeline[T, U, A](
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let n = support.size(argv, 500_000)
     let least = support.size(argv, 500_000) - n + 16384
     let factor = 0x9e3779b97f4a7c15 + least - 16384

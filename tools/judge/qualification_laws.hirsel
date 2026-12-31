@@ -17,7 +17,7 @@ fn rejected(v: std.json.Json) {
     assert(j.no(v, "green") && j.size(v, "rows") == 0 && j.size(v, "refusals") > 0)
 }
 
-fn paired(root: Dir, doc: std.json.Json, ops: List[String], withheld: String) waits {
+fn paired(root: Dir, doc: std.json.Json, ops: List[String], withheld: String) {
     region r {
         let input = result.unwrap(std.json.parse(r, apply(doc, ops)))
         let v = result.unwrap(std.json.parse(r, manifest.results(root, "kyber", input)))
@@ -60,7 +60,7 @@ fn paired(root: Dir, doc: std.json.Json, ops: List[String], withheld: String) wa
 }
 
 @test
-fn kyber_cells(root: Dir) -> Result[(), String] waits {
+fn kyber_cells(root: Dir) -> Result[(), String] {
     region r {
         let doc = result
             .unwrap(std.json.parse(r, j.read(root, "tools/fixtures/kyber-results.json")?))
@@ -126,7 +126,7 @@ fn kyber_cells(root: Dir) -> Result[(), String] waits {
 }
 
 @test
-fn kyber_evidence(root: Dir) -> Result[(), String] waits {
+fn kyber_evidence(root: Dir) -> Result[(), String] {
     region r {
         for raw in ["null", "{}", "{\"schema\":\"hirsel-speedtest/results/1\"}"] {
             let doc = result.unwrap(std.json.parse(r, raw))

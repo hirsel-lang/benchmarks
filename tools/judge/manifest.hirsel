@@ -144,7 +144,7 @@ fn receipt(
     sha: String,
     doc: std.json.Json,
     release: Release,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     if suite != j.str(doc, "suite") {
         return Error("\(path): suite mismatch")
     }
@@ -245,7 +245,7 @@ fn receipt(
     Ok(())
 }
 
-pub fn results(root: Dir, suite: String, doc: std.json.Json) -> String waits {
+pub fn results(root: Dir, suite: String, doc: std.json.Json) -> String {
     if suite == "kyber" {
         kyber.check(root, doc)
     } else {
@@ -261,7 +261,7 @@ fn file(
     sha: String,
     doc: std.json.Json,
     release: Release,
-) waits {
+) {
     let mut ours: List[String] = list.new()
     if suite == "kyber" {
         if j.has(doc, "subject") && accept(j.get(doc, "subject"), release) {
@@ -360,7 +360,7 @@ pub fn build(
     commit: String,
     head: String,
     timestamp: String,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     if !j.hex(commit, 40) || !j.hex(head, 40) || tag == "" {
         return Error("release needs tag and full commit")
     }

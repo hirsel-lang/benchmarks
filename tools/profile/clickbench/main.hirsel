@@ -18,7 +18,7 @@ fn run_name(s: String) -> Result[String, String] {
     Ok(clone(s))
 }
 
-fn checked_mode(d: Dir, path: String, q: u64, expected: String) -> Result[(), String] waits {
+fn checked_mode(d: Dir, path: String, q: u64, expected: String) -> Result[(), String] {
     let output = profile.evidence.lines(profile.evidence.read(d, "\(path).raw")?)
     if list.len(output) != 1 {
         return Error("wrong result count in \(path)")
@@ -34,7 +34,7 @@ fn checked_mode(d: Dir, path: String, q: u64, expected: String) -> Result[(), St
     Ok(())
 }
 
-fn present(d: Dir, path: String) -> Result[bool, String] waits {
+fn present(d: Dir, path: String) -> Result[bool, String] {
     match std.dir.stat(d, path) {
         Ok(_) => Ok(true),
         Error(NotFound) => Ok(false),
@@ -53,7 +53,7 @@ fn add_cpu(
     row: String,
     cycles: profile.evidence.Capture,
     instructions: profile.evidence.Capture,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     profile.evidence.raw(mut b, "cycles", cycles.document)?
     profile.evidence.raw(mut b, "instructions", instructions.document)?
     profile.evidence.function_rows(mut functions, cycles, name, row, run.image)?
@@ -106,7 +106,7 @@ fn add_query(
     q: u64,
     expected: String,
     tasks: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let query = "q\(q)"
     let dir = "\(path)/\(query)"
     if profile.evidence.read(d, "\(dir)/peer.answers")? != "\(expected)\n" {
@@ -185,7 +185,7 @@ fn add_profiles(
     root: String,
     name: String,
     run: Run,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let path = "\(root)/profiles"
     if !present(d, path)? {
         return Ok(())
@@ -243,7 +243,7 @@ fn group(
     spec: String,
     refs: List[String],
     mut seen: Map[String, bool],
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let names = profile.evidence.split(spec, "+")
     if list.is_empty(names) {
         return Error("no runs")
@@ -314,7 +314,7 @@ fn cpu_tables(
     d: Dir,
     dir: String,
     image: String,
-) -> Result[(profile.evidence.Capture, profile.evidence.Capture), String] waits {
+) -> Result[(profile.evidence.Capture, profile.evidence.Capture), String] {
     let c = profile.evidence.event_table(
         profile.evidence.read(d, "\(dir)/cycles.json")?,
         image,
@@ -344,7 +344,7 @@ fn needs_more(
     Ok((option.is_none(c.leader) || option.is_none(i.leader)) && hz != rate(c)?)
 }
 
-pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] {
     if args.len(argv) == 4 && args.get(argv, 0) == Some("--needs") {
         let path = option.unwrap(args.get(argv, 1))
         let image = option.unwrap(args.get(argv, 2))

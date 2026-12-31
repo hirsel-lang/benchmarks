@@ -1,4 +1,4 @@
-pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, argv: Args) -> Result[(), Exit] {
     let Some(name) = args.get(argv, 0) else {
         return Error(Exit(status: 2))
     }
@@ -44,7 +44,7 @@ fn run_pool(
     outer: u64,
     inner: u64,
     input: String,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     for _ in 0 .. outer {
         let mut checksum = 0u64
         let mut at = 0u64

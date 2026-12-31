@@ -1,4 +1,4 @@
-fn upgrade(mut listener: Listener) -> Result[(ReadHalf, WriteHalf, Bytes), Exit] waits {
+fn upgrade(mut listener: Listener) -> Result[(ReadHalf, WriteHalf, Bytes), Exit] {
     let (take socket, _) = host.accept(mut listener, Never) ?=> |_| Exit(status: 1)
     let (take input, take output) = net.split(take socket)
     let mut r = take input
@@ -26,7 +26,7 @@ fn send_close_code(
     mut encoder: std.websocket.ServerEncoder,
     mut w: WriteHalf,
     code: u16,
-) waits {
+) {
     let mut frame: Bytes = list.with_capacity(16)
     let payload: Bytes = [int.truncate(code >> 8), int.truncate(code & 255)]
     if let Ok(()) = std.websocket.encode_server(mut encoder, mut frame, true, 8, payload) {
@@ -34,7 +34,7 @@ fn send_close_code(
     }
 }
 
-fn serve_fanout(mut listener: Listener, count: u64) -> Result[(), Exit] waits {
+fn serve_fanout(mut listener: Listener, count: u64) -> Result[(), Exit] {
     let mut clients: List[(ReadHalf, WriteHalf)] = list.with_capacity(count)
     for _ in 0 .. count {
         let (take r, take w, _) = upgrade(mut listener)?
@@ -121,7 +121,7 @@ fn serve_fanout(mut listener: Listener, count: u64) -> Result[(), Exit] waits {
     }
 }
 
-pub fn main(argv: Args, n: Net) -> Result[(), Exit] waits {
+pub fn main(argv: Args, n: Net) -> Result[(), Exit] {
     let Some(text) = args.get(argv, 0) else {
         return Error(Exit(status: 5))
     }

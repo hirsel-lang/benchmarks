@@ -585,7 +585,7 @@ fn metrics(
     files: List[String],
     mut checks: List[String],
     mut missing: List[String],
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let shards = if j.has(run, "loadgen_shards") {
         j.nat(run, "loadgen_shards")
     } else {
@@ -725,13 +725,13 @@ fn reasons(
     Ok(take refused)
 }
 
-fn evidence(root: Dir, path: String, prefix: String) -> Result[String, String] waits {
+fn evidence(root: Dir, path: String, prefix: String) -> Result[String, String] {
     let (take hash, n) = j.file_digest(root, path)?
     let label = j.quote("\(prefix)\(path)")
     Ok("{\"path\":\(label),\"sha256\":\"\(hash)\",\"bytes\":\(n)}")
 }
 
-pub fn analyze(root: Dir, location: String) -> Result[String, String] waits {
+pub fn analyze(root: Dir, location: String) -> Result[String, String] {
     let mut entries: List[std.dir.Entry] = list.new()
     if result.is_err(std.dir.list(root, mut entries, None)) {
         return Error("cannot list evidence")

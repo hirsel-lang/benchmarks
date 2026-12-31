@@ -63,7 +63,7 @@ type Trial: send {
 
 /// Copies the servers next to an entry that ends them at SIGTERM. A capture has its final totals only
 /// when the program itself ends, and the servers never do.
-fn stage(h: Host) -> Result[(), String] waits {
+fn stage(h: Host) -> Result[(), String] {
     step(h, "rm", ["-rf", STAGE], "", 60)?
     step(h, "mkdir", ["-p", STAGE], "", 60)?
     for name in ["server", "tls-server", "allocating-server"] {
@@ -196,7 +196,7 @@ fn lost(doc: std.json.Json, found: List[Site]) -> Result[Option[String], String]
     Ok(None)
 }
 
-fn read_capture(h: Host, file: String, replies: u64) -> Result[Capture, String] waits {
+fn read_capture(h: Host, file: String, replies: u64) -> Result[Capture, String] {
     let text = step(
         h,
         "hirsel",
@@ -221,7 +221,7 @@ fn read_capture(h: Host, file: String, replies: u64) -> Result[Capture, String] 
     }
 }
 
-fn build_captured(h: Host, take name: String) -> Result[(), String] waits {
+fn build_captured(h: Host, take name: String) -> Result[(), String] {
     let args: List[
         String,
     ] = [
@@ -254,7 +254,7 @@ fn served_by(t: Trial) -> (String, List[String]) {
 }
 
 /// A capture with any fault counts for nothing, and the workload runs again on another port.
-fn capture(take t: Trial) -> Result[Capture, String] waits {
+fn capture(take t: Trial) -> Result[Capture, String] {
     let mut t = take t
     let mut faults = string.new()
     for _ in 0 .. ATTEMPTS {
@@ -268,7 +268,7 @@ fn capture(take t: Trial) -> Result[Capture, String] waits {
 }
 
 /// Runs one server under the profiler, asks it, and ends it. Only replies that are all correct count.
-fn capture_once(t: Trial) -> Result[Capture, String] waits {
+fn capture_once(t: Trial) -> Result[Capture, String] {
     let h = t.host
     if t.spec.protocol != Http3 {
         let soon: Until = At(h.clock, host.mono_ns(h.clock) + 100000000)
@@ -319,7 +319,7 @@ fn capture_once(t: Trial) -> Result[Capture, String] waits {
     Ok(take found)
 }
 
-fn ask_once(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
+fn ask_once(h: Host, net: Net, s: Spec) -> Result[u64, String] {
     if !accepts(h, net, s.protocol, s.port, 60) {
         return Error("the server does not accept connections")
     }
@@ -334,7 +334,7 @@ fn ask_once(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
     Ok(before + replies_to(h, net, s)?)
 }
 
-fn replies_to(h: Host, net: Net, s: Spec) -> Result[u64, String] waits {
+fn replies_to(h: Host, net: Net, s: Spec) -> Result[u64, String] {
     let r = load(h, net, s, None)?
     if !accounted(r) {
         return Error("the classes do not add up to the schedule")
@@ -474,7 +474,7 @@ fn allocated(name: String, s: Spec, short: Capture, long: Capture) -> Allocated 
 
 /// Runs the trials a few at a time and returns their captures in the same order. One that fails says
 /// why, and the others still count.
-fn capture_all(h: Host, take trials: List[Trial]) -> List[Capture] waits {
+fn capture_all(h: Host, take trials: List[Trial]) -> List[Capture] {
     let mut found: List[Capture] = list.new()
     let mut running: List[Task[Result[Capture, String]]] = list.new()
     let mut left = list.len(trials)
@@ -548,7 +548,7 @@ pub fn allocations(
     suite: Suite,
     protocols: List[Protocol],
     port: u16,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let p = pins(h)?
     same_hirsel(h, p.hirsel)?
     if result.is_err(certificate_pin(h)) {

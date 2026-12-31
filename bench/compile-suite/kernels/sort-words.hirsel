@@ -9,7 +9,7 @@ fn polynomial(sorted: List[u64]) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut sum: u64 = 0
     for round in 0 .. support.size(argv, 64) {
         let mut xs: List[u64] = list.with_capacity(4096)

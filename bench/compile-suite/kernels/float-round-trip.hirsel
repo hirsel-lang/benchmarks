@@ -45,7 +45,7 @@ fn digest(xs: List[f64]) -> u64 {
     state
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let xs = values(support.size(argv, 100_000))
     support.show(out, digest(xs))
 }

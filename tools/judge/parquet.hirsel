@@ -414,7 +414,7 @@ fn judge(mut issues: List[String], mut rows: List[String], doc: std.json.Json, m
     }
 }
 
-pub fn check(root: Dir, doc: std.json.Json) -> String waits {
+pub fn check(root: Dir, doc: std.json.Json) -> String {
     let mut issues: List[String] = list.new()
     let mut rows: List[String] = list.new()
     match j.read(root, "parquet-bench/datasets/MANIFEST.json") {

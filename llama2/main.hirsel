@@ -4,13 +4,13 @@ type Trace: cross {
     data: Bytes
 }
 
-fn read(root: Dir, path: String) -> Result[Bytes, String] waits {
+fn read(root: Dir, path: String) -> Result[Bytes, String] {
     let mut blob: Bytes = list.new()
     std.file.read(root, mut blob, path) ?=> |_| "cannot read \(path)"
     Ok(take blob)
 }
 
-fn infer(take m: Shared[Model], take prompt: List[u64], steps: u64, clock: Clock) -> Trace waits {
+fn infer(take m: Shared[Model], take prompt: List[u64], steps: u64, clock: Clock) -> Trace {
     let mut s = state(m)
     let mut outputs = zeros(steps * m.vocab)
     let mut tokens = std.list.filled(steps, 0u32)
@@ -50,7 +50,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     cores: Cores,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let file = option.unwrap(args.get(argv, 0))
     if file == "generate" {
         let kv: u64 = int.parse(option.unwrap(args.get(argv, 1))) ?=> |_| "invalid KV heads"

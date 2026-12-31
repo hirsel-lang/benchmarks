@@ -129,14 +129,14 @@ fn consume(blocks: Batch) -> u64 {
     sum
 }
 
-fn producer(id: u64, take tx: Client[Shared[Batch]]) -> u64 waits {
+fn producer(id: u64, take tx: Client[Shared[Batch]]) -> u64 {
     for i in 0u64 .. (2 * OPS / BATCH) {
         result.unwrap(conn.send(tx, shared.new(batch(id * OPS + i * BATCH))))
     }
     0
 }
 
-fn consumer(take ready: Client[Client[Shared[Batch]]]) -> u64 waits {
+fn consumer(take ready: Client[Client[Shared[Batch]]]) -> u64 {
     let mut sum = 0u64
     let (tx, rx) = result.unwrap(conn.new::[Shared[Batch]](4, bytes 0))
     result.unwrap(conn.send(ready, take tx))
@@ -154,7 +154,7 @@ fn serial() -> u64 {
     sum
 }
 
-pub fn main(argv: Args, t: Tasks, c: Cores, clock: Clock, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, t: Tasks, c: Cores, clock: Clock, out: Stdout) -> Result[(), String] {
     let name = option.unwrap(args.get(argv, 0))
     let n = result.unwrap(std.int.parse::[u64](option.unwrap(args.get(argv, 1))))
     assert(n == 1 || n == 4 || n == 8 || n == 16)

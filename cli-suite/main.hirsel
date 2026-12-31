@@ -53,7 +53,7 @@ fn append_rows(mut table: String, tool: String, tsv: String) -> Result[(), Strin
     Ok(())
 }
 
-pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] {
     let Some(run) = args.get(argv, 0) else {
         return Error("missing results")
     }

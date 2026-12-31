@@ -115,7 +115,7 @@ fn parallel(
     a: Shared[List[f64]],
     b: List[List[f64]],
     threads: u64,
-) -> Result[f64, helper.Error] waits {
+) -> Result[f64, helper.Error] {
     let n = list.len(b)
     let mut transposed: List[f64] = list.new()
     list.fill(mut transposed, n * n, 0.0)
@@ -167,7 +167,7 @@ pub fn dispatch_wait(
     name: String,
     warmup: u64,
     iterations: u64,
-) -> Result[u32, helper.Error] waits {
+) -> Result[u32, helper.Error] {
     if name == "Matmul::Single" {
         return dispatch(config, name, warmup, iterations)
     }
@@ -195,7 +195,7 @@ pub fn parallel_work(
     n: u64,
     threads: u64,
     rounds: u64,
-) -> Result[(u32, u64), helper.Error] waits {
+) -> Result[(u32, u64), helper.Error] {
     let a = pack(matrix(n)?)
     let b = matrix(n)?
     let mut total: u32 = 0
@@ -207,12 +207,12 @@ pub fn parallel_work(
     Ok((total, completed))
 }
 
-pub fn main(tasks: Tasks, pool: Cores, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
-    harness.main_wait(
+pub fn main(tasks: Tasks, pool: Cores, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
+    harness.main(
         out,
         d,
         argv,
-        fn(c: helper.Settings, n: String, w: u64, i: u64) -> Result[u32, helper.Error] waits {
+        fn(c: helper.Settings, n: String, w: u64, i: u64) -> Result[u32, helper.Error] {
             dispatch_wait(tasks, pool, c, n, w, i)
         },
     )

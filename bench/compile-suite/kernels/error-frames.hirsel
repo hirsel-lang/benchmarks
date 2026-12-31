@@ -19,7 +19,7 @@ fn descend(depth: u64, x: u64, broken: bool, tag: u32) -> Result[u64, Fault] {
     Ok(int.wrapping_add(inner ^ before, depth * 0x100000001b3))
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), WriteError] {
     let mut digest = support.BASIS
     for i in 0 .. support.size(argv, 200_000) {
         let x = int.wrapping_add(int.wrapping_mul(i, 0x9e3779b97f4a7c15), 17)

@@ -8,7 +8,7 @@ pub fn dispatch(
     name: String,
     warmup: u64,
     iterations: u64,
-) -> Result[u32, helper.Error] waits {
+) -> Result[u32, helper.Error] {
     if name != "Task::Join" {
         return Error(UnknownTask)
     }
@@ -20,12 +20,12 @@ pub fn dispatch(
     }
 }
 
-pub fn main(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] waits {
-    harness.main_wait(
+pub fn main(tasks: Tasks, out: Stdout, d: Dir, argv: Args) -> Result[(), Exit] {
+    harness.main(
         out,
         d,
         argv,
-        fn(c: helper.Settings, n: String, w: u64, i: u64) -> Result[u32, helper.Error] waits {
+        fn(c: helper.Settings, n: String, w: u64, i: u64) -> Result[u32, helper.Error] {
             dispatch(tasks, c, n, w, i)
         },
     )

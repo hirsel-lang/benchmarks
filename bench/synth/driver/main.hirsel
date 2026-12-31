@@ -170,7 +170,7 @@ fn run(
     row: String,
     mode: String,
     events: String,
-) -> Reply waits {
+) -> Reply {
     let image = if arm == "H" {
         "hirsel"
     } else {
@@ -222,7 +222,7 @@ fn run(
     take reply
 }
 
-fn pinned(dir: Dir, name: String) -> String waits {
+fn pinned(dir: Dir, name: String) -> String {
     let mut elf: Bytes = []
     result.unwrap(std.file.read(dir, mut elf, name))
     let machine: u16 = list.word_le(elf, 18)
@@ -240,7 +240,7 @@ fn pinned(dir: Dir, name: String) -> String waits {
     std.sha256.hex(elf)
 }
 
-fn images(dir: Dir) -> String waits {
+fn images(dir: Dir) -> String {
     let h = pinned(dir, "synth-hirsel")
     let rust = pinned(dir, "synth-rust")
     let mut json = string.new()
@@ -258,7 +258,7 @@ fn images(dir: Dir) -> String waits {
     }
 }
 
-pub fn main(argv: Args, out: Stdout, dir: Dir, tasks: Tasks, e: Exec) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, dir: Dir, tasks: Tasks, e: Exec) -> Result[(), Exit] {
     let mode = option.unwrap(args.get(argv, 0))
     let windows = number(option.unwrap(args.get(argv, 1)))
     assert((mode == "sample" || mode == "dry" || mode == "tails") && windows > 0)

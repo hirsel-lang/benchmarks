@@ -293,7 +293,7 @@ fn retired_yanked_taken_down_and_cooldown_policy() -> Result[(), String] {
 }
 
 @test
-fn tampered_archive_and_path_traversal_refusal(root: Dir) -> Result[(), String] waits {
+fn tampered_archive_and_path_traversal_refusal(root: Dir) -> Result[(), String] {
     let base = "target/law_tar_sec"
     let _ = std.dir.create_dir(root, "target")
     let _ = std.dir.create_dir(root, base)
@@ -417,7 +417,7 @@ fn etag_if_none_match_semantics() -> Result[(), String] {
 }
 
 @test
-fn deterministic_fixture_corpus_and_acyclic_dag(root: Dir) -> Result[(), String] waits {
+fn deterministic_fixture_corpus_and_acyclic_dag(root: Dir) -> Result[(), String] {
     let _ = std.dir.create_dir(root, "target")
     let r1 = fixture.generate_corpus(root, "target/law_corp_1", 20, 4)?
     let r2 = fixture.generate_corpus(root, "target/law_corp_2", 20, 4)?

@@ -56,7 +56,7 @@ fn options(argv: Args) -> Result[Options, String] {
     Ok(take o)
 }
 
-fn execute(h: Host, argv: Args) -> Result[(), String] waits {
+fn execute(h: Host, argv: Args) -> Result[(), String] {
     let o = options(argv)?
     let pins = pins(h.root)?
     fetch(h, pins.index)?
@@ -78,7 +78,7 @@ pub fn main(
     clock: Clock,
     tasks: Tasks,
     host_exec: HostExec,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let h = Host(root: root, out: out, err: err, clock: clock, tasks: tasks, exec: host_exec)
     execute(h, argv)
         ?=> |why| {

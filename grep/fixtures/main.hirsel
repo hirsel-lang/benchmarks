@@ -1,9 +1,9 @@
-fn write(root: Dir, path: String, data: String) -> Result[(), String] waits {
+fn write(root: Dir, path: String, data: String) -> Result[(), String] {
     std.file.write(root, path, string.as_bytes(data)) ?=> |_| "cannot write \(path)"
     Ok(())
 }
 
-fn logs(root: Dir) -> Result[(), String] waits {
+fn logs(root: Dir) -> Result[(), String] {
     let mut log = string.with_capacity(33554432)
     for i in 0u64 .. 262144u64 {
         let status = if i % 4093 == 0 {
@@ -37,7 +37,7 @@ fn logs(root: Dir) -> Result[(), String] waits {
     write(root, "access.log", log)
 }
 
-fn sources(root: Dir) -> Result[(), String] waits {
+fn sources(root: Dir) -> Result[(), String] {
     let src = std.dir.create_dir_all(root, "src") ?=> |_| "cannot create source tree"
     let _ = std.dir.create_dir_all(src, ".git") ?=> |_| "cannot create repository marker"
     let _ = std.dir.create_dir_all(src, "build") ?=> |_| "cannot create build directory"
@@ -60,7 +60,7 @@ fn sources(root: Dir) -> Result[(), String] waits {
     Ok(())
 }
 
-pub fn main(root: Dir) -> Result[(), String] waits {
+pub fn main(root: Dir) -> Result[(), String] {
     let dir = std.dir.create_dir_all(root, "inputs") ?=> |_| "cannot create inputs"
     logs(dir)?
     sources(dir)?

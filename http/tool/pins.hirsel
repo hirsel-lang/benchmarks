@@ -36,7 +36,7 @@ pub type Pins: codec + readable + buildable + send {
     wheels: List[WheelPin]
 }
 
-pub fn pins(h: Host) -> Result[Pins, String] waits {
+pub fn pins(h: Host) -> Result[Pins, String] {
     let mut text = string.new()
     std.file.read_string(h.root, mut text, "pins.json") ?=> |_| "cannot read pins.json"
     let format: std.json.Format[
@@ -47,7 +47,7 @@ pub fn pins(h: Host) -> Result[Pins, String] waits {
 }
 
 /// SHA-256 of the certificate that `prepare` makes for the servers.
-pub fn certificate_pin(h: Host) -> Result[Inline[u8, 32], String] waits {
+pub fn certificate_pin(h: Host) -> Result[Inline[u8, 32], String] {
     let mut der: Bytes = list.new()
     std.file.read(h.root, mut der, "target/tls/leaf.der") ?=> |_| "no certificate"
     Ok(std.sha256.hash(der))
@@ -68,7 +68,7 @@ pub fn wheel_paths(p: Pins) -> List[String] {
     take paths
 }
 
-fn fetch_wheels(h: Host, p: Pins) -> Result[(), String] waits {
+fn fetch_wheels(h: Host, p: Pins) -> Result[(), String] {
     step(h, "mkdir", ["-p", "target/wheels"], "", 60)?
     let paths = wheel_paths(p)
     for i in 0 .. list.len(paths) {
@@ -96,7 +96,7 @@ fn fetch_wheels(h: Host, p: Pins) -> Result[(), String] waits {
     Ok(())
 }
 
-fn fetch_frameworks(h: Host, s: SourcePin) -> Result[(), String] waits {
+fn fetch_frameworks(h: Host, s: SourcePin) -> Result[(), String] {
     step(h, "git", ["init", "-q", clone(TFB)], "", 60)?
     step(
         h,
@@ -149,7 +149,7 @@ fn build_image(
     cwd: String,
     bases: List[String],
     more: List[String],
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mut args: List[String] = ["build", "-q", "-t", "http-bench-\(name)", "-f", clone(file)]
     for base in bases {
         let bare = match std.string.split_once(base, "docker.io/") {
@@ -169,7 +169,7 @@ fn build_image(
 
 /// Refuses another `hirsel` than the pinned one, and a benchmark that it did not build from the
 /// sources here.
-fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] waits {
+fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] {
     let shown = step(h, "hirsel", ["version"], "", 60)?
     for (label, wanted) in [("commit", clone(pin.commit)), ("compiler", clone(pin.compiler))] {
         if !std.string.contains(shown, "\n\(label) \(wanted)\n") {
@@ -190,7 +190,7 @@ fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] waits {
 }
 
 /// Makes one self-signed certificate that every server presents, and that the generator pins.
-fn make_certificate(h: Host, p: Pins) -> Result[(), String] waits {
+fn make_certificate(h: Host, p: Pins) -> Result[(), String] {
     step(h, "mkdir", ["-p", "target/tls"], "", 60)?
     let here = step(h, "pwd", [], "", 10)?
     let user = step(h, "id", ["-u"], "", 10)?
@@ -263,7 +263,7 @@ type Image: send {
     more: List[String]
 }
 
-fn build_one(take i: Image) -> Result[(), String] waits {
+fn build_one(take i: Image) -> Result[(), String] {
     build_image(i.host, i.pins, i.name, i.file, i.cwd, i.bases, i.more)
 }
 
@@ -280,7 +280,7 @@ fn sources(pinned_sources: List[(String, SourcePin)]) -> List[String] {
 
 /// Leaves the framework sources, the validators, the server images, the certificate, wrk2 and h2load
 /// ready to run.
-pub fn prepare(h: Host, p: Pins, axum: bool) -> Result[(), String] waits {
+pub fn prepare(h: Host, p: Pins, axum: bool) -> Result[(), String] {
     same_hirsel(h, p.hirsel)?
     fetch_wheels(h, p)?
     fetch_frameworks(h, p.frameworkbenchmarks)?
@@ -352,7 +352,7 @@ pub fn prepare(h: Host, p: Pins, axum: bool) -> Result[(), String] waits {
 }
 
 /// Waits for all, and returns the last failure.
-pub fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] waits {
+pub fn join_all(take jobs: List[Task[Result[(), String]]]) -> Result[(), String] {
     let mut found: Result[(), String] = Ok(())
     for take job in jobs {
         match task.join(take job) {

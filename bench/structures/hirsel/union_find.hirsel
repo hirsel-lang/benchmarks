@@ -235,7 +235,7 @@ fn size32(n: u64) -> u32 {
     int.narrow(n)
 }
 
-pub fn random_unions(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn random_unions(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut pa: List[u32] = list.with_capacity(n)
     let mut pb: List[u32] = list.with_capacity(n)
     for j in 0u64 .. n {
@@ -265,7 +265,7 @@ pub fn random_unions(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 4 * n, checksum: acc, verify: h)
 }
 
-pub fn find_deep(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn find_deep(n: u64, mut g: support.Gate) -> support.Outcome {
     let cap = support.max(n / 16, 1)
     let p = permutation(n, 3)
     let mut q: List[u32] = list.with_capacity(n)
@@ -318,7 +318,7 @@ pub fn find_deep(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 7 * n, checksum: acc, verify: h)
 }
 
-pub fn percolation(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn percolation(n: u64, mut g: support.Gate) -> support.Outcome {
     let mut w = 1u64
     while (w + 1) * (w + 1) <= n / 2 {
         w += 1
@@ -398,7 +398,7 @@ fn forests(count: u64, v: u64) -> List[Uf] {
     ufs
 }
 
-pub fn kruskal_small(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn kruskal_small(n: u64, mut g: support.Gate) -> support.Outcome {
     let v = support.min(n, 4096)
     let e = 4 * v
     let graphs = support.max(n / e, 1)
@@ -436,7 +436,7 @@ pub fn kruskal_small(n: u64, mut g: support.Gate) -> support.Outcome waits {
     support.Outcome(ops: 20 * count, checksum: acc, verify: h)
 }
 
-pub fn mixed_small(n: u64, mut g: support.Gate) -> support.Outcome waits {
+pub fn mixed_small(n: u64, mut g: support.Gate) -> support.Outcome {
     let v = support.min(n, 65536)
     let e = 2 * v
     let streams = support.max(n / e, 1)

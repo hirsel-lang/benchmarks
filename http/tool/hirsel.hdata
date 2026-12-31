@@ -29,10 +29,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h2",
                 major: 6,
-                root: "sha256:0f3c611d9018ecd1b8862bf0e79169e1f4067485f72a251f01832ae9a3128aad",
+                root: "sha256:565b6c6cff374b4126a92afb587aa3e8b59c89a2c2bb9a138653449f02a7d1ab",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h2",
-                    rev: "927556fe54e7779232c55652f942cb15d3f7c244",
+                    rev: "3c0d3b2d8af606c1dbbbe85fd3cbb9f3866bf9c5",
                     reference: Some("refs/heads/main"),
                 ),
                 authority: [Net, Clock, Tasks, Secret],
@@ -43,10 +43,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h2_server",
                 major: 2,
-                root: "sha256:28b7b58bba020c235f4d2c27f0a48e03e50c777b29e51319f255076676c04b13",
+                root: "sha256:40aade8d34773f163a3edcc418626c00214c977f784b0e96885971bdec6b8dbf",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h2",
-                    rev: "927556fe54e7779232c55652f942cb15d3f7c244",
+                    rev: "3c0d3b2d8af606c1dbbbe85fd3cbb9f3866bf9c5",
                     reference: Some("refs/heads/main"),
                     dir: Some("server"),
                 ),
@@ -58,10 +58,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/h3",
                 major: 6,
-                root: "sha256:1c7d1855cd99e0eda9df1eec4dc5f8e1157a78cecddaa5cf40698ae42208cb25",
+                root: "sha256:8873d687ac39d61941925176ab23b7d0933f427a9c5a44daf158784b1810be86",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/h3",
-                    rev: "5cf78c37609b98e444b98005531ce8867e09bb92",
+                    rev: "0265660ba49f68d8fdf5d38f9c6aeaebb94be68f",
                 ),
                 authority: [Net, Clock, Random, Secret],
             ),
@@ -70,11 +70,11 @@ pkg_v1.Package(
             "quic",
             Published(
                 package: "hirsel.ai/quic",
-                major: 3,
-                root: "sha256:fc28bbad13fb70ec027058f0cc5d3fa773e9f9b4abe4a30f6a2008d1fd80cfd9",
+                major: 4,
+                root: "sha256:e3ab2db0b11ecdd3a178b359e7b4a7520f6307c67c6ea7bb39f17022eff194f6",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/quic",
-                    rev: "e6d37e8668e9e0b5617c3eb643ddbfdb1c4499b2",
+                    rev: "50667d260e93c72520708312d94dc0f484a26ee2",
                 ),
                 authority: [Net, Clock, Random, Secret],
             ),

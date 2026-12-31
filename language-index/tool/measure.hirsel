@@ -63,7 +63,7 @@ fn trailer(stderr: Bytes, mark: String) -> Result[List[u64], String] {
     Ok(take numbers)
 }
 
-fn launched(h: Host, cpu: u64, observer: List[String], l: Launch) -> Result[Ran, String] waits {
+fn launched(h: Host, cpu: u64, observer: List[String], l: Launch) -> Result[Ran, String] {
     let mut words: List[String] = ["-c", "\(cpu)"]
     for word in observer {
         list.push(mut words, clone(word))
@@ -82,7 +82,7 @@ fn launched(h: Host, cpu: u64, observer: List[String], l: Launch) -> Result[Ran,
     Ok(take ran)
 }
 
-fn sample(h: Host, cpu: u64, l: Launch) -> Result[Sample, String] waits {
+fn sample(h: Host, cpu: u64, l: Launch) -> Result[Sample, String] {
     let n = trailer(launched(h, cpu, [clone(METER)], l)?.stderr, "\nKERN_TIME ")?
     if list.len(n) != 10 || n[9] != 0 {
         return Error("\(l.program) failed under upstream's meter")
@@ -90,7 +90,7 @@ fn sample(h: Host, cpu: u64, l: Launch) -> Result[Sample, String] waits {
     Ok(Sample(elapsed_ns: n[1] - n[0], cpu_us: n[3] + n[4]))
 }
 
-fn peak(h: Host, cpu: u64, l: Launch) -> Result[u64, String] waits {
+fn peak(h: Host, cpu: u64, l: Launch) -> Result[u64, String] {
     let n = trailer(launched(h, cpu, [clone(PEAK)], l)?.stderr, "\nKERN_PEAK ")?
     if list.len(n) != 4 || n[3] != 0 {
         return Error("\(l.program) failed under upstream's memory reader")
@@ -99,7 +99,7 @@ fn peak(h: Host, cpu: u64, l: Launch) -> Result[u64, String] waits {
 }
 
 // None where the machine does not count instructions.
-fn instructions(h: Host, cpu: u64, l: Launch) -> Option[u64] waits {
+fn instructions(h: Host, cpu: u64, l: Launch) -> Option[u64] {
     let observer: List[String] = ["perf", "stat", "-x,", "-e", "instructions:u", "--"]
     let ran = match launched(h, cpu, observer, l) {
         Ok(take ran) => take ran,
@@ -121,7 +121,7 @@ fn instructions(h: Host, cpu: u64, l: Launch) -> Option[u64] waits {
     }
 }
 
-fn side(h: Host, cpu: u64, l: Launch, samples: List[Sample]) -> Result[Side, String] waits {
+fn side(h: Host, cpu: u64, l: Launch, samples: List[Sample]) -> Result[Side, String] {
     let mut elapsed: List[u64] = list.new()
     let mut used: List[u64] = list.new()
     for s in samples {
@@ -144,7 +144,7 @@ fn pair(
     inputs: List[String],
     expected: String,
     rounds: u64,
-) -> Result[(Side, Side), String] waits {
+) -> Result[(Side, Side), String] {
     let c = Launch(
         program: "\(C_ROOT)/suite",
         task: task,
@@ -172,7 +172,7 @@ fn pair(
 }
 
 // The median of several compiles, each without a cache.
-fn compile_cost(h: Host, name: String, args: List[String]) -> Result[Sample, String] waits {
+fn compile_cost(h: Host, name: String, args: List[String]) -> Result[Sample, String] {
     let mut elapsed: List[u64] = list.new()
     let mut used: List[u64] = list.new()
     for _ in 0 .. COMPILE_ROUNDS {
@@ -192,13 +192,13 @@ fn compile_cost(h: Host, name: String, args: List[String]) -> Result[Sample, Str
     Ok(Sample(elapsed_ns: median(elapsed), cpu_us: median(used)))
 }
 
-fn file_size(root: Dir, path: String) -> Result[u64, String] waits {
+fn file_size(root: Dir, path: String) -> Result[u64, String] {
     let found = std.dir.stat(root, path) ?=> |_| "cannot read \(path)"
     Ok(found.size)
 }
 
 // Upstream's counts for its C program, by task and then for the whole file.
-fn published_tokens(root: Dir, tasks: u64) -> Result[List[List[u64]], String] waits {
+fn published_tokens(root: Dir, tasks: u64) -> Result[List[List[u64]], String] {
     let text = read_file(root, "\(UPSTREAM)/evaluation/matched/tokens.json")?
     let mut rows: List[List[u64]] = list.new()
     let mut complete: List[u64] = list.new()
@@ -277,7 +277,7 @@ type Sources {
 }
 
 // The counter must first reproduce every count upstream published for the C program.
-fn source_tokens(h: Host, pins: List[VocabularyPin], tasks: u64) -> Result[Sources, String] waits {
+fn source_tokens(h: Host, pins: List[VocabularyPin], tasks: u64) -> Result[Sources, String] {
     let mut vocabularies: List[Vocabulary] = list.new()
     for pin in pins {
         list.push(mut vocabularies, vocabulary(h, pin)?)
@@ -359,7 +359,7 @@ fn read_allocations(report: String) -> Result[Allocations, String] {
 
 // Counted by Hirsel's exact memory profile in launches of their own, so counting
 // slows no timed launch. The C program calls no allocator of its own.
-fn allocations(h: Host, hirsel: String, tasks: u64) -> Result[List[Allocations], String] waits {
+fn allocations(h: Host, hirsel: String, tasks: u64) -> Result[List[Allocations], String] {
     let mut runs: List[List[String]] = list.new()
     let mut reads: List[List[String]] = list.new()
     for task in 0 .. tasks {
@@ -459,7 +459,7 @@ fn quoted(text: String) -> String {
     string.lossy_utf8(out)
 }
 
-fn machine_json(h: Host) -> Result[String, String] waits {
+fn machine_json(h: Host) -> Result[String, String] {
     let kernel = first_line(step(h, "uname", ["-srm"], "", 60)?)
     let model = processor(step(h, "lscpu", [], "", 60)?)
     let gcc = first_line(step(h, "gcc", ["--version"], "", 60)?)
@@ -474,7 +474,7 @@ pub fn measure(
     tasks: List[String],
     cpu: u64,
     rounds: u64,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     step(h, "rm", ["-rf", "target/upstream-local"], "", 60)?
     step(h, "mkdir", ["-p", "target/upstream-local"], "", 60)?
     step(

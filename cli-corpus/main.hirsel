@@ -26,12 +26,12 @@ fn trace(n: u64) -> String {
     result
 }
 
-fn put(root: Dir, path: String, data: String) -> Result[(), String] waits {
+fn put(root: Dir, path: String, data: String) -> Result[(), String] {
     std.file.write(root, path, string.as_bytes(data)) ?=> |_| "cannot write \(path)"
     Ok(())
 }
 
-fn logs(root: Dir) -> Result[(), String] waits {
+fn logs(root: Dir) -> Result[(), String] {
     let words = [
         "alpha",
         "beta",
@@ -69,7 +69,7 @@ fn logs(root: Dir) -> Result[(), String] waits {
     put(root, "log50m.txt", log)
 }
 
-fn events(root: Dir) -> Result[(), String] waits {
+fn events(root: Dir) -> Result[(), String] {
     let levels = ["info", "warn", "error", "debug"]
     let mut s = Stream(a: 23, b: 17)
     let mut nd = string.with_capacity(20000000)
@@ -99,7 +99,7 @@ fn events(root: Dir) -> Result[(), String] waits {
     put(root, "array15m.json", array)
 }
 
-fn rows(root: Dir) -> Result[(), String] waits {
+fn rows(root: Dir) -> Result[(), String] {
     let regions = ["us-east", "us-west", "eu-west", "eu-central", "ap-south"]
     let mut s = Stream(a: 41, b: 29)
     let mut integers = Stream(a: 53, b: 31)
@@ -129,7 +129,7 @@ fn rows(root: Dir) -> Result[(), String] waits {
     put(root, "nums500k.txt", nums)
 }
 
-fn edits(root: Dir) -> Result[(), String] waits {
+fn edits(root: Dir) -> Result[(), String] {
     let mut old = string.with_capacity(1600000)
     let mut new = string.with_capacity(1700000)
     for i in 1u64 .. 50001u64 {
@@ -149,7 +149,7 @@ fn edits(root: Dir) -> Result[(), String] waits {
     put(root, "new50k.txt", new)
 }
 
-fn tree(root: Dir, source_ext: String) -> Result[(), String] waits {
+fn tree(root: Dir, source_ext: String) -> Result[(), String] {
     for d in 0u64 .. 100u64 {
         let dir = std.dir.create_dir_all(root, "tree/d\(padded(d, 2))") ?=> |_| "cannot create tree"
         for f in 0u64 .. 100u64 {
@@ -174,7 +174,7 @@ fn tree(root: Dir, source_ext: String) -> Result[(), String] waits {
     Ok(())
 }
 
-fn extra(root: Dir) -> Result[(), String] waits {
+fn extra(root: Dir) -> Result[(), String] {
     let mut config = string.new()
     let mut doc = string.new()
     let mut paths = string.with_capacity(24000000)
@@ -210,7 +210,7 @@ fn extra(root: Dir) -> Result[(), String] waits {
     Ok(())
 }
 
-pub fn main(root: Dir, argv: Args) -> Result[(), String] waits {
+pub fn main(root: Dir, argv: Args) -> Result[(), String] {
     let Some(ext) = args.get(argv, 0) else {
         return Error("missing tree source extension")
     }

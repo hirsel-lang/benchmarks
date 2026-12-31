@@ -194,7 +194,7 @@ fn parse_u64_arg(argv: Args, idx: u64, default: u64) -> Result[u64, Exit] {
     }
 }
 
-pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] waits {
+pub fn main(out: Stdout, argv: Args, clk: Clock) -> Result[(), Exit] {
     let rounds = parse_u64_arg(argv, 0, DEFAULT_ROUNDS)?
     let tokens = parse_u64_arg(argv, 1, DEFAULT_TOKENS)?
     let t0 = host.mono_ns(clk)

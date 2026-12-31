@@ -5,7 +5,7 @@ fn arg(a: Args, n: u64) -> String {
     string.from(s)
 }
 
-pub fn main(root: Dir, a: Args, input: Stdin, out: Stdout) -> Result[(), String] waits {
+pub fn main(root: Dir, a: Args, input: Stdin, out: Stdout) -> Result[(), String] {
     let cmd = arg(a, 0)
     if cmd == "corpus" {
         return corpus.run(a, input, out)

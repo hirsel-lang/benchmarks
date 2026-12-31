@@ -146,7 +146,7 @@ fn apply(
     }
 }
 
-pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 waits {
+pub fn run(name: String, clock: Clock, mut r: bench.Run) -> u64 {
     let (a, rest) = bench.parts(name)
     let (b, label) = bench.parts(rest)
     let count = bench.number(a)

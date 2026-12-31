@@ -1,6 +1,6 @@
 /// Counts the language tokens of the Hirsel sources named on the command line, relative to the
 /// directory grant: comments, doc lines and the closing row are not counted.
-pub fn main(root: Dir, argv: Args, out: Stdout, err: Stderr) -> Result[(), Exit] waits {
+pub fn main(root: Dir, argv: Args, out: Stdout, err: Stderr) -> Result[(), Exit] {
     let mut total = 0u64
     for i in 0u64 .. args.len(argv) {
         let Some(path) = args.get(argv, i) else {

@@ -56,7 +56,7 @@ fn file(mut out: Bytes, mut body: Bytes, seen: List[u64], id: u64) {
     list.push(mut out, b'\n')
 }
 
-fn flush(out: Stdout, mut buf: Bytes, least: u64) -> Result[(), Exit] waits {
+fn flush(out: Stdout, mut buf: Bytes, least: u64) -> Result[(), Exit] {
     if list.len(buf) >= least {
         stdout.write_bytes(out, buf) ?=> |_| Exit(status: 1)
         list.clear(mut buf)
@@ -64,7 +64,7 @@ fn flush(out: Stdout, mut buf: Bytes, least: u64) -> Result[(), Exit] waits {
     Ok(())
 }
 
-fn history(out: Stdout, edits: u64) -> Result[(), Exit] waits {
+fn history(out: Stdout, edits: u64) -> Result[(), Exit] {
     let mut buf: Bytes = list.with_capacity(FLUSH * 2)
     let mut body: Bytes = list.with_capacity(8192)
     let mut seen: List[u64] = list.with_capacity(FILES * LINES)
@@ -87,7 +87,7 @@ fn history(out: Stdout, edits: u64) -> Result[(), Exit] waits {
     flush(out, mut buf, 0)
 }
 
-fn blobs(out: Stdout, count: u64) -> Result[(), Exit] waits {
+fn blobs(out: Stdout, count: u64) -> Result[(), Exit] {
     let mut buf: Bytes = list.with_capacity(FLUSH * 2)
     commit(mut buf, 0)
     for id in 0u64 .. count {
@@ -105,7 +105,7 @@ fn blobs(out: Stdout, count: u64) -> Result[(), Exit] waits {
     flush(out, mut buf, 0)
 }
 
-pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout) -> Result[(), Exit] {
     let (Some(kind), Some(count)) = (args.get(argv, 0), args.get(argv, 1)) else {
         return Error(Exit(status: 2))
     }

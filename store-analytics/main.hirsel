@@ -10,7 +10,7 @@ fn sales(mut d: store.Declare) -> Result[store.Log[Sale], store.Error] {
     store.declare_log(mut d, "sales", std.codec.of(), Forever)
 }
 
-fn append(mut db: store.Db, log: store.Log[Sale], first: u64, next: u64) waits {
+fn append(mut db: store.Db, log: store.Log[Sale], first: u64, next: u64) {
     let mut at = first
     while at < next {
         let end = order.min(at + 128, next)
@@ -55,7 +55,7 @@ fn publish(
     log: store.Log[Sale],
     archive: Dir,
     limits: log_parquet.Limits,
-) -> log_parquet.Catalog waits {
+) -> log_parquet.Catalog {
     let branch = store.main_branch(db)
     let cut = result.unwrap(log_parquet.capture(mut db, branch, log, 18446744073709551615))
     result.unwrap(log_parquet.advance(archive, take cut, limits))
@@ -85,7 +85,7 @@ fn batch(group: parquet.ColumnGroup, first: u64) -> dataframe.GroupPartial {
     ))
 }
 
-fn query(mut pinned: log_parquet.Pinned, phase: String, out: Stdout) waits {
+fn query(mut pinned: log_parquet.Pinned, phase: String, out: Stdout) {
     let catalog = clone(log_parquet.pinned(pinned))
     let parts = list.len(catalog.parts)
     let limits = parquet.limits()
@@ -150,7 +150,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     out: Stdout,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mut path = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 12)
     string.push(mut path, "sales-")
     let dir = std.dir.create_temp(root, mut path) ?=> |_| "cannot create a temporary directory"

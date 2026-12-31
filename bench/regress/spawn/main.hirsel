@@ -48,7 +48,7 @@ fn launch(role: String, n: u64, inner: String) -> Launch {
     )
 }
 
-fn once(x: Exec, clock: Clock, role: String, inner: String) -> u64 waits {
+fn once(x: Exec, clock: Clock, role: String, inner: String) -> u64 {
     let t0 = host.mono_ns(clock)
     let Ok(Spawned(take child, input, _, _)) = std.process.spawn(x, launch(role, 1, inner)) else {
         fail("spawn refused")
@@ -77,7 +77,7 @@ fn rank(sorted: List[u64], pct: u64) -> u64 {
     ]
 }
 
-pub fn main(argv: Args, out: Stdout, clock: Clock, x: Exec) -> Result[(), Exit] waits {
+pub fn main(argv: Args, out: Stdout, clock: Clock, x: Exec) -> Result[(), Exit] {
     let role = option.unwrap(args.get(argv, 0))
     let n = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 1)), 10))
     let inner = match args.get(argv, 2) {

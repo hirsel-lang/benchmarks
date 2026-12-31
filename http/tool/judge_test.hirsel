@@ -292,7 +292,7 @@ type MockPerfArgs: send {
     reply_override: Option[String]
 }
 
-fn mock_perf_stat(take a: MockPerfArgs) -> List[String] waits {
+fn mock_perf_stat(take a: MockPerfArgs) -> List[String] {
     let MockPerfArgs(ctl: take ctl, ack: take ack, reply_override) = take a
     let mut seen: List[String] = list.new()
     while let Ok(cmd) = conn.receive(ctl) {
@@ -304,7 +304,7 @@ fn mock_perf_stat(take a: MockPerfArgs) -> List[String] waits {
 }
 
 @test
-fn perf_window_lifecycle_enables_after_warmup_and_disables_before_drain(tasks: Tasks) waits {
+fn perf_window_lifecycle_enables_after_warmup_and_disables_before_drain(tasks: Tasks) {
     // 1. Happy path with ack synchronization: warmup -> enable/ack -> measure -> disable/ack -> close.
     let ctl_pair: (Client[String], Inbox[String]) = result.unwrap(conn.new(4, bytes 4096))
     let (take ctl_tx, take ctl_rx) = take ctl_pair

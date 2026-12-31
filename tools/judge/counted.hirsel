@@ -128,7 +128,7 @@ fn durable(receipts: List[String]) -> Result[(String, bool), String] {
     Ok((j.object(failures), list.len(failures) == 0))
 }
 
-fn check(root: Dir, a: Args, row: String) -> Result[(String, bool), String] waits {
+fn check(root: Dir, a: Args, row: String) -> Result[(String, bool), String] {
     let mut evidence: List[String] = list.new()
     let mut contract = string.new()
     let mut at = 1u64
@@ -172,7 +172,7 @@ fn check(root: Dir, a: Args, row: String) -> Result[(String, bool), String] wait
     }
 }
 
-pub fn main(root: Dir, a: Args, out: Stdout) -> Result[(), Exit] waits {
+pub fn main(root: Dir, a: Args, out: Stdout) -> Result[(), Exit] {
     let Some(row) = args.get(a, 0) else {
         return Error(Exit(status: 2))
     }

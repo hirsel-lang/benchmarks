@@ -4,7 +4,7 @@ const KEYS: u64 = 1024
 
 const WARM: u64 = 64
 
-fn store_get(clock: Clock, random: Random, count: u64) -> u64 waits {
+fn store_get(clock: Clock, random: Random, count: u64) -> u64 {
     let mut db = result
         .unwrap(store.memory(
         clock,
@@ -62,7 +62,7 @@ type Client: send {
     count: u64,
 }
 
-fn read_reply(mut input: ReadHalf, mut reply: Bytes) waits {
+fn read_reply(mut input: ReadHalf, mut reply: Bytes) {
     list.clear(mut reply)
     while !list.ends_with(reply, b"Hello, world") {
         let n = result.unwrap(host.recv_bounded(mut input, mut reply, 4096, Never))
@@ -71,7 +71,7 @@ fn read_reply(mut input: ReadHalf, mut reply: Bytes) waits {
     assert(list.starts_with(reply, b"HTTP/1.1 200 "))
 }
 
-fn requests(take c: Client) -> u64 waits {
+fn requests(take c: Client) -> u64 {
     let (take input, take output) = net.split(result.unwrap(host.connect(c.net, c.address, Never)))
     let mut input = take input
     let mut output = take output
@@ -96,7 +96,7 @@ fn http_request(
     tasks: Tasks,
     network: Net,
     count: u64,
-) waits {
+) {
     let (take bound, local) = result.unwrap(host.listen(network, std.net.localhost(0u16), 16u16))
     let mut routes: std.router.Builder[()] = std.router.builder()
     result.unwrap(std.router.add(mut routes, "GET", "/plaintext", std.router.raw(plaintext)))
@@ -107,7 +107,7 @@ fn http_request(
         tasks,
         bytes 268435456,
         (take bound, clock, tasks, err, take routing),
-        fn(take s) waits {
+        fn(take s) {
             let (take bound, clock, tasks, err, take routing) = take s
             let _ = std.http.serve(
                 Listeners([take bound], None),
@@ -134,7 +134,7 @@ pub fn main(
     random: Random,
     tasks: Tasks,
     network: Net,
-) -> Result[(), Exit] waits {
+) -> Result[(), Exit] {
     let count = result.unwrap(int.parse::[u64](option.unwrap(args.get(argv, 1))))
     match option.unwrap(args.get(argv, 0)) {
         "store-get" => {
