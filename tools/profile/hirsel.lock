@@ -1,0 +1,23 @@
+// hirsel.lock: written by hirsel; do not edit.
+pkg_v1.Lock(
+    packages: [
+        ("local/bench_profile@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "lib",
+            ),
+            edges: ["std@1"],
+        )),
+        ("local/hits_report@1", LockRow(
+            kind: Member(
+                version: "1.0.0",
+                dir: "clickbench",
+            ),
+            edges: ["local/bench_profile@1", "std@1"],
+        )),
+        ("std@1", LockRow(
+            kind: Toolchain,
+            edges: [],
+        )),
+    ],
+)

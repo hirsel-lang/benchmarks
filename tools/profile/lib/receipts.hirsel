@@ -1,0 +1,203 @@
+pub fn optional(d: Dir, path: String) -> Result[Option[String], String] waits {
+    let mut raw = string.new()
+    if let Error(e) = std.file.read_string_bounded(d, mut raw, path, 67108864) {
+        if let ReadError(Io(NotFound)) = e {
+            return Ok(None)
+        }
+        return Error("cannot read \(path) as UTF-8 within 64 MiB")
+    }
+    Ok(Some(take raw))
+}
+
+pub fn read(d: Dir, path: String) -> Result[String, String] waits {
+    Ok(optional(d, path)? ?=> |_| "missing \(path)")
+}
+
+pub fn unique(x: std.json.Json) -> Result[(), String] {
+    let Obj(members) = x else {
+        return Error("expected an object")
+    }
+    if std.json.has_duplicates(std.json.index(members)) {
+        return Error("duplicate key in object")
+    }
+    Ok(())
+}
+
+pub fn key(x: std.json.Json, name: String) -> Result[View[std.json.Json], String] in x {
+    unique(x)?
+    Ok(std.json.field(x, name) ?=> |_| "missing \(name)")
+}
+
+pub fn text(x: std.json.Json, name: String) -> Result[String, String] {
+    Ok(std.json.text_field(x, name) ?=> |_| "missing or invalid \(name)")
+}
+
+pub fn count(x: std.json.Json, name: String) -> Result[u64, String] {
+    Ok(std.json.u64_field(x, name) ?=> |_| "missing or invalid \(name)")
+}
+
+pub fn value(x: std.json.Json) -> String {
+    let mut out = string.new()
+    std.json.push_json(mut out, x)
+    take out
+}
+
+pub fn raw(mut b: std.json.Builder, name: String, data: String) -> Result[(), String] {
+    Ok(std.json.builder_field_raw(mut b, name, data) ?=> |_| "invalid JSON for \(name)")
+}
+
+pub fn save(d: Dir, path: String, data: String) -> Result[(), String] waits {
+    Ok(std.file.write(d, path, string.as_bytes(data)) ?=> |_| "cannot write \(path)")
+}
+
+pub fn first_frame(template: String, data: String) -> Result[String, String] {
+    let Some((head, tail)) = string.split_once(template, "<!--BENCH_FIRST-->") else {
+        return Error("missing initial timing table slot")
+    }
+    if option.is_some(string.find(tail, 0, "<!--BENCH_FIRST-->")) {
+        return Error("multiple initial timing table slots")
+    }
+    let mut html = string.from(head)
+    string.push_replaced(mut html, data, "<", "\\u003c")
+    string.push(mut html, tail)
+    Ok(take html)
+}
+
+pub fn embed(template: String, data: String) -> Result[String, String] {
+    let Some((head, tail)) = string.split_once(template, "<!--BENCH_DATA-->") else {
+        return Error("no benchmark data slot")
+    }
+    if option.is_some(string.find(tail, 0, "<!--BENCH_DATA-->")) {
+        return Error("multiple benchmark data slots")
+    }
+    // Keep every address and raw counter without repeating the source text
+    // in the page for each capture. Base64 cannot terminate the data element.
+    let mut packed: Bytes = []
+    std.flate.encode(
+        mut packed,
+        Gzip,
+        string.as_bytes(data),
+        option.unwrap(std.flate.checked_level(1)),
+    )
+    let mut html = string.from(head)
+    std.base64.encode(mut html, packed)
+    string.push(mut html, tail)
+    Ok(take html)
+}
+
+pub fn lines(s: String) -> List[String] {
+    let mut out: List[String] = []
+    let mut at = 0u64
+    while let Some((line, next)) = string.next_line(s, at) {
+        list.push(mut out, string.from(line))
+        at = next
+    }
+    take out
+}
+
+pub fn split(s: String, by: String) -> List[String] {
+    let mut out: List[String] = []
+    string.each_split(
+        s,
+        by,
+        scoped fn(piece: String) {
+            list.push(mut out, string.from(piece))
+        },
+    )
+    take out
+}
+
+pub fn linux_time(s: String) -> Result[String, String] {
+    let mut b = std.json.builder()
+    std.json.begin_object(mut b)
+    let mut seen: Map[String, bool] = map.new()
+    for line in lines(s) {
+        let Some((name, val)) = string.rsplit_once(string.trim(line), ": ") else {
+            continue
+        }
+        let label = match name {
+            "User time (seconds)" => "user_s",
+            "System time (seconds)" => "system_s",
+            "Percent of CPU this job got" => "cpu",
+            "Elapsed (wall clock) time (h:mm:ss or m:ss)" => "wall",
+            "Maximum resident set size (kbytes)" => "rss_kib",
+            "Major (requiring I/O) page faults" => "major",
+            "Minor (reclaiming a frame) page faults" => "minor",
+            "Voluntary context switches" => "voluntary",
+            "Involuntary context switches" => "preemptions",
+            "File system inputs" => "fs_in",
+            "File system outputs" => "fs_out",
+            "Exit status" => "exit",
+            _ => continue,
+        }
+        if map.contains(seen, label) {
+            return Error("repeated process measurement \(label)")
+        }
+        if label == "exit" && val != "0" {
+            return Error("measured process failed")
+        }
+        std.json.builder_field_str(mut b, label, val)
+        map.insert(mut seen, take label, true)
+    }
+    for k in ["exit", "wall", "user_s", "system_s", "rss_kib"] {
+        if !map.contains(seen, k) {
+            return Error("missing process measurement \(k)")
+        }
+    }
+    std.json.end_object(mut b)
+    Ok(std.json.finish_builder(take b))
+}
+
+pub fn built(x: std.json.Json) -> Result[View[std.json.Json], String] in x {
+    let result = key(x, "result")?
+    if text(x, "command")? != "build"
+        || text(x, "exit_class")? != "ok"
+        || std.json.bool_field(result, "accepted") != Ok(true) {
+        return Error("expected a successful build")
+    }
+    Ok(result)
+}
+
+pub fn builds(d: Dir, root: String) -> Result[String, String] waits {
+    let first = read(d, "\(root)/first.sha256")?
+    if first != read(d, "\(root)/warm.sha256")? || first == read(d, "\(root)/edit.sha256")? {
+        return Error("expected warm binary reuse and a distinct edited program")
+    }
+    // The manifest is emitted only after the compiler comparison and all checks complete.
+    read(d, "\(root)/comparison.json")?
+    let mut b = std.json.builder()
+    std.json.begin_object(mut b)
+    for name in ["first", "warm", "edit"] {
+        let file = "\(root)/\(name)"
+        let data = read(d, "\(file).json")?
+        let process = linux_time(read(d, "\(file).time")?)?
+        let digest = read(d, "\(file).sha256")?
+        region r {
+            let doc = std.json.parse(r, data) ?=> |_| "invalid build report \(name)"
+            let report = built(doc)?
+            let native = key(report, "native")?
+            if text(native, "identity")? != string.trim(digest) {
+                return Error("\(name) build does not match image digest")
+            }
+            if name == "warm" && std.json.bool_field(native, "artifact_hit") != Ok(true) {
+                return Error("expected a warm artifact hit")
+            }
+            if name == "edit" {
+                let inv = key(report, "invalidation")?
+                if count(key(inv, "reasons")?, "body_changed")? != 1 {
+                    return Error("expected exactly one changed body")
+                }
+            }
+            std.json.builder_field_object(mut b, name)
+            raw(mut b, "report", value(report))?
+            raw(mut b, "process", process)?
+            std.json.end_object(mut b)
+        }
+    }
+    std.json.builder_field_str(mut b, "diff", read(d, "\(root)/edit.diff")?)
+    std.json.builder_field_str(mut b, "toolchain", read(d, "\(root)/toolchain.txt")?)
+    std.json.builder_field_str(mut b, "settings", read(d, "\(root)/settings.txt")?)
+    std.json.builder_field_str(mut b, "comparison", read(d, "\(root)/comparison.txt")?)
+    std.json.end_object(mut b)
+    Ok(std.json.finish_builder(take b))
+}

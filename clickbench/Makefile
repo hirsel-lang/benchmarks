@@ -8,12 +8,18 @@ HITS ?= target/hits.parquet
 PAIRS ?= 3
 NAME ?= run
 OUT := target/$(NAME)
+RUNS ?= $(NAME)
+PORTABLE ?=
 NATIVE ?= target/hirsel
 DUCKDB := duckdb-shared-libs-linux-amd64.tar.gz
 SQL := https://raw.githubusercontent.com/ClickHouse/ClickBench/6a24dbfc49a683e588ee3603e7fd02dc91509a69/duckdb/queries.sql
 
-.PHONY: check test native peer inputs fixture differential measure full-data profile
+.DEFAULT_GOAL := check
+.PHONY: check test native peer inputs fixture differential measure full-data study report report-tool report-profile report-test report-check
 .DELETE_ON_ERROR:
+.NOTPARALLEL:
+
+include capture.mk compile.mk
 
 check: test differential
 
@@ -82,23 +88,38 @@ differential: native peer
 	echo "43 queries matched across worker counts, row groups and files"
 
 ifeq ($(HITS),target/hits.parquet)
-measure profile: fixture
+measure capture: fixture
 else
-measure profile: native
+measure capture: native
 endif
+
+define identity
+	{ date -u; hostname; uname -smr; uptime; lscpu | grep -E '^Model name|^Thread\(s\) per core'; \
+	  $(HIRSEL) --version; } > "$$sink/host.txt"; \
+	printf 'input=%s\ncpu=%s\nthreads=%s\nworkspace_mib=%s\nduckdb_memory=%s\nquery=%s\n' \
+	  "$(HITS)" "$(CPU)" "$(THREADS)" "$(WORKSPACE_MIB)" "$(DUCKDB_MEMORY)" "$(QUERY)" > "$$sink/settings.txt"; \
+	sha256sum hirsel.hdata hirsel.lock *.hirsel > "$$sink/source.sha256"; \
+	case "$(HITS)" in \
+	  'target/hits/hits_*.parquet') \
+	    (cd target && sha256sum --quiet -c ../reference/hits.sha256 && set -- hits/hits_*.parquet && test "$$#" -eq 100); \
+	    cp reference/hits.sha256 "$$sink/input.sha256" ;; \
+	  *) pattern="$(HITS)"; (IFS=; set -- $$pattern; sha256sum -- "$$@") > "$$sink/input.sha256" ;; \
+	esac
+endef
 
 # Each process emits one complete line per query. Never reuse an earlier arm.
 measure: peer
-	@set -eu; \
-	test "$(PAIRS)" -ge 1; mkdir -p "$(OUT)"; \
+	@set -eu; export LC_ALL=C; \
+	test "$(PAIRS)" -ge 1; mkdir -p "$(OUT)"; sink="$(OUT)"; \
+	test ! -e "$$sink/samples.csv" || { echo "Use a new NAME to keep measurements separate" >&2; exit 1; }; \
 	expected=""; if test "$(QUERY)" = all; then \
 	  case "$(HITS)" in \
 	    target/hits.parquet) expected=fixture ;; \
 	    'target/hits/hits_*.parquet') expected=full ;; \
 	  esac; \
 	fi; \
-	printf 'input=%s\ncpu=%s\nthreads=%s\nworkspace_mib=%s\nduckdb_memory=%s\nquery=%s\npairs=%s\n' \
-	  "$(HITS)" "$(CPU)" "$(THREADS)" "$(WORKSPACE_MIB)" "$(DUCKDB_MEMORY)" "$(QUERY)" "$(PAIRS)" > "$(OUT)/settings.txt"; \
+	$(identity); \
+	printf 'pairs=%s\n' "$(PAIRS)" >> "$(OUT)/settings.txt"; \
 	sha256sum $(NATIVE) target/duckdb target/libduckdb.so target/queries.sql hirsel.lock > "$(OUT)/build.sha256"; \
 	echo 'engine,pair,qid,ns' > "$(OUT)/samples.csv"; \
 	for i in $$(seq 1 "$(PAIRS)"); do \
@@ -127,19 +148,51 @@ measure: peer
 	done; \
 	awk -F, 'NR>1 {s[$$1 "," $$2]+=$$4} END {for (k in s) printf "%s,%.6f\n",k,s[k]/1e9}' "$(OUT)/samples.csv" | sort
 
-profile: peer
-	@set -eu; mkdir -p "$(OUT)"; \
-	taskset -c "$(CPU)" target/duckdb "$(HITS)" "$(QUERY)" "$(THREADS)" "$(DUCKDB_MEMORY)" 64GB > "$(OUT)/peer.raw"; \
-	cut -d' ' -f1,3- "$(OUT)/peer.raw" > "$(OUT)/peer.answers"; \
-	taskset -c "$(CPU)" $(HIRSEL) prof run . --frozen --release --set host.prof.stack_bytes=65408 --set host.prof.cpu_hz=997 \
-	  --pmu cycles,instructions --out "$(OUT)/cpu.hprof" -- "$(HITS)" "$(QUERY)" "$(THREADS)" "$(WORKSPACE_MIB)" > "$(OUT)/cpu.raw"; \
-	taskset -c "$(CPU)" $(HIRSEL) prof run . --frozen --release --no-cpu --mem=sampled \
-	  --out "$(OUT)/memory.hprof" -- "$(HITS)" "$(QUERY)" "$(THREADS)" "$(WORKSPACE_MIB)" > "$(OUT)/memory.raw"; \
-	cut -d' ' -f1,3- "$(OUT)/cpu.raw" > "$(OUT)/cpu.answers"; \
-	cmp "$(OUT)/peer.answers" "$(OUT)/cpu.answers"; \
-	cut -d' ' -f1,3- "$(OUT)/memory.raw" | cmp "$(OUT)/cpu.answers" -; \
-	$(HIRSEL) prof top "$(OUT)/cpu.hprof" --event cycles > "$(OUT)/cycles.json"; \
-	$(HIRSEL) prof top "$(OUT)/cpu.hprof" --event instructions > "$(OUT)/instructions.json"; \
-	cat "$(OUT)/cycles.json"; \
-	$(HIRSEL) prof peak-mem "$(OUT)/memory.hprof" > "$(OUT)/memory.json"; \
-	cat "$(OUT)/memory.json"
+study: measure build-profile profile report
+
+report-tool: | target
+	cd .. && $(HIRSEL) build tools/profile/clickbench --frozen --release -o "$(CURDIR)/target/report"
+
+report-test:
+	cd .. && $(HIRSEL) test tools/profile/lib --locked
+	cd .. && $(HIRSEL) test tools/profile/clickbench --locked
+
+report-check:
+	cd "$(OUT)" && sha256sum --quiet -c study.sha256
+	node ../tools/profile/clickbench/check.mjs "$(OUT)"
+
+REPORT_ARGS = $(RUNS) $(if $(PORTABLE),--portable "$(PORTABLE)")
+
+report: report-tool
+	mkdir -p "$(OUT)"
+	cp ../tools/profile/clickbench/explorer.html target/explorer.html
+	target/report "$(NAME)" $(REPORT_ARGS)
+	cd "$(OUT)" && sha256sum study.json functions.jsonl hotspots.jsonl index.html > study.sha256
+
+# Exercise the receipt library and renderer on a real corpus, off the timed path.
+report-profile: report
+	@set -eu; export LC_ALL=C; dir="$(OUT)-report"; mkdir "$$dir"; \
+	  (cd .. && $(HIRSEL) debug bundle tools/profile/clickbench --frozen --out "$(CURDIR)/$$dir/source.hdb"); \
+	  (cd .. && $(HIRSEL) build tools/profile/clickbench --frozen --release --report-frames --json \
+	    -o "$(CURDIR)/$$dir/report") > "$$dir/frames.json"; \
+	  cmp target/report "$$dir/report"; \
+	  for event in cpu memory; do \
+	    set -- --pmu cycles,instructions; \
+	    if test "$$event" = memory; then set -- --no-cpu --mem=sampled; fi; \
+	    taskset -c "$(CPU)" $(PROF) exec "$$dir/report" --debug "$(abspath $(OUT)-report)" \
+	      --source-root "$$dir/source.hdb" "$$@" --out "$$dir/$$event.hprof" -- \
+	      "$(NAME)-report" $(REPORT_ARGS); \
+	    (cd "$$dir" && sha256sum --quiet -c ../$(NAME)/study.sha256); \
+	  done; \
+	  $(PROF) top "$$dir/cpu.hprof" --event cycles --json > "$$dir/cycles.json"; \
+	  $(PROF) top "$$dir/cpu.hprof" --event instructions --json > "$$dir/instructions.json"; \
+	  $(PROF) peak-mem "$$dir/memory.hprof" --json > "$$dir/memory.json"; \
+	  $(PROF) costs "$$dir/cpu.hprof" --observed --limit 1000000 --json > "$$dir/costs.json"; \
+	  image=$$(sha256sum "$$dir/report" | cut -d' ' -f1); \
+	  hot=$$(target/report --focus "$$dir" "$$image"); \
+	  if test -n "$$hot"; then \
+	    $(PROF) annotate "$$dir/cpu.hprof" "$$hot" --code --debug "$(abspath $(OUT)-report/report)" --json > "$$dir/asm.json"; \
+	    if test -n "$(HOTSPOTS)"; then \
+	      awk 1 "$$dir/frames.json" "$$dir/costs.json" | "$(HOTSPOTS)" "tools/profile" "$$image" "$$dir/costs.json" > "$$dir/leads.jsonl"; \
+	    fi; \
+	  fi

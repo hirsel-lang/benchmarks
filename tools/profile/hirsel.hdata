@@ -1,0 +1,4 @@
+pkg_v1.Workspace(
+    members: ["lib", "clickbench"],
+    root_package: None,
+)

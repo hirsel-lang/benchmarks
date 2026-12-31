@@ -1,0 +1,408 @@
+pub type Capture {
+    session: String,
+    command: String,
+    event: String,
+    samples: u64,
+    period: u64,
+    ranking: String,
+    leader: Option[String],
+    document: String,
+}
+
+fn profile(doc: std.json.Json, digest: String) -> Result[View[std.json.Json], String] in doc {
+    let body = key(doc, "result")?
+    if text(doc, "exit_class")? != "ok" {
+        return Error("failed profiler command")
+    }
+    let quality = key(body, "quality")?
+    if text(quality, "image_digest")? != digest || count(quality, "exit_status")? != 0 {
+        return Error("failed guest or profile belongs to another image")
+    }
+    if string.is_empty(text(quality, "producer_session")?) {
+        return Error("capture has no session identity")
+    }
+    Ok(body)
+}
+
+pub fn event_table(data: String, digest: String, event: String) -> Result[Capture, String] {
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid \(event) JSON"
+        let body = profile(doc, digest)?
+        let quality = key(body, "quality")?
+        event_rows(
+            body,
+            event,
+            text(quality, "producer_session")?,
+            text(quality, "cmdline")?,
+            false,
+        )
+    }
+}
+
+fn event_rows(
+    body: std.json.Json,
+    event: String,
+    session: String,
+    command: String,
+    merged: bool,
+) -> Result[Capture, String] {
+    let report = key(body, "result")?
+    if !merged && text(report, "event")? != event {
+        return Error("wrong event for \(event)")
+    }
+    let coverage = key(report, "coverage")?
+    let ranking = if merged {
+        "shown"
+    } else {
+        text(coverage, "ranking")?
+    }
+    let total = key(coverage, "total")?
+    let samples = count(total, "samples")?
+    let period = count(total, "period")?
+    let Arr(rows) = key(report, "rows")? else {
+        return Error("missing profile rows")
+    }
+    let mut leader: Option[String] = None
+    let mut available = if merged {
+        period
+    } else {
+        count(key(coverage, "attributable")?, "period")?
+    }
+    if available > period {
+        return Error("attributed weight exceeds total \(event) period")
+    }
+    for row in rows {
+        let name = text(row, "function")?
+        let n = count(row, "sample_count")?
+        let self_weight = count(row, "self_total")?
+        if self_weight > available || n > samples || (self_weight > 0 && n == 0) {
+            return Error("self attribution exceeds \(event) coverage")
+        }
+        available -= self_weight
+        if option.is_none(leader) {
+            leader = Some(clone(name))
+        }
+    }
+    if (ranking != "shown" && ranking != "withheld")
+        || (ranking == "shown" && (period == 0 || samples == 0))
+        || ((ranking == "shown") != option.is_some(leader)) {
+        return Error("ranking and observed \(event) rows disagree")
+    }
+    Ok(Capture(
+        session: clone(session),
+        command: clone(command),
+        event: clone(event),
+        samples: samples,
+        period: period,
+        ranking: take ranking,
+        leader: take leader,
+        document: value(body),
+    ))
+}
+
+/// Portable profiles may contain a combined ranking. In that case the list
+/// of contributing sessions is authoritative, even if the last file survives.
+pub fn portable_event(
+    doc: std.json.Json,
+    digest: String,
+    event: String,
+    arguments: List[String],
+) -> Result[Capture, String] {
+    let body = key(doc, "result")?
+    let q = key(body, "quality")?
+    if text(doc, "exit_class")? != "ok" || text(q, "image_digest")? != digest {
+        return Error("portable profile and program disagree")
+    }
+    let Some(captures) = std.json.field(q, "captures") else {
+        profile(doc, digest)?
+        let argv = text(q, "cmdline")?
+        check_args(argv, arguments)?
+        return event_rows(body, event, text(q, "producer_session")?, argv, false)
+    }
+    let Arr(items) = captures else {
+        return Error("expected an array of contributing sessions")
+    }
+    if seq.len(items) < 2 {
+        return Error("merged ranking needs at least two sessions")
+    }
+    let mut ids = string.new()
+    let mut argv = string.new()
+    let mut seen: Map[String, bool] = map.new()
+    for cap in items {
+        let id = text(cap, "producer_session")?
+        let cmd = text(cap, "cmdline")?
+        check_args(cmd, arguments)?
+        if string.is_empty(id)
+            || map.contains(seen, id)
+            || text(cap, "image_digest")? != digest
+            || count(cap, "exit_status")? != 0
+            || (!string.is_empty(argv) && argv != cmd) {
+            return Error("mixed or repeated capture in combined ranking")
+        }
+        map.insert(mut seen, clone(id), true)
+        if !string.is_empty(ids) {
+            string.push_char(mut ids, ',')
+        }
+        string.push(mut ids, id)
+        argv = take cmd
+    }
+    event_rows(body, event, ids, argv, true)
+}
+
+pub fn paired(cycles: Capture, instructions: Capture) -> Result[(), String] {
+    if cycles.session != instructions.session
+        || cycles.command != instructions.command
+        || cycles.event != "cycles"
+        || instructions.event != "instructions" {
+        return Error("cycle and instruction profiles came from different captures")
+    }
+    Ok(())
+}
+
+pub fn companion(data: String, digest: String, cpu: Capture) -> Result[String, String] {
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid CPU detail"
+        let body = profile(doc, digest)?
+        let quality = key(body, "quality")?
+        if cpu.session != text(quality, "producer_session")?
+            || cpu.command != text(quality, "cmdline")? {
+            return Error("detail belongs to a different CPU capture")
+        }
+        Ok(value(key(body, "result")?))
+    }
+}
+
+fn cost_summary(report: std.json.Json, cpu: Capture) -> Result[String, String] {
+    let total = key(report, "dynamic")?
+    if text(report, "measurement_separation")? != "static_and_dynamic_never_combined"
+        || text(total, "primary_event")? != cpu.event
+        || count(total, "total_period")? != cpu.period
+        || count(total, "total_samples")? != cpu.samples {
+        return Error("costs and function coverage disagree")
+    }
+    let selection = key(report, "selection")?
+    if text(selection, "mode")? != "observed"
+        || std.json.bool_field(report, "truncated") != Ok(false)
+        || std.json.bool_field(report, "unclaimed_by_function_truncated") != Ok(false) {
+        return Error("expected complete observed costs and unclaimed functions")
+    }
+    let Arr(rows) = key(report, "rows")? else {
+        return Error("missing observations")
+    }
+    if seq.len(rows) != count(report, "returned_rows")? {
+        return Error("incomplete cost table")
+    }
+    let mut b = std.json.builder()
+    std.json.begin_object(mut b)
+    raw(mut b, "selection", value(selection))?
+    std.json.builder_field_u64(mut b, "returned", seq.len(rows))
+    std.json.builder_field_array(mut b, "rows")
+    let mut left = cpu.period
+    let mut unplaced = 0u64
+    for row in rows {
+        let Some(observation) = std.json.field(row, "dynamic") else {
+            return Error("missing dynamic field")
+        }
+        if let Null = observation {
+            continue
+        }
+        unplaced += count(observation, "unmapped_sites")?
+        let Some(exclusive) = std.json.field(observation, "exclusive") else {
+            continue
+        }
+        if let Null = exclusive {
+            continue
+        }
+        let samples = count(exclusive, "samples")?
+        let period = count(exclusive, "period")?
+        if samples == 0 && period == 0 {
+            continue
+        }
+        if samples == 0 || period > left {
+            return Error("invalid exclusive cost weight")
+        }
+        left -= period
+        std.json.begin_object(mut b)
+        for k in ["file", "line", "col", "kind", "outcome", "reason"] {
+            if let Some(v) = std.json.field(row, k) {
+                raw(mut b, k, value(v))?
+            }
+        }
+        for (
+            k,
+            p,
+        ) in [("function", "/sites/0/definition"), ("expression", "/static/cost/expression")] {
+            if let Some(v) = std.json.pointer(row, p) {
+                raw(mut b, k, value(v))?
+            }
+        }
+        std.json.builder_field_u64(mut b, "samples", samples)
+        std.json.builder_field_u64(mut b, "period", period)
+        std.json.end_object(mut b)
+    }
+    std.json.end_array(mut b)
+    std.json.builder_field_u64(mut b, "unclaimed", left)
+    std.json.builder_field_u64(mut b, "unplaced", unplaced)
+    std.json.end_object(mut b)
+    Ok(std.json.finish_builder(take b))
+}
+
+pub fn costs(data: String, digest: String, cpu: Capture) -> Result[String, String] {
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid prof costs JSON"
+        let body = profile(doc, digest)?
+        let quality = key(body, "quality")?
+        if cpu.session != text(quality, "producer_session")?
+            || cpu.command != text(quality, "cmdline")? {
+            return Error("costs belong to a different CPU capture")
+        }
+        cost_summary(key(body, "result")?, cpu)
+    }
+}
+
+pub fn check_args(command: String, arguments: List[String]) -> Result[(), String] {
+    region r {
+        let doc = std.json.parse(r, command) ?=> |_| "invalid profile command"
+        if std.json.array_len(doc) != Some(list.len(arguments) + 2) {
+            return Error("unexpected profile arguments")
+        }
+        for i in 0u64 .. list.len(arguments) {
+            let item = std.json.array_get(doc, i + 1) ?=> |_| "missing argument"
+            let word = std.json.as_text(item) ?=> |_| "invalid argument"
+            if word != arguments[i] {
+                return Error("wrong workload in profile at argument \(i + 1)")
+            }
+        }
+        Ok(())
+    }
+}
+
+pub fn mode_report(
+    data: String,
+    digest: String,
+    mode: String,
+    arguments: List[String],
+) -> Result[String, String] {
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid \(mode) report"
+        let body = profile(doc, digest)?
+        let q = key(body, "quality")?
+        check_args(text(q, "cmdline")?, arguments)?
+        if count(q, "\(mode)_enabled")? != 1 {
+            return Error("profile does not record \(mode)")
+        }
+        Ok(value(body))
+    }
+}
+
+pub fn image(d: Dir, path: String, expected: String) -> Result[String, String] waits {
+    let data = read(d, path)?
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid release build"
+        let native = key(built(doc)?, "native")?
+        let actual = text(native, "identity")?
+        if actual != expected
+            || result.is_err(std.digest.from_hex(actual))
+            || text(key(native, "plan")?, "profile")? != "release" {
+            return Error("release image mismatch at \(path)")
+        }
+        Ok(actual)
+    }
+}
+
+pub fn function_rows(
+    mut out: String,
+    capture: Capture,
+    workload: String,
+    row: String,
+    digest: String,
+) -> Result[(), String] {
+    region r {
+        let doc = std.json.parse(r, capture.document) ?=> |_| "invalid capture"
+        let quality = key(doc, "quality")?
+        let report = key(doc, "result")?
+        let Arr(rows) = key(report, "rows")? else {
+            return Error("missing function rows")
+        }
+        let mut i = 0u64
+        while i == 0 || i < seq.len(rows) {
+            let mut b = std.json.builder()
+            std.json.begin_object(mut b)
+            std.json.builder_field_str(mut b, "run", workload)
+            std.json.builder_field_str(mut b, "case", row)
+            std.json.builder_field_str(mut b, "image", digest)
+            std.json.builder_field_str(mut b, "event", capture.event)
+            std.json.builder_field_str(mut b, "session", capture.session)
+            std.json.builder_field_str(mut b, "quality", text(quality, "verdict")?)
+            std.json.builder_field_str(mut b, "ranking", capture.ranking)
+            std.json.builder_field_u64(mut b, "total_period", capture.period)
+            std.json.builder_field_u64(mut b, "total_samples", capture.samples)
+            if let Some(entry) = indexed.get(rows, i) {
+                std.json.builder_field_u64(mut b, "rank", i + 1)
+                raw(mut b, "site", value(entry))?
+            } else {
+                std.json.builder_field_null(mut b, "rank")
+                std.json.builder_field_null(mut b, "site")
+            }
+            std.json.end_object(mut b)
+            string.push(mut out, std.json.finish_builder(take b))
+            string.push_char(mut out, '\n')
+            i += 1
+        }
+        Ok(())
+    }
+}
+
+pub fn counters(raw: String, expected: List[String]) -> Result[String, String] {
+    let mut b = std.json.builder()
+    let mut seen: Map[String, bool] = map.new()
+    std.json.begin_object(mut b)
+    for line in lines(raw) {
+        if string.is_empty(string.trim(line)) {
+            continue
+        }
+        region r {
+            let item = std.json.parse(r, line) ?=> |_| "invalid perf stat JSON"
+            unique(item)?
+            let event = text(item, "event")?
+            let reading = text(item, "counter-value")?
+            if string.starts_with(event, "cpu_atom/") {
+                if reading != "<not counted>" {
+                    return Error("hybrid PMU cross-count, use P cores")
+                }
+                continue
+            }
+            let mut k = ""
+            for name in expected {
+                if event == "cpu_core/\(name)/u" || event == "\(name):u" {
+                    k = clone(name)
+                }
+            }
+            if string.is_empty(k) || map.contains(seen, k) {
+                return Error("unexpected or repeated perf event \(event)")
+            }
+            map.insert(mut seen, clone(k), true)
+            if reading == "<not counted>" || reading == "<not supported>" {
+                std.json.builder_field_null(mut b, k)
+                continue
+            }
+            let n = std.float.parse64(reading) ?=> |_| "invalid perf counter"
+            let pct = std.json.f64_field(item, "pcnt-running") ?=> |_| "missing perf event coverage"
+            if n < 0.0 || pct <= 0.0 || pct > 100.0 {
+                return Error("invalid perf counter or coverage")
+            }
+            std.json.builder_field_object(mut b, k)
+            std.json.builder_field_finite_f64(mut b, "count", n) ?=> |_| "non-finite counter"
+            std.json.builder_field_f64(mut b, "running", pct)
+            std.json.builder_field_u64(mut b, "active_ns", count(item, "event-runtime")?)
+            std.json.end_object(mut b)
+        }
+    }
+    for k in expected {
+        if !map.contains(seen, k) {
+            std.json.builder_field_null(mut b, k)
+        }
+    }
+    std.json.end_object(mut b)
+    Ok(std.json.finish_builder(take b))
+}

@@ -19,7 +19,7 @@ hirsel fetch . --locked
 make check
 make measure PAIRS=3 NAME=generated
 make measure QUERY=34 THREADS=4 CPU=0,2,4,6 WORKSPACE_MIB=1 NAME=urls
-make profile QUERY=34 NAME=profile-urls
+make study QUERY=34 NAME=study-urls
 ```
 
 Choose logical CPUs your process can use. The default is its first allowed
@@ -74,7 +74,8 @@ Each run writes under `target/NAME/`. Choose a new name to retain earlier result
 
 | File | What to inspect |
 | --- | --- |
-| `settings.txt`, `build.sha256` | Input, affinity, limits, binary and dependency identities |
+| `settings.txt`, `host.txt` | Host, toolchain, input, affinity and limits |
+| `build.sha256`, `source.sha256`, `input.sha256` | Binary, dependency, source and file identities |
 | `samples.csv` | Elapsed nanoseconds for each engine, pair and one-based query ID |
 | `*.time` | Whole-process wall time, CPU, peak RSS in KiB and page faults |
 | `*.answers`, `*.raw` | Canonical answers and the original timed lines |
@@ -84,15 +85,32 @@ Q24 can visit a file twice. Byte counts are logical reader and scratch
 operations. They do not measure device traffic. One pair is a diagnostic.
 Repeat on a quiet machine with the same affinity and inputs for comparisons.
 
-`make profile` checks both profiled answers against DuckDB. It writes separate
-CPU and sampled allocation captures, plus `cycles.json`, `instructions.json`
-and `memory.json`. Inspect coverage, sample counts and incomplete stacks before
-drawing conclusions. Use a larger input when a query finishes too quickly.
+## Find the cost of a query
+
+`make study` runs the paired comparison, records a first build, a cache hit
+and a one-body edit, then collects separate query profiles and writes an
+offline explorer. It needs a full Hirsel kit with `hirsel prof costs --observed`,
+Linux hardware sampling, and a browser with gzip `DecompressionStream`.
+Install Linux perf for process counters. Use P cores on hybrid Intel hosts.
+
+Open `target/study-urls/index.html` and select Q34 to see its measurements,
+CPU coverage, sampled allocations, task durations, compiler decisions and
+the leading cycle function's source and instructions. Rankings stay empty
+where the profiler withholds them. The [profiling guide](../tools/profile/README.md)
+describes the machine-readable exports, discovery leads, direct comparisons
+between revisions and the separate portable workload.
+
+To profile a measurement later, use the same inputs and settings with
+`make profile`, then `make report`. To inspect an archive directly, run
+the following commands.
 
 ```sh
-hirsel prof summary target/profile-urls/cpu.hprof
-hirsel prof top target/profile-urls/cpu.hprof --event cycles
-hirsel prof peak-mem target/profile-urls/memory.hprof
+dir=target/study-urls/profiles/q34
+hirsel prof summary "$dir/cpu.hprof"
+hirsel prof top "$dir/cpu.hprof" --event cycles
+hirsel prof peak-mem "$dir/memory.hprof"
+hirsel prof tail "$dir/tasks.hprof"
+hirsel prof costs "$dir/cpu.hprof" --observed --limit 1000000 --json > "$dir/cost-review.json"
 ```
 
 ## Where to change an operation

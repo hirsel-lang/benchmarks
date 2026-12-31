@@ -1,0 +1,277 @@
+type Settings: key {
+    input: String,
+    cpu: String,
+    threads: u64,
+    workspace: u64,
+    peer_limit: String,
+    query: String,
+}
+
+type Run {
+    settings: Settings,
+    pairs: u64,
+    keys: List[u64],
+    image: String,
+    hashes: List[String],
+    input_hash: String,
+    source_hash: String,
+    answers: String,
+    machine: String,
+    host: String,
+}
+
+fn sha(data: String) -> String {
+    std.digest.sha256_hex(string.as_bytes(data))
+}
+
+fn positive(word: String) -> Result[u64, String] {
+    let n: u64 = int.parse(word) ?=> |_| "invalid positive integer \(word)"
+    if n == 0 || "\(n)" != word {
+        return Error("expected a canonical positive integer")
+    }
+    Ok(n)
+}
+
+fn setting(m: Map[String, String], name: String) -> Result[String, String] {
+    let Some(s) = map.get(m, name) else {
+        return Error("missing \(name)")
+    }
+    if string.is_empty(s) {
+        return Error("empty \(name)")
+    }
+    Ok(clone(s))
+}
+
+fn settings(s: String) -> Result[(Settings, Option[u64]), String] {
+    let mut m: Map[String, String] = map.new()
+    for line in profile.evidence.lines(s) {
+        let Some((key, val)) = string.split_once(line, "=") else {
+            return Error("invalid setting")
+        }
+        if map.contains(m, key) {
+            return Error("duplicate setting \(key)")
+        }
+        map.insert(mut m, string.from(key), string.from(val))
+    }
+    let pairs = if let Some(n) = map.get(m, "pairs") {
+        Some(positive(n)?)
+    } else {
+        None
+    }
+    let run = Settings(
+        input: setting(m, "input")?,
+        cpu: setting(m, "cpu")?,
+        threads: positive(setting(m, "threads")?)?,
+        workspace: positive(setting(m, "workspace_mib")?)?,
+        peer_limit: setting(m, "duckdb_memory")?,
+        query: setting(m, "query")?,
+    )
+    Ok((take run, pairs))
+}
+
+fn digests(lines: String) -> Result[List[String], String] {
+    let mut out: List[String] = []
+    for line in profile.evidence.lines(lines) {
+        let Some((digest, path)) = string.split_once(line, "  ") else {
+            return Error("invalid digest row")
+        }
+        if string.is_empty(path) || result.is_err(std.digest.from_hex(digest)) {
+            return Error("invalid SHA-256")
+        }
+        list.push(mut out, string.from(digest))
+    }
+    if list.is_empty(out) {
+        return Error("empty SHA-256 file")
+    }
+    Ok(take out)
+}
+
+fn all_ids(query: String) -> Result[List[u64], String] {
+    if query == "all" {
+        let mut keys: List[u64] = []
+        for i in 1u64 .. 44u64 {
+            list.push(mut keys, i)
+        }
+        return Ok(take keys)
+    }
+    let q = positive(query)?
+    if q > 43 {
+        return Error("invalid query")
+    }
+    Ok([q])
+}
+
+fn open_run(d: Dir, path: String, refs: List[String]) -> Result[Run, String] waits {
+    let (config, n) = settings(profile.evidence.read(d, "\(path)/settings.txt")?)?
+    let pairs = n ?=> |_| "missing pair count"
+    let keys = all_ids(config.query)?
+    let hashes = digests(profile.evidence.read(d, "\(path)/build.sha256")?)?
+    if list.len(hashes) != 5 {
+        return Error("expected release, peer, library, queries and lock digests")
+    }
+    let pins = digests(profile.evidence.read(d, "reference/inputs.sha256")?)?
+    if list.len(pins) != 2 || hashes[3] != pins[1] {
+        return Error("unexpected ClickBench query digest")
+    }
+    let answers = profile.evidence.read(d, "\(path)/1.duckdb.answers")?
+    if config.query == "all" {
+        if (config.input == "target/hits.parquet" && sha(answers) != refs[0])
+            || (config.input == "target/hits/hits_*.parquet" && sha(answers) != refs[1]) {
+            return Error("canonical answer digest mismatch")
+        }
+    }
+    let host = profile.evidence.read(d, "\(path)/host.txt")?
+    let rows = profile.evidence.lines(host)
+    if list.len(rows) < 3 {
+        return Error("missing host identity")
+    }
+    let input = profile.evidence.read(d, "\(path)/input.sha256")?
+    let source = profile.evidence.read(d, "\(path)/source.sha256")?
+    if (
+        config.input == "target/hits.parquet"
+            && input != profile.evidence.read(d, "reference/fixture.sha256")?
+    )
+        || (
+            config.input == "target/hits/hits_*.parquet"
+                && input != profile.evidence.read(d, "reference/hits.sha256")?
+        ) {
+        return Error("input manifest differs from reference")
+    }
+    digests(input)?
+    let sources = digests(source)?
+    if list.len(sources) < 3 || sources[1] != hashes[4] {
+        return Error("lockfile digest does not match the measured build")
+    }
+    Ok(Run(
+        settings: take config,
+        pairs: pairs,
+        keys: take keys,
+        image: clone(hashes[0]),
+        hashes: take hashes,
+        input_hash: sha(input),
+        source_hash: sha(source),
+        answers: take answers,
+        machine: clone(rows[1]),
+        host: take host,
+    ))
+}
+
+fn matches(a: Run, b: Run) -> bool {
+    a.settings == b.settings
+        && a.hashes == b.hashes
+        && a.machine == b.machine
+        && a.answers == b.answers
+        && a.input_hash == b.input_hash
+        && a.source_hash == b.source_hash
+}
+
+fn decode_line(raw: String, q: u64, answer: String) -> Result[u64, String] {
+    let Some((id, rest)) = string.split_once(raw, " ") else {
+        return Error("missing query id")
+    }
+    let Some((ns, payload)) = string.split_once(rest, " ") else {
+        return Error("missing result")
+    }
+    if id != "\(q)" || "\(q) \(payload)" != answer {
+        return Error("wrong answer or query order for Q\(q)")
+    }
+    positive(ns)
+}
+
+fn scan(line: String, q: u64, ns: u64) -> Result[List[u64], String] {
+    let mut numbers: List[u64] = []
+    for v in profile.evidence.split(line, ",") {
+        let n: u64 = int.parse(v) ?=> |_| "invalid scan counter"
+        list.push(mut numbers, n)
+    }
+    // The scan reports groups visited and groups skipped as disjoint counts.
+    if list.len(numbers) != 11 || numbers[0] != q || numbers[1] != ns {
+        return Error("scan receipt disagrees with Q\(q)")
+    }
+    Ok(take numbers)
+}
+
+fn arm(d: Dir, root: String, run: Run) -> Result[List[u64], String] waits {
+    let results = profile.evidence.read(d, "\(root).answers")?
+    if results != run.answers {
+        return Error("answer drift in \(root)")
+    }
+    let timed = profile.evidence.lines(profile.evidence.read(d, "\(root).raw")?)
+    let answers = profile.evidence.lines(results)
+    if list.len(timed) != list.len(run.keys) || list.len(timed) != list.len(answers) {
+        return Error("wrong row count in \(root)")
+    }
+    let mut elapsed: List[u64] = []
+    for i in 0u64 .. list.len(timed) {
+        list.push(mut elapsed, decode_line(timed[i], run.keys[i], answers[i])?)
+    }
+    Ok(take elapsed)
+}
+
+fn sample_table(data: String) -> Result[Map[(String, u64, u64), u64], String] {
+    let lines = profile.evidence.lines(data)
+    if list.is_empty(lines) || lines[0] != "engine,pair,qid,ns" {
+        return Error("missing sample header")
+    }
+    let mut out: Map[(String, u64, u64), u64] = map.new()
+    for i in 1u64 .. list.len(lines) {
+        let fields = profile.evidence.split(lines[i], ",")
+        if list.len(fields) != 4 {
+            return Error("malformed sample")
+        }
+        if fields[0] != "hirsel" && fields[0] != "duckdb" {
+            return Error("unexpected engine")
+        }
+        let k = (clone(fields[0]), positive(fields[1])?, positive(fields[2])?)
+        if map.contains(out, k) {
+            return Error("duplicate sample")
+        }
+        map.insert(mut out, take k, positive(fields[3])?)
+    }
+    Ok(take out)
+}
+
+fn add_pairs(d: Dir, mut b: std.json.Builder, run: Run, root: String) -> Result[(), String] waits {
+    let samples = sample_table(profile.evidence.read(d, "\(root)/samples.csv")?)?
+    let width = list.len(run.keys)
+    if map.len(samples) % (2 * width) != 0 || map.len(samples) / (2 * width) != run.pairs {
+        return Error("wrong number of measured pairs at \(root)")
+    }
+    for k in 1u64 .. run.pairs + 1 {
+        let prefix = "\(root)/\(k)"
+        let native = arm(d, "\(prefix).hirsel", run)?
+        let peer = arm(d, "\(prefix).duckdb", run)?
+        let rows = profile.evidence.lines(profile.evidence.read(d, "\(prefix).hirsel.scan.csv")?)
+        if list.len(rows) != width + 1
+            || rows[0]
+                != "qid,ns,files,groups,skipped,bytes_read,workers,runs,spill_written,spill_read,peak_scratch" {
+            return Error("wrong scan header or length")
+        }
+        std.json.begin_object(mut b)
+        std.json.builder_field_str(mut b, "receipt", prefix)
+        for engine in ["hirsel", "duckdb"] {
+            let time = profile.evidence.read(d, "\(prefix).\(engine).time")?
+            profile.evidence.raw(mut b, engine, profile.evidence.linux_time(time)?)?
+        }
+        std.json.builder_field_array(mut b, "rows")
+        for i in 0u64 .. width {
+            let q = run.keys[i]
+            if std.map.get_or(samples, ("hirsel", k, q), 0) != native[i]
+                || std.map.get_or(samples, ("duckdb", k, q), 0) != peer[i] {
+                return Error("Q\(q) did not match samples.csv")
+            }
+            let stats = scan(rows[i + 1], q, native[i])?
+            std.json.begin_array(mut b)
+            std.json.builder_u64(mut b, q)
+            std.json.builder_u64(mut b, native[i])
+            std.json.builder_u64(mut b, peer[i])
+            for j in 2u64 .. 11u64 {
+                std.json.builder_u64(mut b, stats[j])
+            }
+            std.json.end_array(mut b)
+        }
+        std.json.end_array(mut b)
+        std.json.end_object(mut b)
+    }
+    Ok(())
+}

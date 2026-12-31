@@ -1,0 +1,419 @@
+fn run_name(s: String) -> Result[String, String] {
+    if string.is_empty(s) || s == "." || s == ".." {
+        return Error("missing run name")
+    }
+    for i in 0u64 .. string.byte_len(s) {
+        let c = string.as_bytes(s)[i]
+        if !(
+            c >= 65 && c <= 90
+                || c >= 97 && c <= 122
+                || c >= 48 && c <= 57
+                || c == 95
+                || c == 45
+                || c == 46
+        ) {
+            return Error("use letters, digits, dot, dash or underscore in run names")
+        }
+    }
+    Ok(clone(s))
+}
+
+fn checked_mode(d: Dir, path: String, q: u64, expected: String) -> Result[(), String] waits {
+    let output = profile.evidence.lines(profile.evidence.read(d, "\(path).raw")?)
+    if list.len(output) != 1 {
+        return Error("wrong result count in \(path)")
+    }
+    let elapsed = decode_line(output[0], q, expected)?
+    if !string.ends_with(path, "/counters") {
+        let rows = profile.evidence.lines(profile.evidence.read(d, "\(path).scan.csv")?)
+        if list.len(rows) != 2 {
+            return Error("wrong scan count in \(path)")
+        }
+        let _ = scan(rows[1], q, elapsed)?
+    }
+    Ok(())
+}
+
+fn present(d: Dir, path: String) -> Result[bool, String] waits {
+    match std.dir.stat(d, path) {
+        Ok(_) => Ok(true),
+        Error(NotFound) => Ok(false),
+        Error(Denied | Exists | Closed | Other(..) | NoSpace) => Error("cannot check \(path)"),
+    }
+}
+
+fn add_cpu(
+    d: Dir,
+    mut b: std.json.Builder,
+    mut functions: String,
+    mut leads: String,
+    run: Run,
+    name: String,
+    dir: String,
+    row: String,
+    cycles: profile.evidence.Capture,
+    instructions: profile.evidence.Capture,
+) -> Result[(), String] waits {
+    profile.evidence.raw(mut b, "cycles", cycles.document)?
+    profile.evidence.raw(mut b, "instructions", instructions.document)?
+    profile.evidence.function_rows(mut functions, cycles, name, row, run.image)?
+    profile.evidence.function_rows(mut functions, instructions, name, row, run.image)?
+    let costs = profile.evidence.costs(
+        profile.evidence.read(d, "\(dir)/costs.json")?,
+        run.image,
+        cycles,
+    )?
+    profile.evidence.raw(mut b, "costs", costs)?
+    if option.is_some(cycles.leader) {
+        for kind in ["asm", "callers"] {
+            let input = profile.evidence.read(d, "\(dir)/\(kind).json")?
+            let report = profile.evidence.companion(input, run.image, cycles)?
+            profile.evidence.raw(mut b, kind, report)?
+        }
+    }
+    // Older captures ran the discovery tool even when the profile withheld its ranking.
+    let findings = if option.is_some(cycles.leader) {
+        profile.evidence.optional(d, "\(dir)/leads.jsonl")?
+    } else {
+        None
+    }
+    if let Some(raw) = findings {
+        std.json.builder_field_array(mut b, "leads")
+        for line in profile.evidence.lines(raw) {
+            region r {
+                let lead = std.json.parse(r, line) ?=> |_| "invalid discovery lead"
+                if profile.evidence.text(lead, "consumer")? != row
+                    || profile.evidence.text(lead, "revision")? != run.image {
+                    return Error("lead does not describe this program and query")
+                }
+                std.json.builder_raw(mut b, line) ?=> |_| "invalid discovery JSON"
+            }
+        }
+        std.json.end_array(mut b)
+        string.push(mut leads, raw)
+    }
+    Ok(())
+}
+
+fn add_query(
+    d: Dir,
+    mut b: std.json.Builder,
+    mut functions: String,
+    mut leads: String,
+    run: Run,
+    name: String,
+    path: String,
+    q: u64,
+    expected: String,
+    tasks: String,
+) -> Result[(), String] waits {
+    let query = "q\(q)"
+    let dir = "\(path)/\(query)"
+    if profile.evidence.read(d, "\(dir)/peer.answers")? != "\(expected)\n" {
+        return Error("Q\(q) answers differ during profiling")
+    }
+    let captures = digests(profile.evidence.read(d, "\(dir)/capture.sha256")?)?
+    if list.len(captures) != 4 || captures[3] != sha("\(expected)\n") {
+        return Error("capture digest mismatch")
+    }
+    for mode in ["cpu", "memory", "tasks"] {
+        checked_mode(d, "\(dir)/\(mode)", q, expected)?
+    }
+    let row = "clickbench/\(query)"
+    let (cycles, instructions) = cpu_tables(d, dir, run.image)?
+    let args: List[
+        String,
+    ] = [clone(run.settings.input), "\(q)", "\(run.settings.threads)", "\(run.settings.workspace)"]
+    profile.evidence.check_args(cycles.command, args)?
+    std.json.builder_field_object(mut b, query)
+    std.json.builder_field_str(mut b, "cpu_digest", captures[0])
+    std.json.builder_field_str(mut b, "memory_digest", captures[1])
+    std.json.builder_field_str(mut b, "tasks_digest", captures[2])
+    add_cpu(d, mut b, mut functions, mut leads, run, name, dir, row, cycles, instructions)?
+    let extra = "\(path)/refined/\(query)"
+    if present(d, extra)? {
+        let (c, i) = cpu_tables(d, extra, run.image)?
+        if !needs_more(cycles, instructions, rate(c)?)? || cycles.session == c.session {
+            return Error("unexpected supplemental capture")
+        }
+        let files = digests(profile.evidence.read(d, "\(extra)/capture.sha256")?)?
+        if list.len(files) != 2
+            || files[1] != captures[3]
+            || files[0] == captures[0]
+            || profile.evidence.read(d, "\(extra)/peer.answers")? != "\(expected)\n" {
+            return Error("supplemental capture or answer mismatch")
+        }
+        checked_mode(d, "\(extra)/cpu", q, expected)?
+        profile.evidence.check_args(c.command, args)?
+        std.json.builder_field_object(mut b, "refined")
+        std.json.builder_field_str(mut b, "cpu_digest", files[0])
+        add_cpu(d, mut b, mut functions, mut leads, run, "\(name)+refined", extra, row, c, i)?
+        std.json.end_object(mut b)
+    }
+    let mem = profile.evidence.read(d, "\(dir)/memory.json")?
+    profile.evidence.raw(
+        mut b,
+        "memory",
+        profile.evidence.mode_report(mem, run.image, "memory", args)?,
+    )?
+    let tail = profile.evidence.read(d, "\(dir)/tasks.json")?
+    profile.evidence.raw(mut b, "tasks", profile.evidence.mode_report(tail, tasks, "tasks", args)?)?
+    if let Some(perf) = profile.evidence.optional(d, "\(dir)/perf.jsonl")? {
+        checked_mode(d, "\(dir)/counters", q, expected)?
+        let counts = profile.evidence.counters(
+            perf,
+            [
+                "cycles",
+                "instructions",
+                "cache-references",
+                "cache-misses",
+                "branches",
+                "branch-misses",
+            ],
+        )?
+        profile.evidence.raw(mut b, "counters", counts)?
+    }
+    std.json.end_object(mut b)
+    Ok(())
+}
+
+fn add_profiles(
+    d: Dir,
+    mut b: std.json.Builder,
+    mut functions: String,
+    mut leads: String,
+    root: String,
+    name: String,
+    run: Run,
+) -> Result[(), String] waits {
+    let path = "\(root)/profiles"
+    if !present(d, path)? {
+        return Ok(())
+    }
+    let (cfg, _) = settings(profile.evidence.read(d, "\(path)/settings.txt")?)?
+    let hashes = digests(profile.evidence.read(d, "\(path)/build.sha256")?)?
+    if cfg != run.settings
+        || list.len(hashes) != 6
+        || hashes[0] != run.image
+        || profile.evidence.read(d, "\(path)/peer.answers")? != run.answers
+        || sha(profile.evidence.read(d, "\(path)/input.sha256")?) != run.input_hash
+        || sha(profile.evidence.read(d, "\(path)/source.sha256")?) != run.source_hash {
+        return Error("timings and profiles have different settings, inputs, builds or answers")
+    }
+    for i in 1u64 .. 5u64 {
+        if hashes[i + 1] != run.hashes[i] {
+            return Error("profile and timing dependencies differ")
+        }
+    }
+    profile.evidence.image(d, "\(path)/frames.json", run.image)?
+    let tasks = profile.evidence.image(d, "\(path)/task-build.json", hashes[1])?
+    std.json.builder_field_str(mut b, "profile_host", profile.evidence.read(d, "\(path)/host.txt")?)
+    std.json.builder_field_str(mut b, "task_image", tasks)
+    let sibling = "\(path)/refined"
+    if present(d, sibling)? {
+        for file in ["input.sha256", "source.sha256", "settings.txt"] {
+            if profile.evidence.read(d, "\(path)/\(file)")?
+                != profile.evidence.read(d, "\(sibling)/\(file)")? {
+                return Error("supplemental capture used different settings or inputs")
+            }
+        }
+        std.json.builder_field_str(
+            mut b,
+            "refined_host",
+            profile.evidence.read(d, "\(sibling)/host.txt")?,
+        )
+    }
+    std.json.builder_field_object(mut b, "profiles")
+    let answers = profile.evidence.lines(run.answers)
+    for i in 0u64 .. list.len(run.keys) {
+        let q = run.keys[i]
+        add_query(d, mut b, mut functions, mut leads, run, name, path, q, answers[i], tasks)
+            ?=> |why| "Q\(q) \(why)"
+    }
+    std.json.end_object(mut b)
+    Ok(())
+}
+
+fn group(
+    d: Dir,
+    mut b: std.json.Builder,
+    mut functions: String,
+    mut leads: String,
+    mut first: Option[String],
+    spec: String,
+    refs: List[String],
+    mut seen: Map[String, bool],
+) -> Result[(), String] waits {
+    let names = profile.evidence.split(spec, "+")
+    if list.is_empty(names) {
+        return Error("no runs")
+    }
+    let name = run_name(names[0])?
+    let path = "target/\(name)"
+    let run = open_run(d, path, refs)?
+    std.json.begin_object(mut b)
+    std.json.builder_field_str(mut b, "name", name)
+    std.json.builder_field_str(mut b, "host", run.host)
+    std.json.builder_field_str(mut b, "image", run.image)
+    std.json.builder_field_str(mut b, "peer", run.hashes[1])
+    std.json.builder_field_str(mut b, "library", run.hashes[2])
+    std.json.builder_field_str(mut b, "queries", run.hashes[3])
+    std.json.builder_field_str(mut b, "lock", run.hashes[4])
+    std.json.builder_field_str(mut b, "answers", sha(run.answers))
+    std.json.builder_field_str(mut b, "source", run.source_hash)
+    std.json.builder_field_str(mut b, "dataset", run.input_hash)
+    std.json.builder_field_str(mut b, "input", run.settings.input)
+    std.json.builder_field_str(mut b, "cpu", run.settings.cpu)
+    std.json.builder_field_str(mut b, "query", run.settings.query)
+    std.json.builder_field_u64(mut b, "threads", run.settings.threads)
+    std.json.builder_field_u64(mut b, "workspace", run.settings.workspace)
+    std.json.builder_field_str(mut b, "peer_limit", run.settings.peer_limit)
+    std.json.builder_field_array(mut b, "pairs")
+    for item in names {
+        let prefix = "target/\(run_name(item)?)"
+        if map.contains(seen, item) {
+            return Error("repeated run \(item)")
+        }
+        map.insert(mut seen, clone(item), true)
+        if item == name {
+            add_pairs(d, mut b, run, path)?
+        } else {
+            let other = open_run(d, prefix, refs)?
+            if !matches(run, other) {
+                return Error("incompatible repeats \(item) and \(name)")
+            }
+            if present(d, "\(prefix)/profiles")? || present(d, "\(prefix)/build")? {
+                return Error("a repeat has independent profiles, select \(item) as a separate run")
+            }
+            add_pairs(d, mut b, other, prefix)?
+        }
+    }
+    std.json.end_array(mut b)
+    if option.is_none(first) {
+        // The first complete timing table can render before the browser
+        // expands the larger CPU, allocation, task and compiler archives.
+        let mut opening = clone(b)
+        std.json.end_object(mut opening)
+        std.json.end_array(mut opening)
+        std.json.end_object(mut opening)
+        first = Some(std.json.finish_builder(take opening))
+    }
+    add_profiles(d, mut b, mut functions, mut leads, path, name, run)?
+    if present(d, "\(path)/build")? {
+        let files = profile.evidence.read(d, "\(path)/build/inputs.sha256")?
+        if sha(files) != run.source_hash {
+            return Error("compiler probe and timings use different source files")
+        }
+        profile.evidence.raw(mut b, "build", profile.evidence.builds(d, "\(path)/build")?)?
+    }
+    std.json.end_object(mut b)
+    Ok(())
+}
+
+fn cpu_tables(
+    d: Dir,
+    dir: String,
+    image: String,
+) -> Result[(profile.evidence.Capture, profile.evidence.Capture), String] waits {
+    let c = profile.evidence.event_table(
+        profile.evidence.read(d, "\(dir)/cycles.json")?,
+        image,
+        "cycles",
+    )?
+    let i = profile.evidence.event_table(
+        profile.evidence.read(d, "\(dir)/instructions.json")?,
+        image,
+        "instructions",
+    )?
+    profile.evidence.paired(c, i)?
+    Ok((take c, take i))
+}
+
+fn rate(cpu: profile.evidence.Capture) -> Result[u64, String] {
+    region r {
+        let doc = std.json.parse(r, cpu.document) ?=> |_| "invalid CPU capture"
+        profile.evidence.count(profile.evidence.key(doc, "quality")?, "freq_hz")
+    }
+}
+
+fn needs_more(
+    c: profile.evidence.Capture,
+    i: profile.evidence.Capture,
+    hz: u64,
+) -> Result[bool, String] {
+    Ok((option.is_none(c.leader) || option.is_none(i.leader)) && hz != rate(c)?)
+}
+
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+    if args.len(argv) == 4 && args.get(argv, 0) == Some("--needs") {
+        let path = option.unwrap(args.get(argv, 1))
+        let image = option.unwrap(args.get(argv, 2))
+        let hz = positive(option.unwrap(args.get(argv, 3)))?
+        let (c, i) = cpu_tables(root, path, image)?
+        if needs_more(c, i, hz)? {
+            stdout.write(out, "yes") ?=> |_| "stdout"
+        }
+        return Ok(())
+    }
+    if args.len(argv) == 3 && args.get(argv, 0) == Some("--focus") {
+        let path = option.unwrap(args.get(argv, 1))
+        let image = option.unwrap(args.get(argv, 2))
+        let data = profile.evidence.read(root, "\(path)/cycles.json")?
+        let cycles = profile.evidence.event_table(data, image, "cycles")?
+        profile.evidence.costs(profile.evidence.read(root, "\(path)/costs.json")?, image, cycles)?
+        if let Some(name) = cycles.leader {
+            stdout.write(out, name) ?=> |_| "stdout"
+        }
+        return Ok(())
+    }
+    if args.len(argv) < 2 {
+        return Error("usage: report OUTPUT_NAME MEASUREMENT[+REPEAT] ... [--portable NAME]")
+    }
+    let dest = "target/\(run_name(option.unwrap(args.get(argv, 0)))?)"
+    let refs = digests(profile.evidence.read(root, "reference/answers.sha256")?)?
+    if list.len(refs) != 2 {
+        return Error("missing expected fixture or full answer digest")
+    }
+    let mut b = std.json.builder()
+    let mut functions = string.new()
+    let mut leads = string.new()
+    let mut first: Option[String] = None
+    let mut seen: Map[String, bool] = map.new()
+    std.json.begin_object(mut b)
+    std.json.builder_field_str(mut b, "schema", "hirsel.clickbench.study/1")
+    std.json.builder_field_array(mut b, "runs")
+    let tail = args.len(argv) - 2
+    let portable = args.get(argv, tail) == Some("--portable")
+    let end = if portable {
+        tail
+    } else {
+        args.len(argv)
+    }
+    if end <= 1 {
+        return Error("include at least one measurement")
+    }
+    for i in 1u64 .. end {
+        let spec = option.unwrap(args.get(argv, i))
+        group(root, mut b, mut functions, mut leads, mut first, spec, refs, mut seen)
+            ?=> |why| "\(spec): \(why)"
+    }
+    std.json.end_array(mut b)
+    if portable {
+        let name = option.unwrap(args.get(argv, tail + 1))
+        if map.contains(seen, name) {
+            return Error("duplicate run name \(name)")
+        }
+        add_portable(root, mut b, mut functions, name, refs[0])?
+    }
+    std.json.end_object(mut b)
+    let data = std.json.finish_builder(take b)
+    let template = profile.evidence.read(root, "target/explorer.html")?
+    let preview = profile.evidence.first_frame(template, option.unwrap(first))?
+    let html = profile.evidence.embed(preview, data)?
+    profile.evidence.save(root, "\(dest)/study.json", data)?
+    profile.evidence.save(root, "\(dest)/functions.jsonl", functions)?
+    profile.evidence.save(root, "\(dest)/hotspots.jsonl", leads)?
+    profile.evidence.save(root, "\(dest)/index.html", html)?
+    stdout.write(out, "\(dest)/index.html\n") ?=> |_| "stdout"
+    Ok(())
+}

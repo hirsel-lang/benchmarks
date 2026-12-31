@@ -1,0 +1,258 @@
+// Import the existing runner's normalized windows. They use a distinct
+// executable and time repeated calls, so they have their own population.
+fn observations(metric: std.json.Json) -> Result[List[f64], String] {
+    let median = std.json.f64_field(metric, "value") ?=> |_| "no metric median"
+    let Arr(samples) = profile.evidence.key(metric, "samples")? else {
+        return Error("missing observations")
+    }
+    let mut lower = 0u64
+    let mut higher = 0u64
+    let mut out: List[f64] = []
+    for sample in samples {
+        let v = std.json.as_f64(sample) ?=> |_| "non-numeric sample"
+        if !float.is_finite(v) || v < 0.0 {
+            return Error("invalid sample")
+        }
+        if v < median {
+            lower += 1
+        } else if v > median {
+            higher += 1
+        }
+        list.push(mut out, v)
+    }
+    if seq.len(samples) != 5 || lower > 2 || higher > 2 || !float.is_finite(median) {
+        return Error("expected the median of five observations")
+    }
+    Ok(take out)
+}
+
+fn rounds(row: std.json.Json) -> Result[u64, String] {
+    let Arr(metrics) = profile.evidence.key(row, "metrics")? else {
+        return Error("expected a metric table")
+    }
+    let mut sets: Map[String, List[f64]] = map.new()
+    for metric in metrics {
+        let key = profile.evidence.text(metric, "name")?
+        if map.contains(sets, key) {
+            return Error("duplicate metric \(key)")
+        }
+        map.insert(mut sets, take key, observations(metric)?)
+    }
+    if map.len(sets) != 9 || !map.contains(sets, "ns_per_query") {
+        return Error("expected nine portable metrics")
+    }
+    for sample in option.unwrap(map.get(sets, "ns_per_query")) {
+        if sample <= 0.0 {
+            return Error("nonpositive query time")
+        }
+    }
+    let mut n = 0u64
+    for event in ["instructions", "cycles", "cache_misses", "branch_misses"] {
+        let raw = map.get(sets, "__raw_\(event)") ?=> |_| "missing raw \(event)"
+        let per = map.get(sets, "\(event)_per_query") ?=> |_| "missing normalized \(event)"
+        if n == 0 {
+            if per[0] <= 0.0 {
+                return Error("no instructions")
+            }
+            n = float.to_int(float.round(raw[0] / per[0])) ?=> |_| "invalid round count"
+            if n == 0 {
+                return Error("zero round count")
+            }
+        }
+        for i in 0u64 .. 5u64 {
+            let count: f64 = float.from_int(n)
+            if float.abs(raw[i] / count - per[i]) > 0.005001 {
+                return Error("incorrect normalization for \(event)")
+            }
+        }
+    }
+    Ok(n)
+}
+
+fn window_rows(
+    mut b: std.json.Builder,
+    measured: std.json.Json,
+) -> Result[Map[String, u64], String] {
+    if profile.evidence.text(measured, "schema")? != "hirsel.perf.result/3"
+        || std.json.bool_field(measured, "passed") != Ok(true) {
+        return Error("expected a successful portable report")
+    }
+    let commit = profile.evidence.text(measured, "bundle_commit")?
+    for k in [
+        "bundle_commit",
+        "toolchain",
+        "cpu",
+        "allowed_cpus",
+        "setting",
+        "started_at",
+        "finished_at",
+    ] {
+        profile.evidence.raw(mut b, k, profile.evidence.value(profile.evidence.key(measured, k)?))?
+    }
+    let Arr(rows) = profile.evidence.key(measured, "rows")? else {
+        return Error("missing results")
+    }
+    let mut work = string.new()
+    let mut epoch = 0u64
+    let mut repeats: Map[String, u64] = map.new()
+    let mut seen: Map[(String, String), bool] = map.new()
+    std.json.builder_field_array(mut b, "measurements")
+    for row in rows {
+        let label = profile.evidence.text(row, "row")?
+        if !string.starts_with(label, "clickbench/") {
+            continue
+        }
+        let engine = profile.evidence.text(row, "engine")?
+        let k = (clone(label), clone(engine))
+        let hash = profile.evidence.text(row, "workload_sha256")?
+        let v = profile.evidence.count(row, "config_epoch")?
+        if map.contains(seen, k)
+            || (engine != "hirsel" && engine != "duckdb")
+            || profile.evidence.text(row, "status")? != "ok"
+            || profile.evidence.text(row, "commit")? != commit
+            || result.is_err(std.digest.from_hex(hash))
+            || (!string.is_empty(work) && (work != hash || epoch != v)) {
+            return Error("mismatched portable measurement \(label) \(engine)")
+        }
+        work = take hash
+        epoch = v
+        let n = rounds(row) ?=> |why| "\(label) \(engine): \(why)"
+        if let Some(old) = map.get(repeats, label) {
+            if old != n {
+                return Error("engines used different round counts")
+            }
+        }
+        map.put(mut repeats, clone(label), n)
+        map.insert(mut seen, take k, true)
+        std.json.builder_raw(mut b, profile.evidence.value(row)) ?=> |_| "invalid measurement"
+    }
+    if map.len(seen) != 86 || map.len(repeats) != 43 {
+        return Error("expected both arms for all 43 portable rows")
+    }
+    std.json.end_array(mut b)
+    std.json.builder_field_str(mut b, "workload", work)
+    std.json.builder_field_u64(mut b, "epoch", epoch)
+    Ok(take repeats)
+}
+
+fn window_profiles(
+    mut b: std.json.Builder,
+    mut functions: String,
+    data: std.json.Json,
+    counts: Map[String, u64],
+    name: String,
+    image: String,
+) -> Result[(), String] {
+    if profile.evidence.text(data, "schema")? != "hirsel.perf.profiles/1" {
+        return Error("wrong portable profile schema")
+    }
+    let Arr(rows) = profile.evidence.key(data, "rows")? else {
+        return Error("no portable profiles")
+    }
+    if seq.len(rows) != 43 {
+        return Error("missing portable captures")
+    }
+    let primary = profile.evidence.key(data, "primary")?
+    if let Some(label) = std.json.as_text(primary) {
+        if !map.contains(counts, label) {
+            return Error("primary query has no measurements")
+        }
+    }
+    profile.evidence.raw(mut b, "primary", profile.evidence.value(primary))?
+    let mut seen: Map[String, bool] = map.new()
+    std.json.builder_field_object(mut b, "profiles")
+    for row in rows {
+        let id = profile.evidence.text(row, "row")?
+        let Some((prefix, number)) = string.split_once(id, "/q") else {
+            return Error("unexpected workload \(id)")
+        }
+        let q = positive(number)?
+        if prefix != "clickbench" || q > 43 || map.contains(seen, id) {
+            return Error("duplicate or unknown profile \(id)")
+        }
+        map.insert(mut seen, clone(id), true)
+        let n = map.get(counts, id) ?=> |_| "no portable measurements for \(id)"
+        let args: List[String] = ["time", "\(q)", "\(n)"]
+        std.json.builder_field_object(mut b, "q\(q)")
+        std.json.builder_field_u64(mut b, "rounds", n)
+        let error = profile.evidence.key(row, "error")?
+        profile.evidence.raw(mut b, "error", profile.evidence.value(error))?
+        profile.evidence.raw(
+            mut b,
+            "launch",
+            profile.evidence.value(profile.evidence.key(row, "launch")?),
+        )?
+        for event in ["cycles", "instructions"] {
+            let doc = profile.evidence.key(row, event)?
+            if let Null = doc {
+                if event == "cycles" && option.is_none(std.json.as_text(error)) {
+                    return Error("missing portable profile without a reason")
+                }
+                std.json.builder_field_null(mut b, event)
+            } else {
+                if option.is_some(std.json.as_text(error)) {
+                    return Error("profile also marked as failed")
+                }
+                let cap = profile.evidence.portable_event(doc, image, event, args)?
+                profile.evidence.raw(mut b, event, cap.document)?
+                profile.evidence.function_rows(mut functions, cap, name, id, image)?
+            }
+        }
+        std.json.end_object(mut b)
+    }
+    std.json.end_object(mut b)
+    Ok(())
+}
+
+fn add_portable(
+    d: Dir,
+    mut b: std.json.Builder,
+    mut functions: String,
+    name: String,
+    fixture: String,
+) -> Result[(), String] waits {
+    let path = "target/\(run_name(name)?)"
+    let files = profile.evidence.read(d, "\(path)/source.sha256")?
+    let hashes = digests(files)?
+    let manifest = digests(profile.evidence.read(d, "reference/fixture.sha256")?)?
+    let profiles = profile.evidence.read(d, "\(path)/profile.json")?
+    if files != profile.evidence.read(d, "\(path)/after.sha256")?
+        || list.len(hashes) != 6
+        || hashes[2] != manifest[0]
+        || hashes[3] != fixture
+        || hashes[4] != fixture
+        || hashes[5] != sha(profiles) {
+        return Error("portable images, fixture, answers or profiles changed")
+    }
+    let names = [
+        "hirsel",
+        "peer",
+        "hits.parquet",
+        "duckdb.answers",
+        "hirsel.answers",
+        "profile.json",
+    ]
+    let entries = profile.evidence.lines(files)
+    for i in 0u64 .. list.len(hashes) {
+        if entries[i] != "\(hashes[i])  \(names[i])" {
+            return Error("unexpected portable manifest entry")
+        }
+    }
+    let input = profile.evidence.read(d, "\(path)/result.json")?
+    std.json.builder_field_object(mut b, "portable")
+    std.json.builder_field_str(mut b, "name", name)
+    std.json.builder_field_str(mut b, "image", hashes[0])
+    std.json.builder_field_str(mut b, "peer", hashes[1])
+    std.json.builder_field_str(mut b, "dataset", hashes[2])
+    std.json.builder_field_str(mut b, "answers", hashes[3])
+    std.json.builder_field_str(mut b, "profile_digest", hashes[5])
+    std.json.builder_field_str(mut b, "result_digest", sha(input))
+    region r {
+        let measured = std.json.parse(r, input) ?=> |_| "invalid portable result"
+        let counts = window_rows(mut b, measured)?
+        let data = std.json.parse(r, profiles) ?=> |_| "invalid portable profile"
+        window_profiles(mut b, mut functions, data, counts, name, hashes[0])?
+    }
+    std.json.end_object(mut b)
+    Ok(())
+}

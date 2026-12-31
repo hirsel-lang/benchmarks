@@ -1,0 +1,134 @@
+@test
+fn safe_embedded_json() {
+    let text = std.json.quote("</script><div>&")
+    assert(
+        result.unwrap(first_frame("X<!--BENCH_FIRST-->Y", text))
+            == "X\"\\u003c/script>\\u003cdiv>&\"Y",
+    )
+    let html = result.unwrap(embed("start<!--BENCH_DATA-->end", text))
+    assert(string.starts_with(html, "start") && string.ends_with(html, "end"))
+    assert(option.is_none(string.find(html, 0, "<")))
+    let packed = result
+        .unwrap(std.base64.decode_to_bytes(string.slice(html, 5, string.byte_len(html) - 3)))
+    let mut raw: Bytes = []
+    result.unwrap(std.flate.decode(mut raw, Gzip, packed, 1000))
+    assert(result.unwrap(string.from_utf8(take raw)) == text)
+    assert(result.is_err(embed("invalid", text)))
+    assert(result.is_err(embed("<!--BENCH_DATA--><!--BENCH_DATA-->", text)))
+}
+
+@test
+fn hybrid_counts_and_gaps() {
+    let events: List[String] = ["cycles", "instructions", "cache-misses"]
+    let ignored = "{\"event\":\"cpu_atom/cycles/u\",\"counter-value\":\"<not counted>\"}\n"
+    let read =
+        "{\"event\":\"cpu_core/cycles/u\",\"counter-value\":\"192.0\",\"pcnt-running\":95.0,\"event-runtime\":101}\n"
+    let missing = "{\"event\":\"instructions:u\",\"counter-value\":\"<not supported>\"}\n"
+    let raw = result.unwrap(counters("\(ignored)\(read)\(missing)", events))
+    region r {
+        let doc = result.unwrap(std.json.parse(r, raw))
+        assert(float.eq(
+            result.unwrap(std.json.f64_field(result.unwrap(key(doc, "cycles")), "count")),
+            192.0,
+        ))
+        assert(value(result.unwrap(key(doc, "instructions"))) == "null")
+        assert(value(result.unwrap(key(doc, "cache-misses"))) == "null")
+    }
+    assert(result.is_err(counters("\(read)\(read)", events)))
+    assert(result
+        .is_err(counters("{\"event\":\"cpu_atom/cycles/u\",\"counter-value\":\"1\"}", events)))
+    assert(result
+        .is_err(counters(
+        "{\"event\":\"cycles:u\",\"event\":\"cycles:u\",\"counter-value\":\"<not counted>\"}",
+        events,
+    )))
+}
+
+fn example(event: String, session: String, rank: String, rows: String) -> String {
+    let quality = "{\"producer_session\":\"\(session)\",\"image_digest\":\"image\",\"exit_status\":0,\"cmdline\":\"a\",\"verdict\":\"healthy\"}"
+    let coverage = "{\"total\":{\"period\":100,\"samples\":8},\"attributable\":{\"period\":95},\"ranking\":\"\(rank)\"}"
+    "{\"exit_class\":\"ok\",\"result\":{\"quality\":\(quality),\"result\":{\"event\":\"\(event)\",\"coverage\":\(coverage),\"rows\":[\(rows)]}}}"
+}
+
+@test
+fn periods_are_exclusive_but_mentions_can_overlap() {
+    let a = "{\"function\":\"parse\",\"sample_count\":7,\"self_total\":60}"
+    let b = "{\"function\":\"load\",\"sample_count\":6,\"self_total\":35}"
+    let data = example("cycles", "s", "shown", "\(a),\(b)")
+    let cpu = result.unwrap(event_table(data, "image", "cycles"))
+    assert(cpu.period == 100 && cpu.leader == Some("parse"))
+    assert(result.is_err(event_table(data, "other", "cycles")))
+    assert(result.is_err(event_table(data, "image", "instructions")))
+    assert(result
+        .is_err(event_table(example("cycles", "s", "shown", "\(a),\(a)"), "image", "cycles")))
+    let other = result
+        .unwrap(event_table(example("instructions", "b", "shown", a), "image", "instructions"))
+    assert(result.is_err(paired(cpu, other)))
+    let hidden = result
+        .unwrap(event_table(example("instructions", "s", "withheld", ""), "image", "instructions"))
+    assert(paired(cpu, hidden) == Ok(()))
+    let mut lines = string.new()
+    result.unwrap(function_rows(mut lines, hidden, "a", "case", "image"))
+    assert(option.is_some(string.find(lines, 0, "\"site\":null")))
+    assert(result.is_err(event_table(example("cycles", "s", "withheld", b), "image", "cycles")))
+    assert(result.is_err(event_table(example("cycles", "s", "shown", ""), "image", "cycles")))
+}
+
+@test
+fn refusal_and_process_boundaries() {
+    let cmd = "[\"program\",\"file\",\"29\",\"1\",\"12\",\"result\"]"
+    assert(check_args(cmd, ["file", "29", "1", "12"]) == Ok(()))
+    assert(result.is_err(check_args(cmd, ["file", "30", "1", "12"])))
+    assert(result.is_err(check_args(cmd, ["file", "29", "1"])))
+    let usage =
+        "Elapsed (wall clock) time (h:mm:ss or m:ss): 0:03.21\nUser time (seconds): 1.12\nSystem time (seconds): 0.52\nMaximum resident set size (kbytes): 1816\n"
+    assert(result.is_ok(linux_time("\(usage)Exit status: 0\n")))
+    assert(result.is_err(linux_time(usage)))
+    assert(result.is_err(linux_time("\(usage)Exit status: 1\n")))
+}
+
+fn combined(a: String, b: String) -> String {
+    let quality = "{\"image_digest\":\"img\",\"captures\":[\(a),\(b)]}"
+    let stats =
+        "{\"coverage\":{\"total\":{\"samples\":3,\"period\":5}},\"rows\":[{\"function\":\"hit\",\"sample_count\":2,\"self_total\":4}]}"
+    "{\"exit_class\":\"ok\",\"result\":{\"quality\":\(quality),\"result\":\(stats)}}"
+}
+
+@test
+fn merged_sessions_must_be_distinct_and_run_the_same_command() {
+    let args = std.json.quote("[\"app\",\"q1\",\"out\"]")
+    let a = "{\"producer_session\":\"a\",\"image_digest\":\"img\",\"exit_status\":0,\"cmdline\":\(args)}"
+    let b = "{\"producer_session\":\"b\",\"image_digest\":\"img\",\"exit_status\":0,\"cmdline\":\(args)}"
+    region r {
+        let pair = result.unwrap(std.json.parse(r, combined(a, b)))
+        let duplicate = result.unwrap(std.json.parse(r, combined(b, b)))
+        let cpu = result.unwrap(portable_event(pair, "img", "cycles", ["q1"]))
+        assert(cpu.session == "a,b" && cpu.period == 5 && cpu.leader == Some("hit"))
+        assert(result.is_err(portable_event(pair, "img", "cycles", ["q2"])))
+        assert(result.is_err(portable_event(duplicate, "img", "cycles", ["q1"])))
+    }
+}
+
+@test
+fn deny_truncated_or_overclaimed_cost_reports() {
+    let cpu = result.unwrap(event_table(example("cycles", "s", "withheld", ""), "image", "cycles"))
+    let head =
+        "{\"dynamic\":{\"primary_event\":\"cycles\",\"total_period\":100,\"total_samples\":8},\"measurement_separation\":\"static_and_dynamic_never_combined\",\"selection\":{\"mode\":\"observed\"},\"returned_rows\":1,\"unclaimed_by_function_truncated\":false,"
+    for flag in ["true", "false"] {
+        for amount in [21, 101] {
+            let item = "{\"dynamic\":{\"unmapped_sites\":3,\"exclusive\":{\"samples\":1,\"period\":\(amount)}}}"
+            region r {
+                let doc = result
+                    .unwrap(std.json.parse(r, "\(head)\"truncated\":\(flag),\"rows\":[\(item)]}"))
+                let summary = cost_summary(doc, cpu)
+                if flag == "true" || amount > 100 {
+                    assert(result.is_err(summary))
+                } else {
+                    let picked = result.unwrap(std.json.parse(r, result.unwrap(summary)))
+                    assert(result.unwrap(count(picked, "unclaimed")) == 79)
+                    assert(result.unwrap(count(picked, "unplaced")) == 3)
+                }
+            }
+        }
+    }
+}

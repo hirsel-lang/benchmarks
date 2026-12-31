@@ -1,0 +1,884 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>ClickBench · Hirsel performance explorer</title>
+<style>
+:root{
+  color-scheme:light dark;
+  --ink:var(--foreground,light-dark(#192933,#e9f1f7));
+  --paper:var(--background,light-dark(#fff,#15171a));
+  --soft:var(--muted-foreground,light-dark(#556675,#aebac7));
+  --faint:var(--muted,light-dark(#f3f6fa,#242931));
+  --line:var(--border,light-dark(#dce3e9,#3b424d));
+  --blue:var(--chart-1,light-dark(#2755bc,#88adff));
+  --gold:var(--chart-2,light-dark(#d48c1c,#f6ba65));
+  --focus:var(--ring,var(--blue));--warn:light-dark(#985218,#ffbc7b);
+  --em:color-mix(in srgb,var(--blue) 8%,transparent);
+  --round:var(--radius,8px);
+  --mono:var(--font-mono,ui-monospace,"SFMono-Regular",Consolas,monospace);
+  --sans:var(--font-sans,-apple-system,BlinkMacSystemFont,"Segoe UI",sans-serif);
+}
+*{box-sizing:border-box}
+body{margin:0;color:var(--ink);font:14px/1.48 var(--sans);font-variant-numeric:tabular-nums}
+main{max-width:1080px;margin:0 auto}
+header,section,article,.strip,.toolbar,.foot,.metrics,nav,.legend,.flex{min-width:0}
+header,.strip,.toolbar,.foot,nav,.legend,.flex{display:flex;align-items:center;gap:10px;flex-wrap:wrap}
+header,.strip,.foot,.spread{justify-content:space-between}
+header{margin-bottom:13px}
+h1,h2,h3,p{margin:0}
+h1{font-size:17px;font-weight:650;letter-spacing:-.4px}
+h1 small{font-size:14px;font-weight:440}
+h2{font-size:18px;line-height:1.32;letter-spacing:-.4px;font-weight:650}
+h3{font-size:14px;letter-spacing:-.1px;font-weight:640}
+h3 span{font-weight:400}
+strong,b{font-weight:620}
+aside,small,.muted,.note,figcaption,.foot{color:var(--soft);font-size:12px}
+small,.mono{overflow-wrap:anywhere}
+.note{max-width:96ch;line-height:1.6;margin:8px 0}
+.note.warn{color:var(--warn)}
+.focus-line{display:flex;align-items:center;gap:8px;flex-wrap:wrap;font-size:12px;margin:12px 0}
+.focus-line b{color:var(--ink)}.focus-line i{height:6px;display:block;background:var(--blue);border-radius:1px}
+.focus-line .track{width:80px}
+.mono,code,kbd,pre,td.value{font-family:var(--mono)}
+code{font-size:.92em;overflow-wrap:anywhere}
+pre{margin:8px 0;white-space:pre-wrap;overflow-wrap:anywhere;padding:16px;border-radius:var(--round);background:var(--faint);font-size:12px;line-height:1.55}
+button,select,input{font:inherit;color:inherit}
+button,select,.file,input[type="search"]{font-size:13px;line-height:1.3;min-height:33px;padding:6px 10px;border:1px solid var(--line);border-radius:calc(var(--round)*.76);background:transparent;max-width:100%;cursor:pointer}
+select{padding-right:5px;text-overflow:ellipsis}
+option{background:var(--paper);color:var(--ink)}
+button{font-weight:530;transition:background .12s}
+button:hover,.file:hover,select:hover,summary:hover{background:var(--faint)}
+:focus-visible{outline:2px solid var(--focus);outline-offset:2px}
+button:disabled{opacity:.52;cursor:default}
+input[type="search"]{cursor:text;width:152px}
+.toolbar{gap:7px;margin:12px 0 8px}
+.toolbar label{display:flex;align-items:center;gap:6px;max-width:100%;font-size:12px;color:var(--soft)}
+.toolbar select{color:var(--ink)}
+nav{border-bottom:1px solid var(--line);gap:21px}
+nav button,.link{border:0;border-radius:0;padding:6px 0;color:var(--soft);font-size:13px;background:none}
+nav button{border-bottom:2px solid transparent;margin-bottom:-1px;padding:7px 0 9px}
+nav button[aria-pressed="true"]{font-weight:640;border-color:var(--blue);color:var(--ink)}
+nav button:hover,.link:hover{background:none;color:var(--ink)}
+.link{color:var(--ink);text-decoration:underline;text-decoration-color:var(--line);text-underline-offset:4px}
+.link:hover{text-decoration-color:currentColor}
+.segment{display:flex;align-items:stretch;gap:1px;flex-wrap:wrap}
+.segment button{border-color:transparent;min-height:29px;font-size:12px}
+.segment [aria-pressed="true"]{background:var(--em);color:var(--ink);box-shadow:inset 0 0 0 1px color-mix(in srgb,var(--blue) 21%,transparent)}
+section{margin-top:20px}
+article{margin-top:25px}
+.strip{margin:0 0 8px}
+.metrics{display:grid;grid-template-columns:repeat(var(--n,3),minmax(0,1fr));gap:16px;margin:17px 0 18px}
+.metrics>div+div{padding-left:17px;border-left:1px solid var(--line)}
+.metric{font-size:clamp(20px,3.8vw,33px);letter-spacing:-.045em;line-height:1.32;font-weight:580;margin:3px 0;white-space:nowrap}
+.short .metric{font-size:clamp(17px,2.85vw,24px)}
+.metrics small{display:block;line-height:1.4}
+.key{display:inline-flex;align-items:center;gap:7px;font-size:12px;font-weight:550}
+.key:before{content:"";display:inline-block;width:10px;height:7px;border-radius:1.5px;background:var(--color,var(--blue))}
+.peer{--color:var(--gold)}
+.scroller{overflow-x:auto;max-width:100%;scrollbar-width:thin}
+table{width:100%;border-spacing:0;border-collapse:separate;text-align:right;font-size:12.5px;line-height:1.42}
+th{padding:9px 9px;color:var(--soft);border-bottom:1px solid var(--line);font-size:11.5px;font-weight:500;white-space:nowrap}
+td{padding:9px;vertical-align:middle;border-bottom:1px solid var(--line);white-space:nowrap}
+td:first-child,th:first-child{text-align:left;padding-left:1px}
+td:last-child,th:last-child{padding-right:1px}
+tr:last-child td{border-bottom-color:transparent}
+tbody tr:hover td{background:var(--em)}
+td.wrap,.wrap{white-space:normal;overflow-wrap:anywhere;min-width:130px;text-align:left}
+.left{text-align:left}
+td small{font-size:11.5px}
+td .link{min-height:0;padding:0;text-align:left;font-size:12.5px}
+td .link,.path{white-space:normal;overflow-wrap:anywhere}
+td.code{white-space:pre;text-align:left;font:12px/1.45 var(--mono)}
+td.value{font-size:12px}
+td.selected{color:var(--ink);font-weight:650}
+tr.hot td{background:var(--em)}
+.extra{margin:16px 0;border-top:1px solid var(--line)}
+details{margin-top:15px}
+summary{cursor:pointer;padding:7px 0;font-weight:570;font-size:13px}
+summary small{font-weight:400;margin-left:10px}
+.query-row,.qhead{width:100%;display:grid;align-items:center;gap:12px;grid-template-columns:minmax(155px,1.3fr) minmax(94px,1.22fr) 83px 83px 64px 14px;text-align:right}
+.query-row{border:0;border-radius:0;border-bottom:1px solid var(--line);margin:0;padding:11px 1px;font-size:13px;font-weight:440}
+.query-row:hover,.query-row:focus-visible{background:var(--em)}
+.query-row:focus-visible{outline-offset:-2px}
+.query-row .qid{display:inline-block;min-width:33px;font:12px var(--mono);color:var(--soft)}
+.qhead{color:var(--soft);font-size:11.5px;font-weight:500;padding:8px 1px;border-bottom:1px solid var(--line)}
+.qhead .key{justify-self:end}
+.query-label{display:flex;align-items:center;gap:6px;text-align:left;overflow:hidden}
+.query-label span:last-child{text-overflow:ellipsis;overflow:hidden;white-space:nowrap}
+.arrow{color:var(--soft);font-size:16px}
+.bars{display:grid;gap:3px}
+.bar{height:6px;border-radius:0 2px 2px 0;background:var(--color,var(--blue));width:var(--w);min-width:0}
+.bars.empty:before{content:"Unmeasured";color:var(--soft);font-size:11px;text-align:left}
+.ratio{font-weight:620}
+.track{display:block;width:100%;min-width:65px;background:var(--faint);height:6px;border-radius:2px}
+.track i{display:block;width:var(--w);height:100%;border-radius:2px;background:var(--blue)}
+.path{font:12px/1.5 var(--mono)}
+.path b{color:var(--ink);font-weight:620}
+.path .muted{font-size:11px}
+.trackcell{width:24%}
+.byline{margin:4px 0;color:var(--soft);font-size:12px}
+hr{border:none;border-top:1px solid var(--line);margin:17px 0 16px}
+.foot{margin:10px 0 0}
+.end{margin:22px 0 12px;border-top:1px solid var(--line);padding-top:12px}
+.foot .link{font-size:12px}
+.tail{margin-left:auto}
+.empty-message{font-size:13px;padding:16px;border-radius:var(--round);background:var(--faint);margin:12px 0}
+.source{display:grid;grid-template-columns:min-content auto;gap:7px 18px;font-size:12px;line-height:1.5}
+.source dt{color:var(--soft);white-space:nowrap}
+.source dd{margin:0;overflow-wrap:anywhere;font-family:var(--mono)}
+.row-num{display:inline-block;min-width:20px;font-size:11px;color:var(--soft)}
+input[hidden],[hidden]{display:none!important}
+@media(min-width:950px){.query-row,.qhead{grid-template-columns:minmax(205px,1fr) minmax(220px,2fr) 104px 104px 78px 14px}.query-row{padding:12px 1px}.note{font-size:13px}}
+@media(min-width:681px) and (max-width:820px){
+  #metric{width:128px}
+  #search{width:121px}
+  #compare{width:122px}
+}
+@media(max-width:680px){
+  .query-row,.qhead{grid-template-columns:minmax(113px,1fr) minmax(47px,.67fr) 66px 66px 52px;gap:8px}
+  .query-row,.qhead .key{font-size:12px}
+  .arrow{display:none}
+  .query-label{gap:3px}.query-row .qid{min-width:27px;font-size:11px}
+  .metrics{gap:10px}.metrics>div+div{padding-left:10px}
+  .metric{font-size:23px}
+  nav{gap:15px}
+  td,th{padding:8px 6px}
+}
+@media(max-width:510px){
+  .ranking table{table-layout:fixed;font-size:12px}
+  .ranking :is(td,th):nth-child(2){display:none}
+  .ranking :is(td,th):nth-child(3){width:53px}
+  .ranking :is(td,th):nth-child(4){width:46px}
+  .ranking :is(td,th):nth-child(5){width:86px}
+  .ranking .wrap{min-width:0}
+  .ranking .path .muted{display:block}
+  header{gap:8px;margin-bottom:8px}
+  h1{font-size:16px}header select{width:100%}
+  h2{font-size:16px}
+  nav{gap:0;justify-content:space-between}
+  nav button{font-size:12px}
+  .query-row,.qhead{grid-template-columns:minmax(115px,1fr) 65px 65px 48px;gap:5px}
+  .query-row{grid-template-rows:auto auto;row-gap:6px;padding:9px 1px}
+  .bars{grid-row:2;grid-column:1/-1;gap:2px}
+  .bar{height:4px}
+  .scale-label{display:none}.bars.empty{display:none}
+  .qhead .key{font-size:11px;gap:4px}
+  .metrics{gap:6px}.metrics>div+div{padding-left:7px}
+  .metric{font-size:clamp(16px,5.6vw,23px)}
+  .metrics small{font-size:11px}.metrics .key{font-size:12px}
+  .metrics[style*="--n:4"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
+  .metrics[style*="--n:4"]>div:nth-child(odd){border:none;padding-left:0}
+  .toolbar{gap:5px}.toolbar label{font-size:11px}
+  .toolbar .tail{margin-left:0}
+  input[type="search"]{width:122px}
+  .source{grid-template-columns:1fr;gap:2px}.source dd{margin-bottom:7px}
+}
+@media(max-width:335px){.query-row,.qhead{grid-template-columns:minmax(43px,1fr) 58px 58px 44px}.query-label span:last-child,.qhead i{display:none}.metrics small{font-size:10px}}
+@media(prefers-reduced-motion:reduce){*{transition:none!important}}
+</style>
+</head>
+<body>
+<main id="app" inert aria-busy="true">
+<header>
+<h1>ClickBench <small> / Hirsel</small></h1>
+<select id="choose" aria-label="Run"></select>
+</header>
+<nav id="views" aria-label="Sections"></nav>
+<div id="page" aria-live="polite">Reading the embedded measurements…</div>
+<div class="foot end"><span id="context"></span><span class="flex">
+<button class="link" data-do="csv">Query CSV</button><button class="link" data-do="json">Study JSON</button>
+</span></div>
+<noscript>Open study.json for the raw observations or enable JavaScript for the interactive report.</noscript>
+</main>
+<script type="application/json" id="first"><!--BENCH_FIRST--></script>
+<script type="application/octet-stream" id="data"><!--BENCH_DATA--></script>
+<script>
+'use strict';
+async function openStudy() {
+  const raw = atob(document.getElementById('data').textContent);
+  const bytes = new Uint8Array(raw.length);
+  for (let i=0;i<raw.length;i++) bytes[i]=raw.charCodeAt(i);
+  const source = new Blob([bytes]).stream().pipeThrough(new DecompressionStream('gzip'));
+  return new Response(source).text();
+}
+let sourceJson=document.getElementById('first').textContent;
+let data = JSON.parse(sourceJson);
+let runs = data.runs;
+const $ = id => document.getElementById(id);
+const fmt = new Intl.NumberFormat('en-US', {maximumFractionDigits: 2});
+const esc = v => String(v ?? '').replaceAll('&', '&amp;').replaceAll('<', '&lt;').replaceAll('>', '&gt;').replaceAll('"', '&quot;').replaceAll("'", '&#39;');
+const valid = Number.isFinite;
+const sum = xs => xs.reduce((a,b) => a+b, 0);
+const sorted = xs => [...xs].sort((a,b) => a-b);
+const med = xs => {
+  if (!xs.length || !xs.every(valid)) return null;
+  const a = sorted(xs), i = a.length >> 1;
+  return a.length % 2 ? a[i] : (a[i-1]+a[i])/2;
+};
+const divide = (x,y) => valid(x) && y>0 ? x/y : null;
+const part = (x,y) => valid(x) && valid(y) ? x-y : null;
+const ratio = x => valid(x) ? x.toFixed(2)+'×' : '—';
+const pct = (x,p=1) => !valid(x)?'—':x>0&&x*100<Math.pow(10,-p)?'&lt;'+Math.pow(10,-p).toFixed(p)+'%':(100*x).toFixed(p)+'%';
+const number = x => valid(x) ? fmt.format(x) : '—';
+const size = (n,units,step,scale=0) => {
+  if (!valid(n)) return '—';
+  if (!n) return '0';
+  while (Math.abs(n)>=step && scale<units.length-1) { n/=step; scale++; }
+  return (Math.abs(n)<.01 ? '<0.01' : fmt.format(n))+(units[scale] || '');
+};
+const time = x => size(x,[' ns',' µs',' ms',' s'],1000);
+const bytes = x => size(x,[' B',' KiB',' MiB',' GiB',' TiB'],1024);
+const count = x => size(x,['','K','M','B','T'],1000);
+const range = (xs,fn) => !xs.length || !xs.every(valid) ? '—' :
+  xs.length===1 ? 'One observation' : fn(Math.min(...xs))+' – '+fn(Math.max(...xs));
+const width = x => (valid(x) ? Math.min(1,Math.max(0,x)) : 0)*100+'%';
+const track = x => '<span class="track"><i style="--w:'+width(x)+'"></i></span>';
+const key = (s,p=false) => '<span class="key'+(p?' peer':'')+'">'+esc(s)+'</span>';
+const note = (s,warn=false) => '<p class="note'+(warn?' warn':'')+'">'+s+'</p>';
+const empty = s => '<p class="empty-message">'+s+'</p>';
+const kv = entries => '<dl class="source">'+entries.map(([k,v])=>'<dt>'+esc(k)+'</dt><dd>'+esc(v??'—')+'</dd>').join('')+'</dl>';
+const toggle = (title,html,open=false) => '<details'+(open?' open':'')+'><summary>'+title+'</summary>'+html+'</details>';
+const code = v => '<pre>'+esc(v)+'</pre>';
+const label = (name,meta='') => '<div class="strip"><h2>'+esc(name)+'</h2><small>'+esc(meta)+'</small></div>';
+const metrics = (rows,compact=false) => '<div class="metrics'+(compact?' short':'')+'" style="--n:'+rows.length+'">'+rows.map(([t,v,d])=>'<div>'+t+'<div class="metric">'+v+'</div><small>'+d+'</small></div>').join('')+'</div>';
+const tbl = (cols, rows) => '<div class="scroller"><table><thead><tr>'+cols.map(c=>'<th>'+c+'</th>').join('')+'</tr></thead><tbody>'+rows.map(r=>'<tr'+(r.hot?' class="hot"':'')+'>'+r.map(c=>Array.isArray(c)?'<td class="'+c[0]+'">'+c[1]+'</td>':'<td>'+c+'</td>').join('')+'</tr>').join('')+'</tbody></table></div>';
+const recordTable = t => (t?.rows||[]).map(r=>Object.fromEntries(t.columns.map((k,i)=>[k,r[i]])));
+const btn = (act,v,title,cls='link') => '<button class="'+cls+'" data-do="'+esc(act)+'" data-v="'+esc(v)+'">'+title+'</button>';
+const choices = (id, opts, selected) => Object.entries(opts).map(([v,s])=>'<button data-do="'+esc(id)+'" data-v="'+esc(v)+'" aria-pressed="'+(String(selected)===v)+'">'+esc(s)+'</button>').join('');
+const segment = (id, opts, v) => '<div class="segment">'+choices(id,opts,v)+'</div>';
+const opts = (entries,value) => entries.map(([v,title])=>'<option value="'+esc(v)+'"'+(String(value)===String(v)?' selected':'')+'>'+esc(title)+'</option>').join('');
+const select = (id,name,entries,value) => '<select aria-label="'+esc(name)+'" id="'+id+'">'+opts(entries,value)+'</select>';
+const portable = run => !!run.measurements;
+const full = run => run.input === 'target/hits/hits_*.parquet';
+const fixture = run => portable(run) || run.input === 'target/hits.parquet';
+const pop = run => full(run) ? '99,997,497 rows' : fixture(run) ? '250,000 rows' : run.input;
+const short = run => portable(run) ? 'Repeated kernels · 250k rows' : run.name+' · '+(full(run)?'100M':fixture(run)?'250k':'custom')+' · '+run.threads+'W · '+bytes(run.workspace*1048576);
+const host = s => s?.split('\n')[1]||'—';
+const proc = s => s?.split('\n').find(l=>l.startsWith('Model name'))?.split(':').slice(1).join(':').trim();
+let tables = [];
+const state = {index:0,tab:'queries',query:null,detail:'cpu',event:'cycles',metric:'ns',family:'all',search:'',sort:'gap',all:false,group:'library',expand:false,build:0,phase:'edit',stage:'self_ns',base:-1,siteFilter:'candidate',pass:'primary'};
+const getRun = () => runs[state.index];
+const hasProfiles = r => !!r.profiles;
+const titles = ['','Count rows','Ad engine count','Width & ad totals','Average user ID','Unique users','Unique phrases','Date range','By ad engine','Users by region','Region totals','By phone model','Phone and model','Phrase counts','Users by phrase','Search engine & phrase','Users by hits','User & phrase','User & phrase page','User, minute & phrase','User lookup','URL contains Google','Minimum URL','URL, title & users','Full rows by time','Phrases by time','First phrases','Time & phrase','Average URL length','Referrer domain','Wide sums','Engine & IP','Watch & IP filter','Watch & IP','URL counts','Constant & URL','IP expressions','URL page views','Title page views','URL links · offset 1k','Traffic source','URL hash by date','Window size','Hits by minute'];
+function family(q) {
+  if ([5,6,9,10,11,12,13,14,15,16,17,18,19,31,32,33,34,35,36].includes(q)) return 'Frequency';
+  if ([1,2,3,4,7,20,21,30].includes(q)) return 'Scalar';
+  if ([24,25,26,27].includes(q)) return 'First rows';
+  return 'Grouped';
+}
+const fieldNames = {ns:'Query time',instructions:'Instructions',cycles:'Cycles',cache_misses:'Cache misses',branch_misses:'Branch misses',bytes:'Scan bytes',writes:'Scratch writes',allocation:'Sampled allocations',tail:'Task p99'};
+const fields = r => portable(r) ? Object.keys(fieldNames).slice(0,5) : hasProfiles(r) ? Object.keys(fieldNames).filter(m=>m!=='tail'||rows(r).some(x=>x.profile?.tasks.result.completed>1)) : ['ns','bytes','writes'];
+const display = metric => ['ns','tail'].includes(metric)?time:['bytes','writes','allocation'].includes(metric)?bytes:count;
+const runnerCache = new WeakMap();
+function records(r) {
+  if (!runnerCache.has(r)) {
+    const map = new Map();
+    if (portable(r)) {
+      for (const m of r.measurements) {
+        const q=Number(m.row.split('/q')[1]);
+        if (!map.has(q)) map.set(q,{q});
+        map.get(q)[m.engine]=Object.fromEntries(m.metrics.map(x=>[x.name,x]));
+      }
+    } else for (const p of r.pairs) {
+      for (const row of p.rows) {
+        const q = row[0];
+        if (!map.has(q)) map.set(q,{q,rows:[]});
+        map.get(q).rows.push(row);
+      }
+    }
+    for (const x of map.values()) x.profile=r.profiles?.['q'+x.q];
+    runnerCache.set(r,map);
+  }
+  return runnerCache.get(r);
+}
+const rows = r => [...records(r).values()];
+const filter = x => (state.family==='all'||family(x.q)===state.family) && (!state.search ||
+  ( /^(?:q)?\d+$/i.test(state.search) ? x.q===Number(state.search.replace(/^q/i,'')) : titles[x.q].toLowerCase().includes(state.search.toLowerCase())));
+const directSamples = (x,idx) => x.rows.map(z=>z[idx]);
+function measures(x,m) {
+  if (!x) return [[],[]];
+  if (!x.rows) return ['hirsel','duckdb'].map(k=>x[k][m+'_per_query'].samples);
+  if (m==='ns') return [directSamples(x,1),directSamples(x,2)];
+  if (m==='bytes'||m==='writes') return [directSamples(x,m==='bytes'?6:9),[]];
+  const p=x.profile;
+  const task=p?.tasks?.result;
+  const n = m==='allocation' ? p?.memory?.quality.mem_allocated_bytes : m==='tail' ? (task?.completed>1&&!task.withheld?task.p99_ns:null) : p?.counters?.[m.replace('_','-')]?.count;
+  return [valid(n)?[n]:[],[]];
+}
+function numbers(x,m,base) {
+  const [a,b]=measures(x,m);
+  const c=base ? measures(records(base).get(x.q),m)[0] : b;
+  const h=med(a), d=med(c);
+  const paired = x.rows && m==='ns' && !base;
+  return {x,h,d,gap:paired?med(a.map((v,i)=>part(v,c[i]))):part(h,d),ratio:paired?med(a.map((v,i)=>divide(v,c[i]))):divide(h,d),a,c};
+}
+function summary(r,list,m,base) {
+  const xs=list.map(x=>numbers(x,m,base));
+  const series=k=>xs.map(z=>z[k]);
+  const paired=!portable(r)&&m==='ns';
+  const totals=k=>xs.every(z=>z[k].length>0) && xs.length ? (paired ? xs[0][k].map((_,i)=>sum(xs.map(z=>z[k][i]))) : [sum(series(k==='a'?'h':'d'))]) : [];
+  const a=totals('a'), c=totals('c'), h=med(a), d=med(c);
+  return {a,c,h,d,ratio:paired&&!base?med(a.map((v,i)=>divide(v,c[i]))):divide(h,d),xs};
+}
+function selectRun(i) {
+  state.index=Number(i); state.base=-1; state.all=false; state.expand=false;
+  if (portable(getRun())&&state.group==='site') state.group='library';
+  state.metric=portable(getRun())?'instructions':'ns';state.sort='gap';
+  state.search='';state.family='all';state.query=null;
+  if (!hasProfiles(getRun())&&state.tab==='functions') state.tab='queries';
+  const b=tables.indexOf(getRun()); if (b>=0) state.build=b;
+}
+function comparisonOptions(run) {
+  if (portable(run)||!['ns','bytes','writes'].includes(state.metric)) return [];
+  return runs.map((r,i)=>[i,r]).filter(([i,r])=>i!==state.index&&!portable(r)&&run.dataset===r.dataset&&run.answers===r.answers&&run.query===r.query&&run.queries===r.queries&&host(run.host)===host(r.host)).map(([i,r])=>[i,'Hirsel · '+r.name]);
+}
+function baseRun() {return runs[state.base]||null;}
+function resetList() {state.all=false;state.expand=false;state.query=null;}
+const countRanked = (r,event='cycles')=>rows(r).filter(x=>x.profile?.[event]?.result.rows.length>0).length;
+const description = r=>portable(r)?'5 windows per engine · '+r.cpu+' · CPU '+r.allowed_cpus:pop(r)+' · '+r.threads+' worker'+(r.threads===1?'':'s')+' · '+r.pairs.length+' pair'+(r.pairs.length===1?'':'s')+' · '+bytes(r.workspace*1048576)+' sort space · DuckDB '+r.peer_limit;
+function topBar(r) {
+  const pageNames={queries:'Queries'};
+  if (hasProfiles(r)) pageNames.functions='Hot functions';
+  if (tables.length) pageNames.build='Compiler';
+  pageNames.evidence='Evidence';
+  const building=state.tab==='build';
+  $('choose').innerHTML=building?opts(tables.map((x,i)=>[i,'Build · '+x.name]),state.build):opts(runs.map((x,i)=>[i,short(x)]),state.index);
+  $('views').innerHTML=choices('tab',pageNames,state.tab);
+  $('context').textContent=hasProfiles(r)?countRanked(r)+' of '+rows(r).length+' queries ranked by cycles · '+(portable(r)?'Repeated input':'Separate captures'):rows(r).length+' queries · Timing receipts only';
+  if (building) $('context').textContent='First build, artifact hit and one changed body';
+  document.querySelector('[data-do="csv"]').hidden=building;
+}
+
+function queryList(r) {
+  const bases=comparisonOptions(r);
+  const familyEntries=['all',...new Set(rows(r).map(x=>family(x.q)))].map(k=>[k,k==='all'?'All families':k]);
+  const m=state.metric;
+  const compare=portable(r)||m==='ns'||baseRun();
+  const sorts=compare?[['gap','Largest gap'],['ratio','Highest ratio'],['h','Hirsel cost'],['qid','Query order']]:[['h','Hirsel cost'],['qid','Query order']];
+  if (!sorts.some(v=>v[0]===state.sort)) state.sort=sorts[0][0];
+  return '<section>'+label(portable(r)?'Repeated queries':'Direct Parquet scans',description(r))+
+    '<div id="totals"></div><div class="toolbar">'+
+    select('metric','Metric',fields(r).map(k=>[k,fieldNames[k]]),m)+
+    select('family','Query family',familyEntries,state.family)+
+    select('sort','Order',sorts,state.sort)+
+    '<input type="search" id="search" aria-label="Find a query by name or number" placeholder="Find a query" value="'+esc(state.search)+'">'+
+    (bases.length?'<label class="tail">Compare '+select('compare','Comparison series',[[-1,m==='ns'?'DuckDB':'None'],...bases],state.base)+'</label>':'')+
+    '</div><div id="listing"></div></section>';
+}
+function drawList() {
+  const r=getRun(), m=state.metric, f=display(m), baseline=baseRun();
+  const all=rows(r), selected=all.filter(filter);
+  const s=summary(r,selected,m,baseline);
+  const compare=!!baseline||portable(r)||m==='ns', peer=baseline?baseline.name:'DuckDB';
+  if (!selected.length) {
+    $('totals').innerHTML='';
+    $('listing').innerHTML=empty('No queries matched. '+btn('clear','','Show all queries'));
+    return;
+  }
+  const stat=(series,val)=>portable(r)?'Sum of query medians':m==='tail'?'Longest task p99':
+    series.length===1 ? (m==='ns'?'One timed pair':'Per-query diagnostics') : range(series,f);
+  const explained=m==='tail'?'Largest task p99 across selected queries':portable(r)?'One invocation per selected query, using the median of each window set.':
+    m==='ns'?'Sum within each timed pair, then median. The ratio uses each pair before taking the median.':
+    ['bytes','writes'].includes(m)?'Logical traffic reported by the application. Each query contributes its median.':
+    m==='allocation'?'Observed bytes across sampled allocation events. The same bytes may be reused.':
+    'User-mode counters from one separate process per query, including setup.';
+  const cmpNote=baseline?'Separate runs on the same host and input. '+esc(r.name)+' on CPU '+esc(r.cpu)+' versus '+esc(peer)+' on CPU '+esc(baseline.cpu)+' ('+baseline.threads+' workers, '+bytes(baseline.workspace*1048576)+' sort space). The ratio compares medians.':'';
+  const has=x=>valid(x.h);
+  const good=s.xs.filter(has);
+  const max=m==='tail'?Math.max(...good.map(z=>z.h)):s.h;
+  const sortedRows=s.xs.sort((a,b)=>state.sort==='qid'?a.x.q-b.x.q:((b[state.sort]??-Infinity)-(a[state.sort]??-Infinity))||a.x.q-b.x.q);
+  const denom=Math.max(...s.xs.flatMap(z=>[z.h||0,z.d||0]));
+  const leading=good.slice().sort((a,b)=>b.h-a.h)[0];
+  const cards=compare?[[key('Hirsel'),f(s.h),stat(s.a,s.h)],[key(peer,true),f(s.d),stat(s.c,s.d)],
+    ['<small>Hirsel / '+esc(peer)+'</small>',ratio(s.ratio),portable(r)||baseline?'Ratio of totals':'Median paired ratio']]:
+    [['<small>'+esc(fieldNames[m])+'</small>',f(max),m==='tail'?'Highest value':'Selected total'],
+    ['<small>Largest cost</small>',leading?'Q'+leading.x.q:'—',leading?f(leading.h):'No data'],
+    ['<small>Measured</small>',good.length+' / '+selected.length,'Queries']];
+  $('totals').innerHTML=metrics(cards);
+  const visible=state.all?sortedRows:sortedRows.slice(0,9);
+  let html='<div class="qhead"><span class="left">Query · '+s.xs.length+'</span><span class="left scale-label">'+(denom?'0 – '+f(denom):'')+'</span>'+
+    key('Hirsel')+(compare?key(baseline?'Other':peer,true)+'<span>Ratio</span>':'<span>Share</span><span>Rank</span>')+'<span class="arrow"></span></div>';
+  for (const z of visible) {
+    const x=z.x;
+    const hint='Q'+x.q+' · '+titles[x.q]+' · '+family(x.q)+' · '+fieldNames[m];
+    const share=m==='tail'?null:divide(z.h,s.h);
+    const rank=x.profile?.cycles?.result?.rows?.length?'Yes':'—';
+    html+='<button class="query-row" data-do="inspect" data-v="'+x.q+'" title="'+esc(hint)+'">'+
+      '<span class="query-label"><span class="qid">Q'+x.q+'</span><span>'+esc(titles[x.q])+'</span></span>'+
+      '<span class="bars'+(!has(z)?' empty':'')+'"><i class="bar" style="--w:'+width(divide(z.h,denom))+'"></i>'+
+      (compare?'<i class="bar peer" style="--w:'+width(divide(z.d,denom))+'"></i>':'')+'</span><span>'+f(z.h)+'</span><span>'+(compare?f(z.d):pct(share))+
+      '</span><span class="ratio">'+(compare?ratio(z.ratio):rank)+'</span><span class="arrow">›</span></button>';
+  }
+  html+='<div class="foot"><span>Inspect a query to see the observations behind it.</span>'+
+    (sortedRows.length>9?btn('all','',state.all?'Show top 9':'Show all '+sortedRows.length):'')+'</div>';
+  if (state.search||state.family!=='all') html+=btn('clear','','Reset filters');
+  html+=note(cmpNote||explained);
+  if (!compare&&good.length<selected.length) html+=note('Missing observations are shown as dashes. A partial set cannot produce a total.',true);
+  if (m==='ns'&&!portable(r)&&!baseline&&s.xs.length>1) {
+    const gaps=new Map();
+    for (const z of s.xs) {
+      const k=family(z.x.q);
+      if (!gaps.has(k)) gaps.set(k,[]);
+      gaps.get(k).push(z.x);
+    }
+    const names=[...gaps.keys()];
+    if (names.length>1) {
+      const families=names.map(k=>{
+        const values=gaps.get(k), group=summary(r,values,'ns');
+        const delta=group.a.map((v,i)=>v-group.c[i]);
+        const shares=delta.map((d,i)=>divide(d,s.a[i]-s.c[i]));
+        return [k,values.length,med(delta),med(shares)];
+      }).sort((a,b)=>b[2]-a[2]);
+      const [name,n,,share]=families[0];
+      if (share>0 && share<=1 && !state.search) {
+        $('totals').innerHTML+='<div class="focus-line"><span class="track"><i style="width:'+width(share)+'"></i></span>'+
+          '<span><b>'+pct(share)+'</b> of the paired gap comes from '+n+' '+esc(name.toLowerCase())+' queries.</span>'+
+          btn('pick-family',name,'Isolate')+'</div>';
+      }
+      html+=toggle('Time gap by query family',tbl(['Family','Queries','Paired difference','Share of gap'],families.map(([k,n,d,p])=>[btn('pick-family',k,esc(k)),n,time(d),pct(p)]))+
+        note('Each share divides that family’s time difference by the total difference within each pair. A negative share offsets the gap. A nonpositive total leaves the share undefined.'));
+    }
+  }
+  $('listing').innerHTML=html;
+}
+function eventChoice() {
+  return segment('event',{cycles:'Cycles',instructions:'Instructions'},state.event);
+}
+function fnLabel(name) {
+  if (!name) return '—';
+  const i=name.lastIndexOf('/');
+  return '<span class="path">'+(i<0?'':'<span class="muted">'+esc(name.slice(0,i+1))+'</span>')+'<b>'+esc(name.slice(i+1))+'</b></span>';
+}
+function libName(name) {
+  if (!name) return 'Unresolved';
+  const parts=name.split('/');
+  if (parts[0]==='hirsel.ai'||parts[0]==='local') return parts.slice(0,2).join('/');
+  return parts.length>1 ? parts.slice(0,2).join('/') : 'Unqualified symbols';
+}
+function functionsPage(r) {
+  const sites=state.group==='site', e=sites?'cycles':state.event, kernel=portable(r);
+  const list=rows(r).filter(x=>state.family==='all'||family(x.q)===state.family);
+  const families=['all',...new Set(rows(r).map(x=>family(x.q)))].map(n=>[n,n==='all'?'All families':n]);
+  const grouped=new Map();
+  let total=0, ranked=0, mapped=0, n=0, degraded=0;
+  for (const x of list) {
+    const tab=x.profile?.[e], result=tab?.result;
+    const observed=result?.coverage.total.period;
+    const weight=kernel ? x.hirsel[e+'_per_query'].value : observed;
+    if (valid(weight)) total+=weight;
+    if (!result?.rows.length||!observed) continue;
+    ranked++;
+    if (tab.quality.verdict!=='healthy') degraded++;
+    n+=result.coverage.total.samples;
+    for (const f of sites?x.profile.costs.rows:result.rows) {
+      if (sites) {
+        if (state.siteFilter==='candidate'&&f.outcome==='required') continue;
+        if (state.siteFilter==='required'&&f.outcome!=='required') continue;
+        if (!f.line) continue;
+      } else if (!f.self_total) continue;
+      const name=sites?JSON.stringify([f.file,f.line,f.col,f.kind,f.outcome,f.reason]):
+        state.group==='library'?libName(f.function):f.function;
+      const v=(sites?f.period:f.self_total)/observed*weight;
+      mapped+=v;
+      if (!grouped.has(name)) grouped.set(name,{name,value:0,per:new Map(),site:f});
+      const g=grouped.get(name);
+      g.value+=v;
+      g.per.set(x.q,(g.per.get(x.q)||0)+v);
+    }
+  }
+  const table=[...grouped.values()].sort((a,b)=>b.value-a.value);
+  const shown=state.expand?table:table.slice(0,14);
+  const groups={library:'Library',function:'Function'};
+  if (!kernel) groups.site='Compiler sites';
+  let html='<section>'+label(sites?'Compiler decisions by source location':'Where Hirsel spends CPU time',kernel?'Estimated work per query':'Exclusive event periods')+
+    '<div class="toolbar">'+segment('group',groups,state.group)+(sites?
+      select('siteFilter','Decisions',[['candidate','Candidates'],['required','Required work'],['all','All decisions']],state.siteFilter):eventChoice())+select('family','Query family',families,state.family)+'</div>';
+  html+=metrics([['<small>Queries ranked</small>',ranked+' / '+list.length,number(n)+' '+(e==='cycles'?'cycle':'instruction')+' samples'],['<small>In this selection</small>',pct(divide(mapped,total)),'Of '+(kernel?'estimated work':'observed period')],['<small>Outside selection</small>',pct(divide(Math.max(0,total-mapped),total)),'Includes withheld rankings']],true);
+  html+=note(sites?'Exclusive cycles attributed to the same file, line, column and compiler decision. The denominator includes all retained cycles, including sites without a line. Sample weight does not establish a saving.':
+    kernel?'Each query contributes one median counter window per invocation, distributed by its sampled self shares. This estimates a once-per-query mix.':
+    'One CPU capture per query. Each self period counts once. The denominator includes the full retained period, including unattributed samples and the tail outside each top table.');
+  if (degraded) html+=note(degraded+' ranked queries have profiler warnings. Inspect their coverage before using small differences.',true);
+  if (!table.length) return html+empty('No exclusive weight in this selection.')+'</section>';
+  html+='<div class="ranking">'+tbl([groups[state.group],'','Share','Cases','Top query'],shown.map(g=>{
+    const lead=[...g.per.entries()].sort((a,b)=>b[1]-a[1])[0];
+    const s=g.site;
+    const site=sites?fnLabel(s.file+':'+s.line+':'+(s.col??'—'))+'<br>'+esc(s.kind)+' · '+esc(s.outcome)+'<br><small>'+esc(s.reason)+'</small>':fnLabel(g.name);
+    return [['wrap',site],['trackcell',track(g.value/total)],pct(g.value/total),g.per.size,btn('inspect',lead[0],'Q'+lead[0]+' · '+pct(lead[1]/g.value,0))];
+  }))+'</div>';
+  html+='<div class="foot"><span>The last column shows each row’s largest contributing query and its share of that row.</span>'+
+    (table.length>14?btn('expand','',state.expand?'Show top 14':'Show all '+table.length):'')+'</div>';
+  return html+'</section>';
+}
+function coverageHint(t) {
+  const c=t.result.coverage, q=t.quality;
+  const msg=[q.verdict, ...(q.warnings||[])].filter(Boolean).map(s=>String(s).replaceAll('_',' ')).join(' · ');
+  return note(esc(msg)+(q.captures?' · '+q.captures.length+' contributing captures':'')+
+    (c.reason?'<br>'+esc(c.reason):''),q.verdict!=='healthy'||!!c.reason);
+}
+function sessions(t) {
+  const q=t.quality;
+  const details=(q.captures||[q]).map(c=>[
+    esc(c.producer_session),esc(c.verdict),number(c.samples_lost),number(c.unresolved_samples),
+    number(c.unwind_failed),number(c.stacks_truncated),number(c.source_verified_lines),number(c.source_sites_missing)]);
+  return toggle('Capture quality and source verification',tbl(['CPU session','Verdict','Lost','Unresolved','Unwind failures','Truncated','Verified lines','Missing sites'],details)+
+    note('These counters belong to a whole CPU capture. They may overlap. The cycles and instructions views can refer to the same session.')+
+    code((q.captures||[q])[0].cmdline));
+}
+function cpuDetail(x) {
+  const e=state.event, p=x.profile, t=p?.[e];
+  let h='<article><div class="strip"><h2>CPU samples</h2>'+eventChoice()+'</div>';
+  if (!t) return h+empty(esc(p?.error||'No profile for this event.'))+'</article>';
+  const cov=t.result.coverage, total=cov.total.period, tab=t.result.rows;
+  const first=tab[0], attr=cov.attributable_fraction, sampled=cov.sampling?.sampled_fraction;
+  const remaining=Math.max(0,total-sum(tab.map(f=>f.self_total)));
+  h+=metrics([['<small>Samples</small>',number(cov.total.samples),count(total)+' retained '+e],
+    ['<small>Attributable</small>',pct(attr),'Of retained period'],
+    ['<small>Sampled</small>',pct(sampled),'Of counted period']],true)+coverageHint(t);
+  if (t.quality.captures) h+=note('Combined rankings retain individual quality records. Coverage fractions are unavailable for the combined table.');
+  if (cov.sampling) h+=note(number(t.quality.freq_hz)+' Hz · '+number(cov.sampling.throttled)+' throttles · '+number(cov.incomplete_stacks?.samples)+' incomplete stacks · '+number(t.quality.samples_lost)+' lost samples');
+  if (!tab.length) return h+sessions(t)+'</article>';
+  const render=f=>[['wrap',fnLabel(f.function)+'<br><small>'+esc(f.file||'')+(f.line?' · '+number(f.line):'')+'</small>'],
+    ['trackcell',track(divide(f.self_total,total))],pct(divide(f.self_total,total)),pct(divide(f.inclusive_total,total)),number(f.sample_count)];
+  const columns=['Function','','Self','Inclusive','Mentions'];
+  h+=tbl(columns,tab.slice(0,8).map(render));
+  if (tab.length>8) h+=toggle('Remaining '+(tab.length-8)+' recorded rows',tbl(columns,tab.slice(8).map(render)));
+  h+=note(pct(divide(remaining,total))+' of retained '+e+' are outside the '+tab.length+' listed rows. Inclusive values and stack mentions may overlap. Only exclusive self weights add up.');
+  if (p.asm) h+=btn('detail','code','Inspect captured machine code');
+  const callers=recordTable(p.callers);
+  if (callers.length&&e==='cycles') {
+    h+=toggle('Callers of '+esc(first.function),tbl(['Caller','Depth','Period','Mentions'],callers.map(v=>[['wrap',fnLabel(v.def_path||v.name)],v.depth,(v.total_is_minimum?'≥ ':'')+count(v.total),number(v.sample_count)]))+
+      note('Caller periods overlap when the same stack includes several functions.'));
+  }
+  return h+sessions(t)+'</article>';
+}
+
+function codeDetail(x) {
+  const asm=x.profile?.asm, e=state.event, result=x.profile?.[e]?.result;
+  if (!asm?.code?.functions?.length) return empty('The profiler did not decode an instruction stream for this query.');
+  const denom=result?.coverage?.total.period;
+  const event=item=>item.cpu?.find(z=>z.event===e);
+  const weight=item=>event(item)?.self_total??0;
+  let h='<article><div class="strip"><h2>Machine code</h2>'+eventChoice()+'</div>'+
+    note('The capture follows the leading cycle function. Event percentages use the entire query’s retained period. Sampling skid can place a sample after the slow instruction.');
+  const sources=new Map(asm.rows.map(s=>[s.file+':'+s.line,s]));
+  for (const fn of asm.code.functions) {
+    const ops=fn.instructions;
+    h+='<div class="path">'+fnLabel(fn.def_path)+'</div><p class="byline">'+esc(asm.code.architecture)+' · '+number(fn.size)+' bytes · '+esc(fn.decode_status)+' decode · '+esc(fn.address)+'</p>';
+    const focusName=x.profile.cycles.result.rows[0].function;
+    if (fn.def_path!==focusName) h+=note('The selected source function '+fnLabel(focusName)+' resolves inside this enclosing machine function. Samples on adjacent code may come from other lines.');
+    if (!ops.length) {h+=empty('No decoded instructions.');continue;}
+    const focus=ops.reduce((best,op,i)=>weight(op)>weight(ops[best])?i:best,0);
+    const first=Math.max(0,focus-4), last=Math.min(ops.length,focus+5);
+    const opRow=op=>{
+      const ev=event(op);
+      const row=[['value',esc(op.address)],['code',esc(op.text)],ev?pct(divide(ev.self_total,denom),2):'—',number(ev?.sample_count),
+        ['wrap','<span class="path">'+esc(op.source?.split('/').pop()||'')+'</span>']];
+      row.hot=!!ev&&weight(op)===weight(ops[focus]);return row;
+    };
+    const cols=['Address','Instruction','Self','Samples','Source'];
+    if (weight(ops[focus])) {
+      h+=tbl(cols,ops.slice(first,last).map(opRow));
+      const key=ops[focus].source||'';
+      const source=sources.get(key)||sources.get(key.replace(/:\d+$/,''));
+      if (source?.source) h+='<p class="note">'+esc(source.file)+':'+source.line+'</p>'+code(source.source.trimEnd());
+    } else h+=note('No '+e+' samples landed on the displayed instructions.',true);
+    h+=toggle('All '+ops.length+' decoded instructions',tbl(cols,ops.map(opRow)));
+  }
+  const lines=asm.rows.filter(s=>s.source);
+  if (lines.length) h+=toggle('Verified source lines',tbl(['Location','Source','Self'],lines.map(s=>[
+    ['value',esc(s.file?.split('/').pop())+':'+s.line],['code',esc(s.source.trimEnd())],weight(s)?pct(divide(weight(s),denom),2):'—'])));
+  if (asm.truncated||asm.code.truncated) h+=note('The annotation has a row limit. The saved profile can be reopened for more context.',true);
+  return h+'</article>';
+}
+function costsDetail(x) {
+  const p=x.profile, costs=p?.costs;
+  if (!costs) return empty('This capture has no observation report.');
+  if (!p.cycles.result.rows.length) return empty('The profiler withheld the CPU ranking. No compiler leads are promoted from this capture.');
+  const sites=[...costs.rows].sort((a,b)=>b.period-a.period);
+  const total=p.cycles.result.coverage.total.period;
+  let h='<article>'+label('Compiler decisions at sampled sites','hirsel prof costs --observed');
+  h+=metrics([['<small>Exclusive sites</small>',number(sites.length),number(costs.returned)+' observed rows'],['<small>Unclaimed period</small>',pct(divide(costs.unclaimed,total)),'Of retained cycles'],['<small>Unmapped sites</small>',number(costs.unplaced),'Reported by the profiler']],true);
+  h+=note('The compiler records how it handled an expression. A sample at the same location identifies work worth inspecting. Required checks can be essential, and these weights do not estimate removable time.');
+  const render=s=>[['wrap','<span class="path">'+esc(s.file||'Unplaced')+':'+(s.line??'—')+':'+(s.col??'—')+'</span><br><code>'+esc(s.expression||s.function)+'</code>'],
+    ['wrap',esc(s.kind)+' · '+esc(s.outcome)+'<br><small>'+esc(s.reason)+'</small>'],number(s.samples),pct(divide(s.period,total),2)];
+  const cols=['Site and expression','Compiler report','Samples','Exclusive'];
+  h+=sites.length?tbl(cols,sites.slice(0,10).map(render)):empty('No sites have exclusive sample weight.');
+  if (sites.length>10) h+=toggle('Remaining '+(sites.length-10)+' exclusive sites',tbl(cols,sites.slice(10).map(render)));
+  if (p.leads?.length) {
+    h+='<article>'+label('Discovery candidates',p.leads.length+' from tools/perf/hotspots');
+    h+=p.leads.map(l=>toggle(esc(l.family)+'<small>'+esc(l.owner)+'</small>',note(esc(l.evidence))+kv([['Source',l.source],['ID',l.id]]))).join('')+'</article>';
+  }
+  return h+'</article>';
+}
+function taskDetail(x) {
+  const p=x.profile, m=p.memory.result, q=p.memory.quality, t=p.tasks.result, tq=p.tasks.quality;
+  const peaks=recordTable(m.peaks);
+  const peak=peaks.filter(d=>valid(d.allocated_bytes)).sort((a,b)=>b.allocated_bytes-a.allocated_bytes)[0];
+  let h='<article>'+label('Allocation sites','hirsel prof peak-mem')+
+    metrics([['<small>Allocation traffic</small>',bytes(q.mem_allocated_bytes),'Observed bytes'],['<small>Retained peak</small>',bytes(peak?.allocated_bytes),'Sampled allocations'],['<small>Records lost</small>',number(q.mem_records_lost),number(q.mem_records)+' records']],true);
+  h+=note('The sampled allocator can miss short-lived allocations. Site estimates carry sampling uncertainty. Process RSS is recorded separately for each complete timed arm.');
+  if (q.mem_records_lost||q.mem_state_lost||q.memory_loss_status!=='measured') h+=note('Memory capture is incomplete. Loss status '+esc(q.memory_loss_status)+'. State losses '+number(q.mem_state_lost)+'.',true);
+  const allocs=recordTable(m.allocations);
+  const site=a=>['wrap',fnLabel(a.def_path)+'<br><small>'+esc(a.file||'')+(a.line?' · '+a.line:'')+'</small>'];
+  const arow=a=>[site(a),number(a.observed_count),bytes(a.observed_bytes),bytes(a.estimated_bytes)];
+  const cols=['Allocation site','Observed','Bytes','Estimate'];
+  h+=allocs.length?tbl(cols,allocs.slice(0,7).map(arow)):empty('No sampled allocation sites.');
+  if (allocs.length>7) h+=toggle('Other sampled sites',tbl(cols,allocs.slice(7).map(arow)));
+  if (peak) {
+    const live=recordTable(m.peak_callsites).filter(d=>d.snapshot_id===peak.id);
+    if (live.length) h+=toggle('At the sampled peak',tbl(['Site','Live count','Observed bytes'],live.map(a=>[site(a),number(a.live_count),bytes(a.allocated_bytes)])));
+  }
+  h+=note('Unavailable metrics · '+esc(m.absent_metrics||'none'))+'</article><article>'+label('Task durations','Separate @prof-tasks build');
+  const n=t.completed;
+  if (t.withheld) h+=note('Quantiles withheld · '+esc(typeof t.withheld==='string'?t.withheld:JSON.stringify(t.withheld)),true);
+  else if (n===1) h+=note('One completed task took '+time(t.p50_ns)+'. A single completion cannot characterize the tail.');
+  else h+=metrics([['<small>p50</small>',time(t.p50_ns),'Task duration'],['<small>p95</small>',time(t.p95_ns),'Task duration'],['<small>p99</small>',time(t.p99_ns),'Task duration']],true);
+  if (n>1&&n<100) h+=note('Fewer than 100 completions. High percentiles can describe a single long-running task.',true);
+  h+=note((t.completed_is_minimum?'At least ':'')+number(n)+' completed · '+number(t.censored)+' censored · '+number(t.causal_edges_total)+' causal edges · '+number(tq.runtime_tasks_lost)+' runtime losses · '+esc(tq.tasks_loss_status),!!tq.runtime_tasks_lost||!!t.censored||!!t.withheld);
+  for (const [label,table] of [['I/O sites',t.io_sites],['Host calls',t.host_sites]]) {
+    const entries=recordTable(table);
+    if (entries.length) h+=toggle(label,tbl(['Site','Operation','Count','Total','Longest','Incomplete'],entries.map(a=>[['wrap',esc(a.site)],esc(a.operation||'—'),number(a.ops??a.intervals),time(a.total_ns),time(a.max_ns),number(a.incomplete)])));
+  }
+  if (t.causal_edges?.length) h+=toggle('Causal links · '+t.causal_edges.length+' of '+number(t.causal_edges_total),tbl(['Source','Destination task','Object','Timestamp (ns)'],t.causal_edges.map(a=>[esc(a.src_kind)+' '+esc(a.src_id),number(a.dst_task_id),number(a.object_id),number(a.ts_ns)])));
+  if (!t.io_sites?.rows.length&&!t.host_sites?.rows.length) h+=note('No I/O sites or host calls were attributed. Use the independent scan counters to check traffic.');
+  h+=note('Task durations can overlap. They are distinct from query latency. Each query ran once under task tracing.');
+  return h+'</article>';
+}
+function observationDetail(r,x) {
+  let h='<article>';
+  if (portable(r)) {
+    h+=label('Five counter windows per engine',x.profile.rounds+' repetitions per window');
+    h+=note('The runner performs a warm-up, then checks the result of every repetition. These counters cover the inner loop. Samples are normalized by the number of repeated queries.');
+    const labels=fields(r);
+    h+=tbl(['Metric','Hirsel','DuckDB','H / D'],labels.map(m=>{
+      const n=numbers(x,m), f=display(m);
+      return [fieldNames[m],f(n.h),f(n.d),ratio(n.ratio)];
+    }));
+    for (const engine of ['hirsel','duckdb']) {
+      const ms=Object.values(x[engine]);
+      h+=toggle((engine==='hirsel'?'Hirsel':'DuckDB')+' · all samples',tbl(['Metric','1','2','3','4','5'],ms.map(m=>[esc(m.name),...m.samples.map(number)])));
+    }
+    h+=note('The CPU profile includes the launch and warm-up. It comes from a different invocation of the same program.');
+    return h+'</article>';
+  }
+  h+=label('Paired observations','Uninstrumented release builds');
+  h+=tbl(['Pair','Hirsel','DuckDB','H / D','Difference'],x.rows.map((v,i)=>[i+1,time(v[1]),time(v[2]),ratio(v[1]/v[2]),time(v[1]-v[2])]));
+  h+='<article>'+label('Scan and temporary files','Hirsel')+
+    tbl(['Pair','Files','Groups read','Skipped','Bytes read','Workers','Sort runs','Written','Reread','Peak scratch'],x.rows.map((v,i)=>[i+1,...v.slice(3,6).map(number),bytes(v[6]),v[7],number(v[8]),...v.slice(9).map(bytes)]))+
+    note('Counts include each pass over the data. Q24 may visit the files twice. Temporary traffic is logical data handled by the sorter. Physical device I/O can differ.')+'</article>';
+  const counters=x.profile?.counters;
+  if (counters) {
+    const read=n=>counters[n]?.count;
+    h+='<article>'+label('Hardware counters','One separate user-mode process')+
+      metrics([['<small>Instructions / cycle</small>',number(divide(read('instructions'),read('cycles'))),'IPC'],
+        ['<small>Cache miss rate</small>',pct(divide(read('cache-misses'),read('cache-references'))),'Generic cache event'],
+        ['<small>Branch miss rate</small>',pct(divide(read('branch-misses'),read('branches'))),'Of recorded branches']],true)+
+      tbl(['Event','Count','Active time','Running'],Object.entries(counters).map(([k,v])=>[esc(k),number(v?.count),time(v?.active_ns),v?v.running+'%':'—']))+
+      note('One process per query, including setup. Missing events remain blank. Reduced running time can indicate counter multiplexing.')+'</article>';
+  } else if (x.profile) h+=empty('The host supplied no process counter report for this query.');
+  return h+'</article>';
+}
+function drill(r) {
+  const x=records(r).get(state.query), original=x.profile;
+  const separate=original?.refined;
+  const p=separate&&state.pass==='refined'?separate:original;
+  const selected={...x,profile:p};
+  const views={observations:'Measurements'};
+  if (p) views.cpu='CPU';
+  if (p?.asm) views.code='Machine code';
+  if (p?.costs) views.costs='Compiler sites';
+  if (original?.memory&&original?.tasks) views.resources='Memory & tasks';
+  if (!views[state.detail]) state.detail=p?'cpu':'observations';
+  const base=baseRun(), m=state.metric, f=display(m);
+  const z=numbers(x,m,base);
+  const head=valid(z.d)?metrics([[key('Hirsel'),f(z.h),range(z.a,f)],[key(base?base.name:'DuckDB',true),f(z.d),range(z.c,f)],['<small>'+esc(fieldNames[m])+'</small>',ratio(z.ratio),portable(r)||base?'Ratio of medians':'Median paired ratio']],true):
+    '<p class="note">'+esc(fieldNames[m])+' · '+f(z.h)+'</p>';
+  const render={observations:()=>observationDetail(r,x),cpu:()=>cpuDetail(selected),code:()=>codeDetail(selected),costs:()=>costsDetail(selected),resources:()=>taskDetail(x)};
+  const controls=separate&&['cpu','code','costs'].includes(state.detail)?
+    '<div class="toolbar">'+segment('pass',{primary:'Original · '+original.cycles.quality.freq_hz+' Hz',refined:'Separate · '+separate.cycles.quality.freq_hz+' Hz'},state.pass)+
+    '<small>Only the original contributes to run totals.</small></div>':'';
+  return '<section><div class="strip">'+btn('back','','‹ Back to '+(state.tab==='functions'?'hot functions':state.tab))+
+    select('qid','Query',rows(r).map(z=>[z.q,'Q'+z.q+' · '+titles[z.q]]),x.q)+'</div>'+
+    label('Q'+x.q+'  /  '+titles[x.q],family(x.q)+' · '+pop(r))+head+
+    segment('detail',views,state.detail)+controls+render[state.detail]()+'</section>';
+}
+
+const wall = t => t?.split(':').reduce((n,v)=>n*60+Number(v),0)*1e9;
+const stages = {first:'First build',warm:'Unchanged',edit:'One edit'};
+function buildView() {
+  const x=tables[state.build], build=x.build, b=build[state.phase], r=b.report;
+  const inv=r.invalidation;
+  let h='<section>'+label('Build and reuse','Shared build cache')+
+    '<div class="strip">'+segment('phase',stages,state.phase)+'</div>';
+  h+=tbl(['Probe','Wall','CPU','Peak RSS','Checked','Reused','Compiled'],Object.keys(stages).map(k=>{
+    const a=build[k], v=a.report, row=[btn('phase',k,stages[k]),time(wall(a.process.wall)),time((+a.process.user_s + +a.process.system_s)*1e9),bytes(a.process.rss_kib*1024),
+      number(v.invalidation?.rechecked??v.rechecked),number(v.invalidation?.reused??v.reused),v.native.artifact_hit?'Artifact hit':number(v.native.compiled)];
+    row.hot=k===state.phase; return row;
+  }));
+  h+=note('Wall, CPU and peak RSS are whole-process readings. Checked and reused count bodies. Compiled counts native functions. The first build can reuse prior work from the normal cache.');
+  h+='<article>'+label(stages[state.phase]+' phases','--self-profile');
+  const costs=new Map(r.profile.map(p=>[p.name,p])), max=Math.max(...r.phases.map(p=>p.ns));
+  h+=tbl(['Phase','','Elapsed','Instructions','Heap change'],r.phases.map(p=>{
+    const c=costs.get(p.name);
+    return [esc(p.name),['trackcell',track(divide(p.ns,max))],time(p.ns),count(c?.instructions_u),bytes(c?.heap_bytes)];
+  }));
+  const a=r.accounting;
+  if (a) h+=note('Critical path '+time(a.critical_path_ns)+' · compiler wall '+time(a.process_wall_ns)+' · compiler CPU '+time(a.process_cpu_ns)+'.');
+  if (inv) {
+    h+=note('Body checks attempted '+number(inv.attempts)+' · proofs decoded '+number(inv.proofs_decoded)+' · proof bytes '+bytes(inv.proof_bytes)+' · lost reuse '+number(inv.lost_reuse)+'.');
+    if (inv.bodies?.length) h+=tbl(['Changed body','Reason','Cause'],inv.bodies.map(z=>[['wrap',fnLabel(z.name)],esc(z.reason),esc(z.cause)]));
+  }
+  h+='</article><article><div class="strip"><h2>Compiler stages</h2>'+select('stage','Sort stages by',[['self_ns','Self time'],['elapsed_ns','Elapsed time'],['instructions_u','Instructions'],['queue_ns','Queue time'],['heap_bytes','Heap growth']],state.stage)+'</div>';
+  const all=[...r.stages].sort((a,b)=>(b[state.stage]??-Infinity)-(a[state.stage]??-Infinity));
+  const cols=['Stage and parent','Self','Elapsed','Queue','Instructions','Heap change'];
+  const render=t=>[['wrap','<span class="path">'+esc(t.name)+'</span>'+(t.within?'<br><small>'+esc(t.within)+'</small>':'')],time(t.self_ns),time(t.elapsed_ns),time(t.queue_ns),count(t.instructions_u),bytes(t.heap_bytes)];
+  h+=tbl(cols,all.slice(0,9).map(render));
+  h+=note('Stages can nest and overlap. Their durations cannot be added to reproduce wall time. A dash means the compiler did not record that metric.');
+  if (all.length>9) h+=toggle('All other stages · '+(all.length-9),tbl(cols,all.slice(9).map(render)));
+  h+=toggle('Cache decisions',tbl(['Cache','Tier','Hits','Misses','Queue','Reason'],r.cache.map(c=>[esc(c.cache),esc(c.tier),number(c.hits),number(c.misses),time(c.queue_ns),['wrap',esc(c.reason||'—')]])));
+  if (r.passes?.length) h+=toggle('Optimization passes',tbl(['Pass','Bodies','Changed','Limited','Time'],r.passes.map(p=>[esc(p.name),number(p.bodies),number(p.changed),number(p.limited),time(p.ns)])));
+  h+=toggle('Exact edit and toolchain',code(build.diff)+code(build.toolchain+'\n'+build.settings)+kv([['Source set',x.source],['Probe image',r.native.identity],['Trace file','target/'+x.name+'/build/'+state.phase+'.trace.json']]));
+  h+=toggle('hirsel prof builds',code(build.comparison));
+  return h+'</article></section>';
+}
+function evidence(r) {
+  const port=portable(r), n=rows(r).length;
+  let h='<section>'+label('Measurement record',r.name);
+  h+=note(esc(description(r)))+note(port?
+    'The portable runner alternates Hirsel and DuckDB. Each process warms up, measures repeated queries in a counter window and checks every result. Profiles use separate invocations.':
+    'The reported durations start before planning and end after formatting. Each engine runs the selected queries in order. Setup, compilation and profiling stay outside those timers. Each arm’s ordered answers must match.');
+  if (port) {
+    h+=kv([['Host',r.setting],['Toolchain',r.toolchain],['Kit commit',r.bundle_commit],['Workload',r.workload],['Configuration',r.epoch],['Primary',r.primary],['Result file',r.result_digest],['Profiles',r.profile_digest]]);
+    h+=note('Merged tables preserve their contributing CPU sessions. A single saved .hprof may cover only the last invocation. A dash marks an unavailable measurement.');
+  } else {
+    h+=kv([['Input',r.input],['Timing host',host(r.host)],['CPU model',proc(r.host)],['Profile host',host(r.profile_host)],['Affinity',r.cpu],['Sort workspace',r.workspace+' MiB'],['DuckDB budget',r.peer_limit]]);
+    h+='<article>'+label('Whole-process resources','Includes setup and shutdown');
+    const procs=[];
+    for (const [i,pair] of r.pairs.entries()) {
+      for (const engine of ['hirsel','duckdb']) {
+        const a=pair[engine], total=sum(pair.rows.map(v=>v[engine==='hirsel'?1:2]));
+        const cpu=(+a.user_s+ +a.system_s)*1e9;
+        procs.push([i+1+' · '+(engine==='hirsel'?'Hirsel':'DuckDB'),time(total),time(wall(a.wall)),time(cpu),number(divide(cpu,wall(a.wall))),bytes(a.rss_kib*1024),number(+a.major),number(+a.preemptions)]);
+      }
+    }
+    h+=tbl(['Arm','Query sum','Wall','CPU','Busy cores','Peak RSS','Major faults','Preemptions'],procs);
+    h+=note('Busy cores divide total user and system CPU time by wall time. Sort space and DuckDB buffer budgets govern different structures. Neither caps RSS.')+'</article>';
+    h+=toggle('Host and pair records',code(r.host)+(r.profile_host?code(r.profile_host):'')+(r.refined_host?code(r.refined_host):'')+kv(r.pairs.map((p,i)=>['Pair '+(i+1),p.receipt])));
+  }
+  if (hasProfiles(r)) {
+    const extras=rows(r).filter(x=>x.profile?.refined);
+    if (extras.length) {
+      const observation=t=>pct(t.result.coverage.sampling?.sampled_fraction)+' · '+esc(t.result.coverage.ranking);
+      h+='<article>'+label('Alternate sampling rate',host(r.refined_host))+
+        note('These queries lacked a ranking for one or both events. Each cell shows the share of the counted period covered by samples. The original profiles stay in the totals.')+
+        tbl(['Query','Original cycles','Alternate cycles','Original instructions','Alternate instructions'],extras.map(x=>{
+          const p=x.profile, y=p.refined;
+          return [btn('inspect',x.q,'Q'+x.q),observation(p.cycles),observation(y.cycles),observation(p.instructions),observation(y.instructions)];
+        }))+'</article>';
+    }
+    h+='<article>'+label('Profile coverage',n+' queries')+
+      tbl(['Query','Cycles','Instructions','Verdict',port?'Sessions':'Counters','Lost','Unresolved','Verified lines'],rows(r).map(x=>{
+        const p=x.profile, q=p?.cycles?.quality;
+        const shown=e=>!e?'—':e.result.rows.length?number(e.result.coverage.total.samples):'Withheld';
+        return [btn('inspect',x.q,'Q'+x.q),shown(p?.cycles),shown(p?.instructions),esc(q?.verdict||p?.error||'—'),port?(q?.captures?.length||(q?1:'—')):Object.values(p?.counters||{}).filter(Boolean).length+'/6',number(q?.samples_lost),number(q?.unresolved_samples),number(q?.source_verified_lines)];
+      }))+note('Cycle and instruction columns show samples in each ranked event. Lost and unresolved counts describe the CPU capture once. Sampling, unwinding and code attribution each have separate limits.')+'</article>';
+  }
+  const ids=[['Hirsel',r.image],['DuckDB driver',r.peer],['Answers',r.answers],[port?'Input':'Input manifest',r.dataset]];
+  if (!port) ids.push(['DuckDB library',r.library],['SQL',r.queries],['Hirsel lock',r.lock],['Sources',r.source],['Task program',r.task_image]);
+  h+='<article>'+label('SHA-256 identities')+kv(ids)+'</article>';
+  if (!port) {
+    const command='make study NAME=next PAIRS='+r.pairs.length+' QUERY='+r.query+' CPU='+r.cpu+' THREADS='+r.threads+" HITS='"+r.input.replaceAll("'","'\\''")+"' WORKSPACE_MIB="+r.workspace+' DUCKDB_MEMORY='+r.peer_limit;
+    h+=toggle('Reproduce the measurement',note('Choose a new name, a suitable CPU set and the matching input. The public README describes tool requirements and how to reuse existing captures.')+code(command));
+  }
+  return h+'</section>';
+}
+function draw() {
+  const r=getRun();
+  topBar(r);
+  $('page').innerHTML=state.query!=null?drill(r):state.tab==='queries'?queryList(r):state.tab==='functions'?functionsPage(r):state.tab==='build'?buildView():evidence(r);
+  if ($('listing')) drawList();
+}
+function save(name,raw,type) {
+  const a=document.createElement('a');
+  const url=URL.createObjectURL(new Blob([raw],{type}));
+  a.href=url; a.download=name; a.click();
+  setTimeout(()=>URL.revokeObjectURL(url),5000);
+}
+function downloadCsv() {
+  const r=getRun(), m=state.metric, b=baseRun();
+  const columns=['run','qid','family','metric','hirsel','comparison','other','ratio','cycles_samples','ranked','function','self_period','period'];
+  const out=[columns];
+  for (const x of rows(r)) {
+    const z=numbers(x,m,b), report=x.profile?.cycles?.result, t=report?.coverage.total, first=report?.rows[0];
+    out.push([r.name,x.q,family(x.q),m,z.h,b?.name||(valid(z.d)?'duckdb':''),z.d,z.ratio,t?.samples,report?!!first:null,first?.function,first?.self_total,t?.period]);
+  }
+  const csv=out.map(row=>row.map(v=>'"'+String(v??'').replaceAll('"','""')+'"').join(',')).join('\r\n');
+  save(r.name+'-'+m+'.csv',csv+'\r\n','text/csv');
+}
+$('app').addEventListener('input',e=>{
+  if (e.target.id==='search') {state.search=e.target.value.trim();state.all=false;drawList();}
+});
+$('app').addEventListener('change',e=>{
+  const id=e.target.id, v=e.target.value;
+  switch(id) {
+    case 'choose':if (state.tab==='build') state.build=Number(v); else selectRun(v);break;
+    case 'qid':state.query=Number(v);state.pass='primary';break;
+    case 'metric':state.metric=v;state.base=-1;resetList();break;
+    case 'family':state.family=v;resetList();break;
+    case 'compare':state.base=Number(v);resetList();break;
+    case 'sort':state.sort=v;state.all=false;break;
+    case 'stage':state.stage=v;break;
+    case 'siteFilter':state.siteFilter=v;state.expand=false;break;
+    default:return;
+  }
+  draw();$(id)?.focus({preventScroll:true});
+});
+let fromTop=0;
+$('app').addEventListener('click',e=>{
+  const button=e.target.closest('button');
+  if (!button) return;
+  const {do:action,v}=button.dataset;
+  switch(action) {
+    case 'csv':downloadCsv();return;
+    case 'json':save('study.json',sourceJson,'application/json');return;
+    case 'tab':state.tab=v;state.query=null;state.search='';break;
+    case 'detail':case 'event':case 'phase':case 'pass':state[action]=v;break;
+    case 'group':state.group=v;state.expand=false;break;
+    case 'all':case 'expand':state[action]=!state[action];break;
+    case 'inspect':
+      fromTop=window.scrollY;
+      state.query=Number(v);
+      state.pass='primary';
+      state.detail=state.tab==='functions'?(state.group==='site'?'costs':'cpu'):state.metric==='allocation'||state.metric==='tail'?'resources':
+        state.tab==='evidence'?'cpu':state.metric==='ns'&&hasProfiles(getRun())?'cpu':'observations';
+      break;
+    case 'back':state.query=null;break;
+    case 'clear':state.search='';state.family='all';resetList();break;
+    case 'pick-family':state.family=v;resetList();break;
+    default:return;
+  }
+  draw();
+  if (action==='inspect'||action==='detail'||action==='tab'||action==='pick-family'||action==='clear') window.scrollTo(0,0);
+  else if (action==='back') window.scrollTo(0,fromTop);
+  const target=action==='inspect'?'[data-do="back"]':'[data-do="'+action+'"][data-v="'+v+'"]';
+  document.querySelector(target)?.focus({preventScroll:true});
+});
+draw();
+$('context').textContent='Reading embedded profiles…';
+openStudy().then(text=>{
+  sourceJson=text;
+  data=JSON.parse(text);
+  runs=data.runs.concat(data.portable||[]);
+  tables=data.runs.filter(r=>r.build);
+  draw();
+  $('app').inert=false;
+  $('app').setAttribute('aria-busy','false');
+}).catch(error=>{
+  $('context').textContent='The complete study could not be opened. Read study.json or use a browser with gzip DecompressionStream support. '+error.message;
+  console.error(error);
+});
+</script>
+</body>
+</html>

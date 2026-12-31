@@ -1,0 +1,80 @@
+@test
+fn rejects_malformed_measurements() {
+    assert(result.is_err(decode_line("1 2 abc", 2, "2 abc")))
+    assert(result.is_err(decode_line("1 0 abc", 1, "1 abc")))
+    assert(result.is_err(decode_line("1 2 abc", 1, "1 ab")))
+    assert(result.unwrap(decode_line("1 2 abc", 1, "1 abc")) == 2)
+}
+
+@test
+fn separate_scanned_and_skipped_groups() {
+    let row = "37,256530375,100,4,321,50122826,4,0,0,0,0"
+    let stats = result.unwrap(scan(row, 37, 256530375))
+    assert(stats[3] == 4 && stats[4] == 321)
+    assert(result.is_err(scan(row, 37, 256530376)))
+    assert(result.is_err(scan(row, 38, 256530375)))
+    assert(result.is_err(scan("37,1,1", 37, 1)))
+}
+
+@test
+fn no_duplicate_samples_or_settings() {
+    let table = "engine,pair,qid,ns\nhirsel,1,3,111\nduckdb,1,3,265\n"
+    assert(map.len(result.unwrap(sample_table(table))) == 2)
+    assert(result.is_err(sample_table("\(table)hirsel,1,3,110\n")))
+    assert(result.is_err(sample_table("\(table)other,1,3,21\n")))
+    assert(result.is_err(sample_table("\(table)duckdb,2,3,0\n")))
+    assert(result.is_err(sample_table("\(table)hirsel,1,3\n")))
+    assert(result.is_err(settings("input=a\ninput=b\n")))
+    assert(result.is_err(all_ids("0")) && result.is_err(all_ids("44")))
+    assert(result.is_err(run_name("../data")))
+    assert(result.is_err(digests("notasha  image\n")))
+}
+
+@test
+fn same_settings_and_work_are_required_for_repeats() {
+    let conf =
+        "input=hits\ncpu=1\nthreads=1\nworkspace_mib=1\nduckdb_memory=4GB\nquery=all\npairs=2\n"
+    let (a, pairs) = result.unwrap(settings(conf))
+    assert(pairs == Some(2))
+    let mut left = Run(
+        settings: a,
+        pairs: 1,
+        image: "sample",
+        keys: [1],
+        hashes: ["sample"],
+        input_hash: "table",
+        source_hash: "source",
+        answers: "1 10",
+        machine: "box1",
+        host: "box1",
+    )
+    let mut other = clone(left)
+    other.pairs = 3
+    assert(matches(left, other))
+    other.machine = "box2"
+    assert(!matches(left, other))
+    left.machine = "box2"
+    left.source_hash = "edited"
+    assert(!matches(left, other))
+    other.source_hash = "edited"
+    other.settings.workspace = 384
+    assert(!matches(left, other))
+    other.settings.workspace = 1
+    other.answers = "1 11"
+    assert(!matches(left, other))
+}
+
+fn check_median(values: String, median: String) -> bool {
+    region r {
+        let doc = result.unwrap(std.json.parse(r, "{\"samples\":\(values),\"value\":\(median)}"))
+        result.is_ok(observations(doc))
+    }
+}
+
+@test
+fn accepts_only_measured_medians() {
+    assert(check_median("[6,5,7,5,1]", "5"))
+    assert(!check_median("[6,5,7,5,1]", "6"))
+    assert(!check_median("[6,5,7,5]", "5"))
+    assert(!check_median("[6,5,7,5,-1]", "5"))
+}
