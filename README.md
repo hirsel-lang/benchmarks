@@ -27,6 +27,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
 | [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
 | [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
+| [temporal-mini](temporal-mini/) | Koru Temporal Mini workflow framing and WAL batching with exact C parity |
 | [ecs-koru](ecs-koru/) | Koru-shaped dense/sparse ECS, layout, churn and fusion kernels with derived C checksums |
 | [pkg-registry](pkg-registry/) | Package lock/verify/pack beside Cargo, plus live loopback `registry` HTTPS/HTTP throughput, latency, RSS, and security laws |
 | [proc-dag](proc-dag/) | Serial and parallel subprocess DAG execution and syscall counts beside C and Rust |

@@ -1,0 +1,41 @@
+fn seq3(mut b: wal.Batch, id: u64) {
+    wal.event(mut b, id, 1, 1, id, b"seq3", b"")
+    wal.event(mut b, id, 2, 2, 1, b"step_1", b"")
+    let a = "ok-1-\(id)"
+    wal.event(mut b, id, 3, 3, 1, b"step_1", string.as_bytes(a))
+    wal.event(mut b, id, 4, 2, 1, b"step_2", b"")
+    let second = "ok-2-\(id + string.byte_len(a))"
+    wal.event(mut b, id, 5, 3, 1, b"step_2", string.as_bytes(second))
+    wal.event(mut b, id, 6, 2, 1, b"step_3", b"")
+    let c = "ok-3-\(id + string.byte_len(second))"
+    wal.event(mut b, id, 7, 3, 1, b"step_3", string.as_bytes(c))
+    wal.event(mut b, id, 8, 9, 0, b"seq3", string.as_bytes(c))
+    wal.result_bytes(mut b, string.as_bytes(c))
+}
+
+fn discard(_data: Bytes) -> Result[(), String] waits {
+    Ok(())
+}
+
+pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] waits {
+    if args.len(argv) != 3 {
+        return Error("expected mode workflows batch")
+    }
+    let mode = option.unwrap(args.get(argv, 0))
+    let count = std.int.parse::[u64](option.unwrap(args.get(argv, 1))) ?=> |_| "invalid count"
+    let batch = std.int.parse::[u64](option.unwrap(args.get(argv, 2))) ?=> |_| "invalid batch"
+    if count == 0 || count > 10000 || batch == 0 || batch > 1000 {
+        return Error("expected 1..10000 workflows and batch 1..1000")
+    }
+    let b = match mode {
+        "in-mem" => wal.run(count, batch, seq3, discard)?,
+        "buffered" | "fsync" => wal.write(root, "seq3.wal", mode == "fsync", count, batch, seq3)?,
+        _ => return Error("invalid mode"),
+    }
+    let checksum = wal.checksum(b)
+    stdout.write_line(
+        out,
+        "{\"mode\":\"\(mode)\",\"steps\":3,\"workflows\":\(count),\"batch\":\(batch),\"replay\":0,\"events\":\(b.events),\"wal_bytes\":\(b.wal_bytes),\"commits\":\(b.commits),\"checksum\":\(checksum)}",
+    ) ?=> |_| "cannot write summary"
+    Ok(())
+}

@@ -1,0 +1,81 @@
+const BASIS: u64 = 14695981039346656037
+
+pub type Batch {
+    data: Bytes,
+    events: u64,
+    rolling: u64,
+    output: u64,
+    wal_bytes: u64,
+    commits: u64
+}
+
+fn mix(h: u64, x: u64) -> u64 noalloc {
+    int.wrapping_mul(h ^ x, 1099511628211u64)
+}
+
+pub fn event(mut b: Batch, id: u64, seq: u64, kind: u8, aux: u64, key: Bytes, value: Bytes) {
+    let crc = frame.append(mut b.data, id, seq, kind, aux, key, value)
+    b.rolling = mix(b.rolling, int.widen(crc))
+    b.events += 1
+}
+
+pub fn result_bytes(mut b: Batch, data: Bytes) {
+    for x in data {
+        b.output = mix(b.output, int.widen(x))
+    }
+}
+
+pub fn checksum(b: Batch) -> u64 {
+    mix(b.output, b.rolling & 0xffffffff)
+}
+
+pub fn run(
+    count: u64,
+    batch: u64,
+    workflow: scoped fn(mut Batch, u64),
+    commit: scoped fn(Bytes) -> Result[(), String] waits,
+) -> Result[Batch, String] waits {
+    let mut b = Batch(
+        data: list.with_capacity(524288),
+        events: 0,
+        rolling: BASIS,
+        output: BASIS,
+        wal_bytes: 8,
+        commits: 0,
+    )
+    for i in 0u64 .. count {
+        let id = i + 1
+        workflow(mut b, id)
+        if id % batch == 0 || id == count {
+            commit(b.data)?
+            b.wal_bytes += list.len(b.data)
+            b.commits += 1
+            list.clear(mut b.data)
+        }
+    }
+    Ok(take b)
+}
+
+pub fn write(
+    root: Dir,
+    path: String,
+    sync: bool,
+    count: u64,
+    batch: u64,
+    workflow: scoped fn(mut Batch, u64),
+) -> Result[Batch, String] waits {
+    let mut file = std.file.open(root, path, CreateNew) ?=> |_| "cannot create WAL"
+    std.file.write_all(mut file, b"BFWAL001") ?=> |_| "cannot write WAL header"
+    let b = run(
+        count, batch, workflow,
+        scoped fn(data: Bytes) -> Result[(), String] waits {
+            std.file.write_all(mut file, data) ?=> |_| "cannot write WAL batch"
+            if sync {
+                host.sync(mut file) ?=> |_| "cannot sync WAL"
+            }
+            Ok(())
+        },
+    )?
+    std.file.close(take file) ?=> |_| "cannot close WAL"
+    Ok(take b)
+}

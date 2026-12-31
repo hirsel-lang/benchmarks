@@ -1,0 +1,682 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "temporal-mini",
+  "title": "Three-step workflows and binary WAL batches in Hirsel and C",
+  "requires": [
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
+    {
+      "name": "C17 and zlib headers",
+      "argv": [
+        "bash",
+        "-c",
+        "echo '#include <zlib.h>' | cc -std=c17 -dM -E - | grep '^#define ZLIB_VERSION '"
+      ],
+      "expect": "ZLIB_VERSION"
+    },
+    {
+      "name": "sha256sum",
+      "argv": [
+        "sha256sum",
+        "--version"
+      ],
+      "expect": "sha256sum"
+    }
+  ],
+  "setup": [
+    [
+      "cp",
+      "-R",
+      "{workload}/.",
+      "{setup}/source"
+    ],
+    [
+      "make",
+      "-C",
+      "{setup}/source",
+      "HIRSEL={toolchain}/hirsel",
+      "OUT={setup}",
+      "check"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "boundary-251x250",
+      "tier": "control",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "fsync",
+            "251",
+            "250"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "fsync",
+            "251",
+            "250"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "fsync",
+          "/steps": 3,
+          "/workflows": 251,
+          "/batch": 250,
+          "/replay": 0,
+          "/events": 2008,
+          "/wal_bytes": 115075,
+          "/commits": 2,
+          "/checksum": 12776562938537529227
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "sha256sum",
+          "-c",
+          "{workload}/boundary.sha256"
+        ]
+      }
+    },
+    {
+      "id": "inmem-10k-b250",
+      "tier": "in-mem",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "in-mem",
+            "10000",
+            "250"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "in-mem",
+            "10000",
+            "250"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "in-mem",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 250,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 40,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "test",
+          "!",
+          "-e",
+          "seq3.wal"
+        ]
+      }
+    },
+    {
+      "id": "buffered-10k-b250",
+      "tier": "buffered",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "buffered",
+            "10000",
+            "250"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "buffered",
+            "10000",
+            "250"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "buffered",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 250,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 40,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "sha256sum",
+          "-c",
+          "{workload}/full.sha256"
+        ]
+      }
+    },
+    {
+      "id": "fsync-10k-b250",
+      "tier": "fsync",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "fsync",
+            "10000",
+            "250"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "fsync",
+            "10000",
+            "250"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "fsync",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 250,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 40,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "sha256sum",
+          "-c",
+          "{workload}/full.sha256"
+        ]
+      }
+    },
+    {
+      "id": "inmem-10k-b1000",
+      "tier": "in-mem",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "in-mem",
+            "10000",
+            "1000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "in-mem",
+            "10000",
+            "1000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "in-mem",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 1000,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 10,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "test",
+          "!",
+          "-e",
+          "seq3.wal"
+        ]
+      }
+    },
+    {
+      "id": "buffered-10k-b1000",
+      "tier": "buffered",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "buffered",
+            "10000",
+            "1000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "buffered",
+            "10000",
+            "1000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "buffered",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 1000,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 10,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "sha256sum",
+          "-c",
+          "{workload}/full.sha256"
+        ]
+      }
+    },
+    {
+      "id": "fsync-10k-b1000",
+      "tier": "fsync",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 60,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "fsync",
+            "10000",
+            "1000"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "fsync",
+            "10000",
+            "1000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        }
+      ],
+      "evidence": {
+        "work": [
+          "/workflows",
+          "/events",
+          "/wal_bytes",
+          "/commits"
+        ],
+        "live": [
+          "/checksum"
+        ]
+      },
+      "checks": {
+        "expect": {
+          "/mode": "fsync",
+          "/steps": 3,
+          "/workflows": 10000,
+          "/batch": 1000,
+          "/replay": 0,
+          "/events": 80000,
+          "/wal_bytes": 4635674,
+          "/commits": 10,
+          "/checksum": 16462073416123139251
+        },
+        "same": [
+          "/mode",
+          "/steps",
+          "/workflows",
+          "/batch",
+          "/replay",
+          "/events",
+          "/wal_bytes",
+          "/commits",
+          "/checksum"
+        ],
+        "verify": [
+          "sha256sum",
+          "-c",
+          "{workload}/full.sha256"
+        ]
+      }
+    }
+  ]
+}

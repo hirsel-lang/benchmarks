@@ -1,0 +1,28 @@
+pub fn append_crc(mut data: Bytes, start: u64) -> u32 {
+    let crc = std.crc32.update(0, data, start, list.len(data))
+    list.put_word_le(mut data, crc)
+    crc
+}
+
+pub fn append(
+    mut data: Bytes,
+    id: u64,
+    sequence: u64,
+    kind: u8,
+    aux: u64,
+    key: Bytes,
+    payload: Bytes,
+) -> u32 {
+    let start = list.len(data)
+    list.append(mut data, b"BWL1\x00")
+    list.push(mut data, kind)
+    list.put_word_le::[u16](mut data, int.narrow(list.len(key)))
+    list.put_word_le(mut data, id)
+    list.put_word_le(mut data, sequence)
+    list.put_word_le(mut data, 0u64)
+    list.put_word_le(mut data, aux)
+    list.put_word_le::[u32](mut data, int.narrow(list.len(payload)))
+    list.append(mut data, key)
+    list.append(mut data, payload)
+    append_crc(mut data, start)
+}
