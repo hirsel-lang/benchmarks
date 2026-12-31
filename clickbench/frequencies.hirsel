@@ -1,0 +1,149 @@
+fn frequency_keys(q: u64) -> List[String] {
+    match q {
+        5 | 16 => ["UserID"],
+        6 | 13 | 14 => ["SearchPhrase"],
+        9 | 10 => ["RegionID"],
+        11 => ["MobilePhoneModel"],
+        12 => ["MobilePhone", "MobilePhoneModel"],
+        15 => ["SearchEngineID", "SearchPhrase"],
+        17 | 18 => ["UserID", "SearchPhrase"],
+        19 => ["UserID", "Minute", "SearchPhrase"],
+        31 => ["SearchEngineID", "ClientIP"],
+        32 | 33 => ["WatchID", "ClientIP"],
+        34 | 35 => ["URL"],
+        36 => ["ClientIP"],
+        _ => fail("unknown frequency query"),
+    }
+}
+
+fn distinct_key(q: u64) -> Option[String] {
+    match q {
+        9 | 10 | 11 | 12 | 14 => Some("UserID"),
+        _ => None,
+    }
+}
+
+fn sum_keys(q: u64) -> List[String] {
+    match q {
+        10 => ["AdvEngineID", "ResolutionWidth"],
+        31 | 32 | 33 => ["IsRefresh", "ResolutionWidth"],
+        _ => [],
+    }
+}
+
+fn frequency_query(q: u64) -> parquet.Query {
+    let mut columns = frequency_keys(q)
+    if q == 19 {
+        columns[1] = "EventTime"
+    }
+    if let Some(take name) = distinct_key(q) {
+        list.push(mut columns, take name)
+    }
+    for take metric in sum_keys(q) {
+        list.push(mut columns, take metric)
+    }
+    let filter: Option[parquet.Pred] = match q {
+        11 | 12 => Some(Gt("MobilePhoneModel", Octets([]))),
+        13 | 14 | 15 | 31 | 32 => Some(Gt("SearchPhrase", Octets([]))),
+        _ => None,
+    }
+    parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
+}
+
+fn frequency_group(g: parquet.ColumnGroup, q: u64) -> dataframe.FrequencyBatch {
+    let mut f = result.unwrap(dataframe.from_parquet_group(g))
+    if q == 19 {
+        let ts = result.unwrap(dataframe.frame_column(f, "EventTime"))
+        let minute = result.unwrap(dataframe.col_minute(ts, "Minute"))
+        f = result
+            .unwrap(dataframe
+            .frame_new([
+            result.unwrap(dataframe.frame_column(f, "UserID")),
+            take minute,
+            result.unwrap(dataframe.frame_column(f, "SearchPhrase")),
+        ]))
+    }
+    result.unwrap(dataframe.frequency_batch(f, frequency_keys(q), distinct_key(q), sum_keys(q)))
+}
+
+fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
+    if q == 5 || q == 6 {
+        return "\(result_set.groups)"
+    }
+    let mut out = string.new()
+    for item in result_set.top {
+        if q == 35 {
+            string.push(mut out, "1|")
+        }
+        for field in item.key {
+            append_cell(mut out, field)
+        }
+        match q {
+            9 | 11 | 12 | 14 => string.push(mut out, "\(item.distinct)|"),
+            10 => {
+                append_cell(mut out, item.sums[0])
+                string.push(mut out, "\(item.rows)|")
+                append_cell(mut out, item.sums[1])
+                string.push(mut out, "\(item.distinct)|")
+            },
+            31 | 32 | 33 => {
+                string.push(mut out, "\(item.rows)|")
+                append_cell(mut out, item.sums[0])
+                append_cell(mut out, item.sums[1])
+            },
+            36 => {
+                let Signed(ip) = item.key[0] else {
+                    fail("expected a signed IP address")
+                }
+                string.push(mut out, "\(ip-1)|\(ip-2)|\(ip-3)|\(item.rows)|")
+            },
+            _ => string.push(mut out, "\(item.rows)|"),
+        }
+    }
+    take out
+}
+
+fn frequencies(
+    root: Dir,
+    tasks: Tasks,
+    paths: List[String],
+    workers: u64,
+    mut stats: ReadStats,
+    q: u64,
+    memory: u64,
+) -> Result[String, String] waits {
+    let mut table = dataframe.frequencies(root, memory, 64u64 << 30, 16)
+        ?=> |_| "cannot open frequency table"
+    visit(
+        root,
+        tasks,
+        paths,
+        workers,
+        mut stats,
+        q,
+        frequency_query(q),
+        frequency_group,
+        scoped fn(take part: dataframe.FrequencyBatch) -> Result[(), parquet.Fault] waits {
+            dataframe.push_frequencies(mut table, take part)
+                ?=> |_| Shape("cannot add to frequency table")
+            Ok(())
+        },
+    )?
+    let cap = if q == 5 || q == 6 {
+        0u64
+    } else {
+        10u64
+    }
+    let by: dataframe.FrequencyOrder = match q {
+        9 | 11 | 12 | 14 => MostDistinct,
+        18 => ByKey,
+        _ => MostRows,
+    }
+    let result_set = dataframe.finish_frequencies(take table, cap, by)
+        ?=> |_| "cannot finish frequency table"
+    stats.runs = result_set.io.runs
+    stats.written = result_set.io.bytes_written
+    stats.reread = result_set.io.bytes_read
+    stats.peak = result_set.io.peak_scratch_bytes
+    Ok(frequency_answer(q, result_set))
+}

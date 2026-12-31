@@ -1,0 +1,214 @@
+const FIRST_PAYLOAD: u64 = 0u64
+
+type FirstField: ordered + codec = Whole(i64) | Binary(Bytes)
+
+type FirstRows = List[(i64, List[FirstField])]
+
+// Only the ten winners cross the worker boundary. The nested row fields
+// are owned values and travel as a typed encoding.
+type First: cross {
+    encoded: Shared[Bytes]
+}
+
+fn pack_first(rows: FirstRows) -> First {
+    let c: std.codec.Codec[FirstRows] = std.codec.of()
+    let mut encoded: Bytes = []
+    result.unwrap(std.codec.encode(c, mut encoded, rows))
+    First(encoded: shared.new(take encoded))
+}
+
+fn unpack_first(part: First) -> FirstRows {
+    let c: std.codec.Codec[FirstRows] = std.codec.of()
+    result.unwrap(std.codec.decode(c, part.encoded))
+}
+
+fn first_query(q: u64) -> parquet.Query {
+    let columns: List[String] = match q {
+        24 => ["EventTime", "URL"],
+        25 | 27 => ["EventTime", "SearchPhrase"],
+        26 => ["SearchPhrase"],
+        _ => fail("unknown first rows query"),
+    }
+    parquet.Query(columns: Some(take columns), groups: None, filter: None)
+}
+
+// Q24 can prune all-column reads by time. Revisit both endpoints because
+// even a row outside the first pass's ten can win the physical-field tie.
+fn second_query(part: First) -> Option[parquet.Query] {
+    let total = unpack_first(part)
+    if list.is_empty(total) {
+        return None
+    }
+    let earliest = total[0].0
+    let cutoff = total[list.len(total) - 1].0
+    let mut query = parquet.everything()
+    query.filter = Some(And([Ge("EventTime", Signed(earliest)), Le("EventTime", Signed(cutoff))]))
+    Some(take query)
+}
+
+fn signed_at(g: parquet.ColumnGroup, col: u64, row: u64) -> i64 {
+    match parquet.col_cell(g, col, row) {
+        Signed(n) => n,
+        Unsigned(n) => {
+            if n > 9223372036854775807u64 {
+                fail("unsigned hit value exceeds i64")
+            }
+            int.truncate(n)
+        }
+        Missing
+            | Flag(..)
+            | Real(..)
+            | Chars(..)
+            | Octets(..) => fail("expected a non-null integer"),
+    }
+}
+
+fn first_column(g: parquet.ColumnGroup, name: String) -> u64 {
+    let fields = parquet.group_fields(g)
+    for i in 0u64 .. list.len(fields) {
+        if fields[i].name == name {
+            return i
+        }
+    }
+    fail("missing column \(name)")
+}
+
+fn first_tie(g: parquet.ColumnGroup, a: u64, b: u64) -> Order {
+    for c in 0u64 .. parquet.group_column_count(g) {
+        let cmp = match parquet.col_layout(g, c) {
+            VarLayout
+                | DictVarLayout => list.compare_bytes(
+                parquet.col_var_at(g, c, a),
+                parquet.col_var_at(g, c, b),
+            ),
+            BoolLayout
+                | Dict32Layout
+                | Fixed32Layout
+                | Dict64Layout
+                | Fixed64Layout => order.compare(signed_at(g, c, a), signed_at(g, c, b)),
+        }
+        if cmp != Equal {
+            return cmp
+        }
+    }
+    Equal
+}
+
+fn first_fields(g: parquet.ColumnGroup, row: u64, q: u64, text_col: u64) -> List[FirstField] {
+    if q == 24 {
+        return []
+    }
+    if q != FIRST_PAYLOAD {
+        return [Binary(clone(parquet.col_var_at(g, text_col, row)))]
+    }
+    let mut fields: List[FirstField] = list.with_capacity(parquet.group_column_count(g))
+    for c in 0u64 .. parquet.group_column_count(g) {
+        let field = match parquet.col_layout(g, c) {
+            VarLayout | DictVarLayout => Binary(clone(parquet.col_var_at(g, c, row))),
+            BoolLayout
+                | Dict32Layout
+                | Fixed32Layout
+                | Dict64Layout
+                | Fixed64Layout => Whole(signed_at(g, c, row)),
+        }
+        list.push(mut fields, take field)
+    }
+    take fields
+}
+
+fn first_group(g: parquet.ColumnGroup, q: u64) -> First {
+    let all = parquet.group_all_pass(g)
+    let mask = parquet.group_row_mask(g)
+    let full = q == FIRST_PAYLOAD || q == 24
+    let text_col = first_column(
+        g,
+        if full {
+            "URL"
+        } else {
+            "SearchPhrase"
+        },
+    )
+    let time_col = if q == 26 {
+        0u64
+    } else {
+        first_column(g, "EventTime")
+    }
+    let best = result
+        .unwrap(dataframe.top_indices(
+        parquet.group_rows(g),
+        10,
+        0,
+        scoped fn(i: u64) -> bool {
+            if !all && mask[i] == 0 {
+                return false
+            }
+            let value = parquet.col_var_at(g, text_col, i)
+            if full {
+                option.is_some(std.list.find_bytes(value, 0, b"google"))
+            } else {
+                !list.is_empty(value)
+            }
+        },
+        scoped fn(a: u64, b: u64) -> Order {
+            if q != 26 {
+                let time = order.compare(signed_at(g, time_col, a), signed_at(g, time_col, b))
+                if time != Equal || q == 24 {
+                    return time
+                }
+            }
+            if q == FIRST_PAYLOAD {
+                first_tie(g, a, b)
+            } else {
+                list.compare_bytes(
+                    parquet.col_var_at(g, text_col, a),
+                    parquet.col_var_at(g, text_col, b),
+                )
+            }
+        },
+    ))
+    let mut result_rows: FirstRows = []
+    for row in best {
+        let time = if q == 26 {
+            0i64
+        } else {
+            signed_at(g, time_col, row)
+        }
+        list.push(mut result_rows, (time, first_fields(g, row, q, text_col)))
+    }
+    pack_first(result_rows)
+}
+
+fn first_empty() -> First {
+    pack_first([])
+}
+
+fn first_merge(mut total: First, take part: First) {
+    let batch = unpack_first(part)
+    if list.is_empty(batch) {
+        return
+    }
+    let mut rows = unpack_first(total)
+    std.list.append_owned(mut rows, take batch)
+    list.sort_ordered(mut rows)
+    if list.len(rows) > 10 {
+        list.truncate(mut rows, 10)
+    }
+    total = pack_first(rows)
+}
+
+fn first_answer(q: u64, total: First) -> String {
+    let mut s = string.new()
+    for row in unpack_first(total) {
+        if list.is_empty(row.1) {
+            fail("query \(q) needs its second pass")
+        }
+        for field in row.1 {
+            match field {
+                Whole(n) => string.push(mut s, "\(n)"),
+                Binary(v) => append_hex(mut s, v),
+            }
+            string.push(mut s, "|")
+        }
+    }
+    take s
+}

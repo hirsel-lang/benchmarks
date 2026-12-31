@@ -1,26 +1,74 @@
 pkg_v1.Package(
-    name: "local/hits_bench",
+    name: "hirsel.ai/hits_bench",
     version: "1.0.0",
     min_hirsel: "0.6.0",
     charge: ChargeV1,
-    sources: [("main.hirsel", "main")],
+    sources: [
+        ("main.hirsel", "main"),
+        ("fixture.hirsel", "main"),
+        ("grouped.hirsel", "main"),
+        ("scalars.hirsel", "main"),
+        ("firstrows.hirsel", "main"),
+        ("means.hirsel", "main"),
+        ("pages.hirsel", "main"),
+        ("frequencies.hirsel", "main"),
+    ],
     dependencies: [
         (
             "parquet",
             Published(
                 package: "hirsel.ai/parquet",
-                major: 2,
-                root: "sha256:4c6ea2ac43b6f46043e13e752dc40d86041e4fcfcd1925f1fda1ec889a1b64ec",
+                major: 3,
+                root: "sha256:21c0e28761c978cf4e409853f4c38c452aa83819af87c21afdb070423f01ab7f",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/parquet",
-                    rev: "376a46d4bdc087b37aa645bccdf8fa499798de8a",
+                    rev: "11c20051fdab87b2181b915fc22dd511e9d5ef0b",
                 ),
-                authority: [Dir, Clock, Random, Tasks],
+                authority: [Tasks],
+            ),
+        ),
+        (
+            "dataframe",
+            Published(
+                package: "hirsel.ai/dataframe",
+                major: 1,
+                root: "sha256:a633668466b81e231ce8436320ff97650b9b3a45e04a4227c659cf4dcf45362f",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/dataframe",
+                    rev: "74f2ea9a44ce721b2fa7323c875ea274691a562e",
+                ),
+                authority: [Dir, Tasks, Cores],
+            ),
+        ),
+        (
+            "ix",
+            Published(
+                package: "hirsel.ai/intx",
+                major: 1,
+                root: "sha256:538894bc5eccbfd58f3d32c5ae4d92e342104ec5adf7e253b1ce7cd74e8ad2d4",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/intx",
+                    rev: "a741526667776ce5ddff3417de3511c295a54917",
+                ),
+                authority: [],
             ),
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
     ],
-    program: Some(Program(grants: Some([Args, Clock, Dir("."), Stdout]))),
-    tests: Some(Tests(sources: [("laws.hirsel", "main")], root_limit: Some(536870912), grants: [Dir(".")], runs: [])),
+    program: Some(Program(grants: Some([Args, Clock, Dir("."), Stdout, Tasks]))),
+    tests: Some(Tests(
+        sources: [
+            ("laws.hirsel", "main"),
+            ("tests_fixture.hirsel", "main"),
+            ("scalar_laws.hirsel", "main"),
+            ("firstrows_laws.hirsel", "main"),
+            ("means_laws.hirsel", "main"),
+            ("pages_laws.hirsel", "main"),
+            ("frequencies_laws.hirsel", "main"),
+        ],
+        root_limit: Some(536870912),
+        grants: [Dir("."), Tasks],
+        runs: [],
+    )),
     build: Some(Build(root_limit: Some(17179869184))),
 )

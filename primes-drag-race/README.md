@@ -25,14 +25,30 @@ limits `10, 100, 1000, 10000, 100000, 1000000`, and the million-prime sum
 
 ## Measured tables
 
-The current portable fixed-pass receipt is maintained in the Hirsel report at
-`/home/sam/.cache/hirsel-reports/primes-drag-race-20261229/report.md`.
-Measurements use the shared compiler kit, x86-64-v3, fresh 1,000,000-element
-sieves, and exact count parity on every row.
+Fresh runs on `bazelbox-05` (13th Gen Intel Core i9-13900) used the shared compiler kit, x86-64-v3, P-cores `0,2,8,10`, and exact fixed-pass prime-count, sum, and digest checks. The fixed-pass window uses 32 passes for one thread and 64 passes for four threads.
 
-| Mode | Hirsel passes | C passes | Rust passes | Check |
-|---|---:|---:|---:|---|
-| bits=1, 1 thread, fixed | 32 | 32 | 32 | 78,498 primes |
-| bits=8, 1 thread, fixed | 32 | 32 | 32 | 78,498 primes |
-| bits=1, 4 threads, fixed | 64 | 64 | 64 | 78,498 primes |
-| bits=8, 4 threads, fixed | 64 | 64 | 64 | 78,498 primes |
+### Five-second Drag Race
+
+| bits | threads | Hirsel | C17 | C++20 | Rust |
+|---:|---:|---:|---:|---:|---:|
+| 1 | 1 | 8,445 | 10,789 | 11,891 | 10,061 |
+| 8 | 1 | 7,708 | 11,742 | 12,678 | 11,223 |
+| 1 | 4 | 22,408 | 38,535 | 34,801 | 33,095 |
+| 8 | 4 | 33,588 | 33,802 | 42,657 | 35,061 |
+
+Values are passes completed in 5 seconds. The timed runner verifies the exact `78,498` prime count at completion. Fixed-pass JSON rows additionally report the matching `37,550,402,023` prime sum and digest.
+
+### Fixed-pass perf ratios
+
+Counters were collected with `perf stat` around the acknowledged fixed-pass kernel. Values below are Hirsel divided by the named reference. The full raw counter table and assembly evidence are in `/home/sam/.cache/hirsel-reports/primes-drag-race-20261229/report.md`.
+
+| bits | threads | reference | instructions | cycles | branches | branch-misses | L1-dcache-load-misses |
+|---:|---:|---|---:|---:|---:|---:|---:|
+| 1 | 1 | C17 | 2.1466 | 1.1841 | 4.0019 | 1.2307 | 1.0104 |
+| 1 | 1 | Rust | 1.6694 | 1.1142 | 2.0023 | 1.1385 | 2.6403 |
+| 8 | 1 | C17 | 2.2598 | 1.2992 | 4.0019 | 1.3208 | 5.0303 |
+| 8 | 1 | Rust | 1.5064 | 1.2781 | 2.0023 | 1.2304 | 4.8474 |
+| 1 | 4 | C17 | 2.1471 | 1.1844 | 4.0028 | 1.4683 | 0.6679 |
+| 1 | 4 | Rust | 1.6697 | 1.0470 | 2.0027 | 1.3758 | 1.5712 |
+| 8 | 4 | C17 | 2.2605 | 1.3292 | 4.0026 | 1.4053 | 4.3329 |
+| 8 | 4 | Rust | 1.5068 | 1.3508 | 2.0027 | 1.3499 | 4.3708 |

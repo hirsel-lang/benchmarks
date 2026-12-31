@@ -1,0 +1,76 @@
+fn fixture_signed(c: parquet.Cell) -> i64 {
+    let Signed(n) = c else {
+        fail("expected a signed value")
+    }
+    n
+}
+
+fn fixture_binary(c: parquet.Cell, text: String) -> bool {
+    let Octets(raw) = c else {
+        return false
+    }
+    raw == string.as_bytes(text)
+}
+
+@test
+fn fixture_keeps_ordered_fields_and_hits_across_row_groups() {
+    let limits = parquet.limits()
+    for size in [10u64, 7u64] {
+        let data = generate(20, size, 0)
+        assert(data == generate(20, size, 0))
+        let file = result.unwrap(parquet.open(data, limits))
+        assert(file.rows == 20)
+        assert(
+            list.len(file.groups)
+                == if size == 10 {
+                    2u64
+                } else {
+                    3u64
+                },
+        )
+        assert(list.len(file.fields) == 28)
+        assert(file.fields[0].name == "WatchID" && file.fields[0].kind == Some(Int(64)))
+        assert(file.fields[5].name == "EventDate" && file.fields[5].kind == Some(Uint(16)))
+        assert(file.fields[10].name == "URL" && file.fields[10].kind == Some(Blob))
+        assert(file.fields[18].name == "SearchPhrase" && file.fields[18].kind == Some(Blob))
+        assert(file.fields[27].name == "CLID" && file.fields[27].kind == Some(Int(32)))
+        let plan = result.unwrap(parquet.plan(file, parquet.everything()))
+        let mut row = 0u64
+        for g in 0u64 .. list.len(plan.groups) {
+            let batch = result.unwrap(parquet.read_group(file, plan, g, data, [], limits))
+            for r in 0u64 .. batch.rows {
+                if row == 0 {
+                    assert(fixture_signed(batch.columns[9][r]) == 435090932899640449)
+                    assert(fixture_binary(batch.columns[18][r], ""))
+                    assert(fixture_signed(batch.columns[26][r]) == 2868770270353813622)
+                }
+                if row == 3 {
+                    assert(fixture_signed(batch.columns[9][r]) == -7)
+                    assert(fixture_binary(batch.columns[18][r], "café | 京都"))
+                }
+                if row == 9 {
+                    assert(fixture_signed(batch.columns[4][r]) == 1373767020)
+                    assert(fixture_signed(batch.columns[6][r]) == 62)
+                    assert(fixture_signed(batch.columns[16][r]) == -1)
+                    assert(fixture_signed(batch.columns[25][r]) == 3594120000172545465)
+                    assert(fixture_signed(batch.columns[26][r]) == 25064)
+                }
+                if row == 10 {
+                    assert(fixture_signed(batch.columns[6][r]) == 17)
+                }
+                if row == 19 {
+                    let Unsigned(day) = batch.columns[5][r] else {
+                        fail("expected an unsigned date")
+                    }
+                    assert(day == 15886)
+                    assert(fixture_binary(
+                        batch.columns[10][r],
+                        "https://example.test/á?x=googoogle",
+                    ))
+                }
+                row += 1
+            }
+        }
+        assert(row == 20)
+    }
+}

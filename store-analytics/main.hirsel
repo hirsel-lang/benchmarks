@@ -1,0 +1,216 @@
+type Sale: codec + readable + buildable {
+    seq: u64,
+    channel: String,
+    customer: i64,
+    cents: i64,
+    discount: Option[i64],
+}
+
+fn sales(mut d: store.Declare) -> Result[store.Log[Sale], store.Error] {
+    store.declare_log(mut d, "sales", std.codec.of(), Forever)
+}
+
+fn append(mut db: store.Db, log: store.Log[Sale], first: u64, next: u64) waits {
+    let mut at = first
+    while at < next {
+        let end = order.min(at + 128, next)
+        let commit = store.run_scoped(
+            mut db,
+            None,
+            scoped fn(mut tx) -> Result[(), store.Error] {
+                for n in at .. end {
+                    let sale = Sale(
+                        seq: n,
+                        channel: if n % 3 == 0 {
+                            "shop"
+                        } else if n % 3 == 1 {
+                            "web"
+                        } else {
+                            "app"
+                        },
+                        customer: int.narrow(n % 97),
+                        cents: int.narrow(500 + (n * 43) % 12000),
+                        discount: if n % 7 == 0 {
+                            Some(int.narrow(10 + n % 200))
+                        } else {
+                            None
+                        },
+                    )
+                    let seq = store.append(mut tx, log, sale)?
+                    assert(seq.n == n)
+                }
+                Ok(())
+            },
+        )
+        let Ok(Committed(store.Done(ticket: take ticket, ..))) = take commit else {
+            fail("sale transaction did not commit")
+        }
+        result.unwrap(store.durable(mut db, ticket))
+        at = end
+    }
+}
+
+fn publish(
+    mut db: store.Db,
+    log: store.Log[Sale],
+    archive: Dir,
+    limits: log_parquet.Limits,
+) -> log_parquet.Catalog waits {
+    let branch = store.main_branch(db)
+    let cut = result.unwrap(log_parquet.capture(mut db, branch, log, 18446744073709551615))
+    result.unwrap(log_parquet.advance(archive, take cut, limits))
+}
+
+fn batch(group: parquet.ColumnGroup, first: u64) -> dataframe.GroupPartial {
+    let frame = result.unwrap(dataframe.from_parquet_group(group))
+    let ids = result.unwrap(dataframe.frame_column(frame, "seq"))
+    assert(dataframe.frame_rows(frame) == parquet.group_rows(group))
+    for i in 0u64 .. dataframe.frame_rows(frame) {
+        let Unsigned(id) = dataframe.col_cell(ids, i) else {
+            fail("missing sale sequence")
+        }
+        assert(id == first + i)
+    }
+    result
+        .unwrap(dataframe.partial_group_by(
+        frame,
+        ["channel"],
+        [
+            ("sales", Count("seq")),
+            ("buyers", CountDistinct("customer")),
+            ("gross_cents", Sum("cents")),
+            ("discounts", CountValid("discount")),
+            ("discount_cents", Sum("discount")),
+        ],
+    ))
+}
+
+fn query(mut pinned: log_parquet.Pinned, phase: String, out: Stdout) waits {
+    let catalog = clone(log_parquet.pinned(pinned))
+    let parts = list.len(catalog.parts)
+    let limits = parquet.limits()
+    let mut fold: Option[dataframe.GroupFold] = None
+    let mut batches = 0u64
+    let mut next = 0u64
+    for i in 0u64 .. parts {
+        let data = result.unwrap(log_parquet.read_part(mut pinned, i))
+        let file = result.unwrap(parquet.open(data, limits))
+        let plan = result.unwrap(parquet.plan(file, parquet.everything()))
+        let decoder = result.unwrap(parquet.column_group_decoder(file, plan, limits))
+        assert(catalog.parts[i].first == next)
+        for j in 0u64 .. list.len(plan.groups) {
+            let partial = result
+                .unwrap(parquet.fold_column_group_with(
+                decoder,
+                file,
+                plan,
+                j,
+                data,
+                [],
+                limits,
+                next,
+                batch,
+            ))
+            fold = Some(
+                match take fold {
+                    None => result.unwrap(dataframe.group_fold(partial)),
+                    Some(take previous) => result.unwrap(dataframe.push_groups(previous, partial)),
+                },
+            )
+            next += file.groups[plan.groups[j]].rows
+            batches += 1
+        }
+        assert(catalog.parts[i].next == next)
+    }
+    assert(next == catalog.next)
+    let groups = result.unwrap(dataframe.folded_groups(option.unwrap(take fold)))
+    let answer = result.unwrap(dataframe.finish_groups(groups))
+    let sorted = result.unwrap(dataframe.frame_sort(answer, [("channel", false, NullsLast)]))
+    for i in 0u64 .. dataframe.frame_rows(sorted) {
+        let mut line = "\(phase),\(next),\(parts),\(batches)"
+        for name in dataframe.frame_names(sorted) {
+            let col = result.unwrap(dataframe.frame_column(sorted, name))
+            match dataframe.col_cell(col, i) {
+                Chars(s) => string.push(mut line, ",\(s)"),
+                Signed(n) => string.push(mut line, ",\(n)"),
+                Missing
+                    | Flag(_)
+                    | Unsigned(_)
+                    | Real(_)
+                    | Octets(_) => fail("unexpected result cell"),
+            }
+        }
+        result.unwrap(stdout.write(out, "\(line)\n"))
+    }
+}
+
+pub fn main(
+    root: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    out: Stdout,
+) -> Result[(), String] waits {
+    let mut path = string.with_capacity(host.TEMP_NAME_SPARE_BYTES + 12)
+    string.push(mut path, "sales-")
+    let dir = std.dir.create_temp(root, mut path) ?=> |_| "cannot create a temporary directory"
+    let source = result.unwrap(std.dir.create_dir_all(dir, "source"))
+    let archive = result.unwrap(std.dir.create_dir_all(dir, "archive"))
+    let opening = store.writer_opening(Directory, 268435456, store.default_settings())
+    let mut db = result.unwrap(store.open(tasks, source, clock, random, opening))
+    let log = result.unwrap(store.bind_declaration(mut db, Migrate, sales))
+    let mut limits = log_parquet.limits()
+    limits.rows = 509
+    limits.group_rows = 113
+    append(mut db, log, 0, 2573)
+    for i in 1u64 .. 7 {
+        let c = publish(mut db, log, archive, limits)
+        assert(c.next == order.min(i * limits.rows, 2573))
+        assert(c.observed_next == 2573)
+    }
+    result.unwrap(store.close(take db))
+    result
+        .unwrap(stdout.write(
+        out,
+        "phase,cursor,parts,batches,channel,sales,buyers,gross_cents,discounts,discount_cents\n",
+    ))
+    let mut old = result.unwrap(log_parquet.pin(archive, limits))
+    query(mut old, "initial", out)
+    let codec: std.codec.Codec[Sale] = std.codec.of()
+    limits.rows = 1527
+    let compact = result.unwrap(log_parquet.compact(archive, codec, 509, 2036, limits))
+    let mut current = result.unwrap(log_parquet.pin(archive, limits))
+    assert(log_parquet.pinned(current) == compact)
+    query(mut current, "compact", out)
+    drop(take current)
+    let removed = result.unwrap(log_parquet.collect(archive, limits))
+    assert(removed == 3)
+    query(mut old, "retained", out)
+    drop(take old)
+
+    let (
+        take opened,
+        rebound,
+    ) = result.unwrap(store.open_bound(tasks, source, clock, random, opening, sales))
+    let mut writer = take opened
+    limits.rows = 509
+    let recovered = result.unwrap(log_parquet.recover(archive, limits))
+    assert(recovered == compact)
+    append(mut writer, rebound, compact.next, 3811)
+    let prefix = publish(mut writer, rebound, archive, limits)
+    assert(prefix.next == 3082 && prefix.observed_next == 3811 && prefix.through == compact.through)
+    let mut intermediate = result.unwrap(log_parquet.pin(archive, limits))
+    query(mut intermediate, "prefix", out)
+    drop(take intermediate)
+    let penultimate = publish(mut writer, rebound, archive, limits)
+    assert(penultimate.next == 3591)
+    let full = publish(mut writer, rebound, archive, limits)
+    assert(full.next == 3811 && full.through == Some(full.observed))
+    let retry = publish(mut writer, rebound, archive, limits)
+    assert(retry == full)
+    result.unwrap(store.close(take writer))
+    result.unwrap(std.dir.remove_all(dir, "source"))
+    let mut final = result.unwrap(log_parquet.pin(archive, limits))
+    query(mut final, "resumed", out)
+    Ok(())
+}

@@ -1,0 +1,87 @@
+@test
+fn referer_capture_keeps_nonmatches_and_strips_one_optional_prefix() {
+    assert(means_host(b"http://a/") == b"a")
+    assert(means_host(b"https://www.www.example:80/x") == b"www.example:80")
+    assert(means_host(b"http://www./") == b"www.")
+    assert(means_host(b"http://a\nb/") == b"a\nb")
+    let unchanged: List[
+        Bytes,
+    ] = [b"", b"direct", b"HTTP://a/x", b"http://a", b"https:///x", b"https://a/x\ny"]
+    for url in unchanged {
+        assert(means_host(url) == url)
+    }
+}
+
+@test
+fn lengths_and_minimum_use_original_bytes_across_row_groups() {
+    let mut w = result
+        .unwrap(parquet.writer(
+        [hit_field("CounterID", Int(32)), hit_field("URL", Blob), hit_field("Referer", Blob)],
+        Uncompressed,
+        2,
+    ))
+    let rows: List[
+        (String, String),
+    ] = [("α", "https://www.a/z"), ("ab", ""), ("", "http://a/é"), ("z", "https://a/β")]
+    for (url, referer) in rows {
+        parquet.push_i64(mut w, -7)
+        parquet.push_bytes(mut w, string.as_bytes(url))
+        parquet.push_bytes(mut w, string.as_bytes(referer))
+    }
+    let data = parquet.finish(take w)
+    let limits = parquet.limits()
+    let file = result.unwrap(parquet.open(data, limits))
+    for q in 28u64 .. 30 {
+        let plan = result.unwrap(parquet.plan(file, means_query(q)))
+        let parts = result
+            .unwrap(parquet.fold_column_groups(file, plan, data, [], limits, q, means_group))
+        assert(list.len(parts) == 2)
+        let merged = result.unwrap(dataframe.merge_groups(parts[0], parts[1]))
+        let f = result.unwrap(dataframe.finish_groups(merged))
+        let mut answer = string.new()
+        append_rows(mut answer, f)
+        if q == 28 {
+            assert(answer == "-7|5|3|")
+        } else {
+            assert(answer == "61|38|3|687474703A2F2F612FC3A9|")
+        }
+        assert(means_answer(q, f) == "")
+    }
+}
+
+@test
+fn mean_ranking_compares_exact_ratios_before_key_and_limit() {
+    let mut keys: List[i64] = [1, 2, 3]
+    let mut totals: List[i64] = [9007199254740992, 9007199254740993, int.I64_MAX]
+    let mut counts: List[i64] = [100001, 100001, 100000]
+    for i in 0i64 .. 25 {
+        list.push(mut keys, 28 - i)
+        list.push(mut totals, 2 * (100001 + i))
+        list.push(mut counts, 100001 + i)
+    }
+    let f = result
+        .unwrap(dataframe
+        .frame_new([
+        result.unwrap(dataframe.col_i64("CounterID", take keys, None)),
+        result.unwrap(dataframe.col_i64("Total", take totals, None)),
+        result.unwrap(dataframe.col_i64("Hits", take counts, None)),
+    ]))
+    let mut expected = string.from("2|9007199254740993|100001|1|9007199254740992|100001|")
+    for key in 4i64 .. 27 {
+        let hits = 100001 + 28 - key
+        string.push(mut expected, "\(key)|\(2 * hits)|\(hits)|")
+    }
+    assert(means_answer(28, f) == expected)
+}
+
+@test
+fn different_denominators_with_equal_binary64_values_rank_by_exact_mean() {
+    let f = result
+        .unwrap(dataframe
+        .frame_new([
+        result.unwrap(dataframe.col_i64("CounterID", [1, 2], None)),
+        result.unwrap(dataframe.col_i64("Total", [409589747713, 409589743617], None)),
+        result.unwrap(dataframe.col_i64("Hits", [99997497, 99997496], None)),
+    ]))
+    assert(means_answer(28, f) == "2|409589743617|99997496|1|409589747713|99997497|")
+}

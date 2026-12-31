@@ -8,7 +8,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [alloc-stress](alloc-stress/) | Multi-threaded allocator throughput and RSS (`xmalloc`, `alloc-test`, `larson`, `cache-scratch`) beside C and Rust |
 | [archive-compress](archive-compress/) | `tar`, `zstd`, and `gzip` archive/compression throughput and parity beside GNU `tar`, `zstd`, and `gzip` |
 | [branch-search](branch-search/) | Chess `perft` and CDCL SAT solving beside C and MiniSat, with canonical perft and SAT conformance tests |
-| [clickbench](clickbench/) | 10 ClickBench OLAP queries over Parquet beside DuckDB, with exact parity checks |
+| [clickbench](clickbench/) | All 43 ClickBench queries in native Hirsel over Parquet, with exact DuckDB checks |
 | [CLI comparison](cli-suite/) | 18 tools on one CPU, with SHA-256 verification and a combined Markdown report |
 | [dns](dns/) | Authoritative UDP/TCP DNS QPS and wire-exact conformance beside C `ldns` |
 | [fts-search](fts-search/) | Full-text indexing and BM25 Top-10 search latency beside SQLite FTS5 |
@@ -27,12 +27,17 @@ directory with pinned dependencies and the commands to reproduce it.
 | [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
 | [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
 | [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
+| [osprey-compute-kernels](osprey-compute-kernels/) | 22 pinned Osprey compute kernels with faithful Hirsel and C peers, exact output and work checks |
+| [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
+| [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
+| [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
 | [pkg-registry](pkg-registry/) | Package lock/verify/pack beside Cargo, plus live loopback `registry` HTTPS/HTTP throughput, latency, RSS, and security laws |
 | [proc-dag](proc-dag/) | Serial and parallel subprocess DAG execution and syscall counts beside C and Rust |
 | [proxy-stream](proxy-stream/) | Streaming HTTP L7 reverse proxy throughput and SHA-256 parity beside nginx |
 | [radix-retriever](radix-retriever/) | One-million-pixel LSD radix restore of `dog.gray`, ported from Kujo |
 | [resp-kv](resp-kv/) | Pipelined RESP2/RESP3 key-value throughput (`P=1` and `P=16`) beside Redis |
 | [simdjson](simdjson/) | JSON parsing, traversal, and serialization across 6 corpora (`canada.json`, etc.) beside `simdjson` |
+| [Store analytics](store-analytics/) | Durable Store.Log publication, compaction, restart and DataFrame queries with DuckDB readback |
 | [twelve-dollar-server](twelve-dollar-server/) | A JSON API over SQLite on one virtual CPU, from the $12 server challenge |
 | [UI](ui/) | Draw lists alongside Rune, offscreen Vulkan submissions alongside GPUI, and chat interactions |
 | [ws-fanout](ws-fanout/) | High-connection WebSocket pub/sub fan-out memory per connection and delivery parity beside `libwebsockets` |

@@ -1,0 +1,101 @@
+fn means_query(q: u64) -> parquet.Query {
+    let columns: List[String] = match q {
+        28 => ["CounterID", "URL"],
+        29 => ["Referer"],
+        _ => fail("unknown mean query"),
+    }
+    let field = if q == 28 {
+        "URL"
+    } else {
+        "Referer"
+    }
+    parquet.Query(
+        columns: Some(take columns),
+        groups: None,
+        filter: Some(Gt(take field, Octets([]))),
+    )
+}
+
+fn means_host(url: Bytes) -> Bytes {
+    let start = if list.starts_with(url, b"https://") {
+        8u64
+    } else if list.starts_with(url, b"http://") {
+        7u64
+    } else {
+        return clone(url)
+    }
+    let Some(slash) = list.find_byte(url, start, list.len(url), 47) else {
+        return clone(url)
+    }
+    if slash == start || option.is_some(list.find_byte(url, slash + 1, list.len(url), 10)) {
+        return clone(url)
+    }
+    let host = if slash > start + 4 && list.starts_with_at(url, start, b"www.") {
+        start + 4
+    } else {
+        start
+    }
+    clone(list.slice(url, host, slash))
+}
+
+fn means_group(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
+    let f = result.unwrap(dataframe.from_parquet_group(g))
+    let field = if q == 28 {
+        "URL"
+    } else {
+        "Referer"
+    }
+    let uri = result.unwrap(dataframe.frame_column(f, field))
+    let len = result.unwrap(dataframe.col_byte_len(uri, "Bytes"))
+    let mut aggs: List[
+        (String, dataframe.Agg),
+    ] = [("Total", Sum("Bytes")), ("Hits", Count("Bytes"))]
+    let (key, take projected) = if q == 28 {
+        let counter = result.unwrap(dataframe.frame_column(f, "CounterID"))
+        ("CounterID", dataframe.frame_new([take counter, take len]))
+    } else {
+        let host = result.unwrap(dataframe.col_map_bytes(uri, "Host", means_host))
+        list.push(mut aggs, ("First", Min("Referer")))
+        ("Host", dataframe.frame_new([take host, take len, take uri]))
+    }
+    let input = result.unwrap(take projected)
+    result.unwrap(dataframe.partial_group_by(input, [key], aggs))
+}
+
+fn means_number(column: dataframe.Column, i: u64) -> ix.u128.U128 {
+    let Signed(n) = dataframe.col_cell(column, i) else {
+        fail("missing mean component")
+    }
+    ix.u128.from_u64(int.narrow(n))
+}
+
+fn means_answer(q: u64, f: dataframe.Frame) -> String {
+    let having: dataframe.Expr = Lt(box.new(LitI64(100000)), box.new(Col("Hits")))
+    let qualified = result.unwrap(dataframe.frame_filter(f, having))
+    let key = if q == 28 {
+        "CounterID"
+    } else {
+        "Host"
+    }
+    let ordered = result.unwrap(dataframe.frame_sort(qualified, [(take key, false, NullsLast)]))
+    let totals = result.unwrap(dataframe.frame_column(ordered, "Total"))
+    let counts = result.unwrap(dataframe.frame_column(ordered, "Hits"))
+    let best = result
+        .unwrap(dataframe.top_indices(
+        dataframe.frame_rows(ordered),
+        25,
+        0,
+        scoped fn(_: u64) -> bool {
+            true
+        },
+        scoped fn(i: u64, j: u64) -> Order {
+            let a = ix.u128.wrapping_mul(means_number(totals, i), means_number(counts, j))
+            let b = ix.u128.wrapping_mul(means_number(totals, j), means_number(counts, i))
+            order.compare(b, a)
+        },
+    ))
+    let out = result.unwrap(dataframe.frame_take(ordered, best))
+    let mut answer = string.new()
+    append_rows(mut answer, out)
+    take answer
+}

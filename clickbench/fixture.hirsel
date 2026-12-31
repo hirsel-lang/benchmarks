@@ -1,0 +1,254 @@
+fn hit_field(take name: String, kind: parquet.Kind) -> parquet.Column {
+    parquet.Column(name: take name, kind: kind, nullable: true)
+}
+
+fn fixture_columns() -> List[parquet.Column] {
+    [
+        hit_field("WatchID", Int(64)),
+        hit_field("JavaEnable", Int(16)),
+        hit_field("Title", Blob),
+        hit_field("GoodEvent", Int(16)),
+        hit_field("EventTime", Int(64)),
+        hit_field("EventDate", Uint(16)),
+        hit_field("CounterID", Int(32)),
+        hit_field("ClientIP", Int(32)),
+        hit_field("RegionID", Int(32)),
+        hit_field("UserID", Int(64)),
+        hit_field("URL", Blob),
+        hit_field("Referer", Blob),
+        hit_field("IsRefresh", Int(16)),
+        hit_field("ResolutionWidth", Int(16)),
+        hit_field("MobilePhone", Int(16)),
+        hit_field("MobilePhoneModel", Blob),
+        hit_field("TraficSourceID", Int(16)),
+        hit_field("SearchEngineID", Int(16)),
+        hit_field("SearchPhrase", Blob),
+        hit_field("AdvEngineID", Int(16)),
+        hit_field("WindowClientWidth", Int(16)),
+        hit_field("WindowClientHeight", Int(16)),
+        hit_field("IsLink", Int(16)),
+        hit_field("IsDownload", Int(16)),
+        hit_field("DontCountHits", Int(16)),
+        hit_field("RefererHash", Int(64)),
+        hit_field("URLHash", Int(64)),
+        hit_field("CLID", Int(32)),
+    ]
+}
+
+fn fixture_user(x: u64, v: u64) -> i64 {
+    if x % 8191 == 0 {
+        return 435090932899640449
+    }
+    match v % 127 {
+        0 => -9223372036854775807,
+        1 => 9223372036854775807,
+        2 => 0,
+        _ => {
+            if v % 5 == 0 {
+                -7
+            } else {
+                700000000000000000i64 + int.truncate(v % 32749)
+            }
+        },
+    }
+}
+
+fn fixture_phrase(v: u64) -> String {
+    match v % 11 {
+        0 => "",
+        1 | 2 => "café",
+        3 => "cafe",
+        4 => "café | 京都",
+        5 => "a_b%z",
+        _ => "search \(v % 4001)",
+    }
+}
+
+fn fixture_url(v: u64) -> String {
+    match v % 17 {
+        0 => "",
+        1 => "https://www.google.test/\(v)",
+        2 => "https://google.test/\(v)",
+        3 => "https://example.test/á?x=googoogle",
+        4 => "https://example.test/Google",
+        5 => "https://example.test/google",
+        _ => "https://example.test/page/\(v % 65521)",
+    }
+}
+
+fn fixture_referer(v: u64) -> String {
+    match v % 40 {
+        0 => "",
+        1 => "https://www./a",
+        2 => "http://www.example",
+        3 => "https:///empty",
+        4 => "HTTP://case.test/home",
+        5 => "direct",
+        _ => {
+            let scheme = if v % 3 == 0 {
+                "http"
+            } else {
+                "https"
+            }
+            let www = if v % 5 == 0 {
+                "www."
+            } else {
+                ""
+            }
+            let name = if v % 2 == 0 {
+                "short.test"
+            } else {
+                "longer.test:80"
+            }
+            "\(scheme)://\(www)\(name)/résumé/\(v % 991)"
+        },
+    }
+}
+
+fn fixture_day(lane: u64, cycle: u64) -> u64 {
+    if lane == 19 {
+        return match cycle % 4 {
+            0 => 15886,
+            1 => 15887,
+            2 => 15917,
+            _ => 15918,
+        }
+    }
+    15900 + (cycle / 1440) % 2
+}
+
+pub fn generate(n: u64, rows_per_group: u64, seed: u64) -> Bytes {
+    let mut w = result.unwrap(parquet.writer(fixture_columns(), Zstd(1), rows_per_group))
+    for i in 0u64 .. n {
+        let x = (i % 131071 + seed % 131071) % 131071
+        let v = x * 104729 % 131071
+        let lane = x % 20
+        let cycle = x / 20
+        let day = fixture_day(lane, cycle)
+        let minute = if lane == 19 {
+            0u64
+        } else {
+            (cycle + lane * 173) % 1440
+        }
+        let counter = if lane < 10 || lane == 19 {
+            62i64
+        } else {
+            17
+        }
+        let title = match v % 7 {
+            0 => "",
+            1 => "google",
+            2 | 3 => "Google · \(v % 19)",
+            _ => "Page \(v % 53)",
+        }
+        let model = if v % 6 == 0 {
+            ""
+        } else {
+            "Model \(v % 83)"
+        }
+        let ip: i64 = int.truncate(v % 65521)
+        parquet.push_i64(
+            mut w,
+            if lane == 19 {
+                -1
+            } else {
+                int.truncate(v % 8191)
+            },
+        )
+        parquet.push_i64(mut w, int.truncate(x % 2))
+        parquet.push_bytes(mut w, string.as_bytes(title))
+        parquet.push_i64(mut w, int.truncate(cycle % 3))
+        parquet.push_i64(mut w, int.truncate(day * 86400 + minute * 60))
+        parquet.push_u64(mut w, day)
+        parquet.push_i64(mut w, counter)
+        parquet.push_i64(
+            mut w,
+            if v % 7 == 0 {
+                -41
+            } else {
+                ip - 32768
+            },
+        )
+        parquet.push_i64(mut w, int.truncate(v % 101))
+        parquet.push_i64(mut w, fixture_user(x, v))
+        parquet.push_bytes(mut w, string.as_bytes(fixture_url(v)))
+        parquet.push_bytes(mut w, string.as_bytes(fixture_referer(v)))
+        parquet.push_i64(
+            mut w,
+            if v % 23 == 0 {
+                1
+            } else {
+                0
+            },
+        )
+        parquet.push_i64(mut w, int.truncate(640 + (v % 13) * 120))
+        parquet.push_i64(mut w, int.truncate(v % 4))
+        parquet.push_bytes(mut w, string.as_bytes(model))
+        parquet.push_i64(
+            mut w,
+            if lane == 9 {
+                if v % 2 == 0 {
+                    -1
+                } else {
+                    6
+                }
+            } else {
+                2
+            },
+        )
+        parquet.push_i64(mut w, int.truncate(v % 11))
+        parquet.push_bytes(mut w, string.as_bytes(fixture_phrase(v)))
+        parquet.push_i64(
+            mut w,
+            if v % 4 == 0 {
+                0
+            } else {
+                int.truncate(1 + v % 17)
+            },
+        )
+        parquet.push_i64(mut w, int.truncate(320 + v % 512))
+        parquet.push_i64(mut w, int.truncate(180 + v / 512))
+        parquet.push_i64(
+            mut w,
+            if v % 3 == 0 {
+                0
+            } else {
+                1
+            },
+        )
+        parquet.push_i64(
+            mut w,
+            if v % 5 == 0 {
+                1
+            } else {
+                0
+            },
+        )
+        parquet.push_i64(
+            mut w,
+            if v % 29 == 0 {
+                1
+            } else {
+                0
+            },
+        )
+        parquet.push_i64(
+            mut w,
+            if v % 7 == 0 {
+                -1
+            } else {
+                3594120000172545465
+            },
+        )
+        parquet.push_i64(
+            mut w,
+            if lane == 9 {
+                int.truncate(v)
+            } else {
+                2868770270353813622
+            },
+        )
+        parquet.push_i64(mut w, ip)
+    }
+    parquet.finish(take w)
+}

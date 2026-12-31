@@ -1,0 +1,104 @@
+fn pages_keys(q: u64) -> List[String] {
+    match q {
+        37 | 39 => ["URL"],
+        38 => ["Title"],
+        40 => ["TraficSourceID", "SearchEngineID", "AdvEngineID", "Src", "URL"],
+        41 => ["URLHash", "EventDate"],
+        42 => ["WindowClientWidth", "WindowClientHeight"],
+        43 => ["Minute"],
+        _ => fail("unknown page query"),
+    }
+}
+
+fn pages_query(q: u64) -> parquet.Query {
+    let columns: List[String] = match q {
+        40 => ["TraficSourceID", "SearchEngineID", "AdvEngineID", "Referer", "URL"],
+        43 => ["EventTime"],
+        _ => pages_keys(q),
+    }
+    let (lo, hi) = if q == 43 {
+        (15900u64, 15901u64)
+    } else {
+        (15887u64, 15917u64)
+    }
+    let mut terms: List[
+        parquet.Pred,
+    ] = [
+        Eq("CounterID", Signed(62)),
+        Ge("EventDate", Unsigned(lo)),
+        Le("EventDate", Unsigned(hi)),
+        Eq("IsRefresh", Signed(0)),
+    ]
+    if q == 37 || q == 38 || q == 42 || q == 43 {
+        list.push(mut terms, Eq("DontCountHits", Signed(0)))
+    }
+    match q {
+        37 | 38 => list.push(mut terms, Gt(clone(columns[0]), Octets([]))),
+        39 => {
+            list.push(mut terms, Eq("IsDownload", Signed(0)))
+            list.push(mut terms, Or([Lt("IsLink", Signed(0)), Gt("IsLink", Signed(0))]))
+        },
+        41 => {
+            list.push(mut terms, Eq("RefererHash", Signed(3594120000172545465)))
+            list.push(
+                mut terms,
+                Or([Eq("TraficSourceID", Signed(-1)), Eq("TraficSourceID", Signed(6))]),
+            )
+        },
+        42 => list.push(mut terms, Eq("URLHash", Signed(2868770270353813622))),
+        40 | 43 => {},
+        _ => fail("unknown page query"),
+    }
+    parquet.Query(columns: Some(take columns), groups: None, filter: Some(And(take terms)))
+}
+
+fn pages_project(f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
+    if q == 43 {
+        let time = dataframe.frame_column(f, "EventTime")?
+        return dataframe.frame_new([dataframe.col_time_bin(time, "Minute", Minute)?])
+    }
+    if q == 40 {
+        let direct: dataframe.Expr = And(
+            box.new(Eq(box.new(Col("SearchEngineID")), box.new(LitI64(0)))),
+            box.new(Eq(box.new(Col("AdvEngineID")), box.new(LitI64(0)))),
+        )
+        return dataframe
+            .frame_new([
+            dataframe.frame_column(f, "TraficSourceID")?,
+            dataframe.frame_column(f, "SearchEngineID")?,
+            dataframe.frame_column(f, "AdvEngineID")?,
+            dataframe.frame_when_bytes(f, direct, "Referer", [], "Src")?,
+            dataframe.frame_column(f, "URL")?,
+        ])
+    }
+    dataframe.frame_select(f, pages_keys(q))
+}
+
+fn pages_group(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
+    let f = result.unwrap(dataframe.from_parquet_group(g))
+    let input = result.unwrap(pages_project(f, q))
+    let keys = pages_keys(q)
+    let counts: List[(String, dataframe.Agg)] = [("PageViews", Count(clone(keys[0])))]
+    result.unwrap(dataframe.partial_group_by(input, keys, counts))
+}
+
+fn pages_answer(q: u64, f: dataframe.Frame) -> String {
+    let mut order: List[(String, bool, dataframe.NullOrder)] = []
+    if q != 43 {
+        list.push(mut order, ("PageViews", true, NullsLast))
+    }
+    for take name in pages_keys(q) {
+        list.push(mut order, (take name, false, NullsLast))
+    }
+    let offset: u64 = match q {
+        37 | 38 => 0,
+        39 | 40 | 43 => 1000,
+        41 => 100,
+        42 => 10000,
+        _ => fail("unknown page query"),
+    }
+    let page = result.unwrap(dataframe.frame_top_k(f, order, 10, offset))
+    let mut output = string.new()
+    append_rows(mut output, page)
+    take output
+}

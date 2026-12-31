@@ -1,0 +1,105 @@
+fn first_law_answer(raw: Bytes, q: u64) -> String {
+    let l = parquet.limits()
+    let f = result.unwrap(parquet.open(raw, l))
+    let mut total = first_empty()
+    let p = result.unwrap(parquet.plan(f, first_query(q)))
+    for take one in result.unwrap(parquet.fold_column_groups(f, p, raw, [], l, q, first_group)) {
+        first_merge(mut total, take one)
+    }
+    if q == 24 {
+        if let Some(take second) = second_query(total) {
+            total = first_empty()
+            let plan = result.unwrap(parquet.plan(f, second))
+            for take one in result
+                .unwrap(parquet.fold_column_groups(
+                f,
+                plan,
+                raw,
+                [],
+                l,
+                FIRST_PAYLOAD,
+                first_group,
+            )) {
+                first_merge(mut total, take one)
+            }
+        }
+    }
+    first_answer(q, total)
+}
+
+fn first_writer(compression: parquet.Compression, size: u64) -> parquet.Writer {
+    result
+        .unwrap(parquet.writer(
+        [
+            hit_field("WatchID", Int(32)),
+            hit_field("Title", Blob),
+            hit_field("URL", Blob),
+            hit_field("EventTime", Int(64)),
+            hit_field("EventDate", Uint(16)),
+            hit_field("SearchPhrase", Text),
+        ],
+        compression,
+        size,
+    ))
+}
+
+fn first_hit(
+    mut w: parquet.Writer,
+    id: i64,
+    title: Bytes,
+    url: Bytes,
+    time: i64,
+    day: u64,
+    phrase: String,
+) {
+    parquet.push_i64(mut w, id)
+    parquet.push_bytes(mut w, title)
+    parquet.push_bytes(mut w, url)
+    parquet.push_i64(mut w, time)
+    parquet.push_u64(mut w, day)
+    parquet.push_text(mut w, phrase)
+}
+
+@test
+fn first_rows_revisit_every_cutoff_tie_and_keep_duplicate_phrases() {
+    // At time 12 the best rows by signed ID and byte title arrive last.
+    // The first pass may discard their positions, never the cutoff ties.
+    let codecs: List[parquet.Compression] = [Uncompressed, Zstd(1)]
+    for compression in codecs {
+        for size in [1u64, 3u64, 32u64] {
+            let mut w = first_writer(compression, size)
+            first_hit(mut w, 24, b"", b"Google", -11, 0, "a")
+            first_hit(mut w, 3, b"", b"google", -10, 65535, "")
+            for i in 0i64 .. 11 {
+                first_hit(mut w, 10 - i, b"", b"google", 12, 0, "c")
+            }
+            first_hit(mut w, -1, string.as_bytes("é"), b"google", 12, 0, "f")
+            first_hit(mut w, -1, b"z", b"google", 12, 0, "e")
+            first_hit(mut w, -2, b"", b"google", 12, 0, "b")
+            first_hit(mut w, 30, b"", b" googoogle ", -5, 0, "z")
+            let raw = parquet.finish(take w)
+            assert(
+                first_law_answer(raw, 24)
+                    == "3||676F6F676C65|-10|65535||30||20676F6F676F6F676C6520|-5|0|7A|-2||676F6F676C65|12|0|62|-1|7A|676F6F676C65|12|0|65|-1|C3A9|676F6F676C65|12|0|66|0||676F6F676C65|12|0|63|1||676F6F676C65|12|0|63|2||676F6F676C65|12|0|63|3||676F6F676C65|12|0|63|4||676F6F676C65|12|0|63|",
+            )
+            assert(first_law_answer(raw, 25) == "61|7A|62|63|63|63|63|63|63|63|")
+            assert(first_law_answer(raw, 26) == "61|62|63|63|63|63|63|63|63|63|")
+            assert(first_law_answer(raw, 27) == "61|7A|62|63|63|63|63|63|63|63|")
+        }
+    }
+}
+
+@test
+fn first_rows_skip_payload_when_nothing_matches() {
+    for count in 0u64 .. 2 {
+        let mut w = first_writer(Uncompressed, 1)
+        for i in 0u64 .. count {
+            first_hit(mut w, 1, b"", b"Google", 42, 0, "")
+        }
+        let raw = parquet.finish(take w)
+        for q in 24u64 .. 28 {
+            assert(first_law_answer(raw, q) == "")
+        }
+    }
+    assert(option.is_none(second_query(first_empty())))
+}
