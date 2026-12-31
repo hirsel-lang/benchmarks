@@ -614,21 +614,23 @@ function cpuDetail(x,system=false) {
 }
 
 function codeDetail(x) {
-  const asm=x.profile?.asm, e=state.event, result=x.profile?.[e]?.result;
+  const asm=x.profile?.asm, e=state.event, capture=x.profile?.[e];
   if (!asm?.code?.functions?.length) return empty('The profiler did not decode an instruction stream for this query.');
-  const denom=result?.coverage?.total.period;
-  const event=item=>item.cpu?.find(z=>z.event===e);
+  const coverage=capture?.result.coverage, ranked=coverage?.ranking==='shown';
+  const denom=coverage?.total.period;
+  const event=item=>ranked?item.cpu?.find(z=>z.event===e):null;
   const weight=item=>event(item)?.self_total??0;
-  let h='<article><div class="strip"><h2>Machine code</h2>'+eventChoice()+'</div>'+
-    note('The capture follows the leading cycle function. Event percentages use the entire query’s retained period. Sampling skid can place a sample after the slow instruction.');
+  let h='<article><div class="strip"><h2>Machine code</h2>'+eventChoice()+'</div>';
+  if (ranked) h+=note('The capture follows the leading cycle function. Event percentages use the entire query’s retained period. Sampling skid can place a sample after the slow instruction.');
+  else h+=note('Ranking withheld for '+e+'. Only the disassembly and source are shown.',true)+(capture?coverageHint(capture):'');
   const sources=new Map(asm.rows.map(s=>[s.file+':'+s.line,s]));
   for (const fn of asm.code.functions) {
     const ops=fn.instructions;
     h+='<div class="path">'+fnLabel(fn.def_path)+'</div><p class="byline">'+esc(asm.code.architecture)+' · '+number(fn.size)+' bytes · '+esc(fn.decode_status)+' decode · '+esc(fn.address)+'</p>';
-    const focusName=x.profile.cycles.result.rows[0].function;
-    if (fn.def_path!==focusName) h+=note('The selected source function '+fnLabel(focusName)+' resolves inside this enclosing machine function. Samples on adjacent code may come from other lines.');
+    const focusName=x.profile.cycles.result.rows[0]?.function;
+    if (focusName&&fn.def_path!==focusName) h+=note('The selected source function '+fnLabel(focusName)+' resolves inside this enclosing machine function. Samples on adjacent code may come from other lines.');
     if (!ops.length) {h+=empty('No decoded instructions.');continue;}
-    const focus=ops.reduce((best,op,i)=>weight(op)>weight(ops[best])?i:best,0);
+    const focus=ranked?ops.reduce((best,op,i)=>weight(op)>weight(ops[best])?i:best,0):0;
     const first=Math.max(0,focus-4), last=Math.min(ops.length,focus+5);
     const opRow=op=>{
       const ev=event(op);
@@ -642,7 +644,7 @@ function codeDetail(x) {
       const key=ops[focus].source||'';
       const source=sources.get(key)||sources.get(key.replace(/:\d+$/,''));
       if (source?.source) h+='<p class="note">'+esc(source.file)+':'+source.line+'</p>'+code(source.source.trimEnd());
-    } else h+=note('No '+e+' samples landed on the displayed instructions.',true);
+    } else if (ranked) h+=note('No samples for '+e+' landed on the displayed instructions.',true);
     h+=toggle('All '+ops.length+' decoded instructions',tbl(cols,ops.map(opRow)));
   }
   const lines=asm.rows.filter(s=>s.source);

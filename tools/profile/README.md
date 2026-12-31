@@ -80,6 +80,12 @@ retain historical compiler details. Use current phase and process measurements
 for timing. Compare nested stages by both name and parent. Adding their
 durations can double-count work. Trace files can be opened in Perfetto.
 
+In **Machine code**, the profiler selects a function using cycles. The
+instruction event can have different coverage. If its ranking was withheld,
+you can still inspect the disassembly and verified source. Switching events
+shows the reason and hides the unsupported weights and highlights. Raw
+samples remain in the capture.
+
 ## Trace time in the kernel
 
 When the host allows Linux user and kernel sampling, repeat an original

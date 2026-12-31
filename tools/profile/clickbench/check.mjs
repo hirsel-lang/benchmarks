@@ -90,6 +90,34 @@ function checkViews() {
   assert.match(detail,/list was truncated/);
   assert.match(detail,/<b>big<\/b>.*<b>small<\/b>/);
   assert.match(detail,/50.0%<\/td><td>10.0%/);
+  const op={address:'0x20',text:'mov edx, eax',source:'scan.hirsel:4',cpu:[
+    {event:'cycles',self_total:20,sample_count:4},
+    {event:'instructions',self_total:90,sample_count:9}
+  ]};
+  const assembly={profile:{
+    cycles:table([{function:'scan',self_total:20}]),
+    instructions:{result:{rows:[],coverage:{ranking:'withheld',reason:'Too few <samples>',total:{period:100}}},quality:{verdict:'degraded'}},
+    asm:{rows:[{...op,file:'scan.hirsel',line:4,source:'consume(record)'}],code:{architecture:'x86_64',functions:[
+      {def_path:'scan',address:'0x20',size:2,decode_status:'complete',instructions:[op]}
+    ]}}
+  }};
+  const initialEvent=state.event;
+  for (const event of ['cycles','instructions','cycles']) {
+    state.event=event;
+    const listing=codeDetail(assembly);
+    assert.match(listing,/mov edx, eax/);
+    assert.match(listing,/consume\(record\)/);
+    if (event==='instructions') {
+      assert.match(listing,/Ranking withheld/);
+      assert.match(listing,/Too few &lt;samples&gt;/);
+      assert.doesNotMatch(listing,/class="hot"|90\.00%|No samples for instructions/);
+    } else {
+      assert.match(listing,/class="hot"/);
+      assert.match(listing,/10\.00%/);
+      assert.doesNotMatch(listing,/Ranking withheld/);
+    }
+  }
+  state.event=initialEvent;
   const press=(action,v)=>$('app').click({target:{closest:()=>({dataset:{do:action,v}})}});
   let count = 0;
   function verify(view) {
@@ -168,6 +196,20 @@ function checkViews() {
         for (const detail of ['observations','cpu','resources','code','costs']) {
           state.detail=detail;
           verify(drill(r));
+        }
+        const capture=pass==='refined'?x.profile.refined:x.profile;
+        if (capture?.asm) {
+          const priorEvent=state.event;
+          for (const event of ['cycles','instructions']) {
+            state.event=event;
+            const listing=codeDetail({profile:capture});
+            verify(listing);
+            if (capture[event].result.coverage.ranking==='withheld') {
+              assert.match(listing,/Ranking withheld/);
+              assert.doesNotMatch(listing,/class="hot"/);
+            }
+          }
+          state.event=priorEvent;
         }
       }
     }
