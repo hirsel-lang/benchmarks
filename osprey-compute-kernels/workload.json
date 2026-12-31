@@ -1175,6 +1175,59 @@
       "checks": {
         "stdout_sha256": "ee3f9a2b00941347e8e85387b90365ad2e687aa47994afb8b94354dc644af74d"
       }
+    },
+    {
+      "id": "wordfreq-fold",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "wordfreq-fold"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/c/wordfreq-fold"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "stdout_sha256": "ee3f9a2b00941347e8e85387b90365ad2e687aa47994afb8b94354dc644af74d"
+      },
+      "variant": "fold"
     }
   ]
 }

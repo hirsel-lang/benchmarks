@@ -32,3 +32,9 @@ fn generated_structures() {
     assert(evaluate(Plus(box.new(Literal(17)), box.new(Literal(20)))) == 37)
     assert(evaluate(Times(box.new(Literal(17)), box.new(Literal(20)))) == 340)
 }
+
+@test
+fn wordfreq_fold_matches_faithful_map() {
+    assert(run_wordfreq_fold() == run_wordfreq())
+    assert(run_wordfreq_fold() == 900036)
+}

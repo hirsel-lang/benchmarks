@@ -4,7 +4,10 @@
 - Pinned source revision: `2256c9425e3cb8dd4c67579c118ad78fe603944`
 - Source directory: `benchmarks/grace-ichor`
 - Upstream license: MIT, retained in `LICENSE.kujo`.
-- The Kujo executable is not built or run by this suite. Hirsel, C and Rust are
-  independent ports with exact answer/work-count checks.
-- The JSON fixture is a small deterministic control with ten objects. It keeps
-  the streaming count shape while making focused checks bounded.
+- The Kujo executable is not built or run by this suite. Hirsel and the
+  independent Go peer are the only measured arms, with exact answer and
+  work-count checks.
+- The JSON fixture is regenerated from the upstream prepare shape by
+  `peer.go prepare`, yielding 100,000 objects and 7,827,791 bytes. Additional
+  fixtures exercise empty, nested, escaped, and trailing-input behavior during
+  the focused Makefile check.

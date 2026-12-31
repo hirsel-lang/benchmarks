@@ -238,6 +238,17 @@ fn run_wordfreq() -> u64 {
     answer
 }
 
+// Fold control. The oracle weights each bucket independently, so each token can
+// contribute its bucket weight directly. This preserves the exact checksum while
+// removing the temporary map. It is a separate `fold` variant by design.
+fn run_wordfreq_fold() -> u64 {
+    let mut answer = 0u64
+    for i in 0u64 .. 200000u64 {
+        answer += hash_at(1, i) % 8 + 1
+    }
+    answer
+}
+
 fn score(w: String) -> u64 {
     let mut value = string.byte_len(w)
     if std.string.contains(w, "o") { value += 7 }
@@ -364,6 +375,7 @@ fn run_case(name: String) -> Result[u64, Exit] {
         "isqrt" => Ok(run_isqrt()),
         "mutual" => Ok(run_mutual()),
         "wordfreq" => Ok(run_wordfreq()),
+        "wordfreq-fold" => Ok(run_wordfreq_fold()),
         "textstats" => Ok(run_textstats()),
         "listops" => Ok(run_listops()),
         "exprtree" => Ok(run_exprtree()),

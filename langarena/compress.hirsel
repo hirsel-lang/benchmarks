@@ -517,39 +517,44 @@ fn huff_encode(input: Bytes) -> Result[HuffEncoded, helper.Error] {
     Ok(HuffEncoded(data: take out, bits, frequencies: take frequencies))
 }
 
-fn huff_symbol(
-    encoded: HuffEncoded,
-    node: Box[Huff],
-    mut position: u64,
-) -> Result[u8, helper.Error] {
-    if node.leaf {
-        return Ok(node.byte)
-    }
-    if position >= int.narrow(encoded.bits) || position / 8 >= list.len(encoded.data) {
-        return Error(Config)
-    }
-    if read_bit(encoded.data, mut position) == 1 {
-        let Some(right) = view node.right else {
-            return Error(Config)
-        }
-        huff_symbol(encoded, right, mut position)
-    } else {
-        let Some(left) = view node.left else {
-            return Error(Config)
-        }
-        huff_symbol(encoded, left, mut position)
-    }
-}
-
 fn huff_read(encoded: HuffEncoded, root: Box[Huff]) -> Result[Bytes, helper.Error] {
     let bits: u64 = int.narrow(encoded.bits)
+    let byte_count = (bits + 7) / 8
+    if byte_count > list.len(encoded.data) {
+        return Error(Config)
+    }
     let mut output: Bytes = list.with_capacity(bits)
-    let mut position: u64 = 0
-    while position < bits {
-        let byte = huff_symbol(encoded, root, mut position)?
-        if byte != 0 {
-            list.push(mut output, byte)
+    let mut node = view root
+    let mut remaining = bits
+    let mut complete = true
+    for byte in list.slice(encoded.data, 0, byte_count) {
+        let count = if remaining < 8 { remaining } else { 8u64 }
+        remaining -= count
+        let mut window = byte
+        for _ in 0 .. count {
+            if window & 128u8 == 0 {
+                let Some(left) = view node.left else {
+                    return Error(Config)
+                }
+                node = left
+            } else {
+                let Some(right) = view node.right else {
+                    return Error(Config)
+                }
+                node = right
+            }
+            window <<= 1
+            complete = node.leaf
+            if complete {
+                if node.byte != 0 {
+                    list.push(mut output, node.byte)
+                }
+                node = view root
+            }
         }
+    }
+    if !complete {
+        return Error(Config)
     }
     Ok(take output)
 }

@@ -20,3 +20,4 @@ primes 17984
 tak 9
 textstats 1574956
 wordfreq 900036
+wordfreq-fold 900036

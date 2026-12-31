@@ -2,28 +2,604 @@
   "schema": "hirsel.perf.workload/1",
   "id": "kujo-kernels",
   "title": "Kujo-derived numeric loops, JSON count, and sorting with faithful controls",
-  "config_epoch": 1,
+  "config_epoch": 2,
   "requires": [
-    {"name":"GCC","argv":["gcc","--version"],"expect":"gcc"},
-    {"name":"Rust","argv":["rustc","--version"],"expect":"rustc"},
-    {"name":"taskset","argv":["taskset","--version"],"expect":"taskset"}
+    {
+      "name": "Go",
+      "argv": [
+        "bash",
+        "-c",
+        "g=$(command -v go || echo \"$HOME/.local/go/bin/go\"); \"$g\" version"
+      ],
+      "expect": "go version go1."
+    },
+    {
+      "name": "taskset",
+      "argv": [
+        "taskset",
+        "--version"
+      ],
+      "expect": "taskset"
+    },
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
+    {
+      "name": "sha256sum",
+      "argv": [
+        "sha256sum",
+        "--version"
+      ],
+      "expect": "sha256sum"
+    }
   ],
   "setup": [
-    ["cp","-a","{workload}/hirsel.hdata","{setup}/hirsel.hdata"],
-    ["cp","-a","{workload}/main.hirsel","{setup}/main.hirsel"],
-    ["cp","-a","{workload}/data","{setup}/data"],
-    ["bash","-c","cd \"$1\" && exec \"$2\" build . --release -o \"$3\"","build","{setup}","{toolchain}/hirsel","{setup}/hirsel"],
-    ["gcc","-O3","-std=c17","-march=x86-64-v3","{workload}/peer.c","-o","{setup}/c","-lm"],
-    ["rustc","--edition","2021","-C","opt-level=3","-C","target-cpu=x86-64-v3","{workload}/peer.rs","-o","{setup}/rust"]
+    [
+      "make",
+      "-C",
+      "{workload}",
+      "build",
+      "HIRSEL={toolchain}/hirsel",
+      "OUT={setup}"
+    ]
   ],
   "rows": [
-    {"id":"tail-lcg","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","tail-lcg"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","tail-lcg"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","tail-lcg"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"jump-lcg","variant":"hoisted","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","jump-lcg"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","jump-lcg"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","jump-lcg"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"vector-sum","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","vector-sum"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","vector-sum"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","vector-sum"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"hoisted-vector-sum","variant":"hoisted","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","hoisted-vector-sum"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","hoisted-vector-sum"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","hoisted-vector-sum"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"json-count","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","before":[["mkdir","-p","data"],["cp","{workload}/data/payload.json","data/payload.json"]],"argv":["taskset","-c","2","{setup}/hirsel","json-count"]},{"engine":"c","before":[["mkdir","-p","data"],["cp","{workload}/data/payload.json","data/payload.json"]],"argv":["taskset","-c","2","{setup}/c","json-count"]},{"engine":"rust","before":[["mkdir","-p","data"],["cp","{workload}/data/payload.json","data/payload.json"]],"argv":["taskset","-c","2","{setup}/rust","json-count"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"],"expect":{"/answer":10}}},
-    {"id":"mandelbrot","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","mandelbrot"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","mandelbrot"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","mandelbrot"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"collatz","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","collatz"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","collatz"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","collatz"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}},
-    {"id":"sort","samples":3,"warmup":1,"timeout_s":120,"engines":[{"engine":"hirsel","argv":["taskset","-c","2","{setup}/hirsel","sort"]},{"engine":"c","argv":["taskset","-c","2","{setup}/c","sort"]},{"engine":"rust","argv":["taskset","-c","2","{setup}/rust","sort"]}],"metrics":[{"name":"wall_ns","unit":"ns","better":"lower","from":"wall"},{"name":"instructions","unit":"count","better":"lower","from":"counter","path":"instructions:u"},{"name":"cycles","unit":"count","better":"lower","from":"counter","path":"cycles:u"}],"checks":{"same":["/answer","/work"]}}
+    {
+      "id": "tail-lcg",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "tail-lcg"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "tail-lcg"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 1042931114,
+          "/work": 50000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "jump-lcg",
+      "variant": "fold",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "jump-lcg"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "jump-lcg"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 1042931114,
+          "/work": 26
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "vector-sum",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "vector-sum"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "vector-sum"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 248998078500,
+          "/work": 501000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "hoisted-vector-sum",
+      "variant": "hoisted",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "hoisted-vector-sum"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "hoisted-vector-sum"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 248998078500,
+          "/work": 2000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "json-count",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "before": [
+            [
+              "cp",
+              "{setup}/payload.json",
+              "payload.json"
+            ]
+          ],
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "json-count",
+            "payload.json"
+          ]
+        },
+        {
+          "engine": "go",
+          "before": [
+            [
+              "cp",
+              "{setup}/payload.json",
+              "payload.json"
+            ]
+          ],
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "json-count",
+            "payload.json"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 100000,
+          "/work": 7827791
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "mandelbrot",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "mandelbrot"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "mandelbrot"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 329048732,
+          "/work": 4000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "collatz",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "collatz"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "collatz"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 131434424,
+          "/work": 1000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    },
+    {
+      "id": "sort",
+      "variant": "faithful",
+      "samples": 3,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "sort"
+          ]
+        },
+        {
+          "engine": "go",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/go",
+            "sort"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": 529663518,
+          "/work": 2000000
+        },
+        "same": [
+          "/answer",
+          "/work"
+        ]
+      }
+    }
   ]
 }
