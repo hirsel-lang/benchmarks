@@ -5,8 +5,10 @@ build-profile:
 	dir="$(OUT)/build"; mkdir -p "$(OUT)"; mkdir "$$dir" || { echo "Use a new NAME for a new build probe" >&2; exit 1; }; \
 	src=$$(mktemp -d "$$dir/probe.XXXXXXXXXXXX"); \
 	trap 'rm -rf -- "$${src:?}"' EXIT; \
-	cp hirsel.hdata hirsel.lock *.hirsel "$$src/"; \
-	(cd "$$src" && sha256sum hirsel.hdata hirsel.lock *.hirsel) > "$$dir/inputs.sha256"; \
+	$(call workspace_sources,$$dir); \
+	xargs -0 cp --parents -t "$$src" -- < "$$names"; \
+	(cd "$$src" && xargs -0 sha256sum --) < "$$names" > "$$dir/inputs.sha256"; \
+	rm -- "$$names"; \
 	binding=top_k_$$(printf '%s' "$${src##*.}" | tr '[:upper:]' '[:lower:]'); \
 	awk -v binding="$$binding" '/^fn grouped_answer\(/ { print; print "    let " binding " = 10u64"; inserted++; next } \
 	  p && $$1=="10," {used++; sub(/10,/, binding ",")} \

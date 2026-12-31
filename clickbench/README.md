@@ -81,6 +81,13 @@ Each run writes under `target/NAME/`. Choose a new name to retain earlier result
 | `*.answers`, `*.raw` | Canonical answers and the original timed lines |
 | `*.scan.csv` | File visits, row groups, pruning, projected reads, workers and spill I/O |
 
+For local library experiments, put path members under the ClickBench workspace.
+Timing, capture and the disposable build probe share one source list. It covers
+`*.hirsel`, `hirsel.hdata` and `hirsel.lock` below this directory, excluding
+`target` and `.git`. This includes nested tests and benchmarks. Published
+dependencies are identified by their locked roots. Start a new run after
+editing a member so the report can reject mismatched inputs.
+
 Q24 can visit a file twice. Byte counts are logical reader and scratch
 operations. They do not measure device traffic. One pair is a diagnostic.
 Repeat on a quiet machine with the same affinity and inputs for comparisons.

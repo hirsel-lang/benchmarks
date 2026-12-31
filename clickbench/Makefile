@@ -93,12 +93,26 @@ else
 measure capture: native
 endif
 
+# Keep the root manifest and lock first. A local library edit can change the
+# binary without changing the lock. Copy and hash the same workspace files.
+define workspace_sources
+	names="$(1)/source.names"; \
+	find . \( -name target -o -name .git \) -prune -o \
+	  \( -name '*.hirsel' -o -name hirsel.hdata -o -name hirsel.lock \) \
+	  ! -path ./hirsel.hdata ! -path ./hirsel.lock -type f -printf '%P\0' > "$$names.unsorted"; \
+	printf '%s\0' hirsel.hdata hirsel.lock > "$$names"; \
+	LC_ALL=C sort -z "$$names.unsorted" >> "$$names"; \
+	rm -- "$$names.unsorted"
+endef
+
 define identity
 	{ date -u; hostname; uname -smr; uptime; lscpu | grep -E '^Model name|^Thread\(s\) per core'; \
 	  $(HIRSEL) --version; } > "$$sink/host.txt"; \
 	printf 'input=%s\ncpu=%s\nthreads=%s\nworkspace_mib=%s\nduckdb_memory=%s\nquery=%s\n' \
 	  "$(HITS)" "$(CPU)" "$(THREADS)" "$(WORKSPACE_MIB)" "$(DUCKDB_MEMORY)" "$(QUERY)" > "$$sink/settings.txt"; \
-	sha256sum hirsel.hdata hirsel.lock *.hirsel > "$$sink/source.sha256"; \
+	$(call workspace_sources,$$sink); \
+	xargs -0 sha256sum -- < "$$names" > "$$sink/source.sha256"; \
+	rm -- "$$names"; \
 	case "$(HITS)" in \
 	  'target/hits/hits_*.parquet') \
 	    (cd target && sha256sum --quiet -c ../reference/hits.sha256 && set -- hits/hits_*.parquet && test "$$#" -eq 100); \
