@@ -1,0 +1,95 @@
+fn seed_matrix[F: float](n: u64) -> List[List[F]] {
+    let seed: List[i64] = [-3,-3,2,-3, 2,-3,-1,-3, -1,-1,2,2, 1,2,-3,-3]
+    let mut m: List[List[F]] = []
+    for value in seed {
+        list.push(mut m, std.list.filled::[F](n, float.from_int(value)))
+    }
+    for _ in 0u64 .. 17u64 {
+        list.push(mut m, std.list.filled::[F](n, 0.0))
+    }
+    take m
+}
+
+// Factor twelve 2x2 minors once per row. The adjugate uses the original
+// entries and is fully staged in columns 16..31 before copying it back.
+fn invert[F: float](mut m: List[List[F]], passes: u64) -> F {
+    let mut trace: F = 0.0
+    let n = list.len(m[0])
+    for pass in 0u64 .. passes {
+        for row in 0u64 .. n {
+            let a = m[0][row]
+            let b = m[1][row]
+            let c = m[2][row]
+            let d = m[3][row]
+            let e = m[4][row]
+            let f = m[5][row]
+            let g = m[6][row]
+            let h = m[7][row]
+            let i = m[8][row]
+            let j = m[9][row]
+            let k = m[10][row]
+            let l = m[11][row]
+            let p = m[12][row]
+            let q = m[13][row]
+            let r = m[14][row]
+            let s = m[15][row]
+            let u0 = a*f - b*e
+            let u1 = a*g - c*e
+            let u2 = a*h - d*e
+            let u3 = b*g - c*f
+            let u4 = b*h - d*f
+            let u5 = c*h - d*g
+            let v0 = i*q - j*p
+            let v1 = i*r - k*p
+            let v2 = i*s - l*p
+            let v3 = j*r - k*q
+            let v4 = j*s - l*q
+            let v5 = k*s - l*r
+            let det = u0*v5 - u1*v4 + u2*v3 + u3*v2 - u4*v1 + u5*v0
+            m[32][row] = det
+            m[16][row] = (f*v5 - g*v4 + h*v3) / det
+            m[17][row] = (c*v4 - b*v5 - d*v3) / det
+            m[18][row] = (q*u5 - r*u4 + s*u3) / det
+            m[19][row] = (k*u4 - j*u5 - l*u3) / det
+            m[20][row] = (g*v2 - e*v5 - h*v1) / det
+            m[21][row] = (a*v5 - c*v2 + d*v1) / det
+            m[22][row] = (r*u2 - p*u5 - s*u1) / det
+            m[23][row] = (i*u5 - k*u2 + l*u1) / det
+            m[24][row] = (e*v4 - f*v2 + h*v0) / det
+            m[25][row] = (b*v2 - a*v4 - d*v0) / det
+            m[26][row] = (p*u4 - q*u2 + s*u0) / det
+            m[27][row] = (j*u2 - i*u4 - l*u0) / det
+            m[28][row] = (f*v1 - e*v3 - g*v0) / det
+            m[29][row] = (a*v3 - b*v1 + c*v0) / det
+            m[30][row] = (q*u1 - p*u3 - r*u0) / det
+            m[31][row] = (i*u3 - j*u1 + k*u0) / det
+            for col in 0u64 .. 16u64 {
+                m[col][row] = m[col + 16][row]
+            }
+        }
+        // A final state alone cannot distinguish any even number of inversions.
+        trace += m[32][pass % n]
+    }
+    trace
+}
+
+fn heavy[F: float](clock: Clock) -> Sample {
+    let mut m = seed_matrix::[F](1000)
+    let seed = seed_matrix::[F](1)
+    let warm = invert(mut m, 300)
+    assert(float.eq(warm, float.from_int(375i64)))
+    let start = host.mono_ns(clock)
+    let trace = invert(mut m, 1000)
+    let ns = host.mono_ns(clock) - start
+    assert(float.eq(trace, float.from_int(1250i64)))
+    let mut sum: F = 0.0
+    for row in 0u64 .. 1000u64 {
+        for c in 0u64 .. 32u64 {
+            assert(float.eq(m[c][row], seed[c % 16][0]))
+            sum += m[c][row]
+        }
+        assert(float.eq(m[32][row], 0.5))
+        sum += m[32][row]
+    }
+    sample(checked(sum, -25500), 1000 * list.len(m[0]), ns)
+}

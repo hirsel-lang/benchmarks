@@ -1,0 +1,231 @@
+// Fixed-width motion columns are shared by the dense iteration and SoA control.
+type Motion[F: float] {
+    x: List[F], y: List[F], z: List[F],
+    vx: List[F], vy: List[F], vz: List[F]
+}
+
+fn motion[F: float](n: u64) -> Motion[F] {
+    Motion(
+        x: std.list.filled::[F](n, 0.0),
+        y: std.list.filled::[F](n, 0.0),
+        z: std.list.filled::[F](n, 0.0),
+        vx: std.list.filled::[F](n, 1.0),
+        vy: std.list.filled::[F](n, 1.0),
+        vz: std.list.filled::[F](n, 1.0),
+    )
+}
+
+fn advance[F: float](mut m: Motion[F], one: bool, frames: u64) {
+    for _ in 0u64 .. frames {
+        if one {
+            for i in 0u64 .. list.len(m.x) {
+                m.x[i] += m.vx[i]
+            }
+        } else {
+            for i in 0u64 .. list.len(m.x) {
+                m.x[i] += m.vx[i]
+                m.y[i] += m.vy[i]
+                m.z[i] += m.vz[i]
+            }
+        }
+    }
+}
+
+fn positions[F: float](m: Motion[F], one: bool, frames: i64) -> i64 {
+    let other = if one { 0i64 } else { frames }
+    let mut total = 0i64
+    for i in 0u64 .. list.len(m.x) {
+        total += checked(m.x[i], frames) + checked(m.y[i], other) + checked(m.z[i], other)
+    }
+    total
+}
+
+fn integrate[F: float](clock: Clock, one: bool) -> Sample {
+    let mut m = motion::[F](ROWS)
+    advance(mut m, one, WARM)
+    let start = host.mono_ns(clock)
+    advance(mut m, one, FRAMES)
+    let elapsed = host.mono_ns(clock) - start
+    let width = if one { 1u64 } else { 3u64 }
+    sample(positions(m, one, 1100), ROWS * FRAMES * width, elapsed)
+}
+
+// Independently reserved columns, identity transform and three unit-X vectors.
+fn component(c: u64) -> i64 {
+    if (c < 16 && c % 5 == 0) || (c >= 16 && (c - 16) % 3 == 0) { 1 } else { 0 }
+}
+
+fn reserve_world[F: float](n: u64) -> List[List[F]] {
+    let mut store: List[List[F]] = list.with_capacity(25)
+    for _ in 0u64 .. 25u64 {
+        list.push(mut store, list.with_capacity(n))
+    }
+    take store
+}
+
+fn spawn_rows[F: float](mut store: List[List[F]], values: List[F], n: u64) {
+    for _ in 0u64 .. n {
+        for c in 0u64 .. 25u64 {
+            list.push(mut store[c], values[c])
+        }
+    }
+}
+
+fn insert[F: float](clock: Clock) -> Sample {
+    let mut worlds: List[List[List[F]]] = []
+    let mut values: List[F] = []
+    for c in 0u64 .. 25u64 {
+        list.push(mut values, float.from_int(component(c)))
+    }
+    for _ in 0u64 .. 6u64 {
+        list.push(mut worlds, reserve_world::[F](ROWS))
+    }
+    spawn_rows(mut worlds[0], values, ROWS)
+    let mut ns = 0u64
+    for w in 1u64 .. 6u64 {
+        let start = host.mono_ns(clock)
+        spawn_rows(mut worlds[w], values, ROWS)
+        ns += host.mono_ns(clock) - start
+    }
+    let mut sum = 0i64
+    let mut work = 0u64
+    for w in 0u64 .. 6u64 {
+        for c in 0u64 .. 25u64 {
+            assert(list.len(worlds[w][c]) == ROWS)
+            for x in worlds[w][c] {
+                sum += checked(x, component(c))
+            }
+        }
+        if w != 0 {
+            work += list.len(worlds[w][0])
+        }
+    }
+    sample(sum, work, ns)
+}
+
+fn step_fragment[F: float](mut xs: List[F], twice: bool, passes: u64) {
+    for _ in 0u64 .. passes {
+        for i in 0u64 .. list.len(xs) {
+            xs[i] = if twice { xs[i] * 2.0 } else { xs[i] + 1.0 }
+        }
+    }
+}
+
+fn fragmented[F: float](clock: Clock, twice: bool) -> Sample {
+    let mut stores: List[List[F]] = []
+    for _ in 0u64 .. 26u64 {
+        list.push(mut stores, std.list.filled::[F](20, 1.0))
+    }
+    for s in 0u64 .. list.len(stores) {
+        step_fragment(mut stores[s], twice, 100)
+    }
+    let mut ns = 0u64
+    for s in 0u64 .. list.len(stores) {
+        let start = host.mono_ns(clock)
+        step_fragment(mut stores[s], twice, 900)
+        ns += host.mono_ns(clock) - start
+    }
+    let mut sum = 0i64
+    for column in stores {
+        for value in column {
+            let mut x = value
+            if twice {
+                for _ in 0u64 .. 1000u64 {
+                    x *= 0.5
+                }
+            }
+            sum += checked(x, if twice { 1i64 } else { 1001i64 })
+        }
+    }
+    sample(sum, list.len(stores) * 20 * 900, ns)
+}
+
+// Keep all add/remove passes live. Each add assigns a new generation and the
+// remove must consume that generation before clearing the component.
+fn toggle[I: integer](mut flags: List[I], mut counts: List[I], frames: u64) {
+    for _ in 0u64 .. frames {
+        for i in 0u64 .. list.len(flags) {
+            flags[i] += counts[i] + 1
+        }
+        for i in 0u64 .. list.len(flags) {
+            counts[i] = flags[i]
+            flags[i] = 0
+        }
+    }
+}
+
+fn presence[I: integer](clock: Clock, expected: I) -> Sample {
+    let mut flags = std.list.filled::[I](ROWS, 0)
+    let mut counts = std.list.filled::[I](ROWS, 0)
+    toggle(mut flags, mut counts, WARM)
+    let start = host.mono_ns(clock)
+    toggle(mut flags, mut counts, FRAMES)
+    let ns = host.mono_ns(clock) - start
+    let mut sum = 0i64
+    for i in 0u64 .. ROWS {
+        assert(flags[i] == 0 && counts[i] == expected)
+        sum += 2
+    }
+    sample(sum, 2 * ROWS * FRAMES, ns)
+}
+
+type Schedule = Sweeps | Fused | Stripe
+
+fn sweep(mut p: List[f64], vx: List[f64], passes: u64) {
+    for _ in 0u64 .. passes {
+        for i in 0u64 .. list.len(vx) {
+            p[i] += vx[i]
+        }
+    }
+}
+
+fn scheduled(mut p: List[List[f64]], vx: List[f64], mode: Schedule, rules: u64, frames: u64) {
+    match mode {
+        Stripe => for _ in 0u64 .. frames {
+            for c in 0u64 .. rules { sweep(mut p[c], vx, 1) }
+        },
+        Sweeps => {
+        for c in 0u64 .. rules {
+            sweep(mut p[c], vx, frames)
+        }
+        },
+        Fused => { for _ in 0u64 .. frames {
+            for i in 0u64 .. list.len(vx) {
+                let x = vx[i]
+                p[0][i] += x
+                if rules >= 2 { p[1][i] += x }
+                if rules >= 4 {
+                    p[2][i] += x
+                    p[3][i] += x
+                }
+                if rules == 8 {
+                    p[4][i] += x
+                    p[5][i] += x
+                    p[6][i] += x
+                    p[7][i] += x
+                }
+            }
+        } }
+    }
+}
+
+fn fusion(clock: Clock, mode: Schedule, rules: u64) -> Sample {
+    let vx = std.list.filled(ROWS, 1.0f64)
+    let mut p: List[List[f64]] = []
+    for _ in 0u64 .. 8u64 {
+        list.push(mut p, std.list.filled(ROWS, 0.0f64))
+    }
+    let root = match mode { Stripe => 1u64, Sweeps | Fused => 0u64 }
+    scheduled(mut p, vx, mode, rules, WARM + root)
+    let start = host.mono_ns(clock)
+    scheduled(mut p, vx, mode, rules, FRAMES)
+    let ns = host.mono_ns(clock) - start
+    let mut sum = 0i64
+    for c in 0u64 .. 8u64 {
+        let expected = if c >= rules { 0i64 } else { match mode { Stripe => 1101i64, Sweeps | Fused => 1100i64 } }
+        for x in p[c] {
+            sum += checked(x, expected)
+        }
+    }
+    sample(sum, rules * FRAMES * ROWS, ns)
+}

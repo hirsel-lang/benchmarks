@@ -27,10 +27,12 @@ directory with pinned dependencies and the commands to reproduce it.
 | [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
 | [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
 | [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
+| [ecs-koru](ecs-koru/) | Koru-shaped dense/sparse ECS, layout, churn and fusion kernels with derived C checksums |
 | [osprey-compute-kernels](osprey-compute-kernels/) | 22 pinned Osprey compute kernels with faithful Hirsel and C peers, exact output and work checks |
 | [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
 | [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
 | [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
+| [ecs-koru](ecs-koru/) | Koru-shaped dense/sparse ECS, layout, churn and fusion kernels with derived C checksums |
 | [pkg-registry](pkg-registry/) | Package lock/verify/pack beside Cargo, plus live loopback `registry` HTTPS/HTTP throughput, latency, RSS, and security laws |
 | [proc-dag](proc-dag/) | Serial and parallel subprocess DAG execution and syscall counts beside C and Rust |
 | [proxy-stream](proxy-stream/) | Streaming HTTP L7 reverse proxy throughput and SHA-256 parity beside nginx |

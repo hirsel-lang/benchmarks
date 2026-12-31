@@ -1,0 +1,174 @@
+// Layout control uses four times the base row count and heterogeneous velocities.
+type Particle: plain {
+    x: f32, y: f32, z: f32, vx: f32, vy: f32, vz: f32
+}
+
+fn velocity(i: u64) -> f32 {
+    float.from_int(1 + i % 4)
+}
+
+fn step_particles(mut rows: List[Particle], frames: u64) {
+    for _ in 0u64 .. frames {
+        for i in 0u64 .. list.len(rows) {
+            rows[i].x += rows[i].vx
+            rows[i].y += rows[i].vy
+            rows[i].z += rows[i].vz
+        }
+    }
+}
+
+fn verify_position(i: u64, x: f32, y: f32, z: f32) -> i64 {
+    let v: i64 = int.narrow(1 + i % 4)
+    checked(x, v * 1100) + checked(y, 2200) + checked(z, 3300)
+}
+
+fn layout(clock: Clock, aos: bool) -> Sample {
+    let n = 4 * ROWS
+    let mut total = 0i64
+    let mut ns = 0u64
+    if aos {
+        let mut rows: List[Particle] = list.with_capacity(n)
+        for i in 0u64 .. n {
+            list.push(mut rows, Particle(x: 0.0, y: 0.0, z: 0.0, vx: velocity(i), vy: 2.0, vz: 3.0))
+        }
+        step_particles(mut rows, WARM)
+        let start = host.mono_ns(clock)
+        step_particles(mut rows, FRAMES)
+        ns = host.mono_ns(clock) - start
+        for i in 0u64 .. n {
+            total += verify_position(i, rows[i].x, rows[i].y, rows[i].z)
+        }
+    } else {
+        let mut m = motion::[f32](n)
+        for i in 0u64 .. n {
+            m.vx[i] = velocity(i)
+            m.vy[i] = 2.0
+            m.vz[i] = 3.0
+        }
+        advance(mut m, false, WARM)
+        let start = host.mono_ns(clock)
+        advance(mut m, false, FRAMES)
+        ns = host.mono_ns(clock) - start
+        for i in 0u64 .. n {
+            total += verify_position(i, m.x[i], m.y[i], m.z[i])
+        }
+    }
+    sample(total, 3 * n * FRAMES, ns)
+}
+
+type Selection {
+    mask: Bytes,
+    indices: List[u64]
+}
+
+fn select_rows(n: u64) -> Selection {
+    let mut mask: Bytes = std.list.filled(n, 0u8)
+    let mut idx: List[u64] = []
+    // A permutation of 0..9999 with exactly 10% active rows.
+    for i in 0u64 .. n {
+        if (i * 7919 + 173) % ROWS < ROWS / 10 {
+            mask[i] = 1
+            list.push(mut idx, i)
+        }
+    }
+    Selection(mask: take mask, indices: take idx)
+}
+
+fn update_active(mut x: List[f32], selection: Selection, indexed: bool, frames: u64) {
+    for _ in 0u64 .. frames {
+        if indexed {
+            for i in selection.indices {
+                x[i] += 1.0
+            }
+        } else {
+            for i in 0u64 .. list.len(x) {
+                if selection.mask[i] == 1 {
+                    x[i] += 1.0
+                }
+            }
+        }
+    }
+}
+
+fn sparse(clock: Clock, indexed: bool) -> Sample {
+    let selection = select_rows(ROWS)
+    let mut x = std.list.filled(ROWS, 0.0f32)
+    update_active(mut x, selection, indexed, WARM)
+    let start = host.mono_ns(clock)
+    update_active(mut x, selection, indexed, FRAMES)
+    let ns = host.mono_ns(clock) - start
+    let mut sum = 0i64
+    for i in 0u64 .. ROWS {
+        sum += checked(x[i], if selection.mask[i] == 1 { 1100i64 } else { 0i64 })
+    }
+    sample(sum, list.len(selection.indices) * FRAMES, ns)
+}
+
+// In a dense sparse set, the last element moves into a deleted slot.
+// The replacement gets a fresh ID from the other half of the ID space.
+type DenseSet {
+    ids: List[u64],
+    slot: List[u64],
+    value: List[u64]
+}
+
+fn initial_set(n: u64) -> DenseSet {
+    let mut ids: List[u64] = list.with_capacity(n)
+    let mut slot = std.list.filled(2 * n, n)
+    let mut value: List[u64] = list.with_capacity(n)
+    for i in 0u64 .. n {
+        list.push(mut ids, i)
+        slot[i] = i
+        list.push(mut value, i + 1)
+    }
+    DenseSet(ids: take ids, slot: take slot, value: take value)
+}
+
+fn replace_rows(mut set: DenseSet, frames: u64) -> u64 {
+    let n = list.len(set.ids)
+    let mut removed = 0u64
+    for frame in 0u64 .. frames {
+        let from = (frame % 2) * n
+        let to = n - from
+        for i in 0u64 .. n {
+            let old = from + i
+            let pos = set.slot[old]
+            removed += set.value[pos]
+            let moved = option.unwrap(list.pop(mut set.ids))
+            let value = option.unwrap(list.pop(mut set.value))
+            if pos != n - 1 {
+                set.ids[pos] = moved
+                set.slot[moved] = pos
+                set.value[pos] = value
+            }
+            set.slot[old] = n
+            let id = to + i
+            set.slot[id] = list.len(set.ids)
+            list.push(mut set.ids, id)
+            list.push(mut set.value, id + 1)
+        }
+    }
+    removed
+}
+
+fn verify_set(set: DenseSet, from: u64) -> u64 {
+    let n = list.len(set.ids)
+    let mut sum = 0u64
+    for i in 0u64 .. n {
+        let id = from + i
+        let pos = set.slot[id]
+        assert(set.slot[n - from + i] == n && set.ids[pos] == id && set.value[pos] == id + 1)
+        sum += set.value[pos]
+    }
+    sum
+}
+
+fn churn(clock: Clock) -> Sample {
+    let mut set = initial_set(ROWS)
+    let _ = replace_rows(mut set, WARM)
+    let start = host.mono_ns(clock)
+    let removed = replace_rows(mut set, FRAMES)
+    let ns = host.mono_ns(clock) - start
+    let sum: i64 = int.narrow(removed + verify_set(set, 0))
+    sample(sum, 2 * ROWS * FRAMES, ns)
+}

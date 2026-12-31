@@ -1,0 +1,49 @@
+@test
+fn motion_and_schedule() {
+    let mut m = motion::[f32](17)
+    advance(mut m, true, 5)
+    assert(positions(m, true, 5) == 85)
+    let vx: List[f64] = [1.0, 2.0, 3.0]
+    for width in [1u64, 2u64, 4u64, 8u64] {
+        for mode in [Sweeps, Stripe, Fused] {
+            let mut p: List[List[f64]] = []
+            for _ in 0u64 .. 8u64 {
+                list.push(mut p, std.list.filled(3, 0.0f64))
+            }
+            scheduled(mut p, vx, mode, width, 3)
+            for c in 0u64 .. 8u64 {
+                for i in 0u64 .. 3u64 {
+                    assert(float.eq(p[c][i], if c < width { vx[i] * 3.0 } else { 0.0f64 }))
+                }
+            }
+        }
+    }
+}
+
+@test
+fn inverse_is_exact() {
+    let mut m = seed_matrix::[f32](2)
+    let original = seed_matrix::[f32](2)
+    assert(float.eq(invert(mut m, 1), 2.0f32))
+    for i in 0u64 .. 4u64 {
+        for j in 0u64 .. 4u64 {
+            let mut x = 0.0f32
+            for k in 0u64 .. 4u64 {
+                x += original[4*i+k][0] * m[4*k+j][0]
+            }
+            assert(float.eq(x, if i == j { 1.0f32 } else { 0.0f32 }))
+        }
+    }
+    assert(float.eq(invert(mut m, 1), 0.5f32))
+}
+
+@test
+fn sparse_set_swap_and_tail() {
+    for n in [1u64, 2u64, 17u64] {
+        let mut s = initial_set(n)
+        assert(replace_rows(mut s, 1) == n * (n + 1) / 2)
+        assert(verify_set(s, n) == n * (3 * n + 1) / 2)
+    }
+    let sel = select_rows(ROWS)
+    assert(list.len(sel.indices) == 1000)
+}

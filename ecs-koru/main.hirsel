@@ -1,0 +1,69 @@
+const ROWS: u64 = 10000
+const WARM: u64 = 100
+const FRAMES: u64 = 1000
+
+type Sample {
+    checksum: i64,
+    work_count: u64,
+    kernel_ns: u64
+}
+
+fn sample(sum: i64, work: u64, elapsed: u64) -> Sample {
+    assert(sum != 0 && work > 0 && elapsed > 0)
+    Sample(checksum: sum, work_count: work, kernel_ns: elapsed)
+}
+
+// Assert every value before narrowing. A fractional result must never round to a pass.
+fn checked[F: float](x: F, expected: i64) -> i64 {
+    assert(float.eq(x, float.from_int(expected)))
+    result.unwrap(float.to_int::[F, i64](x))
+}
+
+fn run(name: String, clock: Clock) -> Result[Sample, String] {
+    let output = match name {
+        "simple-iter-f32" => integrate::[f32](clock, false),
+        "simple-iter-f64" => integrate::[f64](clock, false),
+        "simple-iter-1col-f32" => integrate::[f32](clock, true),
+        "simple-iter-1col-f64" => integrate::[f64](clock, true),
+        "simple-insert-f32" => insert::[f32](clock),
+        "simple-insert-f64" => insert::[f64](clock),
+        "heavy-compute-f32" => heavy::[f32](clock),
+        "heavy-compute-f64" => heavy::[f64](clock),
+        "fragmented-iter-f32" => fragmented::[f32](clock, false),
+        "fragmented-iter-f64" => fragmented::[f64](clock, true),
+        "add-remove-i32" => presence::[i32](clock, 1100),
+        "add-remove-i64" => presence::[i64](clock, 1100),
+        "rf-sweeps-1" => fusion(clock, Sweeps, 1),
+        "rf-sweeps-2" => fusion(clock, Sweeps, 2),
+        "rf-sweeps-4" => fusion(clock, Sweeps, 4),
+        "rf-sweeps-8" => fusion(clock, Sweeps, 8),
+        "rf-fused-1" => fusion(clock, Fused, 1),
+        "rf-fused-2" => fusion(clock, Fused, 2),
+        "rf-fused-4" => fusion(clock, Fused, 4),
+        "rf-fused-8" => fusion(clock, Fused, 8),
+        "rf-stripe-1" => fusion(clock, Stripe, 1),
+        "rf-stripe-2" => fusion(clock, Stripe, 2),
+        "rf-stripe-4" => fusion(clock, Stripe, 4),
+        "rf-stripe-8" => fusion(clock, Stripe, 8),
+        "layout-aos" => layout(clock, true),
+        "layout-soa" => layout(clock, false),
+        "sparse-mask" => sparse(clock, false),
+        "sparse-index" => sparse(clock, true),
+        "churn" => churn(clock),
+        _ => return Error("unknown ECS workload"),
+    }
+    Ok(output)
+}
+
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] waits {
+    if args.len(argv) != 1 {
+        return Error("expected one ECS workload id")
+    }
+    let name = option.unwrap(args.get(argv, 0))
+    let s = run(name, clock)?
+    stdout.write(
+        out,
+        "{\"id\":\"\(name)\",\"checksum\":\(s.checksum),\"work_count\":\(s.work_count),\"kernel_ns\":\(s.kernel_ns)}\n",
+    ) ?=> |_| "cannot write result"
+    Ok(())
+}
