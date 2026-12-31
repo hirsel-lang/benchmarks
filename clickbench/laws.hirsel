@@ -17,7 +17,7 @@ fn push_hit(mut w: parquet.Writer, adv: i64, width: i64, uid: i64, phrase: Strin
 }
 
 @test
-fn empty_table_zero_rows_all_queries(root: Dir, tasks: Tasks) waits {
+fn empty_table_zero_rows_all_queries(root: Dir, tasks: Tasks) {
     result.unwrap(std.file.write(root, "empty.parquet", generate(0, 3, 0)))
     let mut missing = "NULL"
     for _ in 1u64 .. 90 {
@@ -37,7 +37,7 @@ fn empty_table_zero_rows_all_queries(root: Dir, tasks: Tasks) waits {
 }
 
 @test
-fn empty_filter_matches_on_populated_multi_group_table(root: Dir, tasks: Tasks) waits {
+fn empty_filter_matches_on_populated_multi_group_table(root: Dir, tasks: Tasks) {
     let mut w = result.unwrap(parquet.writer(hits_schema(), Zstd(1), 3))
     for i in 0i64 .. 9i64 {
         push_hit(mut w, 0, 1000 + i * 10, 100 + i % 3, "", "https://example.org/Google/\(i)")
@@ -58,7 +58,7 @@ fn empty_filter_matches_on_populated_multi_group_table(root: Dir, tasks: Tasks) 
 }
 
 @test
-fn exact_sql_semantics_negative_ints_utf8_and_row_group_pruning(root: Dir, tasks: Tasks) waits {
+fn exact_sql_semantics_negative_ints_utf8_and_row_group_pruning(root: Dir, tasks: Tasks) {
     let mut w = result.unwrap(parquet.writer(hits_schema(), Zstd(1), 3))
     push_hit(mut w, -2, 800, USER, "café", "google")
     push_hit(mut w, 0, 640, -999, "", "https://a.google.com/google")
@@ -90,7 +90,7 @@ fn exact_sql_semantics_negative_ints_utf8_and_row_group_pruning(root: Dir, tasks
 }
 
 @test
-fn top_k_limit_10_vs_unbounded_q8_and_tie_breaking(root: Dir, tasks: Tasks) waits {
+fn top_k_limit_10_vs_unbounded_q8_and_tie_breaking(root: Dir, tasks: Tasks) {
     let mut w = result.unwrap(parquet.writer(hits_schema(), Zstd(1), 10))
     for i in 1i64 .. 15i64 {
         let copies = if i <= 3 {

@@ -111,7 +111,7 @@ fn frequencies(
     mut stats: ReadStats,
     q: u64,
     memory: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     let mut table = dataframe.frequencies(root, memory, 64u64 << 30, 16)
         ?=> |_| "cannot open frequency table"
     visit(
@@ -123,7 +123,7 @@ fn frequencies(
         q,
         frequency_query(q),
         frequency_group,
-        scoped fn(take part: dataframe.FrequencyBatch) -> Result[(), parquet.Fault] waits {
+        scoped fn(take part: dataframe.FrequencyBatch) -> Result[(), parquet.Fault] {
             dataframe.push_frequencies(mut table, take part)
                 ?=> |_| Shape("cannot add to frequency table")
             Ok(())

@@ -45,7 +45,7 @@ fn regions_file(part: u64) -> Bytes {
 fn grouped_ranks_count_distinct_across_files_and_keep_key_boundaries(
     root: Dir,
     tasks: Tasks,
-) waits {
+) {
     for i in 0u64 .. 2 {
         result.unwrap(std.file.write(root, "regions-\(i).parquet", regions_file(i)))
     }
@@ -73,7 +73,7 @@ fn grouped_ranks_count_distinct_across_files_and_keep_key_boundaries(
 }
 
 @test
-fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) waits {
+fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) {
     let paths: List[String] = ["left.parquet", "right.parquet"]
     result.unwrap(std.file.write(root, clone(paths[0]), generate(4096, 3072, 0)))
     result.unwrap(std.file.write(root, clone(paths[1]), generate(4096, 1024, 4096)))

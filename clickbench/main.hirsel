@@ -58,7 +58,7 @@ fn load_file_range(
     offset: u64,
     length: u64,
     mut out: Bytes,
-) -> Result[(), parquet.Fault] waits {
+) -> Result[(), parquet.Fault] {
     let mut got = 0u64
     while got < length {
         let n = std.file.read_at(mut file, offset + got, mut out) ?=> |_| Truncated
@@ -79,8 +79,8 @@ fn visit[A: cross](
     q: u64,
     take query: parquet.Query,
     fold: fn(parquet.ColumnGroup, u64) -> A,
-    emit: scoped fn(take A) -> Result[(), parquet.Fault] waits,
-) -> Result[(), String] waits {
+    emit: scoped fn(take A) -> Result[(), parquet.Fault],
+) -> Result[(), String] {
     let mut l = parquet.limits()
     l.file_bytes = 1u64 << 38
     l.footer_bytes = 1u64 << 27
@@ -94,14 +94,14 @@ fn visit[A: cross](
         query,
         l,
         q,
-        scoped fn(i: u64) -> Result[(HostFile, u64), parquet.Fault] waits {
+        scoped fn(i: u64) -> Result[(HostFile, u64), parquet.Fault] {
             let mut fd = std.file.open(root, paths[i], Read) ?=> |_| Truncated
             let n = (std.file.stat(mut fd) ?=> |_| Truncated).size
             Ok((take fd, n))
         },
         load_file_range,
         fold,
-        scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] waits {
+        scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] {
             emit(take part)
         },
     )
@@ -138,7 +138,7 @@ fn first_pass(
     mut stats: ReadStats,
     q: u64,
     take query: parquet.Query,
-) -> Result[First, String] waits {
+) -> Result[First, String] {
     let mut total = first_empty()
     visit(
         root,
@@ -149,7 +149,7 @@ fn first_pass(
         q,
         take query,
         first_group,
-        scoped fn(take part: First) -> Result[(), parquet.Fault] waits {
+        scoped fn(take part: First) -> Result[(), parquet.Fault] {
             first_merge(mut total, take part)
             Ok(())
         },
@@ -165,7 +165,7 @@ fn execute(
     mut stats: ReadStats,
     q: u64,
     memory: u64,
-) -> Result[String, String] waits {
+) -> Result[String, String] {
     match q {
         1 | 2 | 3 | 4 | 7 | 20 | 21 | 30 => {
             let mut total = scalar_empty()
@@ -178,7 +178,7 @@ fn execute(
                 q,
                 scalar_query(q),
                 scalar_group,
-                scoped fn(take part: Scalar) -> Result[(), parquet.Fault] waits {
+                scoped fn(take part: Scalar) -> Result[(), parquet.Fault] {
                     scalar_merge(mut total, take part)
                     Ok(())
                 },
@@ -213,7 +213,7 @@ fn execute(
                 q,
                 grouped_query(q),
                 grouped_batch,
-                scoped fn(take part: dataframe.GroupPartial) -> Result[(), parquet.Fault] waits {
+                scoped fn(take part: dataframe.GroupPartial) -> Result[(), parquet.Fault] {
                     let folded = match state {
                         None => dataframe.group_fold(part),
                         Some(previous) => dataframe.push_groups(previous, part),
@@ -252,7 +252,7 @@ fn execute(
     }
 }
 
-fn input_files(root: Dir, path: String) -> Result[List[String], String] waits {
+fn input_files(root: Dir, path: String) -> Result[List[String], String] {
     let mut files: List[String] = []
     std.dir.glob(root, mut files, path) ?=> |_| "cannot open \(path)"
     if list.is_empty(files) {
@@ -262,13 +262,13 @@ fn input_files(root: Dir, path: String) -> Result[List[String], String] waits {
     Ok(take files)
 }
 
-pub fn answer(root: Dir, tasks: Tasks, path: String, q: u64) -> String waits {
+pub fn answer(root: Dir, tasks: Tasks, path: String, q: u64) -> String {
     let mut stats = empty_stats()
     let files = result.unwrap(input_files(root, path))
     result.unwrap(execute(root, tasks, files, 1, mut stats, q, 1u64 << 26))
 }
 
-fn count(d: Dir, dir: Option[String], command: String) -> Result[(), String] waits {
+fn count(d: Dir, dir: Option[String], command: String) -> Result[(), String] {
     let Some(at) = dir else {
         return Ok(())
     }
@@ -290,7 +290,7 @@ fn count(d: Dir, dir: Option[String], command: String) -> Result[(), String] wai
     Ok(())
 }
 
-fn counted(d: Dir, argv: Args, at: u64) -> Option[String] waits {
+fn counted(d: Dir, argv: Args, at: u64) -> Option[String] {
     let Some(dir) = args.get(argv, at) else {
         return None
     }
@@ -327,7 +327,7 @@ pub fn cli(
     out: Stdout,
     tasks: Tasks,
     default_path: String,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     let mode = word_at(argv, 0)
     if mode == "generate" {
         let path = if args.get(argv, 1) == None {
@@ -424,6 +424,6 @@ pub fn main(
     clock: Clock,
     out: Stdout,
     tasks: Tasks,
-) -> Result[(), String] waits {
+) -> Result[(), String] {
     cli(argv, root, clock, out, tasks, "target/hits.parquet")
 }
