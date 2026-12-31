@@ -223,10 +223,134 @@ fn scales(name: String, data: Bytes, rounds: u64, clock: Clock) -> Outcome {
     Outcome(got, ns: host.mono_ns(clock) - t0, check: 0)
 }
 
+type Block {
+    data: Bytes,
+    limit: u64,
+    digest: Inline[u8, 32],
+}
+
+fn block(data: Bytes, plain: Bytes) -> Block {
+    Block(data: clone(data), limit: list.len(plain), digest: std.sha256.hash(plain))
+}
+
+fn pages(raw: Bytes) -> List[Block] {
+    let mut blocks: List[Block] = list.new()
+    let mut at = 0u64
+    while at < list.len(raw) {
+        let n: u32 = list.word_le(raw, at)
+        let plain: u32 = list.word_le(raw, at + 4)
+        let mut digest: Inline[u8, 32] = [0; 32]
+        for i in 0u64 .. 32 {
+            digest[i] = raw[at + 8 + i]
+        }
+        at += 40
+        let end = at + int.widen(n)
+        list.push(
+            mut blocks,
+            Block(data: clone(list.slice(raw, at, end)), limit: int.widen(plain), digest),
+        )
+        at = end
+    }
+    assert(!list.is_empty(blocks))
+    take blocks
+}
+
+fn copies(distance: u64, short: bool) -> Block {
+    // One literal seeds a periodic output, followed by 64 KiB of copies.
+    let mut plain: Bytes = list.with_capacity(65536 + distance)
+    for i in 0u64 .. 65536 + distance {
+        list.push(mut plain, int.narrow(i % distance))
+    }
+    let mut raw: Bytes = [int.narrow(128 + distance), 128, 4, int.narrow(4 * (distance - 1))]
+    list.append(mut raw, list.slice(plain, 0, distance))
+    if short {
+        for _ in 0u64 .. 8192 {
+            list.append(mut raw, [17u8, int.narrow(distance)])
+        }
+    } else {
+        for _ in 0u64 .. 1024 {
+            list.append(mut raw, [254u8, int.narrow(distance), 0])
+        }
+    }
+    block(raw, plain)
+}
+
+fn snappy_blocks(blocks: List[Block], rounds: u64, clock: Clock) -> Outcome {
+    let mut dst: Bytes = list.new()
+    let mut check = 0u64
+    for b in blocks {
+        list.clear(mut dst)
+        result.unwrap(snappy.decode_into(b.data, b.limit, mut dst))
+        assert(list.len(dst) == b.limit && std.sha256.hash(dst) == b.digest)
+        check += total(dst)
+    }
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        for b in blocks {
+            list.clear(mut dst)
+            result.unwrap(snappy.decode_into(b.data, b.limit, mut dst))
+            got += list.len(dst)
+        }
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check)
+}
+
+fn snappy_refused(rounds: u64, clock: Clock) -> Outcome {
+    let cases: List[
+        (Bytes, u64, snappy.Fault),
+    ] = [
+        ([5, 0, 97, 1, 0], 5, InvalidOffset),
+        ([5, 0, 97, 1, 2], 5, InvalidOffset),
+        ([4, 0, 97, 1, 1], 4, LengthMismatch),
+        ([5, 0, 97, 1], 5, Truncated),
+        ([5, 0, 97, 1, 1], 4, OutputLimit),
+        ([255, 255, 255, 255, 15], 65536, OutputLimit),
+        ([255, 255, 255, 255, 16], 65536, LengthOverflow),
+    ]
+    let mut dst: Bytes = [83]
+    let mut got = 0u64
+    let t0 = host.mono_ns(clock)
+    for _ in 0u64 .. rounds {
+        for (data, bound, fault) in cases {
+            assert(snappy.decode_into(data, bound, mut dst) == Error(fault))
+            assert(list.len(dst) == 1 && dst[0] == 83)
+            got += 1
+        }
+    }
+    Outcome(got, ns: host.mono_ns(clock) - t0, check: total(dst))
+}
+
 pub fn main(d: Dir, argv: Args, out: Stdout, clock: Clock) -> Result[(), String] waits {
     let name = string.from(option.unwrap(args.get(argv, 0)))
     let rounds: u64 = result.unwrap(int.parse_uint(option.unwrap(args.get(argv, 1)), 10))
     let r = match name {
+        "snappy_tiny" => snappy_blocks(
+            [block([13, 12, 97, 98, 99, 100, 21, 4], b"abcdabcdabcda")],
+            rounds,
+            clock,
+        ),
+        "snappy_overlap" | "snappy_close" => {
+            let mut blocks: List[Block] = list.new()
+            for i in 1u64 .. 16 {
+                list.push(mut blocks, copies(i, name == "snappy_close"))
+            }
+            snappy_blocks(blocks, rounds, clock)
+        },
+        "snappy_short" => snappy_blocks([copies(24, true)], rounds, clock),
+        "snappy_noise" | "snappy_text" => {
+            let plain = load(
+                d,
+                if name == "snappy_noise" {
+                    "noise"
+                } else {
+                    "big.tar"
+                },
+            )
+            snappy_blocks([block(result.unwrap(snappy.encode(plain)), plain)], rounds, clock)
+        },
+        "snappy_pages" => snappy_blocks(pages(load(d, "pages.snappy")), rounds, clock),
+        "snappy_refused" => snappy_refused(rounds, clock),
         "zip_deflate" => zips(load(d, "deflate.zip"), rounds, clock),
         "zip_big" => zips(load(d, "big.zip"), rounds, clock),
         "zip_many" => zips(load(d, "many.zip"), rounds, clock),

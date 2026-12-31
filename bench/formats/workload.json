@@ -1,7 +1,7 @@
 {
   "schema": "hirsel.perf.workload/1",
   "id": "formats",
-  "title": "ZIP, tar, bit packing, Base64, hex and SCALE against Go and C++",
+  "title": "ZIP, tar, bit packing, Base64, hex, SCALE and raw Snappy",
   "requires": [
     {
       "name": "Go 1.27",
@@ -902,6 +902,300 @@
           "/got",
           "/check"
         ]
+      }
+    },
+    {
+      "id": "formats-snappy_text",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_text",
+            "10"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_text",
+          "/rounds": 10,
+          "/got": "335718400",
+          "/check": "3248779936"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_close",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_close",
+            "300"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_close",
+          "/rounds": 300,
+          "/got": "294948000",
+          "/check": "3441110"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_short",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_short",
+            "6000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_short",
+          "/rounds": 6000,
+          "/got": "393360000",
+          "/check": "753876"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_overlap",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_overlap",
+            "1200"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_overlap",
+          "/rounds": 1200,
+          "/got": "1179792000",
+          "/check": "3441110"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_tiny",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_tiny",
+            "4500000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_tiny",
+          "/rounds": 4500000,
+          "/got": "58500000",
+          "/check": "1279"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_noise",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_noise",
+            "200"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_noise",
+          "/rounds": 200,
+          "/got": "1677721600",
+          "/check": "1069747805"
+        }
+      }
+    },
+    {
+      "id": "formats-snappy_refused",
+      "samples": 7,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "bash",
+            "-c",
+            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
+            "run",
+            "{setup}",
+            "snappy_refused",
+            "1200000"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "case_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/ns"
+        },
+        {
+          "name": "peak_rss",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "peak_rss"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/case": "snappy_refused",
+          "/rounds": 1200000,
+          "/got": "8400000",
+          "/check": "83"
+        }
       }
     }
   ]
