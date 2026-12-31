@@ -829,6 +829,9 @@ fn cross_check(
     log: Log,
 ) -> Result[List[CrossCheck], String] waits {
     let mut checks: List[CrossCheck] = list.new()
+    if at.suite == Echo {
+        return Ok(take checks)
+    }
     for protocol in at.protocols {
         for s in servers(at.suite, protocol, at.axum) {
             let _ = start_server(
@@ -987,7 +990,7 @@ fn measure_all(h: Host, net: Net, p: Pins, at: Placed) -> Result[(), String] wai
     search_all(h, net, p, at, mut log, since)?
     common_all(h, net, p, at, mut log)?
     write_receipt(h, p, at, log, list.new(), since)?
-    if at.suite == Vary {
+    if at.suite == Vary || at.suite == Echo {
         closed_all(h, net, p, at, mut log)?
         write_receipt(h, p, at, log, list.new(), since)?
     } else if list.contains(at.protocols, Plain) {

@@ -2,14 +2,13 @@
 
 const CONNECTIONS: u64 = 256
 
-/// What the servers have to answer: TechEmpower's two tests, or eight routes whose replies differ in
-/// the length and value of one header.
-pub type Suite: key + cross = Tests | Vary
+pub type Suite: key + cross = Tests | Vary | Echo
 
 pub fn suite_name(s: Suite) -> String {
     match s {
         Tests => "tests",
         Vary => "vary",
+        Echo => "echo",
     }
 }
 
@@ -85,6 +84,16 @@ fn varied(p: Protocol) -> List[Row] {
 }
 
 pub fn rows(suite: Suite, p: Protocol) -> List[Row] {
+    if suite == Echo {
+        if p != Plain {
+            return []
+        }
+        let mut few = row(Plain, Ping, Kept)
+        few.connections = 100
+        let mut many = row(Plain, Ping, Kept)
+        many.connections = 400
+        return [take few, take many]
+    }
     if suite == Vary {
         return varied(p)
     }
@@ -131,7 +140,8 @@ pub fn row_name(r: Row) -> String {
     if r.protocol == Plain {
         return match r.shape {
             Kept if r.pipeline < pipeline(r.test) => "\(test) single",
-            Kept if r.connections > CONNECTIONS => "\(test) \(r.connections) connections",
+            Kept if r.test == Ping
+                || r.connections > CONNECTIONS => "\(test) \(r.connections) connections",
             Kept => test,
             main.Fresh | main.Resuming => "\(test) new connections",
         }

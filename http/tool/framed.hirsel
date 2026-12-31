@@ -54,6 +54,7 @@ pub fn target(t: Test, kind: u64) -> (String, String) {
         "text/plain,text/html;q=0.9,application/xhtml+xml;q=0.9,application/xml;q=0.8,*/*;q=0.7"
     match t {
         Plaintext => ("/plaintext", text),
+        Ping => ("/ping", "application/json"),
         Still => ("/vary/\(STILL)", text),
         Turning => ("/vary/\(kind)", text),
         Json => (

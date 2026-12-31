@@ -366,3 +366,51 @@ fn perf_window_lifecycle_enables_after_warmup_and_disables_before_drain(tasks: T
     result.unwrap(perf_window_close(mut aborted_early))
     assert(aborted_early.state == Closed)
 }
+
+@test
+fn ping_requires_a_fresh_complete_echo_for_each_post() {
+    let cases = rows(Echo, Plain)
+    assert(list.len(cases) == 2 && cases[0].connections == 100 && cases[1].connections == 400)
+    assert(row_name(cases[0]) != row_name(cases[1]))
+    assert(servers(Echo, Plain, true) == [Hirsel, Go])
+    assert(list.is_empty(rows(Echo, Http1)))
+    let s = row_spec(cases[0], 8080, [0; 32], 0, 100, 1000, 1)
+    let sent = requests(s)
+    assert(list.len(sent) == 2)
+    let now = 1767225600000u64
+    let head =
+        "HTTP/1.1 200 OK\r\nContent-Type: application/json\r\nContent-Length: 33\r\nDate: Thu, 01 Jan 2026 00:00:00 GMT\r\n\r\n"
+    let mut check = seen(Ping)
+    for (n, text) in [(0u64, "hello"), (1u64, "world")] {
+        let expected = "POST /ping HTTP/1.1\r\nHost: 127.0.0.1:8080\r\nContent-Type: application/json\r\nContent-Length: 19\r\nConnection: keep-alive\r\n\r\n{\"message\":\"\(text)\"}"
+        assert(sent[n] == string.as_bytes(expected))
+        let wire = string.into_bytes("\(head){\"message\":\"\(text)\",\"status\":\"ok\"}")
+        assert(list.len(wire) == 141)
+        for end in 0 .. list.len(wire) {
+            let Partial = next(mut check, list.slice(wire, 0, end), 0, n, now) else {
+                fail("accepted a prefix or rejected an incomplete reply")
+            }
+        }
+        for _ in 0u64 .. 2u64 {
+            let Whole(verdict, end) = next(mut check, wire, 0, n, now) else {
+                fail("rejected a fresh echo")
+            }
+            assert(verdict == Right && end == 141)
+        }
+        let Whole(verdict, end) = next(mut check, wire, 0, 1 - n, now) else {
+            fail("accepted another request's response")
+        }
+        assert(verdict == Wrong && end == 141)
+        let Whole(verdict, end) = next(mut check, wire, 0, n, now + 5000) else {
+            fail("accepted a stale date")
+        }
+        assert(verdict == Wrong && end == 141)
+        for at in [8u64 + 1, 25u64, 138u64] {
+            let mut bad = clone(wire)
+            bad[at] = b'x'
+            if let Whole(verdict, end) = next(mut check, bad, 0, n, now) {
+                assert(verdict != Right && end == 141)
+            }
+        }
+    }
+}

@@ -127,6 +127,7 @@ fn reply(test: Test, f: Fault, extra: String, wall_ms: u64) -> Bytes {
         "HTTP/1.1"
     }
     let (kind, body) = match test {
+        Ping => ("application/json", "{\"message\":\"hello\",\"status\":\"ok\"}"),
         Json => ("application/json", "{\"message\":\"Hello, World!\"}"),
         main.Plaintext | main.Still | main.Turning => ("text/plain", "Hello, World!"),
     }

@@ -5,10 +5,13 @@
 tests from
 [TechEmpower's FrameworkBenchmarks](https://github.com/TechEmpower/FrameworkBenchmarks): `plaintext`,
 with 16 pipelined requests, and `json`, both over HTTP/1.1. The same two replies are also compared
-[with TLS](#with-tls), over HTTP/1.1, HTTP/2 and HTTP/3.
+[with TLS](#with-tls), over HTTP/1.1, HTTP/2 and HTTP/3. The `echo` suite adds a small POST JSON
+workload adapted from [`jamesward/http_benchmarks`](https://github.com/jamesward/http_benchmarks) at
+commit `7b8d97f7b619bd6a5d20849fc0b032d07b71f99a` (Apache-2.0).
 
 **Status: local only.** These are not TechEmpower results and cannot be compared with them. The Axum,
-Go and H2O programs, their build settings and the validators are TechEmpower's, unchanged. The load
+baseline Go and H2O programs, their build settings and the validators are TechEmpower's, unchanged.
+The adapted echo suite uses the local Go peer described below. The load
 generator is ours: it sends on a schedule and gives every request exactly one outcome.
 
 ## Check it
@@ -84,6 +87,19 @@ taskset -c 2-7 target/http-bench measure --server-cpu 0 --suite vary --protocols
 ```
 
 Each of these takes an hour or more and overwrites `target/measurements.json`.
+
+The adapted POST workload can be checked and measured with two plain HTTP/1.1 rows at 100 and 400
+connections:
+
+```sh
+target/http-bench check
+target/http-bench measure --server-cpu 0 --suite echo --protocols plain
+```
+
+Each request is `POST /ping` with `{"message":"hello"}` or `{"message":"world"}`. The response is
+JSON with the same message and `"status":"ok"`, and requests are capped at 1 KiB. The suite compares
+Hirsel with a separately built Go `net/http` peer from [go-tls/main.go](go-tls/main.go). No upstream
+benchmark server is executed.
 
 With [many open sockets](METHOD.md#many-open-sockets) that all ask at once, not measured yet:
 

@@ -1,11 +1,15 @@
-/// TechEmpower's plaintext and JSON tests on std.http, and `/vary/0` to `/vary/7`.
-
-type Message: codec + readable {
+type Message: codec + buildable + readable {
     message: String
 }
 
+type PingResponse: codec + readable {
+    message: String,
+    status: String
+}
+
 type Service: shareable + send {
-    message: std.json.Format[Message]
+    message: std.json.Format[Message],
+    ping_response: std.json.Format[PingResponse]
 }
 
 /// The value of `X-Variant` on `/vary/0` to `/vary/7`.
@@ -51,6 +55,32 @@ fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Servi
     Ok(Reply(take r))
 }
 
+fn ping_post(
+    _req: std.http.Request,
+    _r: Region,
+    mut b: std.http.Responder,
+    s: Service,
+) -> Reply waits {
+    let mut body: Bytes = list.new()
+    if let Error(e) = std.http.read_body(mut b, mut body) {
+        return std.http.empty_reply(e.status, e.close)
+    }
+    let Ok(take decoded) = std.json.decode_typed(s.message, take body, 65536) else {
+        return std.http.empty_reply(400, true)
+    }
+    let Message(message: take message) = take decoded
+    let Ok(
+        take r,
+    ) = std.http.response_typed(
+        200,
+        s.ping_response,
+        PingResponse(message: take message, status: "ok"),
+    ) else {
+        return std.http.empty_reply(500, true)
+    }
+    Ok(Reply(take r))
+}
+
 /// The same reply as `/plaintext`, with a header whose value depends on the path.
 fn vary(req: std.http.Request, _r: Region, mut _b: std.http.Responder, _s: Service) -> Reply waits {
     let Some(number) = std.http.capture(req, "n") else {
@@ -70,6 +100,9 @@ fn routes() -> std.router.Router[Service] {
     let mut b: std.router.Builder[Service] = std.router.builder()
     let _ = std.router.add(mut b, "GET", "/plaintext", std.router.raw(plaintext))
     let _ = std.router.add(mut b, "GET", "/json", std.router.raw(json))
+    let mut ping = std.router.raw(ping_post)
+    ping.body_max = Some(1024)
+    let _ = std.router.add(mut b, "POST", "/ping", take ping)
     let _ = std.router.add(mut b, "GET", "/vary/{n}", std.router.raw(vary))
     result.unwrap(std.router.build(take b))
 }
@@ -107,6 +140,9 @@ pub fn main(
     let Ok(message) = std.json.typed::[Message]() else {
         return Error(Exit(status: 1))
     }
+    let Ok(ping_response) = std.json.typed::[PingResponse]() else {
+        return Error(Exit(status: 1))
+    }
     let to: u16 = int.truncate(port)
     let Ok((take bound, _)) = host.listen(net, std.net.localhost(to), 1024) else {
         let _ = stderr.write(err, "cannot listen\n")
@@ -124,7 +160,7 @@ pub fn main(
         err,
         take c,
         routes(),
-        Service(message: message),
+        Service(message: message, ping_response: ping_response),
     )
     match served {
         Ok(()) => Ok(()),

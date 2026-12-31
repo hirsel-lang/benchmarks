@@ -1,5 +1,5 @@
 const USAGE: String =
-    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench burst --server-cpu N [--sockets N] [--rounds N] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID] [--late-policy fifo|skip-50] [--perf-control-fifo CTL[,ACK]]\n       http-bench burst-load PORT SOCKETS REQUESTS RATE UNITS [SERVER_PID] [--perf-control-fifo CTL[,ACK]]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
+    "usage: http-bench check [--no-axum] [--port N]\n       http-bench measure --server-cpu N [--suite tests|vary|echo] [--protocols plain,h1,h2,h3] [--rounds N] [--matched] [--no-axum] [--port N]\n       http-bench burst --server-cpu N [--sockets N] [--rounds N] [--no-axum] [--port N]\n       http-bench allocations [--suite tests|vary|echo] [--protocols plain,h1,h2,h3] [--port N]\n       http-bench load PORT plaintext|json|fixed|rotating|ping plain|h1|h2|h3 kept|full|resumed CONNECTIONS PIPELINE STREAMS RATE WARM_MS MEASURE_MS UNITS [SERVER_PID] [--late-policy fifo|skip-50] [--perf-control-fifo CTL[,ACK]]\n       http-bench burst-load PORT SOCKETS REQUESTS RATE UNITS [SERVER_PID] [--perf-control-fifo CTL[,ACK]]\n       RATE 0 is a closed loop: the next request leaves when the last one is answered"
 
 pub type LoadOptions: key + cross {
     server: Option[u64],
@@ -153,6 +153,7 @@ fn options(argv: Args) -> Result[Options, String] {
                 o.suite = match word(argv, i + 1) {
                     "tests" => Tests,
                     "vary" => Vary,
+                    "echo" => Echo,
                     _ => return Error(clone(USAGE)),
                 }
             },
@@ -165,6 +166,9 @@ fn options(argv: Args) -> Result[Options, String] {
             _ => return Error(clone(USAGE)),
         }
         i += 2
+    }
+    if o.suite == Echo && o.protocols != [Plain] {
+        return Error("--suite echo supports --protocols plain only")
     }
     if o.rounds == 0 {
         return Error("--rounds needs at least one round")
@@ -210,6 +214,7 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] wai
             let test: Test = match word(argv, 2) {
                 "plaintext" => Plaintext,
                 "json" => Json,
+                "ping" => Ping,
                 "fixed" => Still,
                 "rotating" => Turning,
                 _ => return Error(clone(USAGE)),

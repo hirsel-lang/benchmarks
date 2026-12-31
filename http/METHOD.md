@@ -62,6 +62,14 @@ second highest JSON level. `/json` encodes an object for every request. On HTTP/
 Two workloads are ours: `plaintext single`, without pipelining, and `json new connections`, where each
 request opens its own connection.
 
+The `echo` suite is a focused adaptation of [`jamesward/http_benchmarks`](https://github.com/jamesward/http_benchmarks),
+pinned to commit `7b8d97f7b619bd6a5d20849fc0b032d07b71f99a` under Apache-2.0. It sends one request at a
+time over plain HTTP/1.1 to `POST /ping`, with a JSON body containing `message`. The response must echo
+that message and include `status: "ok"`. It has separate 100-connection and 400-connection rows so
+connection scaling is visible without duplicating the existing static GET rows. Hirsel and Go use the
+same route and body cap of 1 KiB. The Go peer is built from this repository's `go-tls/main.go` as the
+`go-post` image. We do not execute any upstream benchmark server.
+
 The load differs from TechEmpower's. Theirs sends the next request when the last one is answered;
 this one sends on a schedule. So no number here compares with a TechEmpower result.
 

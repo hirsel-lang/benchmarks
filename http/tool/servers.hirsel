@@ -4,6 +4,13 @@ pub type Server: key + cross = Hirsel | Go | H2o | Axum
 
 /// The servers that take part. Axum does so only where it was built.
 pub fn servers(suite: Suite, p: Protocol, axum: bool) -> List[Server] {
+    if suite == Echo {
+        return if p == Plain {
+            [Hirsel, Go]
+        } else {
+            []
+        }
+    }
     match p {
         Plain if axum && suite == Tests => [Hirsel, Go, H2o, Axum],
         Http3 => [Hirsel, H2o],
@@ -13,6 +20,9 @@ pub fn servers(suite: Suite, p: Protocol, axum: bool) -> List[Server] {
 
 /// The servers that do not take part, and why.
 pub fn absent(suite: Suite, p: Protocol) -> List[(Server, String)] {
+    if suite == Echo {
+        return [(H2o, "no POST handler"), (Axum, "no POST handler")]
+    }
     let mut found: List[(Server, String)] = list.new()
     if p != Plain {
         list.push(mut found, (Axum, "TechEmpower's program has no TLS"))
@@ -141,6 +151,17 @@ fn arguments(
         ],
         (Axum, _) => ["http-bench-axum"],
         (Go, Plain) if suite == Tests => ["http-bench-go", "./app", "-bind", "127.0.0.1:\(port)"],
+        (
+            Go,
+            Plain
+        ) if suite
+            == Echo => [
+            "http-bench-go-tls",
+            "./app",
+            "plain", "127.0.0.1:\(port)",
+            "/tls/leaf.pem",
+            "/tls/leaf.key",
+        ],
         (
             Go,
             _

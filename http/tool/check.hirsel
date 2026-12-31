@@ -270,7 +270,7 @@ fn check_rows(
                 .host, "ok \(what): \(report.scheduled) replies correct, \(report.opened) connections as asked, \(report.resumed) resumed",
         )?
     }
-    if suite == Vary {
+    if suite == Vary || suite == Echo {
         let mut free = small(rows(suite, protocol)[1], j.port, pin)
         free.rate = 0
         let report = load(j.host, j.net, free, Some(pid))?
@@ -288,6 +288,9 @@ fn check_rows(
             j
                 .host, "ok \(server_name(s)) \(protocol_word(protocol)) closed loop: \(report.scheduled) replies correct",
         )?
+    }
+    if suite == Echo {
+        return Ok(())
     }
     let test = rows(suite, protocol)[1].test
     let shown = h2load(j.host, protocol, test, j.port, "\(cpu)", ["-n2000", "-c16", "-m1"])?
@@ -509,6 +512,7 @@ fn check_all(
         at += 1
     }
     join_all(take jobs)?
+    check_protocols(h, net, p, Echo, [Plain], port + 150, cpus)?
     check_vary(h, net, err, p, port, cpus)?
     check_all_secure(h, net, p, port, cpus)
 }

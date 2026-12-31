@@ -451,7 +451,20 @@ fn requests(s: Spec) -> List[Bytes] {
     for first in 0 .. kinds(s.test) {
         let mut batch = string.new()
         for i in 0 .. s.pipeline {
-            let (path, accept) = target(s.test, (first + i) % kinds(s.test))
+            let kind = (first + i) % kinds(s.test)
+            let (path, accept) = target(s.test, kind)
+            if s.test == Ping {
+                let message = if kind == 0 {
+                    "hello"
+                } else {
+                    "world"
+                }
+                let body = "{\"message\":\"\(message)\"}"
+                string.push(
+                    mut batch, "POST \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(s.port)\r\nContent-Type: \(accept)\r\nContent-Length: \(string.byte_len(body))\r\nConnection: keep-alive\r\n\r\n\(body)",
+                )
+                continue
+            }
             string.push(
                 mut batch, "GET \(path) HTTP/1.1\r\nHost: 127.0.0.1:\(s.port)\r\nAccept: \(accept)\r\nConnection: keep-alive\r\n\r\n",
             )
@@ -1118,6 +1131,10 @@ pub fn load_controlled(
         || s.measure_ms == 0
         || s.streams == 0 {
         return Error("a load needs connections, a pipeline, streams, units and a time")
+    }
+    if s.test == Ping
+        && (s.protocol != Plain || s.shape != Kept || s.pipeline != 1 || s.streams != 1) {
+        return Error("POST requires plain kept HTTP/1.1 with one request in flight per connection")
     }
     if s.late_policy == Skip50 && s.rate == 0 {
         return Error("skip-50 requires an open loop")
