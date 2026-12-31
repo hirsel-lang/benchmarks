@@ -79,8 +79,7 @@ fn add_cpu(
     if option.is_some(cycles.leader) {
         for kind in ["asm", "callers"] {
             let input = profile.evidence.read(d, "\(dir)/\(kind).json")?
-            let report = profile.evidence.companion(input, run.image, cycles)?
-            profile.evidence.raw(mut b, kind, report)?
+            profile.evidence.add_companion(mut b, kind, input, run.image, cycles)?
         }
     }
     // Older captures ran the discovery tool even when the profile withheld its ranking.
@@ -178,13 +177,9 @@ fn add_query(
         std.json.end_object(mut b)
     }
     let mem = profile.evidence.read(d, "\(dir)/memory.json")?
-    profile.evidence.raw(
-        mut b,
-        "memory",
-        profile.evidence.mode_report(mem, run.image, "memory", args)?,
-    )?
+    profile.evidence.add_mode_report(mut b, mem, run.image, "memory", args)?
     let tail = profile.evidence.read(d, "\(dir)/tasks.json")?
-    profile.evidence.raw(mut b, "tasks", profile.evidence.mode_report(tail, tasks, "tasks", args)?)?
+    profile.evidence.add_mode_report(mut b, tail, tasks, "tasks", args)?
     if let Some(perf) = profile.evidence.optional(d, "\(dir)/perf.jsonl")? {
         checked_mode(d, "\(dir)/counters", q, expected)?
         let counts = profile.evidence.counters(

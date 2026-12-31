@@ -109,6 +109,12 @@ fn merged_sessions_must_be_distinct_and_run_the_same_command() {
     }
 }
 
+fn cost_example(report: String) -> String {
+    let quality =
+        "{\"producer_session\":\"s\",\"image_digest\":\"image\",\"exit_status\":0,\"cmdline\":\"a\"}"
+    "{\"exit_class\":\"ok\",\"result\":{\"quality\":\(quality),\"result\":\(report)}}"
+}
+
 @test
 fn deny_truncated_or_overclaimed_cost_reports() {
     let cpu = result.unwrap(event_table(example("cycles", "s", "withheld", ""), "image", "cycles"))
@@ -118,9 +124,8 @@ fn deny_truncated_or_overclaimed_cost_reports() {
         for amount in [21, 101] {
             let item = "{\"dynamic\":{\"unmapped_sites\":3,\"exclusive\":{\"samples\":1,\"period\":\(amount)}}}"
             region r {
-                let doc = result
-                    .unwrap(std.json.parse(r, "\(head)\"truncated\":\(flag),\"rows\":[\(item)]}"))
-                let summary = cost_summary(doc, cpu)
+                let data = cost_example("\(head)\"truncated\":\(flag),\"rows\":[\(item)]}")
+                let summary = costs(data, "image", cpu)
                 if flag == "true" || amount > 100 {
                     assert(result.is_err(summary))
                 } else {
@@ -131,4 +136,39 @@ fn deny_truncated_or_overclaimed_cost_reports() {
             }
         }
     }
+    let prefix = "\(head)\"truncated\":false,\"rows\":["
+    let none =
+        "{\"selection\":{\"mode\":\"observed\"},\"returned\":1,\"rows\":[],\"unclaimed\":100,\"unplaced\":0}"
+    for item in [
+        "{\"dynamic\":null}",
+        "{\"dyna\\u006dic\":null,\"ignored\":[1,true]}",
+        "{\"dynamic\":{},\"dynamic\":null}",
+    ] {
+        let data = cost_example("\(prefix)\(item)]}")
+        assert(result.unwrap(costs(data, "image", cpu)) == none)
+    }
+    for item in [
+        "{}",
+        "{\"dynamic\":null,\"dynamic\":{}}",
+        "{\"dynamic\":null,\"ignored\":[0,]}",
+        "{\"dynamic\":null,\"ignored\":1e999}",
+        "{\"dynamic\":null},{\"dynamic\":null}",
+    ] {
+        assert(result.is_err(costs(cost_example("\(prefix)\(item)]}"), "image", cpu)))
+    }
+    let mut nested = "0"
+    for _ in 0u64 .. 123u64 {
+        nested = "[\(nested)]"
+    }
+    let item = "{\"dynamic\":null,\"ignored\":\(nested)}"
+    assert(result.unwrap(costs(cost_example("\(prefix)\(item)]}"), "image", cpu)) == none)
+    let too_deep = "{\"dynamic\":null,\"ignored\":[\(nested)]}"
+    assert(result.is_err(costs(cost_example("\(prefix)\(too_deep)]}"), "image", cpu)))
+    let active =
+        "{\"dynamic\":null,\"dynamic\":{\"unmapped_sites\":2,\"exclusive\":{\"samples\":1,\"period\":15}},\"file\":\"a\\nb\",\"line\":1e+2}"
+    let answer =
+        "{\"selection\":{\"mode\":\"observed\"},\"returned\":1,\"rows\":[{\"file\":\"a\\nb\",\"line\":1e+2,\"samples\":1,\"period\":15}],\"unclaimed\":85,\"unplaced\":2}"
+    assert(result.unwrap(costs(cost_example("\(prefix)\(active)]}"), "image", cpu)) == answer)
+    let repeated = cost_example("\(prefix)\(active)],\"rows\":[\(active)]}")
+    assert(result.is_err(costs(repeated, "image", cpu)))
 }

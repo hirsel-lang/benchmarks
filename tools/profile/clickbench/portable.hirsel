@@ -87,7 +87,7 @@ fn window_rows(
         "started_at",
         "finished_at",
     ] {
-        profile.evidence.raw(mut b, k, profile.evidence.value(profile.evidence.key(measured, k)?))?
+        std.json.builder_field_json(mut b, k, profile.evidence.key(measured, k)?)
     }
     let Arr(rows) = profile.evidence.key(measured, "rows")? else {
         return Error("missing results")
@@ -124,7 +124,7 @@ fn window_rows(
         }
         map.put(mut repeats, clone(label), n)
         map.insert(mut seen, take k, true)
-        std.json.builder_raw(mut b, profile.evidence.value(row)) ?=> |_| "invalid measurement"
+        std.json.builder_json(mut b, row)
     }
     if map.len(seen) != 86 || map.len(repeats) != 43 {
         return Error("expected both arms for all 43 portable rows")
@@ -158,7 +158,7 @@ fn window_profiles(
             return Error("primary query has no measurements")
         }
     }
-    profile.evidence.raw(mut b, "primary", profile.evidence.value(primary))?
+    std.json.builder_field_json(mut b, "primary", primary)
     let mut seen: Map[String, bool] = map.new()
     std.json.builder_field_object(mut b, "profiles")
     for row in rows {
@@ -176,12 +176,8 @@ fn window_profiles(
         std.json.builder_field_object(mut b, "q\(q)")
         std.json.builder_field_u64(mut b, "rounds", n)
         let error = profile.evidence.key(row, "error")?
-        profile.evidence.raw(mut b, "error", profile.evidence.value(error))?
-        profile.evidence.raw(
-            mut b,
-            "launch",
-            profile.evidence.value(profile.evidence.key(row, "launch")?),
-        )?
+        std.json.builder_field_json(mut b, "error", error)
+        std.json.builder_field_json(mut b, "launch", profile.evidence.key(row, "launch")?)
         for event in ["cycles", "instructions"] {
             let doc = profile.evidence.key(row, event)?
             if let Null = doc {

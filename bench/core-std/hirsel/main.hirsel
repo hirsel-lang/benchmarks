@@ -125,6 +125,9 @@ fn run(
     if case == "json-cursor" {
         return text_parse.json_cursor(dir, iters, mut g)
     }
+    if case == "json-compose" {
+        return text_parse.json_compose(dir, iters, mut g)
+    }
     if case == "json-writer" {
         return text_parse.json_writer(iters, mut g)
     }

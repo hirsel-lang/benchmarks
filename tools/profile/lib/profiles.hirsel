@@ -159,7 +159,13 @@ pub fn paired(cycles: Capture, instructions: Capture) -> Result[(), String] {
     Ok(())
 }
 
-pub fn companion(data: String, digest: String, cpu: Capture) -> Result[String, String] {
+pub fn add_companion(
+    mut b: std.json.Builder,
+    kind: String,
+    data: String,
+    digest: String,
+    cpu: Capture,
+) -> Result[(), String] {
     region r {
         let doc = std.json.parse(r, data) ?=> |_| "invalid CPU detail"
         let body = profile(doc, digest)?
@@ -168,11 +174,22 @@ pub fn companion(data: String, digest: String, cpu: Capture) -> Result[String, S
             || cpu.command != text(quality, "cmdline")? {
             return Error("detail belongs to a different CPU capture")
         }
-        Ok(value(key(body, "result")?))
+        std.json.builder_field_json(mut b, kind, key(body, "result")?)
+        Ok(())
     }
 }
 
-fn cost_summary(report: std.json.Json, cpu: Capture) -> Result[String, String] {
+type Observation {
+    row: std.json.Span,
+    dynamic: Option[std.json.Span],
+}
+
+fn cost_summary(
+    report: std.json.Json,
+    cpu: Capture,
+    data: String,
+    rows: List[Observation],
+) -> Result[String, String] {
     let total = key(report, "dynamic")?
     if text(report, "measurement_separation")? != "static_and_dynamic_never_combined"
         || text(total, "primary_event")? != cpu.event
@@ -186,59 +203,60 @@ fn cost_summary(report: std.json.Json, cpu: Capture) -> Result[String, String] {
         || std.json.bool_field(report, "unclaimed_by_function_truncated") != Ok(false) {
         return Error("expected complete observed costs and unclaimed functions")
     }
-    let Arr(rows) = key(report, "rows")? else {
-        return Error("missing observations")
-    }
-    if seq.len(rows) != count(report, "returned_rows")? {
+    let returned = count(report, "rows")?
+    if returned != count(report, "returned_rows")? {
         return Error("incomplete cost table")
     }
     let mut b = std.json.builder()
     std.json.begin_object(mut b)
-    raw(mut b, "selection", value(selection))?
-    std.json.builder_field_u64(mut b, "returned", seq.len(rows))
+    std.json.builder_field_json(mut b, "selection", selection)
+    std.json.builder_field_u64(mut b, "returned", returned)
     std.json.builder_field_array(mut b, "rows")
     let mut left = cpu.period
     let mut unplaced = 0u64
-    for row in rows {
-        let Some(observation) = std.json.field(row, "dynamic") else {
+    for span in rows {
+        let Some(field) = span.dynamic else {
             return Error("missing dynamic field")
         }
-        if let Null = observation {
-            continue
-        }
-        unplaced += count(observation, "unmapped_sites")?
-        let Some(exclusive) = std.json.field(observation, "exclusive") else {
-            continue
-        }
-        if let Null = exclusive {
-            continue
-        }
-        let samples = count(exclusive, "samples")?
-        let period = count(exclusive, "period")?
-        if samples == 0 && period == 0 {
-            continue
-        }
-        if samples == 0 || period > left {
-            return Error("invalid exclusive cost weight")
-        }
-        left -= period
-        std.json.begin_object(mut b)
-        for k in ["file", "line", "col", "kind", "outcome", "reason"] {
-            if let Some(v) = std.json.field(row, k) {
-                raw(mut b, k, value(v))?
+        region r {
+            let observation = std.json.parse(r, string.slice(data, field.start, field.end))
+                ?=> |_| "invalid dynamic field"
+            unplaced += count(observation, "unmapped_sites")?
+            let Some(exclusive) = std.json.field(observation, "exclusive") else {
+                continue
             }
-        }
-        for (
-            k,
-            p,
-        ) in [("function", "/sites/0/definition"), ("expression", "/static/cost/expression")] {
-            if let Some(v) = std.json.pointer(row, p) {
-                raw(mut b, k, value(v))?
+            if let Null = exclusive {
+                continue
             }
+            let samples = count(exclusive, "samples")?
+            let period = count(exclusive, "period")?
+            if samples == 0 && period == 0 {
+                continue
+            }
+            if samples == 0 || period > left {
+                return Error("invalid exclusive cost weight")
+            }
+            left -= period
+            let row = std.json.parse(r, string.slice(data, span.row.start, span.row.end))
+                ?=> |_| "invalid cost row"
+            std.json.begin_object(mut b)
+            for k in ["file", "line", "col", "kind", "outcome", "reason"] {
+                if let Some(v) = std.json.field(row, k) {
+                    std.json.builder_field_json(mut b, k, v)
+                }
+            }
+            for (
+                k,
+                p,
+            ) in [("function", "/sites/0/definition"), ("expression", "/static/cost/expression")] {
+                if let Some(v) = std.json.pointer(row, p) {
+                    std.json.builder_field_json(mut b, k, v)
+                }
+            }
+            std.json.builder_field_u64(mut b, "samples", samples)
+            std.json.builder_field_u64(mut b, "period", period)
+            std.json.end_object(mut b)
         }
-        std.json.builder_field_u64(mut b, "samples", samples)
-        std.json.builder_field_u64(mut b, "period", period)
-        std.json.end_object(mut b)
     }
     std.json.end_array(mut b)
     std.json.builder_field_u64(mut b, "unclaimed", left)
@@ -247,16 +265,102 @@ fn cost_summary(report: std.json.Json, cpu: Capture) -> Result[String, String] {
     Ok(std.json.finish_builder(take b))
 }
 
+fn observed_rows(
+    input: String,
+    mut cursor: std.json.Cursor,
+    mut rows: List[Observation],
+) -> Result[u64, std.json.Error] {
+    let keys: List[String] = ["dynamic"]
+    let mut total = 0u64
+    std.json.visit_array(
+        input,
+        mut cursor,
+        scoped fn(
+            _index: u64,
+            s: String,
+            mut row: std.json.Cursor,
+        ) -> Result[std.json.VisitControl, std.json.Error] {
+            let from = std.json.cursor_offset(row)
+            let mut missing = true
+            let mut dynamic: Option[std.json.Span] = None
+            std.json.visit_selected(
+                s,
+                mut row,
+                keys,
+                scoped fn(
+                    _name: String,
+                    text: String,
+                    mut value: std.json.Cursor,
+                ) -> Result[std.json.VisitControl, std.json.Error] {
+                    missing = false
+                    dynamic = std.json.read_option(text, mut value, std.json.read_raw_span)?
+                    Ok(Continue)
+                },
+            )?
+            total += 1
+            if missing || option.is_some(dynamic) {
+                let span = std.json.Span(start: from, end: std.json.cursor_offset(row))
+                list.push(mut rows, Observation(row: span, dynamic))
+            }
+            Ok(Continue)
+        },
+    )?
+    Ok(total)
+}
+
+// Keep the envelope and its duplicate keys for the usual profile checks.
+// At result.result.rows, record the full count and keep only observed spans.
+fn observed_report(
+    input: String,
+    mut cursor: std.json.Cursor,
+    mut output: std.json.Builder,
+    mut rows: List[Observation],
+    depth: u64,
+) -> Result[(), std.json.Error] {
+    std.json.begin_object(mut output)
+    std.json.visit_object(
+        input,
+        mut cursor,
+        scoped fn(
+            name: String,
+            s: String,
+            mut value: std.json.Cursor,
+        ) -> Result[std.json.VisitControl, std.json.Error] {
+            std.json.builder_key(mut output, name)
+            if depth < 2 && name == "result" {
+                observed_report(s, mut value, mut output, mut rows, depth + 1)?
+            } else if depth == 2 && name == "rows" {
+                std.json.builder_u64(mut output, observed_rows(s, mut value, mut rows)?)
+            } else {
+                std.json.builder_raw(mut output, std.json.read_raw(s, mut value)?)?
+            }
+            Ok(Continue)
+        },
+    )?
+    std.json.end_object(mut output)
+    Ok(())
+}
+
 pub fn costs(data: String, digest: String, cpu: Capture) -> Result[String, String] {
+    let mut output = std.json.builder()
+    let mut rows: List[Observation] = []
+    std.json.decode(
+        data,
+        scoped fn(s: String, mut c: std.json.Cursor) -> Result[(), std.json.Error] {
+            observed_report(s, mut c, mut output, mut rows, 0)
+        },
+    )
+        ?=> |_| "invalid prof costs JSON"
     region r {
-        let doc = std.json.parse(r, data) ?=> |_| "invalid prof costs JSON"
+        let doc = std.json.parse(r, std.json.finish_builder(take output))
+            ?=> |_| "invalid prof costs JSON"
         let body = profile(doc, digest)?
         let quality = key(body, "quality")?
         if cpu.session != text(quality, "producer_session")?
             || cpu.command != text(quality, "cmdline")? {
             return Error("costs belong to a different CPU capture")
         }
-        cost_summary(key(body, "result")?, cpu)
+        cost_summary(key(body, "result")?, cpu, data, rows)
     }
 }
 
@@ -277,12 +381,13 @@ pub fn check_args(command: String, arguments: List[String]) -> Result[(), String
     }
 }
 
-pub fn mode_report(
+pub fn add_mode_report(
+    mut b: std.json.Builder,
     data: String,
     digest: String,
     mode: String,
     arguments: List[String],
-) -> Result[String, String] {
+) -> Result[(), String] {
     region r {
         let doc = std.json.parse(r, data) ?=> |_| "invalid \(mode) report"
         let body = profile(doc, digest)?
@@ -291,7 +396,8 @@ pub fn mode_report(
         if count(q, "\(mode)_enabled")? != 1 {
             return Error("profile does not record \(mode)")
         }
-        Ok(value(body))
+        std.json.builder_field_json(mut b, mode, body)
+        Ok(())
     }
 }
 
@@ -339,7 +445,7 @@ pub fn function_rows(
             std.json.builder_field_u64(mut b, "total_samples", capture.samples)
             if let Some(entry) = indexed.get(rows, i) {
                 std.json.builder_field_u64(mut b, "rank", i + 1)
-                raw(mut b, "site", value(entry))?
+                std.json.builder_field_json(mut b, "site", entry)
             } else {
                 std.json.builder_field_null(mut b, "rank")
                 std.json.builder_field_null(mut b, "site")

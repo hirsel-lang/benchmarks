@@ -250,6 +250,29 @@ fn render(mut out: String, data: List[Row]) {
     )
 }
 
+pub fn json_compose(dir: Dir, iters: u64, mut g: support.Gate) -> support.Outcome {
+    let source = support.read_text(dir, "doc.json")
+    let mut h = support.FOLD_INIT
+    let mut out = string.new()
+    region r {
+        let doc = result.unwrap(std.json.parse(r, source))
+        let t = support.start(mut g)
+        for _ in 0u64 .. iters {
+            let mut b = std.json.builder()
+            std.json.begin_object(mut b)
+            std.json.builder_field_json(mut b, "report", doc)
+            std.json.end_object(mut b)
+            out = std.json.finish_builder(take b)
+            support.fold(mut h, string.byte_len(out))
+        }
+        support.stop(mut g, t)
+    }
+    let n = string.byte_len(out)
+    let mut dump: Bytes = list.with_capacity(n)
+    list.append(mut dump, string.as_bytes(out))
+    support.Outcome(size: iters * n, checksum: h, extra: n, dump: take dump)
+}
+
 pub fn json_writer(iters: u64, mut g: support.Gate) -> support.Outcome {
     let data = rows()
     let mut out = string.with_capacity(65536)

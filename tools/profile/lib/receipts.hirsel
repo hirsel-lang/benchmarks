@@ -189,7 +189,7 @@ pub fn builds(d: Dir, root: String) -> Result[String, String] {
                 }
             }
             std.json.builder_field_object(mut b, name)
-            raw(mut b, "report", value(report))?
+            std.json.builder_field_json(mut b, "report", report)
             raw(mut b, "process", process)?
             std.json.end_object(mut b)
         }

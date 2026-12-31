@@ -27,6 +27,12 @@ same corpus and the same fold over the outputs:
 Every case prints `READY`, waits on a gate byte, runs `iters` iterations, prints `DONE <ns>`, and
 ends with `RESULT <iters> <bytes> <checksum> <extra>`.
 
+The Hirsel-only `json-compose` case reads and parses `doc.json` before READY.
+Each iteration embeds the document in a fresh compact object under `"report"`.
+Run `./core-std-hirsel json-compose 1000 gate dump` with a two-byte `gate`
+file to capture the final object in hex. Compare bytes as well as RESULT.
+This case is outside the frozen comparison because the control has no matching case.
+
 Before a pair is parity-checked or scored, each arm must time exactly one positive READY/DONE
 region, print all four RESULT fields, and run the configured `iters`, and both arms must report the
 same RESULT bytes. A pair that fails invalidates its own row only.
