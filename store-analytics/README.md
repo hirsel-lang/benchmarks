@@ -36,7 +36,7 @@ difference in either direction, including duplicate or missing rows.
 The program pins the catalog through
 [log_parquet](https://github.com/hirsel-lang/durable/tree/2548780ad52bed058ceb8129bc98459b0734c350/log_parquet).
 It checks the sequence of every input row and feeds each verified row group
-to [DataFrame](https://github.com/hirsel-lang/dataframe/blob/ea9517af1d6de12b0e3d80a369a5dedde322e9f8/PARTIAL.md).
+to [DataFrame](https://github.com/hirsel-lang/dataframe/blob/fc9ad15cd8eebb284667e7245979b6068eaac893/PARTIAL.md).
 A merged partial computes sales, distinct buyers, gross cents, discount count
 and discount cents. The exact distinct sets grow with the number of buyers.
 
