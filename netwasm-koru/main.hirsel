@@ -1,0 +1,51 @@
+type Sample {
+    checksum: i64,
+    work_count: u64,
+    kernel_ns: u64
+}
+
+fn crc_sample(clock: Clock) -> Sample {
+    let data = seeded_bytes(1048576)
+    let table = crc_table()
+    let start = host.mono_ns(clock)
+    let (crc, work) = chain(table, data, 16)
+    let elapsed = host.mono_ns(clock) - start
+    Sample(checksum: int.widen(crc), work_count: work, kernel_ns: elapsed)
+}
+
+fn sort_sample(clock: Clock) -> Sample {
+    let source = seeded_words(100000)
+    let mut buffer = std.list.filled(100000, 0i32)
+    let start = host.mono_ns(clock)
+    let (digest, work) = sorted_hash(source, mut buffer, 10)
+    let elapsed = host.mono_ns(clock) - start
+    Sample(checksum: digest, work_count: work, kernel_ns: elapsed)
+}
+
+fn orbit_sample(clock: Clock) -> Sample {
+    let mut system = solar_system()
+    let start = host.mono_ns(clock)
+    let work = advance(mut system, 1000000)
+    let elapsed = host.mono_ns(clock) - start
+    let bits: i64 = int.truncate(float.to_bits64(energy(system)))
+    Sample(checksum: bits, work_count: work, kernel_ns: elapsed)
+}
+
+pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), String] waits {
+    if args.len(argv) != 1 {
+        return Error("expected one NetWasm compute scenario")
+    }
+    let id = option.unwrap(args.get(argv, 0))
+    let s = match id {
+        "crc32" => crc_sample(clock),
+        "sort" => sort_sample(clock),
+        "nbody" => orbit_sample(clock),
+        _ => return Error("unknown NetWasm compute scenario"),
+    }
+    let live = s.checksum != 0 && s.work_count > 0
+    stdout.write(
+        out, "{\"id\":\"\(id)\",\"checksum\":\"\(s.checksum)\",\"work_count\":\(s.work_count),\"live\":\(live),\"kernel_ns\":\(s.kernel_ns)}\n",
+    )
+        ?=> |_| "cannot write result"
+    Ok(())
+}

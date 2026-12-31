@@ -1,0 +1,278 @@
+{
+  "schema": "hirsel.perf.workload/1",
+  "id": "netwasm-compute",
+  "title": "NetWasm compute workloads with indexed storage and allocation-free kernels",
+  "config_epoch": 1,
+  "requires": [
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
+    {
+      "name": "GCC",
+      "argv": [
+        "gcc",
+        "--version"
+      ],
+      "expect": "gcc"
+    },
+    {
+      "name": "perf",
+      "argv": [
+        "perf",
+        "--version"
+      ],
+      "expect": "perf"
+    }
+  ],
+  "setup": [
+    [
+      "make",
+      "-C",
+      "{workload}",
+      "HIRSEL={toolchain}/hirsel",
+      "OUT={setup}",
+      "build"
+    ]
+  ],
+  "rows": [
+    {
+      "id": "crc32",
+      "variant": "faithful",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "crc32"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "crc32"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/id": "crc32",
+          "/checksum": "4183317524",
+          "/work_count": 16777216,
+          "/live": true
+        },
+        "same": [
+          "/checksum",
+          "/work_count"
+        ]
+      },
+      "evidence": {
+        "work": [
+          "/work_count"
+        ],
+        "live": [
+          "/live"
+        ],
+        "phases": [
+          {
+            "name": "kernel",
+            "path": "/kernel_ns"
+          }
+        ]
+      }
+    },
+    {
+      "id": "sort",
+      "variant": "faithful",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "sort"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "sort"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/id": "sort",
+          "/checksum": "-1864252139799954748",
+          "/work_count": 1000000,
+          "/live": true
+        },
+        "same": [
+          "/checksum",
+          "/work_count"
+        ]
+      },
+      "evidence": {
+        "work": [
+          "/work_count"
+        ],
+        "live": [
+          "/live"
+        ],
+        "phases": [
+          {
+            "name": "kernel",
+            "path": "/kernel_ns"
+          }
+        ]
+      }
+    },
+    {
+      "id": "nbody",
+      "variant": "faithful",
+      "samples": 5,
+      "warmup": 1,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "{setup}/hirsel",
+            "nbody"
+          ]
+        },
+        {
+          "engine": "c",
+          "argv": [
+            "{setup}/peer",
+            "nbody"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "wall"
+        },
+        {
+          "name": "instructions",
+          "unit": "instructions",
+          "better": "lower",
+          "from": "counter",
+          "path": "instructions:u"
+        },
+        {
+          "name": "cycles",
+          "unit": "cycles",
+          "better": "lower",
+          "from": "counter",
+          "path": "cycles:u"
+        },
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/id": "nbody",
+          "/checksum": "-4628112044740627921",
+          "/work_count": 10000000,
+          "/live": true
+        },
+        "same": [
+          "/checksum",
+          "/work_count"
+        ]
+      },
+      "evidence": {
+        "work": [
+          "/work_count"
+        ],
+        "live": [
+          "/live"
+        ],
+        "phases": [
+          {
+            "name": "kernel",
+            "path": "/kernel_ns"
+          }
+        ]
+      }
+    }
+  ]
+}

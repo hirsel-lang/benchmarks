@@ -1,0 +1,126 @@
+fn next_word(seed: u32) -> u32 noalloc {
+    let x = seed ^ (seed << 13)
+    let y = x ^ (x >> 17)
+    y ^ (y << 5)
+}
+
+fn seeded_bytes(n: u64) -> Bytes {
+    let mut data: Bytes = list.with_capacity(n)
+    let mut state = 0x2545f491u32
+    for _ in 0u64 .. n {
+        state = next_word(state)
+        list.push(mut data, int.truncate(state))
+    }
+    data
+}
+
+fn seeded_words(n: u64) -> List[i32] {
+    let mut data: List[i32] = list.with_capacity(n)
+    let mut state = 0x9e3779b9u32
+    for _ in 0u64 .. n {
+        state = next_word(state)
+        list.push(mut data, int.truncate(state))
+    }
+    data
+}
+
+fn crc_table() -> Inline[u32, 256] noalloc {
+    let mut table: Inline[u32, 256] = [0; 256]
+    for i in 0u64 .. 256 {
+        let mut v: u32 = int.narrow(i)
+        for _ in 0u64 .. 8 {
+            v = (v >> 1)
+                ^ if v & 1 == 0 {
+                    0u32
+                } else {
+                    0xedb88320u32
+                }
+        }
+        table[i] = v
+    }
+    table
+}
+
+fn chain(table: Inline[u32, 256], data: Bytes, passes: u64) -> (u32, u64) noalloc {
+    let mut state = 0xffffffffu32
+    let mut work = 0u64
+    for _ in 0u64 .. passes {
+        for byte in data {
+            let at: u64 = int.widen((state ^ int.widen(byte)) & 255)
+            state = (state >> 8) ^ table[at]
+        }
+        work += list.len(data)
+    }
+    (state ^ 0xffffffffu32, work)
+}
+
+fn order_pair(mut xs: List[i32], a: u64, b: u64) noalloc {
+    if xs[a] > xs[b] {
+        list.swap(mut xs, a, b)
+    }
+}
+
+fn hybrid_sort(mut xs: List[i32], start: u64, end: u64) noalloc {
+    let mut lo = start
+    let mut hi = end
+    while hi - lo > 16 {
+        let mid = lo + (hi - lo - 1) / 2
+        order_pair(mut xs, lo, mid)
+        order_pair(mut xs, lo, hi - 1)
+        order_pair(mut xs, mid, hi - 1)
+        let pivot = xs[mid]
+        let mut left = lo
+        let mut right = hi
+        while left < right {
+            while xs[left] < pivot {
+                left += 1
+            }
+            while xs[right - 1] > pivot {
+                right -= 1
+            }
+            if left < right {
+                right -= 1
+                list.swap(mut xs, left, right)
+                left += 1
+            }
+        }
+        if right - lo < hi - left {
+            hybrid_sort(mut xs, lo, right)
+            lo = left
+        } else {
+            hybrid_sort(mut xs, left, hi)
+            hi = right
+        }
+    }
+    if hi - lo < 2 {
+        return
+    }
+    for i in lo + 1 .. hi {
+        let x = xs[i]
+        let mut at = i
+        while at > lo && xs[at - 1] > x {
+            xs[at] = xs[at - 1]
+            at -= 1
+        }
+        xs[at] = x
+    }
+}
+
+fn sorted_hash(source: List[i32], mut buffer: List[i32], rounds: u64) -> (i64, u64) noalloc {
+    let n = list.len(source)
+    assert(list.len(buffer) == n)
+    let mut digest = 0i64
+    let mut work = 0u64
+    for round in 0u64 .. rounds {
+        let mask: i32 = int.narrow(round)
+        for i in 0u64 .. n {
+            buffer[i] = source[i] ^ mask
+        }
+        hybrid_sort(mut buffer, 0, n)
+        for value in buffer {
+            digest = int.wrapping_add(int.wrapping_mul(digest, 31), int.widen(value))
+            work += 1
+        }
+    }
+    (digest, work)
+}

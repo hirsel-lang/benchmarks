@@ -1,0 +1,64 @@
+@test
+fn ieee_table_matches_incremental_crc() {
+    let table = crc_table()
+    assert(chain(table, b"123456789", 1) == (0xcbf43926u32, 9u64))
+    for len in [0u64, 1u64, 15u64, 16u64, 17u64, 255u64, 256u64, 4097u64] {
+        let data = seeded_bytes(len)
+        let mut expected = 0u32
+        for passes in 0u64 .. 5 {
+            assert(chain(table, data, passes) == (expected, passes * len))
+            expected = std.crc32.update_bytes(expected, data)
+        }
+    }
+}
+
+fn check_order(mut xs: List[i32]) {
+    let mut expected = clone(xs)
+    std.list.sort(
+        mut expected,
+        fn(a: i32, b: i32) -> Order {
+            order.compare(a, b)
+        },
+    )
+    let n = list.len(xs)
+    hybrid_sort(mut xs, 0, n)
+    assert(xs == expected)
+}
+
+@test
+fn signed_sort_matches_library_at_partition_boundaries() {
+    for n in [0u64, 1u64, 2u64, 15u64, 16u64, 17u64, 18u64, 31u64, 32u64, 33u64, 257u64, 1024u64] {
+        let mut words = seeded_words(n)
+        check_order(mut words)
+        check_order(mut words)
+        for i in 0u64 .. n {
+            words[i] = int.narrow(n - i)
+        }
+        check_order(mut words)
+        for i in 0u64 .. n {
+            words[i] = if i % 3 == 0 {
+                int.I32_MAX
+            } else {
+                int.I32_MIN
+            }
+        }
+        check_order(mut words)
+        let mut equal = std.list.filled(n, -1i32)
+        check_order(mut equal)
+    }
+}
+
+@test
+fn every_pair_is_visited_and_steps_compose() {
+    let mut split = solar_system()
+    let mut direct = solar_system()
+    let before = float.to_bits64(energy(split))
+    assert(advance(mut split, 0) == 0)
+    assert(float.to_bits64(energy(split)) == before)
+    assert(advance(mut split, 11) == 110)
+    assert(advance(mut split, 26) == 260)
+    assert(advance(mut direct, 37) == 370)
+    let after = float.to_bits64(energy(split))
+    assert(before != after)
+    assert(after == float.to_bits64(energy(direct)))
+}
