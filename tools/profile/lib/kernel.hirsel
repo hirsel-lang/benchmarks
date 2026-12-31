@@ -1,0 +1,104 @@
+/// Require actual kernel coverage. A fallback to user space alone would
+/// change the denominator while appearing to measure the same work.
+fn system_quality(body: std.json.Json, capture: Capture) -> Result[(), String] {
+    let q = key(body, "quality")?
+    if text(q, "cpu_scope_requested")? != "user_and_kernel"
+        || text(q, "cpu_scope_achieved")? != "user_and_kernel"
+        || text(q, "primary_event")? != "cycles"
+        || text(q, "producer_session")? != capture.session
+        || text(q, "cmdline")? != capture.command
+        || count(q, "cpu_period_retained.\(capture.event)")? != capture.period {
+        return Error("unexpected system profile scope, session, command or period")
+    }
+    Ok(())
+}
+
+/// Only the literal [kernel] bucket has a single aggregate caller report.
+/// Named symbols, withheld rankings and missing observations stay distinct.
+pub fn kernel_bucket(cpu: Capture) -> Result[Option[u64], String] {
+    region r {
+        let body = std.json.parse(r, cpu.document) ?=> |_| "invalid system profile"
+        system_quality(body, cpu)?
+        let Arr(rows) = key(key(body, "result")?, "rows")? else {
+            return Error("missing system profile rows")
+        }
+        let mut period: Option[u64] = None
+        for row in rows {
+            if text(row, "function")? == "[kernel]" {
+                if option.is_some(period) {
+                    return Error("duplicate kernel bucket")
+                }
+                period = Some(count(row, "self_total")?)
+            }
+        }
+        Ok(period)
+    }
+}
+
+fn caller_number(row: std.json.Json, i: u64) -> Result[u64, String] {
+    let v = std.json.array_get(row, i) ?=> |_| "missing caller cell"
+    Ok(std.json.as_u64(v) ?=> |_| "invalid caller count")
+}
+
+/// A sample has only one immediate caller. Keep the unattributed remainder
+/// in the denominator. This bound would be wrong on a deeper caller tree.
+pub fn kernel_callers(
+    data: String,
+    digest: String,
+    cycles: Capture,
+    period: u64,
+) -> Result[String, String] {
+    if cycles.event != "cycles" || period > cycles.period {
+        return Error("expected kernel cycles")
+    }
+    region r {
+        let doc = std.json.parse(r, data) ?=> |_| "invalid kernel caller report"
+        let body = profile(doc, digest)?
+        system_quality(body, cycles)?
+        let report = key(body, "result")?
+        let columns = key(report, "columns")?
+        let names: List[String] = [
+            "depth",
+            "def_path",
+            "instance_label",
+            "name",
+            "total",
+            "sample_count",
+            "total_is_minimum",
+            "file",
+            "line",
+        ]
+        if std.json.array_len(columns) != Some(list.len(names)) {
+            return Error("wrong number of caller columns")
+        }
+        for i in 0u64 .. list.len(names) {
+            let column = std.json.array_get(columns, i) ?=> |_| "missing caller column"
+            let name = std.json.as_text(column) ?=> |_| "invalid caller column"
+            if name != names[i] {
+                return Error("unexpected caller columns")
+            }
+        }
+        let Arr(rows) = key(report, "rows")? else {
+            return Error("missing caller rows")
+        }
+        if seq.len(rows) != count(report, "returned_rows")? {
+            return Error("wrong number of caller rows")
+        }
+        let mut remaining = period
+        let mut samples = cycles.samples
+        for row in rows {
+            let weight = caller_number(row, 4)?
+            let hits = caller_number(row, 5)?
+            if std.json.array_len(row) != Some(list.len(names))
+                || caller_number(row, 0)? != 1
+                || weight > remaining
+                || hits > samples
+                || (weight > 0 && hits == 0) {
+                return Error("invalid direct kernel caller coverage")
+            }
+            remaining -= weight
+            samples -= hits
+        }
+        Ok(value(report))
+    }
+}

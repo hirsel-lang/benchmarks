@@ -7,7 +7,10 @@ HOTSPOTS ?=
 
 REFINE_HZ ?= 99
 
-.PHONY: capture explain profile refine
+# A separate system pass can focus on a subset of the original queries.
+KERNEL_QUERIES ?= $(QUERY)
+
+.PHONY: capture explain profile refine kernel
 profile: capture explain
 
 define collect_functions
@@ -24,10 +27,16 @@ define collect_functions
 	}
 endef
 
-define explain_cpu
+define rank_cpu
 	  for event in cycles instructions; do \
-	    $(PROF) top "$$dir/cpu.hprof" --event "$$event" --limit 40 --json > "$$dir/$$event.json"; \
-	  done; \
+	    $(PROF) top "$$dir/cpu.hprof" --event "$$event" --limit 40 --json > "$$dir/$$event.json" || { \
+	      tail -20 "$$dir/cpu.log" >&2; exit 1; \
+	    }; \
+	  done
+endef
+
+define explain_cpu
+	  $(rank_cpu); \
 	  $(PROF) costs "$$dir/cpu.hprof" --observed --limit 1000000 --json > "$$dir/costs.json"; \
 	  hot=$$(target/report --focus "$$dir" "$$release"); \
 	  rm -f "$$dir/leads.jsonl" "$$dir/asm.json" "$$dir/callers.json"; \
@@ -94,28 +103,47 @@ explain: report-tool
 	  echo "Q$$q $${hot:-no cycle ranking}"; \
 	done
 
-# One optional alternate-rate capture when either event could not be ranked.
-# Publish it beside the fixed-rate pass. Never replace the primary observations.
-refine: report-tool
+# Both passes preserve the original CPU profile and enforce its input identity.
+refine kernel: report-tool
 	@set -eu; export LC_ALL=C; \
+	pass=$(if $(filter kernel,$@),kernel,refined); \
 	root="$(OUT)/profiles"; \
 	release=$$(awk 'NR==1 {print $$1}' "$$root/build.sha256"); \
 	printf '%s  %s\n' "$$release" "$$root/hirsel" | sha256sum --quiet -c -; \
 	if test -f "$$root/bundle.sha256"; then sha256sum --quiet -c "$$root/bundle.sha256"; fi; \
-	test ! -e "$$root/refined" || { echo "Refined captures already exist" >&2; exit 1; }; \
+	test ! -e "$$root/$$pass" || { echo "$$pass captures already exist" >&2; exit 1; }; \
 	sink=$$(mktemp -d "$$root/extra.XXXXXXXX"); \
 	$(identity); \
 	for check in settings.txt input.sha256 source.sha256; do cmp "$$root/$$check" "$$sink/$$check"; done; \
 	$(collect_functions); \
-	for q in $$(cut -d' ' -f1 "$$root/peer.answers"); do \
+	queries=$$(cut -d' ' -f1 "$$root/peer.answers"); \
+	if test "$$pass" = kernel && test "$(KERNEL_QUERIES)" != all; then queries="$(KERNEL_QUERIES)"; fi; \
+	test -n "$$queries" || { echo 'Missing queries' >&2; exit 1; }; set -f; \
+	for q in $$queries; do \
+	  case "$$q" in ''|*[!0-9]*) echo "Invalid query number" >&2; exit 1;; esac; \
 	  original="$$root/q$$q"; \
-	  wanted=$$(target/report --needs "$$original" "$$release" "$(REFINE_HZ)"); \
-	  test "$$wanted" = yes || continue; \
+	  test -f "$$original/peer.answers" || { echo "Q$$q is absent from the capture" >&2; exit 1; }; \
+	  if test "$$pass" = refined; then \
+	    wanted=$$(target/report --needs "$$original" "$$release" "$(REFINE_HZ)"); \
+	    test "$$wanted" = yes || continue; \
+	    set -- --set host.prof.cpu_hz=$(REFINE_HZ); \
+	  else \
+	    set -- --kernel --set host.prof.cpu_hz=$(SAMPLE_HZ); \
+	  fi; \
 	  dir="$$sink/q$$q"; mkdir "$$dir"; \
 	  cp "$$original/peer.answers" "$$dir/peer.answers"; \
-	  capture cpu "$$root/hirsel" --debug "$(abspath $(OUT)/profiles)" --set host.prof.stack_bytes=65408 --set host.prof.cpu_hz=$(REFINE_HZ) --pmu cycles,instructions; \
+	  capture cpu "$$root/hirsel" --debug "$(abspath $(OUT)/profiles)" --set host.prof.stack_bytes=65408 "$$@" --pmu cycles,instructions; \
 	  (cd "$$dir" && sha256sum cpu.hprof peer.answers > capture.sha256); \
-	  source_path="$$root/refined/q$$q"; $(explain_cpu); \
-	  echo "Q$$q alternate rate $(REFINE_HZ) Hz $$hot"; \
+	  if test "$$pass" = refined; then \
+	    source_path="$$root/refined/q$$q"; $(explain_cpu); \
+	    echo "Q$$q alternate rate $(REFINE_HZ) Hz $$hot"; \
+	  else \
+	    $(rank_cpu); \
+	    needs=$$(target/report --kernel-callers "$$dir" "$$release"); \
+	    if test "$$needs" = yes; then \
+	      $(PROF) callers "$$dir/cpu.hprof" '[kernel]' --depth 1 --limit 1024 --json > "$$dir/callers.json"; \
+	    fi; \
+	    echo "Q$$q user and kernel $(SAMPLE_HZ) Hz"; \
+	  fi; \
 	done; \
-	mv -T "$$sink" "$$root/refined"
+	mv -T "$$sink" "$$root/$$pass"

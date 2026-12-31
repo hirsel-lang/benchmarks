@@ -42,6 +42,21 @@ fn present(d: Dir, path: String) -> Result[bool, String] {
     }
 }
 
+fn add_events(
+    mut b: std.json.Builder,
+    mut functions: String,
+    run: Run,
+    name: String,
+    row: String,
+    cycles: profile.evidence.Capture,
+    instructions: profile.evidence.Capture,
+) -> Result[(), String] {
+    profile.evidence.raw(mut b, "cycles", cycles.document)?
+    profile.evidence.raw(mut b, "instructions", instructions.document)?
+    profile.evidence.function_rows(mut functions, cycles, name, row, run.image)?
+    profile.evidence.function_rows(mut functions, instructions, name, row, run.image)
+}
+
 fn add_cpu(
     d: Dir,
     mut b: std.json.Builder,
@@ -54,10 +69,7 @@ fn add_cpu(
     cycles: profile.evidence.Capture,
     instructions: profile.evidence.Capture,
 ) -> Result[(), String] {
-    profile.evidence.raw(mut b, "cycles", cycles.document)?
-    profile.evidence.raw(mut b, "instructions", instructions.document)?
-    profile.evidence.function_rows(mut functions, cycles, name, row, run.image)?
-    profile.evidence.function_rows(mut functions, instructions, name, row, run.image)?
+    add_events(mut b, mut functions, run, name, row, cycles, instructions)?
     let costs = profile.evidence.costs(
         profile.evidence.read(d, "\(dir)/costs.json")?,
         run.image,
@@ -130,10 +142,14 @@ fn add_query(
     std.json.builder_field_str(mut b, "memory_digest", captures[1])
     std.json.builder_field_str(mut b, "tasks_digest", captures[2])
     add_cpu(d, mut b, mut functions, mut leads, run, name, dir, row, cycles, instructions)?
-    let extra = "\(path)/refined/\(query)"
-    if present(d, extra)? {
+    for kind in ["refined", "kernel"] {
+        let extra = "\(path)/\(kind)/\(query)"
+        if !present(d, extra)? {
+            continue
+        }
         let (c, i) = cpu_tables(d, extra, run.image)?
-        if !needs_more(cycles, instructions, rate(c)?)? || cycles.session == c.session {
+        if cycles.session == c.session
+            || (kind == "refined" && !needs_more(cycles, instructions, rate(c)?)?) {
             return Error("unexpected supplemental capture")
         }
         let files = digests(profile.evidence.read(d, "\(extra)/capture.sha256")?)?
@@ -145,9 +161,20 @@ fn add_query(
         }
         checked_mode(d, "\(extra)/cpu", q, expected)?
         profile.evidence.check_args(c.command, args)?
-        std.json.builder_field_object(mut b, "refined")
+        std.json.builder_field_object(mut b, kind)
         std.json.builder_field_str(mut b, "cpu_digest", files[0])
-        add_cpu(d, mut b, mut functions, mut leads, run, "\(name)+refined", extra, row, c, i)?
+        if kind == "kernel" {
+            let bucket = profile.evidence.kernel_bucket(c)?
+            let _ = profile.evidence.kernel_bucket(i)?
+            add_events(mut b, mut functions, run, "\(name)+kernel", row, c, i)?
+            if let Some(weight) = bucket {
+                let input = profile.evidence.read(d, "\(extra)/callers.json")?
+                let callers = profile.evidence.kernel_callers(input, run.image, c, weight)?
+                profile.evidence.raw(mut b, "callers", callers)?
+            }
+        } else {
+            add_cpu(d, mut b, mut functions, mut leads, run, "\(name)+refined", extra, row, c, i)?
+        }
         std.json.end_object(mut b)
     }
     let mem = profile.evidence.read(d, "\(dir)/memory.json")?
@@ -209,8 +236,11 @@ fn add_profiles(
     let tasks = profile.evidence.image(d, "\(path)/task-build.json", hashes[1])?
     std.json.builder_field_str(mut b, "profile_host", profile.evidence.read(d, "\(path)/host.txt")?)
     std.json.builder_field_str(mut b, "task_image", tasks)
-    let sibling = "\(path)/refined"
-    if present(d, sibling)? {
+    for kind in ["refined", "kernel"] {
+        let sibling = "\(path)/\(kind)"
+        if !present(d, sibling)? {
+            continue
+        }
         for file in ["input.sha256", "source.sha256", "settings.txt"] {
             if profile.evidence.read(d, "\(path)/\(file)")?
                 != profile.evidence.read(d, "\(sibling)/\(file)")? {
@@ -218,8 +248,7 @@ fn add_profiles(
             }
         }
         std.json.builder_field_str(
-            mut b,
-            "refined_host",
+            mut b, "\(kind)_host",
             profile.evidence.read(d, "\(sibling)/host.txt")?,
         )
     }
@@ -345,6 +374,16 @@ fn needs_more(
 }
 
 pub fn main(argv: Args, root: Dir, out: Stdout) -> Result[(), String] {
+    if args.len(argv) == 3 && args.get(argv, 0) == Some("--kernel-callers") {
+        let path = option.unwrap(args.get(argv, 1))
+        let image = option.unwrap(args.get(argv, 2))
+        let (c, i) = cpu_tables(root, path, image)?
+        let _ = profile.evidence.kernel_bucket(i)?
+        if option.is_some(profile.evidence.kernel_bucket(c)?) {
+            stdout.write(out, "yes") ?=> |_| "stdout"
+        }
+        return Ok(())
+    }
     if args.len(argv) == 4 && args.get(argv, 0) == Some("--needs") {
         let path = option.unwrap(args.get(argv, 1))
         let image = option.unwrap(args.get(argv, 2))

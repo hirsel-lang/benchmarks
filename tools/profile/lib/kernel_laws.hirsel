@@ -1,0 +1,42 @@
+fn system_example(event: String, scope: String, rows: String, rank: String) -> String {
+    let quality = system_header(scope)
+    let coverage = "{\"total\":{\"period\":100,\"samples\":8},\"attributable\":{\"period\":95},\"ranking\":\"\(rank)\"}"
+    "{\"exit_class\":\"ok\",\"result\":{\"quality\":\(quality),\"result\":{\"event\":\"\(event)\",\"coverage\":\(coverage),\"rows\":[\(rows)]}}}"
+}
+
+fn system_header(scope: String) -> String {
+    "{\"producer_session\":\"s\",\"image_digest\":\"img\",\"exit_status\":0,\"cmdline\":\"a\",\"cpu_scope_requested\":\"user_and_kernel\",\"cpu_scope_achieved\":\"\(scope)\",\"primary_event\":\"cycles\",\"cpu_period_retained.cycles\":100,\"cpu_period_retained.instructions\":100}"
+}
+
+fn direct_example(depth: u64, weight: u64) -> String {
+    let q = system_header("user_and_kernel")
+    let columns =
+        "[\"depth\",\"def_path\",\"instance_label\",\"name\",\"total\",\"sample_count\",\"total_is_minimum\",\"file\",\"line\"]"
+    let rows = "[[\(depth),null,\"load\",\"load\",\(weight),2,true,null,null],[1,null,\"copy\",\"copy\",20,3,true,null,null]]"
+    "{\"exit_class\":\"ok\",\"result\":{\"quality\":\(q),\"result\":{\"columns\":\(columns),\"returned_rows\":2,\"truncated\":false,\"rows\":\(rows)}}}"
+}
+
+@test
+fn kernel_scope_and_caller_conservation() {
+    let scope = "user_and_kernel"
+    let row = "{\"function\":\"[kernel]\",\"sample_count\":7,\"self_total\":60}"
+    let c = result
+        .unwrap(event_table(system_example("cycles", scope, row, "shown"), "img", "cycles"))
+    assert(result.unwrap(kernel_bucket(c)) == Some(60))
+    let callers = direct_example(1, 39)
+    let _ = result.unwrap(kernel_callers(callers, "img", c, 60))
+    assert(result.is_err(kernel_callers(callers, "other", c, 60)))
+    assert(result.is_err(kernel_callers(direct_example(1, 41), "img", c, 60)))
+    assert(result.is_err(kernel_callers(direct_example(2, 20), "img", c, 60)))
+    let fallback = system_example("cycles", "user_only", row, "shown")
+    assert(result.is_err(kernel_bucket(result.unwrap(event_table(fallback, "img", "cycles")))))
+    let named = "{\"function\":\"[kernel] read\",\"sample_count\":2,\"self_total\":30}"
+    let symbols = system_example("cycles", scope, named, "shown")
+    assert(
+        result.unwrap(kernel_bucket(result.unwrap(event_table(symbols, "img", "cycles")))) == None,
+    )
+    let hidden = system_example("instructions", scope, "", "withheld")
+    let inst = result.unwrap(event_table(hidden, "img", "instructions"))
+    assert(result.unwrap(kernel_bucket(inst)) == None)
+    assert(result.is_err(kernel_callers(callers, "img", inst, 60)))
+}

@@ -153,7 +153,7 @@ input[hidden],[hidden]{display:none!important}
   .ranking :is(td,th):nth-child(4){width:46px}
   .ranking :is(td,th):nth-child(5){width:86px}
   .ranking .wrap{min-width:0}
-  .ranking .path .muted{display:block}
+  .ranking .path .muted,table:has(.trackcell) .path .muted{display:block}
   header{gap:8px;margin-bottom:8px}
   h1{font-size:16px}header select{width:100%}
   h2{font-size:16px}
@@ -171,6 +171,10 @@ input[hidden],[hidden]{display:none!important}
   .metrics[style*="--n:4"]{grid-template-columns:repeat(2,minmax(0,1fr));gap:15px}
   .metrics[style*="--n:4"]>div:nth-child(odd){border:none;padding-left:0}
   .toolbar{gap:5px}.toolbar label{font-size:11px}
+  table:has(.trackcell) :is(td.trackcell,th:empty){display:none}
+  table:has(.trackcell) :is(th,td){padding-inline:4px}
+  table:has(.trackcell) :is(th,td):first-child{padding-left:0;min-width:110px}
+  table:has(.trackcell) :is(th,td):last-child{padding-right:0}
   .toolbar .tail{margin-left:0}
   input[type="search"]{width:122px}
   .source{grid-template-columns:1fr;gap:2px}.source dd{margin-bottom:7px}
@@ -549,9 +553,40 @@ function sessions(t) {
     note('These counters belong to a whole CPU capture. They may overlap. The cycles and instructions views can refer to the same session.')+
     code((q.captures||[q])[0].cmdline));
 }
-function cpuDetail(x) {
+// A top table is bounded. An absent entry cannot prove that kernel work was zero.
+function kernelWeights(t) {
+  const {coverage,rows}=t.result;
+  const literal=rows.find(f=>f.function==='[kernel]')?.self_total;
+  const named=rows.filter(f=>f.function.startsWith('[kernel] '));
+  const listed=named.length||valid(literal)?sum(named.map(f=>f.self_total))+(literal??0):null;
+  return {literal,listed,share:divide(listed,coverage.total.period),named:named.length};
+}
+function kernelContext(p,t) {
+  const {literal,listed,share,named}=kernelWeights(t), {coverage}=t.result;
+  const total=coverage.total.period, e=t.result.event;
+  let h=note('Separate user and kernel capture on '+esc(host(getRun()?.kernel_host))+'. Run totals use the original CPU samples.');
+  if (coverage.ranking==='withheld') return h+note('Ranking withheld. The kernel share is unknown.',true);
+  if (!valid(listed)) return h+note('No kernel rows were listed. This does not establish zero kernel work.');
+  h+=label('Kernel rows',pct(share)+' of retained '+e)+
+    note(count(listed)+' '+e+' in the listed kernel rows'+(named?' including '+number(named)+' named symbols':'')+'. Rows below the cutoff can add more.');
+  if (e!=='cycles') return h+note('Switch to cycles to inspect interrupted contexts.');
+  if (!valid(literal)) return h+note('Named symbols have separate weights. No aggregate [kernel] row was listed.');
+  if (!literal) return h+note('The [kernel] row has no exclusive cycles.');
+  const callers=recordTable(p.callers).sort((a,b)=>b.total-a.total);
+  const known=sum(callers.map(c=>c.total)), missing=literal-known;
+  h+=label('Direct callers of [kernel]',pct(divide(known,literal))+' covered');
+  const columns=['Interrupted context','','Of [kernel]','All cycles','Mentions'];
+  const row=c=>[['wrap',fnLabel(c.def_path||c.instance_label||c.name)+(c.file?'<br><small>'+esc(c.file)+(c.line?' · '+number(c.line):'')+'</small>':'')],
+    ['trackcell',track(divide(c.total,literal))],pct(divide(c.total,literal)),pct(divide(c.total,total)),number(c.sample_count)];
+  if (callers.length) h+=tbl(columns,callers.slice(0,5).map(row));
+  if (callers.length>5) h+=toggle('Other '+(callers.length-5)+' direct callers',tbl(columns,callers.slice(5).map(row)));
+  h+=note(pct(divide(missing,literal),2)+' of the [kernel] row has no listed caller.'+(p.callers?.truncated?' The caller list was truncated.':'')+
+    ' Shares use all '+number(literal)+' cycles in that row, including missing stacks. Named kernel symbols are separate. A sample shows where execution was interrupted. It cannot establish the cause of the kernel work.');
+  return h;
+}
+function cpuDetail(x,system=false) {
   const e=state.event, p=x.profile, t=p?.[e];
-  let h='<article><div class="strip"><h2>CPU samples</h2>'+eventChoice()+'</div>';
+  let h='<article><div class="strip"><h2>'+(system?'User and kernel':'CPU samples')+'</h2>'+eventChoice()+'</div>';
   if (!t) return h+empty(esc(p?.error||'No profile for this event.'))+'</article>';
   const cov=t.result.coverage, total=cov.total.period, tab=t.result.rows;
   const first=tab[0], attr=cov.attributable_fraction, sampled=cov.sampling?.sampled_fraction;
@@ -561,6 +596,7 @@ function cpuDetail(x) {
     ['<small>Sampled</small>',pct(sampled),'Of counted period']],true)+coverageHint(t);
   if (t.quality.captures) h+=note('Combined rankings retain individual quality records. Coverage fractions are unavailable for the combined table.');
   if (cov.sampling) h+=note(number(t.quality.freq_hz)+' Hz · '+number(cov.sampling.throttled)+' throttles · '+number(cov.incomplete_stacks?.samples)+' incomplete stacks · '+number(t.quality.samples_lost)+' lost samples');
+  if (system) h+=kernelContext(p,t);
   if (!tab.length) return h+sessions(t)+'</article>';
   const render=f=>[['wrap',fnLabel(f.function)+'<br><small>'+esc(f.file||'')+(f.line?' · '+number(f.line):'')+'</small>'],
     ['trackcell',track(divide(f.self_total,total))],pct(divide(f.self_total,total)),pct(divide(f.inclusive_total,total)),number(f.sample_count)];
@@ -570,7 +606,7 @@ function cpuDetail(x) {
   h+=note(pct(divide(remaining,total))+' of retained '+e+' are outside the '+tab.length+' listed rows. Inclusive values and stack mentions may overlap. Only exclusive self weights add up.');
   if (p.asm) h+=btn('detail','code','Inspect captured machine code');
   const callers=recordTable(p.callers);
-  if (callers.length&&e==='cycles') {
+  if (!system&&callers.length&&e==='cycles') {
     h+=toggle('Callers of '+esc(first.function),tbl(['Caller','Depth','Period','Mentions'],callers.map(v=>[['wrap',fnLabel(v.def_path||v.name)],v.depth,(v.total_is_minimum?'≥ ':'')+count(v.total),number(v.sample_count)]))+
       note('Caller periods overlap when the same stack includes several functions.'));
   }
@@ -717,6 +753,7 @@ function drill(r) {
   const selected={...x,profile:p};
   const views={observations:'Measurements'};
   if (p) views.cpu='CPU';
+  if (original?.kernel) views.kernel='Kernel';
   if (p?.asm) views.code='Machine code';
   if (p?.costs) views.costs='Compiler sites';
   if (original?.memory&&original?.tasks) views.resources='Memory & tasks';
@@ -725,7 +762,7 @@ function drill(r) {
   const z=numbers(x,m,base);
   const head=valid(z.d)?metrics([[key('Hirsel'),f(z.h),range(z.a,f)],[key(base?base.name:'DuckDB',true),f(z.d),range(z.c,f)],['<small>'+esc(fieldNames[m])+'</small>',ratio(z.ratio),portable(r)||base?'Ratio of medians':'Median paired ratio']],true):
     '<p class="note">'+esc(fieldNames[m])+' · '+f(z.h)+'</p>';
-  const render={observations:()=>observationDetail(r,x),cpu:()=>cpuDetail(selected),code:()=>codeDetail(selected),costs:()=>costsDetail(selected),resources:()=>taskDetail(x)};
+  const render={observations:()=>observationDetail(r,x),cpu:()=>cpuDetail(selected),kernel:()=>cpuDetail({...x,profile:original.kernel},true),code:()=>codeDetail(selected),costs:()=>costsDetail(selected),resources:()=>taskDetail(x)};
   const controls=separate&&['cpu','code','costs'].includes(state.detail)?
     '<div class="toolbar">'+segment('pass',{primary:'Original · '+original.cycles.quality.freq_hz+' Hz',refined:'Separate · '+separate.cycles.quality.freq_hz+' Hz'},state.pass)+
     '<small>Only the original contributes to run totals.</small></div>':'';
@@ -795,7 +832,7 @@ function evidence(r) {
     }
     h+=tbl(['Arm','Query sum','Wall','CPU','Busy cores','Peak RSS','Major faults','Preemptions'],procs);
     h+=note('Busy cores divide total user and system CPU time by wall time. Sort space and DuckDB buffer budgets govern different structures. Neither caps RSS.')+'</article>';
-    h+=toggle('Host and pair records',code(r.host)+(r.profile_host?code(r.profile_host):'')+(r.refined_host?code(r.refined_host):'')+kv(r.pairs.map((p,i)=>['Pair '+(i+1),p.receipt])));
+    h+=toggle('Host and pair records',code(r.host)+(r.profile_host?code(r.profile_host):'')+(r.refined_host?code(r.refined_host):'')+(r.kernel_host?code(r.kernel_host):'')+kv(r.pairs.map((p,i)=>['Pair '+(i+1),p.receipt])));
   }
   if (hasProfiles(r)) {
     const extras=rows(r).filter(x=>x.profile?.refined);
@@ -806,6 +843,16 @@ function evidence(r) {
         tbl(['Query','Original cycles','Alternate cycles','Original instructions','Alternate instructions'],extras.map(x=>{
           const p=x.profile, y=p.refined;
           return [btn('inspect',x.q,'Q'+x.q),observation(p.cycles),observation(y.cycles),observation(p.instructions),observation(y.instructions)];
+        }))+'</article>';
+    }
+    const system=rows(r).filter(x=>x.profile?.kernel);
+    if (system.length) {
+      const shown=t=>pct(t.result.coverage.sampling?.sampled_fraction)+' · '+esc(t.result.coverage.ranking);
+      h+='<article>'+label('User and kernel',host(r.kernel_host)+' · '+system.length+' of '+n+' queries')+
+        note('Separate samples. Kernel share includes only listed kernel rows. A dash means unknown. The last two columns count samples once per session.')+
+        tbl(['Query','Kernel share of cycles','Cycle coverage','Instruction coverage','Lost','Failed walks'],system.map(x=>{
+          const p=x.profile.kernel, q=p.cycles.quality;
+          return [btn('kernel',x.q,'Q'+x.q),pct(kernelWeights(p.cycles).share),shown(p.cycles),shown(p.instructions),number(q.samples_lost),number(q.unwind_failed)];
         }))+'</article>';
     }
     h+='<article>'+label('Profile coverage',n+' queries')+
@@ -879,10 +926,12 @@ $('app').addEventListener('click',e=>{
     case 'detail':case 'event':case 'phase':case 'pass':state[action]=v;break;
     case 'group':state.group=v;state.expand=false;break;
     case 'all':case 'expand':state[action]=!state[action];break;
+    case 'kernel':
     case 'inspect':
       fromTop=window.scrollY;
       state.query=Number(v);
       state.pass='primary';
+      if (action==='kernel') { state.detail='kernel';state.event='cycles';break; }
       state.detail=state.tab==='functions'?(state.group==='site'?'costs':'cpu'):state.metric==='allocation'||state.metric==='tail'?'resources':
         state.tab==='evidence'?'cpu':state.metric==='ns'&&hasProfiles(getRun())?'cpu':'observations';
       break;
@@ -892,9 +941,9 @@ $('app').addEventListener('click',e=>{
     default:return;
   }
   draw();
-  if (action==='inspect'||action==='detail'||action==='tab'||action==='pick-family'||action==='clear') window.scrollTo(0,0);
+  if (action==='inspect'||action==='kernel'||action==='detail'||action==='tab'||action==='pick-family'||action==='clear') window.scrollTo(0,0);
   else if (action==='back') window.scrollTo(0,fromTop);
-  const target=action==='inspect'?'[data-do="back"]':'[data-do="'+action+'"][data-v="'+v+'"]';
+  const target=action==='inspect'||action==='kernel'?'[data-do="back"]':'[data-do="'+action+'"][data-v="'+v+'"]';
   document.querySelector(target)?.focus({preventScroll:true});
 });
 draw();

@@ -58,6 +58,7 @@ repeat the exact settings on the original source and input.
 | `explain` | Read existing captures. Check archive hashes. Use `prof top`, `peak-mem`, `tail`, `costs --observed`, `annotate --code` and `callers`. No replay of the workload. |
 | `profile` | Run `capture` and `explain`. |
 | `refine` | Try one additional CPU capture for each query missing a ranking for either event. Keep it alongside the original under `profiles/refined/`. |
+| `kernel` | Collect user and kernel periods and immediate callers in a separate pass under `profiles/kernel/`. |
 | `report` | Validate measurements, read optional profiles and build probes, then produce the explorer and machine-readable files. Runs offline on saved text receipts. |
 | `report-profile` | Regenerate the report under CPU and sampled heap profiling. Require all four exported files to match their original hashes in both passes. Save the reader's own captures, costs and code under `target/NAME-report/`. |
 
@@ -78,6 +79,40 @@ The first build can reuse prior work. An artifact hit can skip stages and
 retain historical compiler details. Use current phase and process measurements
 for timing. Compare nested stages by both name and parent. Adding their
 durations can double-count work. Trace files can be opened in Perfetto.
+
+## Trace time in the kernel
+
+When the host allows Linux user and kernel sampling, repeat an original
+capture with `prof exec --kernel`. Keep `QUERY` and the other original
+settings. Use `KERNEL_QUERIES` to select a subset, or omit it to inspect
+every query in the capture.
+
+```sh
+make kernel NAME=large QUERY=all KERNEL_QUERIES='22 23 24 35' \
+  CPU=0,2,4,6 THREADS=4 HITS='target/hits/hits_*.parquet' \
+  WORKSPACE_MIB=12288 DUCKDB_MEMORY=16GB
+make report NAME=large
+make report-check NAME=large
+```
+
+Open **Evidence → User and kernel** and select a query. Its **Kernel** view
+shows the recorded host, both event rankings, sampling coverage and stack
+quality. The original measurements and the **Hot functions** totals stay
+unchanged. The supplemental CPU capture needs the same input, settings,
+release, bundle and answers. It must achieve `user_and_kernel` for both
+events. A refused attempt leaves its logs under `profiles/extra.*`.
+A completed pass creates `profiles/kernel/` and cannot overwrite a prior one.
+
+The kernel share sums only the listed exclusive `[kernel]` and
+`[kernel] symbol` weights and divides by all retained period for that event.
+An absent row or withheld ranking leaves the share unknown. When the literal
+`[kernel]` row exists for cycles, `prof callers --depth 1` shows the
+immediately interrupted contexts. The first denominator is that row's
+entire period. Named kernel symbols stay separate. The second denominator
+is the total retained cycles of this capture. Missing stacks and omitted
+callers stay in both denominators. A caller identifies a place to investigate.
+Corroborate it with faults, process time and a matched change before
+attributing any delay to copies, allocation or I/O.
 
 ## Compare runs
 
@@ -127,7 +162,7 @@ blank but still allows an absolute comparison.
 | --- | --- |
 | `index.html` | Offline explorer. The first timing table appears while the browser expands the rest of the study. |
 | `study.json` | `hirsel.clickbench.study/1` with per-run settings, identities, pairs, diagnostic tables, exact code locations and compiler reports. Use the original JSON for 64-bit counters. |
-| `functions.jsonl` | One row per retained function and event, with run, case, image, producer session, verdict, rank, event period and samples. A withheld table has a null rank and site. Supplemental rows have the suffix `+refined`. |
+| `functions.jsonl` | One row per retained function and event, with run, case, image, producer session, verdict, rank, event period and samples. A withheld table has a null rank and site. Supplemental rows carry `+refined` or `+kernel`. Select one pass before aggregating. |
 | `hotspots.jsonl` | Optional existing Hirsel discovery format. An empty file is valid when the miner was omitted or no leads qualified. Use the source path and revision with the ID to distinguish repeated observations. |
 | `study.sha256` | Digests of those four files. |
 

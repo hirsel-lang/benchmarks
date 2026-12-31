@@ -19,12 +19,12 @@ assert(gunzipSync(Buffer.from(data, 'base64')).equals(raw), 'embedded and standa
 const nodes = new Map();
 const document = {
   getElementById(id) {
-    if (!nodes.has(id)) nodes.set(id, {textContent: ({first, data})[id], addEventListener() {}, setAttribute() {}});
+    if (!nodes.has(id)) nodes.set(id, {textContent: ({first, data})[id], addEventListener(name,fn) { this[name]=fn; }, setAttribute() {}});
     return nodes.get(id);
   },
-  querySelector() { return {hidden:false}; }
+  querySelector() { return {hidden:false,focus(){}}; }
 };
-const context = createContext({document, Blob, Response, DecompressionStream, atob, console, assert});
+const context = createContext({document, window:{scrollY:0,scrollTo(){}}, Blob, Response, DecompressionStream, atob, console, assert});
 const script = template.split('<script>\n')[1].split('</script>')[0];
 await runInContext(script, context);
 assert.equal(nodes.get('app').inert, false, nodes.get('context').textContent);
@@ -73,6 +73,24 @@ function checkViews() {
   const alternating={pairs:[[9,1],[1,9],[1,1]].map(([x,y])=>({rows:[[1,x,1],[2,y,1]]}))};
   assert.equal(direct(alternating,other).h,10);
   assert.deepEqual(JSON.parse($('first').textContent).runs[0].pairs,runs[0].pairs);
+  // Use the literal bucket even if a different function ranks first. Named
+  // symbols add to the listed share only. Unlisted cycles stay in the divisor.
+  const table = rows=>({result:{event:'cycles',coverage:{ranking:'shown',total:{period:200}},rows}});
+  const labels=table([{function:'first',self_total:80},{function:'[kernel]',self_total:40},
+    {function:'[kernel] read',self_total:10},{function:'[kernelx]',self_total:30}]);
+  const weights=kernelWeights(labels);
+  assert.equal(weights.share,0.25);
+  assert.equal(weights.literal,40);
+  assert.equal(kernelWeights(table([])).share,null);
+  assert.equal(kernelWeights(table([{function:'user',self_total:200}])).share,null);
+  assert.match(kernelContext({},table([{function:'[kernel] read',self_total:7}])),/No aggregate/);
+  const detail=kernelContext({callers:{columns:['name','total','sample_count'],truncated:true,
+    rows:[['small',10,1],['big',20,2]]}},labels);
+  assert.match(detail,/25.00% of the \[kernel\] row has no listed caller/);
+  assert.match(detail,/list was truncated/);
+  assert.match(detail,/<b>big<\/b>.*<b>small<\/b>/);
+  assert.match(detail,/50.0%<\/td><td>10.0%/);
+  const press=(action,v)=>$('app').click({target:{closest:()=>({dataset:{do:action,v}})}});
   let count = 0;
   function verify(view) {
     assert(view.length > 0);
@@ -117,6 +135,33 @@ function checkViews() {
       }
     }
     for (const x of rows(r)) {
+      if (x.profile?.kernel) {
+        const profile=x.profile.kernel;
+        assert(r.kernel_host);
+        assert.equal(profile.cycles.quality.cpu_scope_achieved,'user_and_kernel');
+        assert.equal(profile.instructions.quality.producer_session,profile.cycles.quality.producer_session);
+        assert.notEqual(profile.cycles.quality.producer_session,x.profile.cycles.quality.producer_session);
+        press('tab','evidence');
+        assert($('page').innerHTML.includes('data-do="kernel" data-v="'+x.q+'"'));
+        press('kernel',String(x.q));
+        assert.equal(state.detail,'kernel');
+        assert.equal(state.query,x.q);
+        assert.equal(state.event,'cycles');
+        verify($('page').innerHTML);
+        const t=profile.cycles;
+        const weights=kernelWeights(t);
+        if (weights.literal>0) {
+          assert.match($('page').innerHTML,/Direct callers of \[kernel\]/);
+          assert(sum(recordTable(profile.callers).map(v=>v.total))<=weights.literal);
+        }
+        if (t.result.coverage.ranking==='withheld') assert.match($('page').innerHTML,/share is unknown/);
+        press('event','instructions');
+        verify($('page').innerHTML);
+        assert.doesNotMatch($('page').innerHTML,/Direct callers/);
+        press('back','');
+        assert.equal(state.query,null);
+        press('tab','queries');
+      }
       state.query=x.q;
       for (const pass of x.profile?.refined ? ['primary','refined'] : ['primary']) {
         state.pass=pass;
