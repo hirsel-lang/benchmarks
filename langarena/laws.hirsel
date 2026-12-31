@@ -235,6 +235,20 @@ fn sort_graph_and_hash_match_upstream(
 }
 
 @test
+fn sort_ordered_control_matches_upstream(tasks: Tasks, pool: Cores, d: Dir) -> Result[(), String] {
+    let config = read_text(d, "rust/test.js")?
+    let settings = helper.read_settings(config, "Sort::Self") ?=> |_| "Sort::Self: no row"
+    let (w, i, expected) = counts(settings, "Sort::Ordered")?
+    let actual = route(tasks, pool, settings, "Sort::Ordered", w, i)
+        ?=> |_| "Sort::Ordered: the control refused its row"
+    if actual != expected {
+        Error("Sort::Ordered: checksum \(actual), upstream \(expected)")
+    } else {
+        Ok(())
+    }
+}
+
+@test
 fn calculator_maze_and_clbg_match_upstream(
     tasks: Tasks,
     pool: Cores,

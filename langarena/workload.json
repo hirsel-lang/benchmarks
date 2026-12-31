@@ -1237,6 +1237,58 @@
       }
     },
     {
+      "id": "Sort-Ordered",
+      "samples": 3,
+      "timeout_s": 300,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "hirsel",
+            "Sort::Ordered"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "python3",
+            "-B",
+            "{workload}/portable.py",
+            "run",
+            "{setup}",
+            "rust",
+            "Sort::Ordered"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "wall_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/wall_ns"
+        },
+        {
+          "name": "peak_bytes",
+          "unit": "bytes",
+          "better": "lower",
+          "from": "output",
+          "path": "/peak_bytes"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/ok": true
+        }
+      }
+    },
+    {
       "id": "Graph-BFS",
       "samples": 3,
       "timeout_s": 300,

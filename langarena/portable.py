@@ -164,19 +164,27 @@ def setup_all(toolchain, setup, matched_dir=None):
         setup_matched(matched_dir, setup)
 
 
+def peer_task(task):
+    # Sort::Ordered is a Hirsel-only natural-order control. Run its faithful
+    # upstream peer under the canonical Sort::Self row and keep the requested
+    # control name in the outer manifest.
+    return "Sort::Self" if task == "Sort::Ordered" else task
+
+
 def build_run_command(setup, engine, task, *, cpus=None):
     arm, peer_class = resolve_arm(engine)
     chosen = task_cpus(task) if cpus is None else list(cpus)
     mask = ",".join(map(str, chosen))
+    dispatched = task if arm == "hirsel" else peer_task(task)
     if arm == "hirsel":
-        cmd = ["taskset", "-c", mask, setup / "langarena" / module(task), "run.js", task]
+        cmd = ["taskset", "-c", mask, setup / "langarena" / module(task), "run.js", dispatched]
         cwd = HERE / "rust"
     elif arm == "rust-matched":
         exe = setup / "rust-matched" / module(task)
-        cmd = ["taskset", "-c", mask, exe, HERE / "rust/run.js", task]
+        cmd = ["taskset", "-c", mask, exe, HERE / "rust/run.js", dispatched]
         cwd = HERE / "rust"
     else:
-        cmd = ["taskset", "-c", mask, setup / "target/release/benchmarks", HERE / "rust/run.js", task]
+        cmd = ["taskset", "-c", mask, setup / "target/release/benchmarks", HERE / "rust/run.js", dispatched]
         cwd = None
     return cmd, cwd, arm, peer_class, chosen
 
@@ -186,8 +194,9 @@ def run(setup, engine, task):
     begin = time.monotonic_ns()
     ran = sp.run(cmd, cwd=cwd, stdout=sp.PIPE, text=True)
     ns = time.monotonic_ns() - begin
+    dispatched = peer_task(task) if arm != "hirsel" else task
     ok = (ran.stdout.endswith(" status=OK\n") if arm in ("hirsel", "rust-matched")
-          else re.search(rf"^{re.escape(task)}: OK in ", ran.stdout, re.M))
+          else re.search(rf"^{re.escape(dispatched)}: OK in ", ran.stdout, re.M))
     if ran.returncode or not ok:
         raise SystemExit(f"{arm} ({peer_class}) {task}: exit {ran.returncode}: {ran.stdout[-400:]}")
     peak = resource.getrusage(resource.RUSAGE_CHILDREN).ru_maxrss * 1024

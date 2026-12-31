@@ -65,7 +65,7 @@ pub fn dispatch(
     warmup: u64,
     iterations: u64,
 ) -> Result[u32, helper.Error] {
-    if name != "Sort::Quick" && name != "Sort::Merge" && name != "Sort::Self" {
+    if name != "Sort::Quick" && name != "Sort::Merge" && name != "Sort::Self" && name != "Sort::Ordered" {
         return Error(UnknownTask)
     }
     let size = helper.config_i64(config, "size")?
@@ -100,13 +100,15 @@ pub fn dispatch(
                 let mut temp: List[i32] = list.new()
                 list.fill(mut temp, n, 0)
                 merge(mut t, mut temp, 0, n)
-            } else {
+            } else if name == "Sort::Self" {
                 list.sort_stable(
                     mut t,
                     fn(a: i32, b: i32) -> Order {
                         std.order.compare(a, b)
                     },
                 )
+            } else {
+                list.sort_ordered(mut t)
             }
             let sorted_at: u64 = int.narrow(helper.next_int(mut g, int.narrow(size)))
             total = int.wrapping_add(total, int.narrow(t[sorted_at]))

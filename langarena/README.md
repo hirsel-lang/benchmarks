@@ -79,6 +79,8 @@ The `waiting_control_joins_one_child` law checks it.
 The collection ports use core `Deque` / `deque`, `Heap` / `heap`, and
 `list.sort_stable`. Their former std declarations have moved to core.
 
+`Sort-Ordered` is a separate natural-order control for the faithful `Sort::Self` row. It dispatches the same generated input and checksum through Hirsel's reusable `list.sort_ordered` specialization. Its peer arm is pinned `Sort::Self` because the control changes the Hirsel source mechanism while retaining the upstream checksum and work shape. The focused law keeps the control's output parity explicit. Report it separately from the faithful row.
+
 ## Measurement
 
 Runtime comparisons use each task's unchanged upstream `run` configuration on

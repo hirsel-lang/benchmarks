@@ -163,6 +163,12 @@
     "iterations": 50
   },
   {
+    "name": "Sort::Ordered",
+    "checksum": 61757772,
+    "size": 400000,
+    "iterations": 50
+  },
+  {
     "name": "Graph::BFS",
     "checksum": 50400,
     "vertices": 500000,

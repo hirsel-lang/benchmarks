@@ -26,6 +26,12 @@ def fixture_version(command, **kwargs):
     return 'fixture'
 
 
+class PeerControlTests(unittest.TestCase):
+    def test_sort_ordered_peer_alias_is_only_for_the_peer_arm(self):
+        self.assertEqual(run.peer_task("Sort::Ordered"), "Sort::Self")
+        self.assertEqual(run.peer_task("Sort::Self"), "Sort::Self")
+
+
 class DirectTests(unittest.TestCase):
     def test_correctness_keeps_every_row_and_builds_each_local_port_once(self):
         config = run.ARENA / 'rust/test.js'
