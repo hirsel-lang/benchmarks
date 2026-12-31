@@ -38,7 +38,7 @@ and two files with different group sizes.
 
 ```sh
 make full-data
-make measure HITS='target/hits/hits_*.parquet' THREADS=4 CPU=0,2,4,6 \\
+make measure HITS='target/hits/hits_*.parquet' THREADS=4 CPU=0,2,4,6 \
   WORKSPACE_MIB=384 DUCKDB_MEMORY=16GB PAIRS=1 NAME=full
 ```
 

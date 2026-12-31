@@ -29,6 +29,7 @@ directory with pinned dependencies and the commands to reproduce it.
 | [radix-retriever](radix-retriever/) | One-million-pixel LSD radix restore of `dog.gray`, ported from Kujo |
 | [resp-kv](resp-kv/) | Pipelined RESP2/RESP3 key-value throughput (`P=1` and `P=16`) beside Redis |
 | [simdjson](simdjson/) | JSON parsing, traversal, and serialization across 6 corpora (`canada.json`, etc.) beside `simdjson` |
+| [Store analytics](store-analytics/) | Durable Store.Log publication, compaction, restart and DataFrame queries with DuckDB readback |
 | [twelve-dollar-server](twelve-dollar-server/) | A JSON API over SQLite on one virtual CPU, from the $12 server challenge |
 | [UI](ui/) | Draw lists alongside Rune, offscreen Vulkan submissions alongside GPUI, and chat interactions |
 | [ws-fanout](ws-fanout/) | High-connection WebSocket pub/sub fan-out memory per connection and delivery parity beside `libwebsockets` |

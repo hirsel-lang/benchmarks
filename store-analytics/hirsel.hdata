@@ -1,0 +1,53 @@
+pkg_v1.Package(
+    name: "local/archive_analytics",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        (
+            "log_parquet",
+            Published(
+                package: "hirsel.ai/log_parquet",
+                major: 1,
+                root: "sha256:2727ec453476800dbb84de0f75f8f4406353bf0fbe8e900dbb7e1144c0e64261",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/durable",
+                    rev: "737bb2a370f5c26f6636e4b8f5700badab469eda",
+                    dir: Some("log_parquet"),
+                ),
+                authority: [Dir, Clock, Random, Tasks],
+            ),
+        ),
+        (
+            "parquet",
+            Published(
+                package: "hirsel.ai/parquet",
+                major: 3,
+                root: "sha256:21c0e28761c978cf4e409853f4c38c452aa83819af87c21afdb070423f01ab7f",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/parquet",
+                    rev: "11c20051fdab87b2181b915fc22dd511e9d5ef0b",
+                ),
+                authority: [Tasks],
+            ),
+        ),
+        (
+            "dataframe",
+            Published(
+                package: "hirsel.ai/dataframe",
+                major: 1,
+                root: "sha256:a633668466b81e231ce8436320ff97650b9b3a45e04a4227c659cf4dcf45362f",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/dataframe",
+                    rev: "74f2ea9a44ce721b2fa7323c875ea274691a562e",
+                ),
+                authority: [Dir, Tasks, Cores],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+    ],
+    program: Some(Program(grants: Some([Clock, Dir("."), Random, Stdout, Tasks]))),
+    build: Some(Build(root_limit: Some(1073741824))),
+)
