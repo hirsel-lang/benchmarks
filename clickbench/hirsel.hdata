@@ -19,10 +19,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/parquet",
                 major: 3,
-                root: "sha256:8c0a4cc9f67c913ae25e7654eedcabf8dd244415528c1be84776d57593261532",
+                root: "sha256:30575adb0ef95772fd8c1652ff6c9eb7f1d9a75015d863ada993471eed3baff7",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/parquet",
-                    rev: "61603afe9ead3415319c8e9ea6f9101a04a5f81e",
+                    rev: "e43ddefddbdf8f4d95972591e2cfe37744aa7aad",
                 ),
                 authority: [Tasks],
             ),
@@ -32,10 +32,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/dataframe",
                 major: 1,
-                root: "sha256:2a5ddec31744928486a4c470d81ef9281d6bb0ada825eefa68f57de37e558cd7",
+                root: "sha256:c32b0f7ed66658b638d3587c4e4d0aa4de251e495ec92e06880d8d17ee17ff00",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/dataframe",
-                    rev: "fc9ad15cd8eebb284667e7245979b6068eaac893",
+                    rev: "6846456173bb4feb4264a2f6d13d95e22ea9637d",
                 ),
                 authority: [Dir, Tasks, Cores],
             ),
