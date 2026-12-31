@@ -55,6 +55,32 @@ Both take `--only ID,ID`; an unknown id is refused. Both print every invalid row
 when any row is invalid. `measure --json` prints the board rows and each arm's median, IQR
 and MAD.
 
+### Integer sort comparisons
+
+The Hirsel arm also accepts these inputs for comparing two builds. They run
+through the same gate as `sort-u64`, outside the frozen cross-language table.
+Each generated input has 100,000 elements.
+
+| Case | Input |
+| --- | --- |
+| `sort-prefix-offset` | High-byte tags and mixed prefixes over increasing 40-byte record offsets |
+| `sort-tied-offset` | 32 distinct prefixes over increasing offsets |
+| `sort-runs` | Ascending runs of 256 keys with mixed high bits |
+| `sort-ordered` | Increasing integers |
+| `sort-duplicates` | 32 repeated values separated by shared low bits |
+| `sort-signed` | The random words from `sort-u64` interpreted as signed integers |
+| `sort-packed` | A nonempty file of little-endian 64-bit words named `sort-u64.le` in the working directory |
+
+```sh
+printf xx > gate
+./core-std-hirsel sort-prefix-offset 100 gate
+```
+
+The timed loop copies the input, sorts it and folds a probe. After the gate,
+each of these cases compares the entire final list against a stable comparison
+sort and folds every element into the reported checksum. Compare the `DONE`
+times only when the `RESULT` lines agree.
+
 ### Compare two builds
 
 `compare BASE HEAD` times the Hirsel arm of two kits in alternating pairs through

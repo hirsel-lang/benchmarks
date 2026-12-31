@@ -170,6 +170,9 @@ fn run(
     if case == "sort-stable" {
         return collections.sort_stable(iters, mut g)
     }
+    if string.starts_with(case, "sort-") {
+        return collections.sort_integer(case, dir, iters, mut g)
+    }
     if case == "map" {
         return collections.map(iters, mut g)
     }

@@ -23,6 +23,111 @@ pub fn sort_u64(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     support.outcome(iters * SORT_N, h)
 }
 
+pub fn sort_integer(
+    case: View[String],
+    dir: Dir,
+    iters: u64,
+    mut g: support.Gate,
+) -> support.Outcome waits {
+    if case == "sort-packed" {
+        let data = support.read(dir, "sort-u64.le")
+        if list.is_empty(data) || list.len(data) % 8 != 0 {
+            fail("expected nonempty little-endian u64 words")
+        }
+        let count = list.len(data) / 8
+        let mut packed: List[u64] = list.with_capacity(count)
+        for i in 0u64 .. count {
+            list.push(mut packed, list.word_le(data, i * 8))
+        }
+        return integer_trial(
+            packed,
+            iters,
+            mut g,
+            scoped fn(x: u64) -> u64 {
+                x
+            },
+        )
+    }
+    if case == "sort-signed" {
+        let mut signed: List[i64] = list.with_capacity(SORT_N)
+        for i in 0u64 .. SORT_N {
+            list.push(mut signed, int.truncate(support.mix64(i)))
+        }
+        return integer_trial(
+            signed,
+            iters,
+            mut g,
+            scoped fn(x: i64) -> u64 {
+                int.truncate(x)
+            },
+        )
+    }
+    let mut keys: List[u64] = list.with_capacity(SORT_N)
+    for i in 0u64 .. SORT_N {
+        let h = support.mix64(i)
+        let key = if case == "sort-prefix-offset" {
+            let tag = if h >> 63 == 0 {
+                1u64
+            } else {
+                27u64
+            }
+            (tag << 56) | ((h >> 8) & 0x00ffffffffc00000) | (i * 40)
+        } else if case == "sort-tied-offset" {
+            ((h & 31) << 56) | (i * 40)
+        } else if case == "sort-runs" {
+            (support.mix64(i / 256) & 0xffffffffffffff00) | (i & 255)
+        } else if case == "sort-duplicates" {
+            (h & 31) << 56
+        } else if case == "sort-ordered" {
+            i
+        } else {
+            fail("unknown integer sort")
+        }
+        list.push(mut keys, key)
+    }
+    integer_trial(
+        keys,
+        iters,
+        mut g,
+        scoped fn(x: u64) -> u64 {
+            x
+        },
+    )
+}
+
+fn integer_trial[T: integer](
+    src: List[T],
+    iters: u64,
+    mut g: support.Gate,
+    word: scoped fn(T) -> u64,
+) -> support.Outcome waits {
+    let n = list.len(src)
+    let mut work: List[T] = list.with_capacity(n)
+    let mut h = support.FOLD_INIT
+    let t = support.start(mut g)
+    for i in 0u64 .. iters {
+        list.clear(mut work)
+        list.append(mut work, src)
+        list.sort_ordered(mut work)
+        support.fold(mut h, word(work[i * 7919 % n]))
+    }
+    support.stop(mut g, t)
+    let mut expected = clone(src)
+    list.sort_stable(
+        mut expected,
+        fn(a: T, b: T) -> Order {
+            order.compare(a, b)
+        },
+    )
+    if expected != work {
+        fail("integer sort differs from comparison sort")
+    }
+    for value in work {
+        support.fold(mut h, word(value))
+    }
+    support.outcome(iters * n, h)
+}
+
 pub fn sort_stable(iters: u64, mut g: support.Gate) -> support.Outcome waits {
     let mut src: List[(u64, u64)] = list.with_capacity(SORT_N)
     for i in 0u64 .. SORT_N {
