@@ -12,6 +12,7 @@ pkg_v1.Package(
         ("means.hirsel", "main"),
         ("pages.hirsel", "main"),
         ("frequencies.hirsel", "main"),
+        ("sweep.hirsel", "main"),
     ],
     dependencies: [
         (

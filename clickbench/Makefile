@@ -15,7 +15,7 @@ DUCKDB := duckdb-shared-libs-linux-amd64.tar.gz
 SQL := https://raw.githubusercontent.com/ClickHouse/ClickBench/6a24dbfc49a683e588ee3603e7fd02dc91509a69/duckdb/queries.sql
 
 .DEFAULT_GOAL := check
-.PHONY: check test native peer inputs fixture differential measure full-data study report report-tool report-profile report-test report-check
+.PHONY: check test native peer inputs fixture differential measure full-data study report report-tool report-profile report-test report-check sweep-plan sweep-case
 .DELETE_ON_ERROR:
 .NOTPARALLEL:
 
@@ -48,6 +48,17 @@ peer: inputs
 fixture: native
 	$(NATIVE) generate
 	sha256sum --quiet -c reference/fixture.sha256
+
+# Pure-Hirsel controlled cardinality/skew planning and generation. The normal
+# measure target remains the paired runner and exact DuckDB oracle.
+sweep-plan: native | target
+	mkdir -p "$(OUT)"
+	$(NATIVE) sweep-plan "$(OUT)/plan.json" "$(LIMIT)"
+
+sweep-case: native | target
+	test -n "$(CARDINALITY)"; test -n "$(ZIPF)"; test -n "$(NULL_RATE)"; test -n "$(WIDTH)"; test -n "$(LAYOUT)"
+	mkdir -p "$(OUT)"
+	$(NATIVE) sweep-generate "$(OUT)/input.parquet" "$(ROWS)" "$(GROUP)" "$(CARDINALITY)" "$(ZIPF)" "$(NULL_RATE)" "$(WIDTH)" "$(LAYOUT)"
 
 # The only target that downloads the real dataset. Check existing files as well.
 full-data: | target

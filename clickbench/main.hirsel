@@ -329,6 +329,31 @@ pub fn cli(
     default_path: String,
 ) -> Result[(), String] {
     let mode = word_at(argv, 0)
+    if mode == "sweep-plan" {
+        let path = if args.get(argv, 1) == None { "target/cardinality-plan.json" } else { word_at(argv, 1) }
+        let limit = option_num(argv, 2, 0)?
+        if args.get(argv, 3) != None {
+            return Error("expected sweep-plan [FILE [LIMIT]]")
+        }
+        return sweep_plan(root, path, limit)
+    }
+    if mode == "sweep-generate" {
+        let path = word_at(argv, 1)
+        if path == "" {
+            return Error("expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT")
+        }
+        let rows = number(argv, 2)?
+        let group = number(argv, 3)?
+        let cardinality = number(argv, 4)?
+        let zipf = number(argv, 5)?
+        let null_rate = number(argv, 6)?
+        let width = number(argv, 7)?
+        let layout = number(argv, 8)?
+        if args.get(argv, 9) != None {
+            return Error("expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT")
+        }
+        return sweep_generate(root, path, rows, group, cardinality, zipf, null_rate, width, layout)
+    }
     if mode == "generate" {
         let path = if args.get(argv, 1) == None {
             clone(default_path)
