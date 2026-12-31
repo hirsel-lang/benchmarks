@@ -77,11 +77,8 @@ fn astar(adj: List[List[i32]]) -> Result[i32, helper.Error] {
     }
     let target: i32 = int.narrow(n - 1)
     let mut scores: List[i32] = list.new()
-    let mut best: List[i32] = list.new()
     list.fill(mut scores, n, 2147483647)
-    list.fill(mut best, n, 2147483647)
     scores[0] = 0
-    best[0] = target
     let mut open: Heap[(i32, i32)] = heap.new()
     heap.push(mut open, (target, 0))
     while let Some((_, v)) = heap.pop(mut open) {
@@ -95,10 +92,7 @@ fn astar(adj: List[List[i32]]) -> Result[i32, helper.Error] {
             if candidate < scores[ni] {
                 scores[ni] = candidate
                 let f = candidate + target - neighbor
-                if f < best[ni] {
-                    best[ni] = f
-                    heap.push(mut open, (f, neighbor))
-                }
+                heap.push(mut open, (f, neighbor))
             }
         }
     }
