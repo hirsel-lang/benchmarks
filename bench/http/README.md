@@ -32,9 +32,14 @@ and p99 is at most three times the low-rate p99.
 The soak fails when the smallest resident set of its last tenth exceeds the median of its first
 tenth by more than 5%.
 
+Hirsel serves the plaintext, JSON and bulk routes on the connection task with a 65,536-step
+limit per handler. It encodes JSON on every request. The counter handlers can wait and run on
+their own tasks.
+
 Each counter request makes one read and one update on the counter's owner over a loopback
-connection. Hirsel uses Store transactions. Go rewrites a 16-byte value and complement and
-refuses torn records on reopen. Every trial starts a fresh counter.
+connection. Hirsel reuses a Store reader, takes a fresh snapshot for each read and commits a
+transaction for each update. Go rewrites a 16-byte value and complement and refuses torn records
+on reopen. Every trial starts a fresh counter.
 
 | Server option | Load client route | Durability before any reply |
 |---|---|---|

@@ -4,7 +4,7 @@
   "title": "An HTTP service against its Go twin under one open-loop generator",
   "requires": [
     {
-      "name": "Go 1.22 or later, or the programs portable.py peers built",
+      "name": "Go 1.26 or later, or the programs portable.py peers built",
       "argv": [
         "bash",
         "-c",

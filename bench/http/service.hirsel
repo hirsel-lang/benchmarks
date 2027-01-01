@@ -1,6 +1,8 @@
 // Length of the opt-in /bulk body, larger than the writer's out_cap.
 const BULK_SIZE: u64 = 100000
 
+const REPLY_STEPS: u64 = 65536
+
 type Service: shareable + send {
     net: Net,
     clock: Clock,
@@ -20,6 +22,7 @@ type PlaceJob: send {
 }
 
 type CounterSource {
+    reader: store.Reader,
     listener: Listener,
     clock: Clock,
     err: Stderr,
@@ -41,25 +44,6 @@ fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) -> st
         Committed(take done) => done.ticket,
         store.Aborted(..) | store.Failed(..) | store.Refused(..) | store.Stopped(..) => {
             fail("counter transaction did not commit")
-        },
-    }
-}
-
-fn get_counter(db: store.Db, table: store.Table[u64, u64]) -> u64 {
-    let read = result
-        .unwrap(store.look(
-        result.unwrap(store.reader(db)),
-        store.snapshot(db),
-        None,
-        table,
-        fn(tx, call_env) -> u64 {
-            option.unwrap(result.unwrap(store.fetch(tx, call_env, 1u64)))
-        },
-    ))
-    match take read {
-        Seen(take row) => row.value,
-        store.Failed(..) | store.Refused(..) | store.Stopped(..) => {
-            fail("counter read did not complete")
         },
     }
 }
@@ -97,7 +81,8 @@ fn receive_counter(
         if let Ok(1) = received {
             if source.buffer[0] == 0xa3 {
                 let socket = result.unwrap(net.join(take input, take writer))
-                return Some((take socket, get_counter(db, table) + 1))
+                let value = result.unwrap(store.get(source.reader, store.snapshot(db), table, 1u64))
+                return Some((take socket, option.unwrap(value) + 1))
             }
         }
         if let Error(TimedOut) = received {
@@ -169,6 +154,7 @@ fn place_writer(take job: PlaceJob) {
     let initial = put_counter(mut db, table, 0)
     result.unwrap(store.durable(mut db, initial))
     let mut source = CounterSource(
+        reader: result.unwrap(store.reader(db)),
         listener: take listener,
         clock: clock,
         err: err,
@@ -197,6 +183,7 @@ fn place_writer(take job: PlaceJob) {
             deliver_counter(mut source, take answer)
         }
     }
+    let _ = take source
     result.unwrap(store.close(take db))
 }
 
@@ -246,27 +233,25 @@ fn reply(
     status: u16,
     content_type: String,
     take body: Bytes,
-) -> Result[std.http.Outcome, std.http.ResponseError] {
+) -> Result[std.http.Response, std.http.ResponseError] {
     let mut response = std.http.response(status, take body, false)?
     std.http.header(mut response, b"content-type", string.as_bytes(content_type))?
-    Ok(Reply(take response))
+    Ok(take response)
 }
 
 fn plaintext(
-    request: std.http.Request,
-    scratch: Region,
-    mut out: std.http.Responder,
-    state: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] {
+    _request: std.http.Request,
+    _scratch: Region,
+    _state: Service,
+) -> Result[std.http.Response, std.http.HandlerError] {
     reply(200, "text/plain", b"Hello, world")
 }
 
 fn json(
-    request: std.http.Request,
-    scratch: Region,
-    mut out: std.http.Responder,
-    state: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] {
+    _request: std.http.Request,
+    _scratch: Region,
+    _state: Service,
+) -> Result[std.http.Response, std.http.HandlerError] {
     reply(200, "application/json", message_json())
 }
 
@@ -280,17 +265,16 @@ fn bulk_body() -> Bytes {
 }
 
 fn bulk_reply(
-    request: std.http.Request,
-    scratch: Region,
-    mut out: std.http.Responder,
+    _request: std.http.Request,
+    _scratch: Region,
     state: Service,
-) -> Result[std.http.Outcome, std.http.HandlerError] {
+) -> Result[std.http.Response, std.http.HandlerError] {
     let Some(body) = state.bulk else {
         return reply(404, "text/plain", list.new())
     }
     let mut response = std.http.response_shared(200, arc.share(body), false)?
     std.http.header(mut response, b"content-type", b"application/octet-stream")?
-    Ok(Reply(take response))
+    Ok(take response)
 }
 
 fn stored_counter(
@@ -300,10 +284,11 @@ fn stored_counter(
     state: Service,
 ) -> Result[std.http.Outcome, std.http.HandlerError] {
     let stored = place_increment(state, std.http.handler_deadline(request))?
-    match take stored {
-        Some(take payload) => reply(200, "text/plain", take payload),
-        None => reply(503, "text/plain", list.new()),
+    let response = match take stored {
+        Some(take payload) => reply(200, "text/plain", take payload)?,
+        None => reply(503, "text/plain", list.new())?,
     }
+    Ok(Reply(take response))
 }
 
 pub fn main(
@@ -394,8 +379,14 @@ pub fn main(
     let mut listeners: List[Listener] = list.new()
     list.push(mut listeners, take listener)
     let mut routes: std.router.Builder[Service] = std.router.builder()
-    result.unwrap(std.router.add(mut routes, "GET", "/plaintext", std.router.raw(plaintext)))
-    result.unwrap(std.router.add(mut routes, "GET", "/json", std.router.raw(json)))
+    result
+        .unwrap(std.router.add(
+        mut routes,
+        "GET",
+        "/plaintext",
+        std.router.direct(plaintext, REPLY_STEPS),
+    ))
+    result.unwrap(std.router.add(mut routes, "GET", "/json", std.router.direct(json, REPLY_STEPS)))
     let route = if group {
         "/store/group-commit"
     } else {
@@ -403,7 +394,13 @@ pub fn main(
     }
     result.unwrap(std.router.add(mut routes, "GET", route, std.router.raw(stored_counter)))
     if enabled {
-        result.unwrap(std.router.add(mut routes, "GET", "/bulk", std.router.raw(bulk_reply)))
+        result
+            .unwrap(std.router.add(
+            mut routes,
+            "GET",
+            "/bulk",
+            std.router.direct(bulk_reply, REPLY_STEPS),
+        ))
     }
     let routing = result.unwrap(std.router.build(take routes))
     let served = std.http.serve(
