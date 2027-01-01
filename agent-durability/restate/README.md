@@ -116,6 +116,23 @@ and `high` use the same peak file and measure five minutes at 100/s and
 
 ## Evidence
 
+With jq 1.7, read either the output of a completed experiment or the
+published December 2026 reports directly from the pinned Restate repository.
+
+```bash
+make report RESULTS=/absolute/path/to/lash > lash.json
+make published > reference.json
+```
+
+For a separate `-mode s2` invocation, also pass `PEAK=/path/to/peak/peak.json`.
+Both readers score the original three-instance histograms and compare those
+scores with the recorded verdicts. The local reader checks the final Store
+audit and emits per-window resource use. It aligns CPU and disk samples
+to the earliest generator start and the planned duration. The AWS reader
+checks the published execution counters. The two outputs describe different
+deployments. Compare each to its own peak and latency limit.
+
+
 `manifest.json` pins the binaries and host. `peak/peak.json` contains every
 search point including failed points. `s2/result.json` contains all eight
 windows. Each point also has `merged/report.json`, `merged/intervals.csv`,

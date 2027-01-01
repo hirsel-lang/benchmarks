@@ -56,3 +56,25 @@ check: all
 	export W4_PARENT="$(OUT)/worker"
 	W4_CHILD="$$W4_PARENT" "$(GO)" test -v .
 	W4_CHILD="$(OUT)/lash-child" "$(GO)" test -v -run '^TestReplay$$' .
+
+# Report-only targets do not rebuild or run the benchmark.
+.PHONY: report published
+PEAK ?= $(RESULTS)/peak/peak.json
+report:
+	@: "$${RESULTS:?set RESULTS to the experiment output directory}"
+	cd "$(RESULTS)"
+	jq -s --arg published "" -f "$(CURDIR)/report.jq" manifest.json "$(abspath $(PEAK))" \
+		s2/{result,retention}.json s2/s2/{merged/report.json,metrics.jsonl}
+
+published:
+	@: "$${RESTATE_SRC:?set RESTATE_SRC to a clone of restatedev/durable-execution-benchmark}"
+	src=$$(mktemp -d)
+	trap 'rm -r -- "$${src:?}"' EXIT
+	base='results/2026-12-10/*/ebs/standard/*/w4'
+	git -C "$$RESTATE_SRC" archive "$(REF)" "$$base/max/max.json" \
+	  "$$base/s2/main/evaluation.json" "$$base/s2/main/merged/report.json" | tar -xf - -C "$$src"
+	for key in restate dbos temporal temporal-6n; do
+	  dir="$$src/results/2026-12-10/$$key/ebs/standard"
+	  jq -s --arg published "$$key" -f report.jq "$$dir"/*/w4/max/max.json \
+	    "$$dir"/*/w4/s2/main/{evaluation,merged/report}.json
+	done | jq -s .
