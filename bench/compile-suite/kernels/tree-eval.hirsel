@@ -159,9 +159,10 @@ fn eval(nodes: List[Node], at: u32, env: u64) -> u64 {
 }
 
 fn number(nodes: List[Node], at: u32) -> Option[i64] noalloc {
-    match nodes[int.widen(at)] {
-        Number(v) => Some(v),
-        _ => None,
+    if let Number(v) = nodes[int.widen(at)] {
+        Some(v)
+    } else {
+        None
     }
 }
 
@@ -172,7 +173,7 @@ fn folded(nodes: List[Node], x: u32, y: u32, kind: u64) -> u64 noalloc {
             1 => unsigned(a - b) ^ 2,
             _ => unsigned(a * b) ^ 3,
         },
-        _ => 0,
+        (None, None) | (None, Some(..)) | (Some(..), None) => 0,
     }
 }
 
@@ -188,23 +189,38 @@ fn constants(nodes: List[Node]) -> u64 {
                 Some(v) => unsigned(-v) ^ 4,
                 None => 0,
             },
-            Not(x) => match nodes[int.widen(x)] {
-                Flag(b) => if b {
+            Not(x) => if let Flag(b) = nodes[int.widen(x)] {
+                if b {
                     7
                 } else {
                     8
-                },
-                _ => 0,
+                }
+            } else {
+                0
             },
-            Choose(test: test, yes: yes, no: no) => match nodes[int.widen(test)] {
-                Flag(b) => if b {
+            Choose(test: test, yes: yes, no: no) => if let Flag(b) = nodes[int.widen(test)] {
+                if b {
                     int.widen(yes) + 5
                 } else {
                     int.widen(no) + 6
-                },
-                _ => 0,
+                }
+            } else {
+                0
             },
-            _ => 0,
+            Number(..)
+                | Flag(..)
+                | Byte(..)
+                | Name(..)
+                | Flip(..)
+                | Abs(..)
+                | Xor(..)
+                | And(..)
+                | Or(..)
+                | Shl(..)
+                | Shr(..)
+                | Equal(..)
+                | Less(..)
+                | Let(..) => 0,
         }
         sum = int.wrapping_add(sum, found)
     }

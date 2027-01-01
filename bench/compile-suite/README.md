@@ -8,7 +8,34 @@ bash hirsel-perf/run --workload /ABSOLUTE/PATH/hirsel-benchmarks/bench/compile-s
 ```
 
 [`workload.json`](workload.json) is generated. Change `drive/`, then run `hirsel build drive --dir / --grant Stdout --grant Stderr -o DRIVE`
-and `./DRIVE rows > workload.json`.
+and regenerate all three documents from this directory.
+
+```sh
+./DRIVE rows > workload.json
+./DRIVE loop > ../git-loop/workload.json
+./DRIVE cross > ../compile-cross/workload.json
+```
+
+Epoch 5 pins the compiler input and the Place starter at the revision in the driver.
+The starter uses `MEMBER_KEY` for its hosted program. Setup fetches the
+QUIC libraries by their lock. The Git snapshot calls `ssh.client.Command`, so setup
+binds the last SSH revision with that API, removes its obsolete `waits` annotations
+and types the request passed into Git’s command task. These changes apply to the
+unedited source and every edit. The driver requires each edit site to occur exactly once.
+Git tests use their declared loopback network grants. Only the redirect test adds
+the TLS rule for its pinned local certificate.
+
+The process counter for a resident edit covers only work performed by the measured
+process and its children. Compare resident edits by wall time. A resident row
+leaves the checker enabled and uses the same worker limit for its initial and edited
+builds. It may still miss the checker. Other rows set
+`HIRSEL_RESIDENT_MAX=0` to include the compiler’s foreground work in the counters.
+
+For native compile-suite edits with that cap, all arms use the same explicit code-store path
+inside their own sample. This makes the unedited build finish saving before the
+runner releases its process group. A default cache may still be saving in the
+background then. Git and QUIC keep their frozen manifests. The separate
+Git loop retains its shared cache and uses the ordinary publication protocol.
 
 ## Tiers
 
@@ -75,8 +102,8 @@ are also built by release.
   the toolchain. `tools/perf/portable/workloads/pinned` in the Hirsel repository separates the two:
   its `frozen-SHA` engines keep the library still.
 - `lower_ns` and `compile_ns` sum worker time. `lower_codegen_ns` measures elapsed time
-  across both stages when comparing a serial walk with a parallel one. Primary builds
-  report the elapsed stages separately. Restored images omit phases and unavailable counts.
+  across both stages when comparing a serial walk with a parallel one. The runner reads the combined stage
+  or sums the two elapsed stages when the compiler reports them separately. Restored images omit phases and unavailable counts.
 - Each edit starts from its own unedited tree. The incremental build uses two workers
   and the clean build uses eight. A check can revisit every definition on both paths.
 - The no-op touches a file without changing its contents. A trailing tree comment
@@ -123,7 +150,7 @@ match a clean build of the repaired tree.
   `growth[].instructions_per_unit` separately for incremental and clean builds.
   `files` grows the number of files around one edited body, so its slope is the cost of files
   nobody changed, and `fanout` is the cost of what the edit reaches.
-  `local` sets `HIRSEL_NO_RESIDENT=1`. `resident` omits it. The environment
+  `local` sets `HIRSEL_RESIDENT_MAX=0`. `resident` omits it. The environment
   alone cannot prove that a compiler reused a resident process.
 - The diagnostic tier compares separate plain and instrumented launches.
   Only use their paired ratios to estimate instrumentation cost. Inspect

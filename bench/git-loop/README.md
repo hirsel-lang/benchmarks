@@ -31,3 +31,8 @@ row builds what it compares with, untimed.
 A check is asked for its phases, so it never answers from a saved outcome.
 `noop` is asked for none and may. A build cache answers only in the directory that filled it.
 The rows therefore share one directory and put the cache's files back before each sample.
+
+The dev and release rows prepare each unedited cache once per worker count. While
+the initial build can still publish its cache, a second untimed invocation requests
+the same executable. Its report must show an artifact hit before setup copies the
+cache. The edited commands use the default store and run once per sample.

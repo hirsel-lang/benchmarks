@@ -6,11 +6,11 @@ const DRIVE: String = "{setup}/drive"
 
 const HIRSEL_REPO: String = "https://github.com/hirsel-lang/hirsel"
 
-const HIRSEL_COMMIT: String = "645e3a34f140a866ed499260d12f328aa7adcdfe"
+const HIRSEL_COMMIT: String = "3ee359bca18610de052950159d6cc17b50f50893"
 
 const GIT_REPO: String = "https://github.com/hirsel-lang/git"
 
-const GIT_COMMIT: String = "da8c9d7a4ea36cbb063aaac1f5000e746e02987a"
+const GIT_COMMIT: String = "2a41ad2f6b12be447bfa2ae9c6196d3433395512"
 
 type Program {
     id: String,
@@ -161,7 +161,7 @@ fn compile(
         string.from("/usr/bin/env"),
         string.from("-C"),
         clone(place), "HIRSEL_CACHE_DIR=\(place)/cache",
-        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from("HIRSEL_RESIDENT_MAX=0"),
         string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"), "HIRSEL_MAX_JOBS=\(jobs)",
         string.from(HIRSEL),
         string.from(command),
@@ -189,8 +189,7 @@ fn compile(
             )
         }
         if p.id == "git" {
-            let loopback = "Net=Listen 127.0.0.1/32 0-65535;Connect 127.0.0.1/32 1-65535"
-            also(mut out, ["--grant", "Clock", "--grant", loopback])
+            also(mut out, ["--grant", "Clock", "--grant", "Net"])
         }
     }
     also(mut out, extra)
@@ -238,7 +237,7 @@ fn whole() -> List[String] {
             "events",
             "\"from\": \"counter\", \"path\": \"cache-misses\", \"zero\": true",
         ),
-        metric("faults", "events", "\"from\": \"counter\", \"path\": \"faults\", \"zero\": true"),
+        metric("faults", "events", "\"from\": \"counter\", \"path\": \"faults:u\", \"zero\": true"),
     ]
 }
 
@@ -248,10 +247,8 @@ fn reported(name: String, unit: String, path: String) -> String {
 
 /// `check` and `link` are phases on the main thread. `lower` and `compile` are work added over
 /// the threads, which a build reports the same way with any number of them.
-fn phases(split: bool) -> List[String] {
-    let mut out: List[
-        String,
-    ] = [
+fn phases() -> List[String] {
+    [
         reported("restore_ns", "ns", "/result/phases/name=restore/ns"),
         reported("parse_ns", "ns", "/result/phases/name=parse/ns"),
         reported("check_ns", "ns", "/result/phases/name=check/ns"),
@@ -262,17 +259,8 @@ fn phases(split: bool) -> List[String] {
         reported("lower_ns", "ns", "/result/work/name=lower/ns"),
         reported("compile_ns", "ns", "/result/work/name=compile/ns"),
         reported("link_ns", "ns", "/result/phases/name=link/ns"),
+        metric("lower_codegen_ns", "ns", "\"from\": \"lower_codegen\", \"zero\": true"),
     ]
-    if split {
-        list.push(mut out, reported("lower_elapsed_ns", "ns", "/result/phases/name=lower/ns"))
-        list.push(mut out, reported("codegen_ns", "ns", "/result/phases/name=codegen/ns"))
-    } else {
-        list.push(
-            mut out,
-            metric("lower_codegen_ns", "ns", "\"from\": \"lower_codegen\", \"zero\": true"),
-        )
-    }
-    out
 }
 
 fn counters() -> List[String] {
@@ -308,7 +296,7 @@ fn sections() -> List[String] {
     out
 }
 
-fn metrics_of(p: Program, verb: String, sized: bool, split: bool) -> List[String] {
+fn metrics_of(p: Program, verb: String, sized: bool) -> List[String] {
     let mut out = whole()
     match verb {
         "check" => {
@@ -318,7 +306,7 @@ fn metrics_of(p: Program, verb: String, sized: bool, split: bool) -> List[String
         "test" => (),
         _ => {
             if !is_place(p) {
-                also(mut out, phases(split))
+                also(mut out, phases())
                 also(mut out, counters())
                 also(mut out, reuse())
             }
@@ -347,12 +335,12 @@ fn built_cold(p: Program) -> String {
     )
 }
 
-/// Where the build puts the executable. The starter's Place is named `APP_KEY`.
+/// Where the build puts the executable. The starter's Place is named `MEMBER_KEY`.
 fn written(p: Program, image: bool) -> Option[String] {
     if !image {
         None
     } else if is_place(p) {
-        Some(string.from("{work}/image/APP_KEY/APP_KEY"))
+        Some(string.from("{work}/image/MEMBER_KEY/MEMBER_KEY"))
     } else {
         Some(string.from("{work}/image"))
     }
@@ -367,13 +355,28 @@ fn cold_steps(p: Program, verb: String) -> List[List[String]] {
         "hello" => "assert(greeting() == \"hello\\n\")",
         "diamond" => "assert(left.total(all(1u64)) == right.total(all(1u64)))",
         "protocol" =>
-            "let mut got: Bytes = list.new()\n    let input: Bytes = [1u8, 2u8, 3u8]\n    assert(result.is_ok(transfer(input, mut got)))\n    assert(got == input)",
+            "let input: Bytes = [1u8, 2u8, 3u8]\n    let mut got = list.filled(list.len(input), 0xffu8)\n    assert(result.is_ok(transfer(input, mut got)))\n    assert(got == input)",
         _ => return steps,
     }
     let dir = if p.package == "." {
         string.from("{work}/src")
     } else {
         "{work}/src/\(p.package)"
+    }
+    // The pinned QUIC package has its own laws. Add this one without replacing any.
+    if p.id == "protocol" {
+        let marker = "@test\nfn transfers_recover_every_byte_across_ack_ranges()"
+        let add: List[
+            String,
+        ] = [
+            DRIVE,
+            "edit", "\(dir)/laws.hirsel",
+            clone(
+                marker,
+            ), "@test\nfn round_trip() -> Result[(), String] {\n    \(body)\n    Ok(())\n}\n\n\(marker)",
+        ]
+        list.push(mut steps, take add)
+        return steps
     }
     let declare: List[
         String,
@@ -432,7 +435,7 @@ fn cold(p: Program, verb: String, tier: String, samples: u64) -> Row {
         samples: samples,
         series: None,
         engines: take engines,
-        metrics: metrics_of(p, verb, image, true),
+        metrics: metrics_of(p, verb, image),
         checks: if image {
             built_cold(p)
         } else {
@@ -465,8 +468,8 @@ fn edits_of_git() -> List[Edit] {
                 [
                     "edit",
                     "@/git/tree.hirsel",
-                    "        Submodule => Commit,\n        _ => Blob,\n    }\n}\n",
-                    "        Submodule => Commit,\n        _ => Blob,\n    }\n}\n\n// Entries describe a single tree.\n",
+                    "        Submodule => Commit,\n        File | Executable | GroupWritable | Link => Blob,\n    }\n}\n",
+                    "        Submodule => Commit,\n        File | Executable | GroupWritable | Link => Blob,\n    }\n}\n\n// Entries describe a single tree.\n",
                 ],
             ],
             compiled: 0u64,
@@ -772,7 +775,7 @@ fn edited(p: Program, e: Edit, verb: String, tier: String) -> Row {
             list.push(mut out, reported("rechecked", "bodies", "/result/rechecked"))
             out
         } else {
-            metrics_of(p, verb, false, false)
+            metrics_of(p, verb, false)
         },
         checks: "{\"same\": [\(same)]}",
         artifact: written(p, image),
@@ -794,7 +797,7 @@ fn sized(p: Program, shape: String, n: u64) -> Row {
                 "",
             ),
         ],
-        metrics: metrics_of(p, "dev", true, false),
+        metrics: metrics_of(p, "dev", true),
         checks: built_cold(p),
         artifact: written(p, true),
     )
@@ -848,7 +851,7 @@ fn literal_pair(n: u64) -> Row {
         samples: 3u64,
         series: None,
         engines: take engines,
-        metrics: metrics_of(generated("literal-line-\(n)", []), "dev", false, false),
+        metrics: metrics_of(generated("literal-line-\(n)", []), "dev", false),
         checks: string.from(
             "{\"same\": [\"/result/counters/reachable\", \"/result/counters/compiled\"]}",
         ),
@@ -961,7 +964,8 @@ fn configured(args: List[String], resident: bool, depot: bool, pin: bool) -> Lis
         also(mut out, ["/usr/bin/taskset", "-c", "{cpu}"])
     }
     for word in args {
-        if resident && word == "HIRSEL_NO_RESIDENT=1" {
+        if resident
+            && (word == "HIRSEL_RESIDENT_MAX=0" || word == "HIRSEL_FORCE_BUILD_ID=compile-suite") {
             continue
         }
         if depot && (word == "HIRSEL_FORCE_BUILD_ID=compile-suite" || word == "--offline") {
@@ -1037,7 +1041,14 @@ fn growth_row(shape: String, n: u64, resident: bool) -> Row {
         for i in 0u64 .. list.len(row.engines) {
             row.engines[i].argv = configured(row.engines[i].argv, true, false, false)
             for k in 0u64 .. list.len(row.engines[i].before) {
-                row.engines[i].before[k] = configured(row.engines[i].before[k], true, false, false)
+                let mut step = configured(row.engines[i].before[k], true, false, false)
+                // The checker key includes the worker limit, so use the edited build's limit.
+                for j in 0u64 .. list.len(step) {
+                    if step[j] == "HIRSEL_MAX_JOBS=8" {
+                        step[j] = "HIRSEL_MAX_JOBS=2"
+                    }
+                }
+                row.engines[i].before[k] = take step
             }
         }
     }
@@ -1193,7 +1204,7 @@ fn workers(p: Program) -> Row {
         samples: 1u64,
         series: None,
         engines: take engines,
-        metrics: metrics_of(p, "release", false, false),
+        metrics: metrics_of(p, "release", false),
         checks: "{\"same\": [\"artifact\"]}",
         artifact: written(p, true),
     )
@@ -1381,7 +1392,7 @@ fn compute(target: String, emit: String) -> Row {
                     string.from("-C"),
                     string.from("{work}"),
                     string.from("HIRSEL_CACHE_DIR={work}/cache"),
-                    string.from("HIRSEL_NO_RESIDENT=1"),
+                    string.from("HIRSEL_RESIDENT_MAX=0"),
                     string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"),
                     string.from("HIRSEL_MAX_JOBS=8"),
                     string.from(HIRSEL),
@@ -1424,7 +1435,7 @@ fn module(p: Program, prepared: List[List[String]], exports: List[String], input
         string.from("-C"),
         string.from("{work}"),
         string.from("HIRSEL_CACHE_DIR={work}/cache"),
-        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from("HIRSEL_RESIDENT_MAX=0"),
         string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"),
         string.from("HIRSEL_MAX_JOBS=8"),
         string.from(HIRSEL),
@@ -1485,7 +1496,7 @@ fn kernel(k: kernels.Kernel) -> (Row, Row) {
             samples: 3u64,
             series: None,
             engines: [engine("release", prepared, build, false, "")],
-            metrics: metrics_of(p, "release", true, true),
+            metrics: metrics_of(p, "release", true),
             checks: built_cold(p),
             artifact: written(p, true),
         ),
@@ -1510,7 +1521,7 @@ fn hirsel(args: List[String]) -> List[String] {
     ] = [
         string.from("/usr/bin/env"),
         string.from("HIRSEL_CACHE_DIR={setup}/cache"),
-        string.from("HIRSEL_NO_RESIDENT=1"),
+        string.from("HIRSEL_RESIDENT_MAX=0"),
         string.from(HIRSEL),
     ]
     also(mut out, args)
@@ -1600,7 +1611,51 @@ fn driver(from: String) -> List[List[String]] {
 
 fn client(mut out: List[List[String]]) {
     source(mut out, "git", GIT_REPO, GIT_COMMIT, [])
-    list.push(mut out, hirsel(["fetch", "git", "--package-store", "packages"]))
+    source(
+        mut out,
+        "git/ssh",
+        "https://github.com/hirsel-lang/ssh",
+        "cc0f7b7a6250278112920d9207fa034adf303c8c",
+        [],
+    )
+    list.push(
+        mut out,
+        [
+            "sed",
+            "-i",
+            "s/ waits {/ {/g",
+            "git/ssh/auth.hirsel",
+            "git/ssh/exec.hirsel",
+            "git/ssh/kex.hirsel",
+            "git/ssh/packet.hirsel",
+            "git/ssh/sig.hirsel",
+        ],
+    )
+    list.push(
+        mut out,
+        [DRIVE, "edit", "{setup}/git/hirsel.hdata", "members: [", "members: [\"ssh\", "],
+    )
+    list.push(
+        mut out,
+        [
+            DRIVE,
+            "edit",
+            "{setup}/git/cli/hirsel.hdata",
+            "Published(\n                package: \"hirsel.ai/ssh\",\n                major: 1,\n                root: \"sha256:cc406872c8df3fa621c94207d00857ce589fa802e5d69fb4b5d13016c885dfb5\",\n                locator: Git(\n                    url: \"https://github.com/hirsel-lang/ssh\",\n                    rev: \"168d585ab838e09d9cae14ee3e3e0a7945c8fdd4\",\n                ),\n",
+            "Path(\n                package: \"hirsel.ai/ssh\",\n                major: 1,\n                path: \"../ssh\",\n",
+        ],
+    )
+    list.push(
+        mut out,
+        [
+            DRIVE,
+            "edit",
+            "{setup}/git/cli/stopping.hirsel",
+            "    let mut job = task.try_spawn(\n        tasks,\n        bytes limit + WATCH_BYTES,\n        (take launch, take extra, take closing, body),\n        work,\n    )\n",
+            "    let request: (Launch, H, Closing, fn(Launch, H, Sender[Event]) -> Result[(), Exit]) =\n        (take launch, take extra, take closing, body)\n    let mut job = task.try_spawn(tasks, bytes limit + WATCH_BYTES, take request, work)\n",
+        ],
+    )
+    list.push(mut out, hirsel(["lock", "git", "--package-store", "packages"]))
 }
 
 fn setup() -> List[List[String]] {
@@ -1614,22 +1669,7 @@ fn setup() -> List[List[String]] {
         ["compiler", "core/programs", "core/vendor", "tools/perf/portable/workloads/pinned"],
     )
     list.push(mut out, copied("hirsel/tools/perf/portable/workloads/pinned", "pinned"))
-    let unpack: List[
-        String,
-    ] = ["zstd", "-q", "-d", "pinned/fixtures/libraries.hpkgs.zst", "-o", "pinned/libraries.hpkgs"]
-    list.push(mut out, take unpack)
-    list.push(
-        mut out,
-        hirsel([
-            "vendor",
-            "import",
-            "pinned",
-            "--archive",
-            "pinned/libraries.hpkgs",
-            "--package-store",
-            "pinned/store",
-        ]),
-    )
+    list.push(mut out, hirsel(["fetch", "pinned", "--package-store", "pinned/store"]))
     list.push(mut out, copied("hirsel/compiler/hirsel-cli-args/place_starter", "place"))
     list.push(
         mut out,
@@ -1689,6 +1729,39 @@ fn released(row: String) -> bool {
             | "diamond-dep-body"
             | "diamond-dep-type" => true,
         _ => false,
+    }
+}
+
+fn nonresident_build(args: List[String]) -> bool {
+    list.contains(args, "build") && list.contains(args, "HIRSEL_RESIDENT_MAX=0")
+}
+
+/// An edit needs its initial build's code on disk before the runner releases the
+/// process group. Give both arms the same explicit store, which saves before returning.
+fn edit_store(mut row: Row) {
+    let mut warm = false
+    for arm in row.engines {
+        if !nonresident_build(arm.argv) {
+            continue
+        }
+        for step in arm.before {
+            if nonresident_build(step) {
+                warm = true
+            }
+        }
+    }
+    if !warm {
+        return
+    }
+    for i in 0u64 .. list.len(row.engines) {
+        for k in 0u64 .. list.len(row.engines[i].before) {
+            if nonresident_build(row.engines[i].before[k]) {
+                also(mut row.engines[i].before[k], ["--code-store", "cache/synchronous"])
+            }
+        }
+        if nonresident_build(row.engines[i].argv) {
+            also(mut row.engines[i].argv, ["--code-store", "cache/synchronous"])
+        }
     }
 }
 
@@ -1774,6 +1847,9 @@ fn rows() -> List[Row] {
     }
     many_files(mut out)
     list.push(mut out, simulation())
+    for i in 0u64 .. list.len(out) {
+        edit_store(mut out[i])
+    }
     out
 }
 
@@ -1807,7 +1883,7 @@ fn many_files(mut out: List[Row]) {
         } else {
             5u64
         }
-        row.metrics = metrics_of(p, "release", true, false)
+        row.metrics = metrics_of(p, "release", true)
         list.push(mut out, take row)
     }
     let p = generated("files-\(FILES)", list.new())
@@ -1902,14 +1978,14 @@ fn document(
     for r in rows {
         list.push(mut lines, shown(r))
     }
-    "{\n  \"schema\": \"hirsel.perf.workload/1\",\n  \"id\": \"\(id)\",\n  \"title\": \"\(title)\",\n  \"config_epoch\": 4,\n  \"requires\": [\n    {\"name\": \"Git\", \"argv\": [\"git\", \"--version\"], \"expect\": \"git version\"},\n\(requires)],\n  \"setup\": [\n\(joined(steps, ",\n"))],\n  \"rows\": [\n\(joined(lines, ",\n"))]}\n"
+    "{\n  \"schema\": \"hirsel.perf.workload/1\",\n  \"id\": \"\(id)\",\n  \"title\": \"\(title)\",\n  \"config_epoch\": 5,\n  \"requires\": [\n    {\"name\": \"Git\", \"argv\": [\"git\", \"--version\"], \"expect\": \"git version\"},\n\(requires)],\n  \"setup\": [\n\(joined(steps, ",\n"))],\n  \"rows\": [\n\(joined(lines, ",\n"))]}\n"
 }
 
 pub fn workload() -> String {
     document(
         "compile-suite",
         "The compiler on frozen programs, generated shapes and one-step edits",
-        "    {\"name\": \"zstd\", \"argv\": [\"zstd\", \"--version\"], \"expect\": \"Zstandard CLI\"}",
+        "    {\"name\": \"cmp\", \"argv\": [\"cmp\", \"--version\"], \"expect\": \"cmp\"}",
         setup(),
         rows(),
     )
@@ -2024,14 +2100,21 @@ fn looped(p: Program, e: Edit, verb: String) -> Row {
         for s in first {
             list.push(mut before, once("\(fresh).json", s))
         }
-        let unedited: List[
-            List[String],
-        ] = [
-            clone(clear),
-            placed(p, at),
-            kept("\(at)/report.json", asked(p, verb, at, jobs, [])),
-            copied(at, seed),
-        ]
+        let mut unedited: List[List[String]] = [clone(clear), placed(p, at)]
+        let build = asked(p, verb, at, jobs, [])
+        if image {
+            // Keep the publisher alive until a second request has restored the executable.
+            // Only the unedited seed needs this check. No measured invocation changes.
+            let mut save: List[
+                String,
+            ] = ["bash", "-c", "\"$@\" > \"$0\" && \"$@\" > \"$0.probe\"", "\(at)/report.json"]
+            also(mut save, build)
+            list.push(mut unedited, take save)
+            list.push(mut unedited, [DRIVE, "restored", "\(at)/report.json.probe"])
+        } else {
+            list.push(mut unedited, kept("\(at)/report.json", build))
+        }
+        list.push(mut unedited, copied(at, seed))
         for s in unedited {
             list.push(mut before, once(seed, s))
         }
@@ -2081,7 +2164,7 @@ fn looped(p: Program, e: Edit, verb: String) -> Row {
     let mut metrics = whole()
     if image {
         if !quiet {
-            also(mut metrics, phases(false))
+            also(mut metrics, phases())
         }
         also(mut metrics, counters())
         if !quiet {
@@ -2151,7 +2234,7 @@ pub fn cross() -> String {
         for id in ["hello", "git"] {
             let p = find(id)
             let mut metrics = whole()
-            also(mut metrics, phases(true))
+            also(mut metrics, phases())
             also(mut metrics, counters())
             also(mut metrics, reuse())
             if name == "arm64" {

@@ -8,6 +8,7 @@
 //                           fails unless the report GOT names the program and diagnostics of FRESH,
 //                           and the program of OLD only for SAME
 //   passes GOT FRESH      fails unless the test report GOT ran the tests of FRESH and all passed
+//   restored FILE            fails unless the second build used the cached executable
 //   trace FILE              fails unless FILE is a compile trace that lost no event
 //   rows, cross, loop       print the workload.json of compile-suite, compile-cross, git-loop
 // Paths are absolute.
@@ -237,6 +238,21 @@ fn step(root: Dir, words: List[String], out: Stdout) -> Result[(), String] {
             return Error("\(words[1]) and the fresh \(words[2]) ran different tests")
         }
         return Ok(())
+    }
+    if verb == "restored" && count == 2u64 {
+        let text = read_text(root, words[1])?
+        region r {
+            if let Ok(doc) = std.json.parse(r, text) {
+                if let Some(result) = std.json.field(doc, "result") {
+                    if let Some(native) = std.json.field(result, "native") {
+                        if std.json.bool_field(native, "artifact_hit") == Ok(true) {
+                            return Ok(())
+                        }
+                    }
+                }
+            }
+        }
+        return Error("\(words[1]) did not restore the unedited executable")
     }
     if verb == "trace" && count == 2u64 {
         if !complete(read_text(root, words[1])?) {
