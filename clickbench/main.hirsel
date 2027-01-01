@@ -33,7 +33,7 @@ type ReadStats: plain {
     skipped: u64,
     bytes: u64,
     workers: u64,
-    runs: u64,
+    blocks: u64,
     written: u64,
     reread: u64,
     peak: u64,
@@ -46,7 +46,7 @@ fn empty_stats() -> ReadStats {
         skipped: 0,
         bytes: 0,
         workers: 0,
-        runs: 0,
+        blocks: 0,
         written: 0,
         reread: 0,
         peak: 0,
@@ -446,7 +446,7 @@ pub fn cli(
         return Error("expected PATH_OR_GLOB [all|QID [WORKERS [WORKSPACE_MIB [STATS_FILE]]]]")
     }
     let mut profile =
-        "qid,ns,files,groups,skipped,bytes_read,workers,runs,spill_written,spill_read,peak_scratch\n"
+        "qid,ns,files,groups,skipped,bytes_read,workers,spill_blocks,spill_written,spill_read,peak_scratch\n"
     for q in lo .. hi + 1 {
         let mut stats = empty_stats()
         let start = host.mono_ns(clock)
@@ -459,7 +459,7 @@ pub fn cli(
         }
         if report != "" {
             string.push(
-                mut profile, "\(q),\(ns),\(stats.files),\(stats.groups),\(stats.skipped),\(stats.bytes),\(stats.workers),\(stats.runs),\(stats.written),\(stats.reread),\(stats.peak)\n",
+                mut profile, "\(q),\(ns),\(stats.files),\(stats.groups),\(stats.skipped),\(stats.bytes),\(stats.workers),\(stats.blocks),\(stats.written),\(stats.reread),\(stats.peak)\n",
             )
         }
     }

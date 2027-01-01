@@ -81,11 +81,11 @@ fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) {
     let selected: List[u64] = [9, 10, 14, 17, 18, 19, 33, 34]
     for q in selected {
         let mut low = empty_stats()
-        let spilled = result.unwrap(execute(root, tasks, paths, 4, mut low, q, 524288))
+        let spilled = result.unwrap(execute(root, tasks, paths, 4, mut low, q, 262144))
         let mut high = empty_stats()
-        let one = result.unwrap(execute(root, tasks, ["whole.parquet"], 1, mut high, q, 2097152))
+        let one = result.unwrap(execute(root, tasks, ["whole.parquet"], 1, mut high, q, 4194304))
         assert(spilled == one, "split differs for Q\(q)")
-        assert(low.runs > 1 && low.written > 0 && low.reread > 0, "Q\(q) should spill")
-        assert(high.runs == 0 && high.written == 0 && high.reread == 0)
+        assert(low.blocks > 1 && low.written > 0 && low.reread > 0, "Q\(q) should spill")
+        assert(high.blocks == 0 && high.written == 0 && high.reread == 0)
     }
 }
