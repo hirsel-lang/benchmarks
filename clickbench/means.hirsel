@@ -38,15 +38,7 @@ fn means_host(url: Bytes) -> Bytes {
     clone(list.slice(url, host, slash))
 }
 
-fn means_project(f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
-    if q == 28 {
-        let url = dataframe.frame_column(f, "URL")?
-        return dataframe
-            .frame_new([
-            dataframe.frame_column(f, "CounterID")?,
-            dataframe.col_byte_len(url, "Bytes")?,
-        ])
-    }
+fn means_project(f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
     let referer = dataframe.frame_column(f, "Referer")?
     dataframe
         .frame_new([

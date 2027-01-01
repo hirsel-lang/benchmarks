@@ -20,8 +20,8 @@ pkg_v1.Lock(
         ("hirsel.ai/dataframe@1", LockRow(
             kind: Published(
                 version: "1.0.0",
-                root: "sha256:cbd031d3fae44f6da8aa8d8ca0baf1ed16098b91051f07394aff0354a1b40bea",
-                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "f7079e33109df689453274d25d098699c6000cff"),
+                root: "sha256:ebd4c62fa35b01d8d0db04591230e23a01319f8845e990c41be41060bf61b876",
+                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "b364189f299da7fc2b6a4763eb10d1b2ff58f300"),
             ),
             edges: ["hirsel.ai/collections@1", "hirsel.ai/parquet@3", "hirsel.ai/spill@1", "std@1"],
         )),
@@ -43,8 +43,8 @@ pkg_v1.Lock(
         ("hirsel.ai/parquet@3", LockRow(
             kind: Published(
                 version: "3.0.0",
-                root: "sha256:3050e91c68610252fc7b9de4d04b6fba33481fa843bcec905b34b5de3d4d63a9",
-                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "92f7d709537d63d5d4d2462fed25259bbe664d82"),
+                root: "sha256:90f1cc0fd3adcd40f75c5ba287efa4771c2c5d6f6319d91d7b70520f8a5c529a",
+                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "0297d66aa60e85961188c73b7add6747bf284464"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/snappy@1", "std@1"],
         )),

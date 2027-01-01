@@ -68,7 +68,13 @@ fn frequency_query(q: u64) -> parquet.Query {
     let filter: Option[parquet.Pred] = match q {
         8 => Some(Or([Lt("AdvEngineID", Signed(0)), Gt("AdvEngineID", Signed(0))])),
         11 | 12 => Some(Gt("MobilePhoneModel", Octets([]))),
-        13 | 14 | 15 | 22 | 23 | 31 | 32 => Some(Gt("SearchPhrase", Octets([]))),
+        13 | 14 | 15 | 31 | 32 => Some(Gt("SearchPhrase", Octets([]))),
+        22 => Some(And([Gt("SearchPhrase", Octets([])), HasBytes("URL", b"google")])),
+        23 => Some(And([
+            Gt("SearchPhrase", Octets([])),
+            HasBytes("Title", b"Google"),
+            LacksBytes("URL", b".google."),
+        ])),
         _ => None,
     }
     parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
@@ -91,8 +97,11 @@ fn frequency_rows(
     )
 }
 
-/// The rows and columns of `f` that the query groups.
-fn frequency_frame(take f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
+fn frequency_frame(g: parquet.ColumnGroup, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
+    if q == 28 {
+        return dataframe.from_parquet_group_lengths(g, [("URL", "Bytes")])
+    }
+    let f = dataframe.from_parquet_group(g)?
     match q {
         19 => {
             let time = dataframe.frame_column(f, "EventTime")?
@@ -103,15 +112,7 @@ fn frequency_frame(take f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, d
                 dataframe.frame_column(f, "SearchPhrase")?,
             ])
         },
-        22 => dataframe.frame_filter(f, Contains(box.new(Col("URL")), b"google")),
-        23 => dataframe.frame_filter(
-            f,
-            And(
-                box.new(Contains(box.new(Col("Title")), b"Google")),
-                box.new(Not(box.new(Contains(box.new(Col("URL")), b".google.")))),
-            ),
-        ),
-        28 | 29 => means_project(f, q),
+        29 => means_project(f),
         37 | 38 | 39 | 40 | 41 | 42 | 43 => pages_project(f, q),
         _ => Ok(take f),
     }
@@ -119,10 +120,22 @@ fn frequency_frame(take f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, d
 
 fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
-    let whole = result.unwrap(dataframe.from_parquet_group(g))
-    let f = result.unwrap(frequency_frame(take whole, q))
     let keys = frequency_keys(q)
-    dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q), min_keys(q))
+    let distinct = distinct_key(q)
+    let sums = sum_keys(q)
+    let mins = min_keys(q)
+    if list.len(keys) == 1
+        && option.is_none(distinct)
+        && list.is_empty(sums)
+        && list.is_empty(mins)
+        && parquet.group_column_count(g) == 1
+        && parquet.group_fields(g)[0].name == keys[0] {
+        dataframe.feed_parquet_counts(input.feed, g, keys[0])
+            ?=> |_| Shape("cannot add to frequency table")
+        return Ok(())
+    }
+    let f = frequency_frame(g, q) ?=> |_| Shape("cannot project frequency columns")
+    dataframe.feed_frequencies(input.feed, f, keys, distinct, sums, mins)
         ?=> |_| Shape("cannot add to frequency table")
     Ok(())
 }

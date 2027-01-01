@@ -86,3 +86,37 @@ fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) {
         assert(high.blocks == 0 && high.written == 0 && high.reread == 0)
     }
 }
+
+@test
+fn search_filters_precede_minima_and_distinct_counts(root: Dir, tasks: Tasks) {
+    let mut w = result
+        .unwrap(parquet.writer(
+        [
+            hit_field("SearchPhrase", Blob),
+            hit_field("UserID", Int(64)),
+            hit_field("URL", Blob),
+            hit_field("Title", Blob),
+        ],
+        Zstd(1),
+        3,
+    ))
+    let rows: List[
+        (Bytes, i64, Bytes, Bytes),
+    ] = [
+        (b"x", 8, b"zgoogle", b"Googlez"),
+        (b"x", 7, b".google.", b"Google"),
+        (b"x", 5, b"0", b"google"),
+        (b"", 2, b"google", b"Google"),
+        (b"x", 8, b"a", b"xGoogle"),
+        (b"x", 6, b"b", b"Googlea"),
+    ]
+    for (phrase, user, url, title) in rows {
+        parquet.push_bytes(mut w, phrase)
+        parquet.push_i64(mut w, user)
+        parquet.push_bytes(mut w, url)
+        parquet.push_bytes(mut w, title)
+    }
+    result.unwrap(std.file.write(root, "search.parquet", parquet.finish(take w)))
+    assert(answer(root, tasks, "search.parquet", 22) == "78|2E676F6F676C652E|2|")
+    assert(answer(root, tasks, "search.parquet", 23) == "78|61|476F6F676C6561|3|2|")
+}
