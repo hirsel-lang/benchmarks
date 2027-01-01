@@ -45,6 +45,15 @@
       "{setup}/hirsel"
     ],
     [
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --release --target-cpu x86-64-v3 -o \"$3\"",
+      "build",
+      "{setup}/source",
+      "{toolchain}/hirsel",
+      "{setup}/hirsel-v3"
+    ],
+    [
       "gcc",
       "-std=gnu11",
       "-O3",
@@ -177,6 +186,18 @@
           ]
         },
         {
+          "engine": "hirsel-v3",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel-v3",
+            "nbody-simd",
+            "50000",
+            "1"
+          ]
+        },
+        {
           "engine": "gcc",
           "argv": [
             "taskset",
@@ -228,6 +249,18 @@
             "-c",
             "{cpu}",
             "{setup}/hirsel",
+            "nbody-simd-all",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "hirsel-v3",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel-v3",
             "nbody-simd-all",
             "50000",
             "1"
@@ -359,6 +392,18 @@
           ]
         },
         {
+          "engine": "hirsel-v3",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel-v3",
+            "mandelbrot-simd",
+            "400",
+            "4"
+          ]
+        },
+        {
           "engine": "gcc",
           "argv": [
             "taskset",
@@ -467,6 +512,18 @@
             "-c",
             "{cpu}",
             "{setup}/hirsel",
+            "spectral-norm-simd",
+            "200",
+            "4"
+          ]
+        },
+        {
+          "engine": "hirsel-v3",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel-v3",
             "spectral-norm-simd",
             "200",
             "4"

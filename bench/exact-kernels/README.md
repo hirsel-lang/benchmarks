@@ -1,7 +1,7 @@
 # Exact kernels
 
 Ten kernels written operation for operation in Hirsel, C and Rust. Every arm rounds the same
-way, so a row fails unless all three print the same bits. A difference in time is then a
+way, so a row fails unless all engines print the same bits. A difference in time is then a
 difference in generated code.
 
 | Row | What it stresses |
@@ -24,8 +24,9 @@ repetition. Each of `lane0` through `lane3` folds all 30 final coordinates and v
 the scalar order. The same fold over those four digests in lane order gives `answer`. The
 manifest checks all five values against an independent scalar calculation and across peers.
 
-The scalar peers are built for x86-64-v2 and the packet peers for x86-64-v3, the levels at
-which Hirsel builds scalar and vector functions. Contraction is off everywhere.
+The `hirsel` engine uses the default release target. Packet rows also run `hirsel-v3`
+with `--target-cpu x86-64-v3`, matching the ISA available to the GCC and Rust packet
+builds. Their scalar builds target x86-64-v2. Contraction is off everywhere.
 
 Run one kernel by hand as `KERNEL SIZE REPS`. It prints the median nanoseconds of one
 repetition over 15 trials. Packet sizes must be a multiple of eight.
