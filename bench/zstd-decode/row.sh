@@ -11,7 +11,7 @@ shift
 
 run() {
 	"${stat[@]}" -x ';' -o "$1.counts" -e instructions:u -- \
-		"${back[@]}" taskset -c 2 "${@:2}" "$1"
+		"${back[@]}" "${@:2}" "$1"
 }
 
 count() {

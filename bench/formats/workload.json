@@ -92,11 +92,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "zip_deflate",
             "3"
           ]
@@ -106,7 +108,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "zip_deflate",
             "{setup}/in",
@@ -148,11 +150,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "zip_big",
             "20"
           ]
@@ -162,7 +166,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "zip_big",
             "{setup}/in",
@@ -204,11 +208,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "zip_many",
             "60"
           ]
@@ -218,7 +224,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "zip_many",
             "{setup}/in",
@@ -260,11 +266,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "tar_big",
             "20"
           ]
@@ -274,7 +282,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "tar_big",
             "{setup}/in",
@@ -316,11 +324,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "tar_many",
             "100"
           ]
@@ -330,7 +340,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "tar_many",
             "{setup}/in",
@@ -372,11 +382,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "bits_write",
             "40"
           ]
@@ -386,7 +398,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-cpp",
             "bits_write",
             "{setup}/in",
@@ -428,11 +440,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "bits_read",
             "60"
           ]
@@ -442,7 +456,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-cpp",
             "bits_read",
             "{setup}/in",
@@ -484,11 +498,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "base64_encode",
             "20"
           ]
@@ -498,7 +514,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "base64_encode",
             "{setup}/in",
@@ -540,11 +556,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "base64_decode",
             "20"
           ]
@@ -554,7 +572,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "base64_decode",
             "{setup}/in",
@@ -596,11 +614,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "hex_encode",
             "20"
           ]
@@ -610,7 +630,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "hex_encode",
             "{setup}/in",
@@ -652,11 +672,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "hex_decode",
             "20"
           ]
@@ -666,7 +688,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "hex_decode",
             "{setup}/in",
@@ -708,11 +730,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "scale_ints",
             "60"
           ]
@@ -722,7 +746,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-cpp",
             "scale_ints",
             "{setup}/in",
@@ -734,7 +758,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "scale_ints",
             "{setup}/in",
@@ -776,11 +800,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "scale_compact",
             "40"
           ]
@@ -790,7 +816,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-cpp",
             "scale_compact",
             "{setup}/in",
@@ -802,7 +828,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "scale_compact",
             "{setup}/in",
@@ -844,11 +870,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "scale_records",
             "8"
           ]
@@ -858,7 +886,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-cpp",
             "scale_records",
             "{setup}/in",
@@ -870,7 +898,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/formats-go",
             "scale_records",
             "{setup}/in",
@@ -912,11 +940,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_text",
             "10"
           ]
@@ -954,11 +984,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_close",
             "300"
           ]
@@ -996,11 +1028,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_short",
             "6000"
           ]
@@ -1038,11 +1072,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_overlap",
             "1200"
           ]
@@ -1080,11 +1116,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_tiny",
             "4500000"
           ]
@@ -1122,11 +1160,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_noise",
             "200"
           ]
@@ -1164,11 +1204,13 @@
         {
           "engine": "hirsel",
           "argv": [
-            "bash",
+            "taskset",
             "-c",
-            "cd \"$1\" && exec taskset -c 2 ./formats-hirsel \"$2\" \"$3\"",
-            "run",
+            "{cpu}",
+            "env",
+            "-C",
             "{setup}",
+            "./formats-hirsel",
             "snappy_refused",
             "1200000"
           ]

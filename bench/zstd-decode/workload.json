@@ -82,7 +82,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -97,7 +97,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -149,6 +149,9 @@
         {
           "engine": "hirsel",
           "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "4194304",
@@ -163,6 +166,9 @@
         {
           "engine": "libzstd",
           "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "4194304",

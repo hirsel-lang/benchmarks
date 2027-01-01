@@ -112,7 +112,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "nbody",
             "50000",
@@ -124,7 +124,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "nbody",
             "50000",
@@ -136,7 +136,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "nbody",
             "50000",
@@ -169,7 +169,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "nbody-simd",
             "50000",
@@ -181,7 +181,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v3",
             "nbody-simd",
             "50000",
@@ -193,7 +193,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v3",
             "nbody-simd",
             "50000",
@@ -226,7 +226,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "mandelbrot",
             "400",
@@ -238,7 +238,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "mandelbrot",
             "400",
@@ -250,7 +250,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "mandelbrot",
             "400",
@@ -283,7 +283,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "mandelbrot-simd",
             "400",
@@ -295,7 +295,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v3",
             "mandelbrot-simd",
             "400",
@@ -307,7 +307,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v3",
             "mandelbrot-simd",
             "400",
@@ -340,7 +340,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "spectral-norm",
             "200",
@@ -352,7 +352,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "spectral-norm",
             "200",
@@ -364,7 +364,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "spectral-norm",
             "200",
@@ -397,7 +397,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "spectral-norm-simd",
             "200",
@@ -409,7 +409,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v3",
             "spectral-norm-simd",
             "200",
@@ -421,7 +421,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v3",
             "spectral-norm-simd",
             "200",
@@ -454,7 +454,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "fannkuch",
             "9",
@@ -466,7 +466,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "fannkuch",
             "9",
@@ -478,7 +478,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "fannkuch",
             "9",
@@ -511,7 +511,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "row4",
             "4096",
@@ -523,7 +523,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "row4",
             "4096",
@@ -535,7 +535,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "row4",
             "4096",
@@ -568,7 +568,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel",
             "row8",
             "4096",
@@ -580,7 +580,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/gcc-v2",
             "row8",
             "4096",
@@ -592,7 +592,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/rust-v2",
             "row8",
             "4096",
