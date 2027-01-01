@@ -1,0 +1,39 @@
+pkg_v1.Package(
+    name: "hirsel.ai/tpch_bench",
+    version: "1.0.0",
+    min_hirsel: "0.6.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main"), ("queries.hirsel", "main"), ("answers.hirsel", "main")],
+    dependencies: [
+        (
+            "parquet",
+            Published(
+                package: "hirsel.ai/parquet",
+                major: 3,
+                root: "sha256:105f5f930e8476b1f8e585f0c6f70f7b6aef652cb15d3d2352d838f8e8a2c46d",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/parquet",
+                    rev: "23ab2c0f787a99a2470507e052857e4575a99d10",
+                ),
+                authority: [Tasks],
+            ),
+        ),
+        (
+            "dataframe",
+            Published(
+                package: "hirsel.ai/dataframe",
+                major: 1,
+                root: "sha256:4637e9a162856194378bd62b42aeb9e43e2385d958abaec672e89b400f7145f5",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/dataframe",
+                    rev: "46a7d964a61eada4f585a7f9ab8a6ffabc3da37f",
+                ),
+                authority: [Dir, Tasks, Cores],
+            ),
+        ),
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+    ],
+    program: Some(Program(grants: Some([Args, Clock, Dir("."), Stdout, Tasks]))),
+    tests: None,
+    build: Some(Build(root_limit: Some(17179869184))),
+)

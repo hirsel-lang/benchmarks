@@ -1,0 +1,378 @@
+// Dates are days since 1970-01-01. Money, quantities, discounts and taxes are hundredths.
+const Y1994: i64 = 8766
+
+const Y1995: i64 = 9131
+
+const MARCH_15_1995: i64 = 9204
+
+const SEPTEMBER_2_1998: i64 = 10471
+
+fn col(name: String) -> Box[dataframe.Expr] {
+    box.new(Col(clone(name)))
+}
+
+fn whole(n: i64) -> Box[dataframe.Expr] {
+    box.new(LitI64(n))
+}
+
+fn in_1994(column: String) -> parquet.Pred {
+    And([Ge(clone(column), Signed(Y1994)), Lt(clone(column), Signed(Y1995))])
+}
+
+/// `l_extendedprice * (1 - l_discount)`, in units of 1/10000.
+fn with_revenue(f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
+    dataframe.frame_with(
+        f,
+        "revenue",
+        Mul(col("l_extendedprice"), box.new(Sub(whole(100), col("l_discount")))),
+    )
+}
+
+fn priced(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    let f = dataframe.frame_with(
+        with_revenue(f)?,
+        "charge",
+        Mul(col("revenue"), box.new(Add(whole(100), col("l_tax")))),
+    )?
+    dataframe.partial_group_by(
+        f,
+        ["l_returnflag", "l_linestatus"],
+        [
+            ("quantity", Sum("l_quantity")),
+            ("price", Sum("l_extendedprice")),
+            ("discounted", Sum("revenue")),
+            ("charged", Sum("charge")),
+            ("discount", Sum("l_discount")),
+            ("orders", Count("l_quantity")),
+        ],
+    )
+}
+
+fn query_1(db: Db) -> Result[String, String] {
+    let groups = read_groups(
+        db,
+        "lineitem",
+        ["l_returnflag", "l_linestatus", "l_quantity", "l_extendedprice", "l_discount", "l_tax"],
+        Some(Le("l_shipdate", Signed(SEPTEMBER_2_1998))),
+        no_index(),
+        priced,
+        all_groups,
+    )?
+    let sorted = dataframe.frame_sort(
+        groups,
+        [("l_returnflag", false, NullsLast), ("l_linestatus", false, NullsLast)],
+    )
+        ?=> |e| failed("sort", e)
+    answer(
+        sorted,
+        [
+            Words("l_returnflag"),
+            Words("l_linestatus"),
+            Scaled("quantity", 2),
+            Scaled("price", 2),
+            Scaled("discounted", 4),
+            Scaled("charged", 6),
+            Average("quantity", "orders"),
+            Average("price", "orders"),
+            Average("discount", "orders"),
+            Scaled("orders", 0),
+        ],
+    )
+}
+
+fn ordered_by_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["o_custkey"], Semi)
+}
+
+fn sold_in_listed(
+    f: dataframe.Frame,
+    x: Indexes,
+) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    let f = with_revenue(joined(f, x.first, ["l_orderkey"], Inner)?)?
+    dataframe.partial_group_by(
+        f,
+        ["l_orderkey", "o_orderdate", "o_shippriority"],
+        [("total", Sum("revenue"))],
+    )
+}
+
+fn best_sold(take f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
+    dataframe.frame_top_k(f, [("total", true, NullsLast), ("o_orderdate", false, NullsLast)], 10, 0)
+}
+
+fn query_3(db: Db) -> Result[String, String] {
+    let builders = read_rows(
+        db,
+        "customer",
+        ["c_custkey"],
+        Some(Eq("c_mktsegment", Chars("BUILDING"))),
+        no_index(),
+        as_read,
+    )?
+    let open = read_rows(
+        db,
+        "orders",
+        ["o_orderkey", "o_custkey", "o_orderdate", "o_shippriority"],
+        Some(Lt("o_orderdate", Signed(MARCH_15_1995))),
+        one_index(builders, "c_custkey")?,
+        ordered_by_listed,
+    )?
+    let groups = read_groups(
+        db,
+        "lineitem",
+        ["l_orderkey", "l_extendedprice", "l_discount"],
+        Some(Gt("l_shipdate", Signed(MARCH_15_1995))),
+        one_index(open, "o_orderkey")?,
+        sold_in_listed,
+        best_sold,
+    )?
+    let best = best_sold(take groups) ?=> |e| failed("top", e)
+    answer(
+        best,
+        [
+            Scaled("l_orderkey", 0),
+            Scaled("total", 4),
+            Day("o_orderdate"),
+            Scaled("o_shippriority", 0),
+        ],
+    )
+}
+
+fn nations_of_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["n_regionkey"], Semi)
+}
+
+fn customers_of_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["c_nationkey"], Semi)
+}
+
+fn suppliers_of_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["s_nationkey"], Semi)
+}
+
+fn placed_with_nation(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    let placed = joined(f, x.first, ["o_custkey"], Inner)?
+    dataframe.frame_select(placed, ["o_orderkey", "c_nationkey"])
+}
+
+fn sold_at_home(f: dataframe.Frame, x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    let ordered = joined(f, x.first, ["l_orderkey"], Inner)?
+    let f = with_revenue(joined(ordered, x.second, ["l_suppkey", "c_nationkey"], Semi)?)?
+    dataframe.partial_group_by(f, ["c_nationkey"], [("total", Sum("revenue"))])
+}
+
+fn named(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["n_nationkey"], Inner)
+}
+
+fn query_5(db: Db) -> Result[String, String] {
+    let asia = read_rows(
+        db,
+        "region",
+        ["r_regionkey"],
+        Some(Eq("r_name", Chars("ASIA"))),
+        no_index(),
+        as_read,
+    )?
+    let nations = read_rows(
+        db,
+        "nation",
+        ["n_nationkey", "n_name", "n_regionkey"],
+        None,
+        one_index(asia, "r_regionkey")?,
+        nations_of_listed,
+    )?
+    let in_asia = one_index(nations, "n_nationkey")?
+    let customers = read_rows(
+        db,
+        "customer",
+        ["c_custkey", "c_nationkey"],
+        None,
+        clone(in_asia),
+        customers_of_listed,
+    )?
+    let suppliers = read_rows(
+        db,
+        "supplier",
+        ["s_suppkey", "s_nationkey"],
+        None,
+        take in_asia,
+        suppliers_of_listed,
+    )?
+    let orders = read_rows(
+        db,
+        "orders",
+        ["o_orderkey", "o_custkey"],
+        Some(in_1994("o_orderdate")),
+        one_index(customers, "c_custkey")?,
+        placed_with_nation,
+    )?
+    let sums = read_groups(
+        db,
+        "lineitem",
+        ["l_orderkey", "l_suppkey", "l_extendedprice", "l_discount"],
+        None,
+        Indexes(
+            first: Some(indexed(orders, ["o_orderkey"])?),
+            second: Some(indexed(suppliers, ["s_suppkey", "s_nationkey"])?),
+        ),
+        sold_at_home,
+        all_groups,
+    )?
+    let totals = dataframe.frame_join(sums, nations, [("c_nationkey", "n_nationkey")], Inner)
+        ?=> |e| failed("join", e)
+    let sorted = dataframe.frame_sort(totals, [("total", true, NullsLast)])
+        ?=> |e| failed("sort", e)
+    answer(sorted, [Words("n_name"), Scaled("total", 4)])
+}
+
+fn saved(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    let f = dataframe.frame_with(f, "saving", Mul(col("l_extendedprice"), col("l_discount")))?
+    dataframe.partial_group_by(f, [], [("total", Sum("saving"))])
+}
+
+fn query_6(db: Db) -> Result[String, String] {
+    let total = read_groups(
+        db,
+        "lineitem",
+        ["l_extendedprice", "l_discount"],
+        Some(And([
+            in_1994("l_shipdate"),
+            Ge("l_discount", Signed(5)),
+            Le("l_discount", Signed(7)),
+            Lt("l_quantity", Signed(2400)),
+        ])),
+        no_index(),
+        saved,
+        all_groups,
+    )?
+    answer(total, [Scaled("total", 4)])
+}
+
+fn late(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    let kept = dataframe.frame_filter(
+        f,
+        And(
+            box.new(Lt(col("l_commitdate"), col("l_receiptdate"))),
+            box.new(Lt(col("l_shipdate"), col("l_commitdate"))),
+        ),
+    )?
+    dataframe.frame_select(kept, ["l_orderkey", "l_shipmode"])
+}
+
+fn shipped_late(f: dataframe.Frame, x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    let shipped = joined(f, x.first, ["o_orderkey"], Inner)?
+    let urgent: dataframe.Expr = Eq(col("o_orderpriority"), box.new(LitText("1-URGENT")))
+    let high: dataframe.Expr = Eq(col("o_orderpriority"), box.new(LitText("2-HIGH")))
+    let f = dataframe.frame_with(shipped, "hurried", Or(box.new(take urgent), box.new(take high)))?
+    dataframe.partial_group_by(f, ["l_shipmode", "hurried"], [("lines", Count("l_shipmode"))])
+}
+
+fn query_12(db: Db) -> Result[String, String] {
+    let items = read_rows(
+        db,
+        "lineitem",
+        ["l_orderkey", "l_shipmode", "l_shipdate", "l_commitdate", "l_receiptdate"],
+        Some(And([
+            in_1994("l_receiptdate"),
+            Or([Eq("l_shipmode", Chars("MAIL")), Eq("l_shipmode", Chars("SHIP"))]),
+        ])),
+        no_index(),
+        late,
+    )?
+    let groups = read_groups(
+        db,
+        "orders",
+        ["o_orderkey", "o_orderpriority"],
+        None,
+        one_index(items, "l_orderkey")?,
+        shipped_late,
+        all_groups,
+    )?
+    let high = counted(groups, true, "high")?
+    let low = counted(groups, false, "low")?
+    let both = dataframe.frame_join(high, low, [("l_shipmode", "l_shipmode")], Inner)
+        ?=> |e| failed("join", e)
+    let sorted = dataframe.frame_sort(both, [("l_shipmode", false, NullsLast)])
+        ?=> |e| failed("sort", e)
+    answer(sorted, [Words("l_shipmode"), Scaled("high", 0), Scaled("low", 0)])
+}
+
+fn counted(
+    groups: dataframe.Frame,
+    hurried: bool,
+    name: String,
+) -> Result[dataframe.Frame, String] {
+    let rows = dataframe.frame_filter(groups, Eq(col("hurried"), box.new(LitBool(hurried))))
+        ?=> |e| failed("filter", e)
+    let kept = dataframe.frame_select(rows, ["l_shipmode", "lines"]) ?=> |e| failed("select", e)
+    Ok(dataframe.frame_rename(kept, "lines", name) ?=> |e| failed("rename", e))
+}
+
+fn filled_by_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["o_orderkey"], Inner)
+}
+
+fn buyers_listed(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    joined(f, x.first, ["c_custkey"], Semi)
+}
+
+fn ordered_quantities(
+    f: dataframe.Frame,
+    _x: Indexes,
+) -> Result[dataframe.GroupPartial, dataframe.Fault] {
+    dataframe.partial_group_by(f, ["l_orderkey"], [("quantity", Sum("l_quantity"))])
+}
+
+fn large_orders(take f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
+    dataframe.frame_filter(f, Lt(whole(30000), col("quantity")))
+}
+
+/// An order is one row of `orders`, so its quantity from the first pass is the answer's sum.
+fn query_18(db: Db) -> Result[String, String] {
+    let large = read_groups(
+        db,
+        "lineitem",
+        ["l_orderkey", "l_quantity"],
+        None,
+        no_index(),
+        ordered_quantities,
+        large_orders,
+    )?
+    let orders = read_rows(
+        db,
+        "orders",
+        ["o_orderkey", "o_custkey", "o_orderdate", "o_totalprice"],
+        None,
+        one_index(large, "l_orderkey")?,
+        filled_by_listed,
+    )?
+    let best = dataframe.frame_top_k(
+        orders,
+        [("o_totalprice", true, NullsLast), ("o_orderdate", false, NullsLast)],
+        100,
+        0,
+    )
+        ?=> |e| failed("top", e)
+    let buyers = read_rows(
+        db,
+        "customer",
+        ["c_custkey", "c_name"],
+        None,
+        one_index(best, "o_custkey")?,
+        buyers_listed,
+    )?
+    let named = dataframe.frame_join(best, buyers, [("o_custkey", "c_custkey")], Inner)
+        ?=> |e| failed("join", e)
+    answer(
+        named,
+        [
+            Words("c_name"),
+            Scaled("o_custkey", 0),
+            Scaled("o_orderkey", 0),
+            Day("o_orderdate"),
+            Scaled("o_totalprice", 2),
+            Scaled("quantity", 2),
+        ],
+    )
+}

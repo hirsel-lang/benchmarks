@@ -1,0 +1,345 @@
+type Db {
+    root: Dir,
+    tasks: Tasks,
+    dir: String,
+    workers: u64,
+}
+
+/// Join indexes that all workers of a scan share.
+type Indexes: cross {
+    first: Option[dataframe.JoinIndex],
+    second: Option[dataframe.JoinIndex],
+}
+
+/// What a worker makes of one batch of a scan.
+type Batch[B] = fn(dataframe.Frame, Indexes) -> Result[B, dataframe.Fault]
+
+/// What a worker makes of one row group, batch by batch.
+type Fold[
+    B,
+    A,
+] = fn(mut parquet.GroupReader[HostFile], Batch[B], Indexes) -> Result[A, parquet.Fault]
+
+type Table[B, A: cross]: cross {
+    root: Dir,
+    path: String,
+    indexes: Indexes,
+    batch: Batch[B],
+    fold: Fold[B, A],
+}
+
+fn open_table[B, A: cross](table: Table[B, A], _i: u64) -> Result[(HostFile, u64), parquet.Fault] {
+    let mut file = std.file.open(table.root, table.path, Read) ?=> |_| Truncated
+    let size = (std.file.stat(mut file) ?=> |_| Truncated).size
+    Ok((take file, size))
+}
+
+fn load_range(
+    mut file: HostFile,
+    offset: u64,
+    length: u64,
+    mut out: Bytes,
+) -> Result[(), parquet.Fault] {
+    let mut got = 0u64
+    while got < length {
+        let n = std.file.read_at(mut file, offset + got, mut out) ?=> |_| Truncated
+        if n == 0 {
+            return Error(Truncated)
+        }
+        got += n
+    }
+    Ok(())
+}
+
+fn fold_table[B, A: cross](
+    mut rows: parquet.GroupReader[HostFile],
+    table: Table[B, A],
+) -> Result[A, parquet.Fault] {
+    (table.fold)(mut rows, table.batch, table.indexes)
+}
+
+fn in_scan(e: dataframe.Fault) -> parquet.Fault {
+    match e {
+        BadColumn(name) => NoColumn(clone(name)),
+        SumOverflow(name) => Over("sum of \(name)"),
+        Parquet(inner) => clone(inner),
+        Capacity(_) => Over("batch memory"),
+        BadRow(..)
+            | TypeMismatch(..)
+            | LengthMismatch(..)
+            | DuplicateName(_)
+            | InvalidBitmap
+            | InvalidDictCode(_)
+            | RunOverflow
+            | Io(_) => Shape("cannot transform a batch"),
+    }
+}
+
+fn each_batch[B](
+    mut rows: parquet.GroupReader[HostFile],
+    batch: Batch[B],
+    indexes: Indexes,
+    keep: scoped fn(take B) -> Result[(), dataframe.Fault],
+) -> Result[(), parquet.Fault] {
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            let f = dataframe.from_parquet_group(g) ?=> |e| in_scan(e)
+            let done = batch(f, indexes) ?=> |e| in_scan(e)
+            keep(take done) ?=> |e| in_scan(e)
+            Ok(())
+        },
+    )
+}
+
+fn kept_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    batch: Batch[dataframe.Frame],
+    indexes: Indexes,
+) -> Result[Option[dataframe.FrameBatch], parquet.Fault] {
+    let mut kept: List[dataframe.FrameBatch] = []
+    each_batch(
+        mut rows,
+        batch,
+        indexes,
+        scoped fn(take f: dataframe.Frame) -> Result[(), dataframe.Fault] {
+            list.push(mut kept, dataframe.frame_batch(f))
+            Ok(())
+        },
+    )?
+    if list.is_empty(kept) {
+        return Ok(None)
+    }
+    let all = dataframe.frame_concat(kept) ?=> |e| in_scan(e)
+    Ok(Some(dataframe.frame_batch(all)))
+}
+
+fn grouped_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    batch: Batch[dataframe.GroupPartial],
+    indexes: Indexes,
+) -> Result[Option[dataframe.GroupPartial], parquet.Fault] {
+    let mut fold: Option[dataframe.GroupFold] = None
+    each_batch(
+        mut rows,
+        batch,
+        indexes,
+        scoped fn(take part: dataframe.GroupPartial) -> Result[(), dataframe.Fault] {
+            fold = Some(
+                match fold {
+                    None => dataframe.group_fold(part)?,
+                    Some(held) => dataframe.push_groups(held, part)?,
+                },
+            )
+            Ok(())
+        },
+    )?
+    let Some(done) = fold else {
+        return Ok(None)
+    }
+    Ok(Some(dataframe.folded_groups(done) ?=> |e| in_scan(e)))
+}
+
+fn scan[B, A: cross](
+    db: Db,
+    name: String,
+    take columns: List[String],
+    take filter: Option[parquet.Pred],
+    take indexes: Indexes,
+    batch: Batch[B],
+    fold: Fold[B, A],
+    emit: scoped fn(take A) -> Result[(), parquet.Fault],
+) -> Result[(), String] {
+    let mut l = parquet.limits()
+    l.file_bytes = 1u64 << 38
+    l.footer_bytes = 1u64 << 27
+    l.work_bytes = 1u64 << 33
+    l.group_bytes = 1u64 << 31
+    l.output_bytes = 1u64 << 31
+    parquet.scan_files_parallel(
+        db.tasks,
+        db.workers,
+        1,
+        parquet.Query(columns: Some(take columns), groups: None, filter: take filter),
+        l,
+        scoped fn() -> Table[B, A] {
+            Table(
+                root: clone(db.root),
+                path: "\(db.dir)/\(name).parquet",
+                indexes: clone(indexes),
+                batch,
+                fold,
+            )
+        },
+        open_table,
+        load_range,
+        fold_table,
+        scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] {
+            emit(take part)
+        },
+    )
+        ?=> |e| explained(name, e)
+    Ok(())
+}
+
+/// The rows that `batch` makes of a table, in file order.
+fn read_rows(
+    db: Db,
+    name: String,
+    take columns: List[String],
+    take filter: Option[parquet.Pred],
+    take indexes: Indexes,
+    batch: Batch[dataframe.Frame],
+) -> Result[dataframe.Frame, String] {
+    let mut all: List[dataframe.FrameBatch] = []
+    scan(
+        db,
+        name,
+        take columns,
+        take filter,
+        take indexes,
+        batch,
+        kept_rows,
+        scoped fn(take part: Option[dataframe.FrameBatch]) -> Result[(), parquet.Fault] {
+            if let Some(take rows) = part {
+                list.push(mut all, take rows)
+            }
+            Ok(())
+        },
+    )?
+    Ok(dataframe.frame_concat(all) ?=> |e| failed(name, e))
+}
+
+/// The groups that `batch` makes of a table, merged. `finish` may drop groups that the query does
+/// not need.
+fn read_groups(
+    db: Db,
+    name: String,
+    take columns: List[String],
+    take filter: Option[parquet.Pred],
+    take indexes: Indexes,
+    batch: Batch[dataframe.GroupPartial],
+    finish: dataframe.FrameStep,
+) -> Result[dataframe.Frame, String] {
+    let mut all: List[dataframe.GroupPartial] = []
+    scan(
+        db,
+        name,
+        take columns,
+        take filter,
+        take indexes,
+        batch,
+        grouped_rows,
+        scoped fn(take part: Option[dataframe.GroupPartial]) -> Result[(), parquet.Fault] {
+            if let Some(take groups) = part {
+                list.push(mut all, take groups)
+            }
+            Ok(())
+        },
+    )?
+    Ok(
+        dataframe.finish_partials(db.tasks, all, finish, db.workers, WORKER_BYTES)
+            ?=> |e| unmerged(name, e),
+    )
+}
+
+/// The memory limit of a task that merges groups.
+const WORKER_BYTES: u64 = 2147483648
+
+fn unmerged(name: String, e: dataframe.GroupFault) -> String {
+    match e {
+        Rejected(why) => failed(name, why),
+        InvalidPlan => "\(name): no workers",
+        Refused(_) => "\(name): out of memory while merging groups",
+        Worker(_) => "\(name): a merging task failed",
+    }
+}
+
+fn all_groups(take f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
+    Ok(take f)
+}
+
+fn explained(what: String, e: parquet.Fault) -> String {
+    match e {
+        Shape(text) | Corrupt(text) | Unsupported(text) | Over(text) => "\(what): \(text)",
+        NoColumn(column)
+            | Incompatible(column)
+            | MissingColumn(column) => "\(what): bad column \(column)",
+        Truncated
+            | NotParquet
+            | MissingRange(..)
+            | Nullability(..)
+            | Narrowing(..)
+            | UnexpectedNull(..)
+            | OutOfRange(..)
+            | Partial(..)
+            | Predicate(..)
+            | Rejected(..)
+            | Decode => "\(what): cannot read the file",
+    }
+}
+
+fn failed(what: String, e: dataframe.Fault) -> String {
+    explained(what, in_scan(e))
+}
+
+fn no_index() -> Indexes {
+    Indexes(first: None, second: None)
+}
+
+fn one_index(f: dataframe.Frame, key: String) -> Result[Indexes, String] {
+    Ok(Indexes(first: Some(indexed(f, [clone(key)])?), second: None))
+}
+
+fn indexed(f: dataframe.Frame, keys: List[String]) -> Result[dataframe.JoinIndex, String] {
+    Ok(dataframe.join_index(f, keys) ?=> |e| failed("join", e))
+}
+
+fn joined(
+    f: dataframe.Frame,
+    index: Option[dataframe.JoinIndex],
+    on: List[String],
+    kind: dataframe.JoinKind,
+) -> Result[dataframe.Frame, dataframe.Fault] {
+    let Some(right) = index else {
+        return Error(BadColumn(clone(on[0])))
+    }
+    dataframe.join_with(f, right, on, kind)
+}
+
+fn as_read(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
+    dataframe.frame_select(f, dataframe.frame_names(f))
+}
+
+fn run(db: Db, q: u64) -> Result[String, String] {
+    match q {
+        1 => query_1(db),
+        3 => query_3(db),
+        5 => query_5(db),
+        6 => query_6(db),
+        12 => query_12(db),
+        18 => query_18(db),
+        _ => Error("no query \(q)"),
+    }
+}
+
+fn number(argv: Args, at: u64) -> Result[u64, String] {
+    let Some(text) = args.get(argv, at) else {
+        return Error("expected DIR QUERY WORKERS TIME_FILE")
+    }
+    Ok(int.parse(text) ?=> |_| "\(text) is not a number")
+}
+
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout, tasks: Tasks) -> Result[(), String] {
+    let (Some(dir), Some(times)) = (args.get(argv, 0), args.get(argv, 3)) else {
+        return Error("expected DIR QUERY WORKERS TIME_FILE")
+    }
+    let q = number(argv, 1)?
+    let db = Db(root: clone(root), tasks: clone(tasks), dir: clone(dir), workers: number(argv, 2)?)
+    let start = host.mono_ns(clock)
+    let text = run(db, q)?
+    let ns = host.mono_ns(clock) - start
+    stdout.write(out, text) ?=> |_| "cannot write the answer"
+    std.file.write(root, times, string.as_bytes("\(ns)\n")) ?=> |_| "cannot write \(times)"
+    Ok(())
+}

@@ -1,0 +1,116 @@
+/// How to print a column. `Scaled(name, d)` has `d` digits after the point. `Average(sum, rows)`
+/// is a mean of hundredths, rounded to hundredths.
+type Shown = Words(String) | Scaled(String, u64) | Day(String) | Average(String, String)
+
+fn answer(f: dataframe.Frame, shown: List[Shown]) -> Result[String, String] {
+    let mut fields: List[List[String]] = []
+    for column in shown {
+        list.push(mut fields, printed(f, column)?)
+    }
+    let mut out = string.new()
+    for row in 0u64 .. dataframe.frame_rows(f) {
+        for i in 0u64 .. list.len(fields) {
+            if i > 0 {
+                string.push(mut out, "|")
+            }
+            string.push(mut out, fields[i][row])
+        }
+        string.push(mut out, "\n")
+    }
+    Ok(take out)
+}
+
+fn printed(f: dataframe.Frame, shown: Shown) -> Result[List[String], String] {
+    match shown {
+        Words(name) => {
+            let mut words: List[String] = []
+            let c = named_column(f, name)?
+            for row in 0u64 .. dataframe.col_len(c) {
+                let Chars(take word) = dataframe.col_cell(c, row) else {
+                    return Error("\(name) is not text")
+                }
+                list.push(mut words, take word)
+            }
+            Ok(take words)
+        },
+        Scaled(name, digits) => {
+            let mut numbers: List[String] = []
+            for n in signed(f, name)? {
+                list.push(mut numbers, decimal(n, digits))
+            }
+            Ok(take numbers)
+        },
+        Day(name) => {
+            let mut days: List[String] = []
+            for n in signed(f, name)? {
+                list.push(mut days, date(n))
+            }
+            Ok(take days)
+        },
+        Average(sum, rows) => {
+            let sums = signed(f, sum)?
+            let counts = signed(f, rows)?
+            let mut means: List[String] = []
+            for i in 0u64 .. list.len(sums) {
+                list.push(mut means, decimal((2 * sums[i] + counts[i]) / (2 * counts[i]), 2))
+            }
+            Ok(take means)
+        },
+    }
+}
+
+fn named_column(f: dataframe.Frame, name: String) -> Result[dataframe.Column, String] {
+    Ok(dataframe.frame_column(f, name) ?=> |_| "no column \(name)")
+}
+
+fn signed(f: dataframe.Frame, name: String) -> Result[List[i64], String] {
+    let c = named_column(f, name)?
+    let mut out: List[i64] = []
+    for row in 0u64 .. dataframe.col_len(c) {
+        let Signed(n) = dataframe.col_cell(c, row) else {
+            return Error("\(name) is not a number")
+        }
+        list.push(mut out, n)
+    }
+    Ok(take out)
+}
+
+/// A count of 10^-digits that is not negative.
+fn decimal(n: i64, digits: u64) -> String {
+    let mut unit = 1i64
+    for _ in 0u64 .. digits {
+        unit *= 10
+    }
+    if digits == 0 {
+        "\(n)"
+    } else {
+        "\(n / unit).\(padded(n % unit, digits))"
+    }
+}
+
+fn padded(n: i64, width: u64) -> String {
+    let text = "\(n)"
+    let mut out = string.new()
+    for _ in string.byte_len(text) .. width {
+        string.push(mut out, "0")
+    }
+    string.push(mut out, text)
+    take out
+}
+
+/// The date `days` after 1970-01-01, by Howard Hinnant's `civil_from_days` for later dates.
+fn date(days: i64) -> String {
+    let z = days + 719468
+    let era = z / 146097
+    let doe = z % 146097
+    let yoe = (doe - doe / 1460 + doe / 36524 - doe / 146096) / 365
+    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100)
+    let mp = (5 * doy + 2) / 153
+    let day = doy - (153 * mp + 2) / 5 + 1
+    let (month, year) = if mp < 10 {
+        (mp + 3, yoe + era * 400)
+    } else {
+        (mp - 9, yoe + era * 400 + 1)
+    }
+    "\(year)-\(padded(month, 2))-\(padded(day, 2))"
+}
