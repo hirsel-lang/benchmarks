@@ -1,5 +1,10 @@
 fn frequency_keys(q: u64) -> List[String] {
     match q {
+        8 => ["AdvEngineID"],
+        22 | 23 => ["SearchPhrase"],
+        28 => ["CounterID"],
+        29 => ["Host"],
+        37 | 38 | 39 | 40 | 41 | 42 | 43 => pages_keys(q),
         5 | 16 => ["UserID"],
         6 | 13 | 14 => ["SearchPhrase"],
         9 | 10 => ["RegionID"],
@@ -18,7 +23,7 @@ fn frequency_keys(q: u64) -> List[String] {
 
 fn distinct_key(q: u64) -> Option[String] {
     match q {
-        9 | 10 | 11 | 12 | 14 => Some("UserID"),
+        9 | 10 | 11 | 12 | 14 | 23 => Some("UserID"),
         _ => None,
     }
 }
@@ -26,12 +31,27 @@ fn distinct_key(q: u64) -> Option[String] {
 fn sum_keys(q: u64) -> List[String] {
     match q {
         10 => ["AdvEngineID", "ResolutionWidth"],
+        28 | 29 => ["Bytes"],
         31 | 32 | 33 => ["IsRefresh", "ResolutionWidth"],
         _ => [],
     }
 }
 
+fn min_keys(q: u64) -> List[String] {
+    match q {
+        22 => ["URL"],
+        23 => ["URL", "Title"],
+        29 => ["Referer"],
+        _ => [],
+    }
+}
+
 fn frequency_query(q: u64) -> parquet.Query {
+    match q {
+        28 | 29 => return means_query(q),
+        37 | 38 | 39 | 40 | 41 | 42 | 43 => return pages_query(q),
+        _ => {},
+    }
     let mut columns = frequency_keys(q)
     if q == 19 {
         columns[1] = "EventTime"
@@ -42,9 +62,13 @@ fn frequency_query(q: u64) -> parquet.Query {
     for take metric in sum_keys(q) {
         list.push(mut columns, take metric)
     }
+    for take least in min_keys(q) {
+        list.push(mut columns, take least)
+    }
     let filter: Option[parquet.Pred] = match q {
+        8 => Some(Or([Lt("AdvEngineID", Signed(0)), Gt("AdvEngineID", Signed(0))])),
         11 | 12 => Some(Gt("MobilePhoneModel", Octets([]))),
-        13 | 14 | 15 | 31 | 32 => Some(Gt("SearchPhrase", Octets([]))),
+        13 | 14 | 15 | 22 | 23 | 31 | 32 => Some(Gt("SearchPhrase", Octets([]))),
         _ => None,
     }
     parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
@@ -67,37 +91,70 @@ fn frequency_rows(
     )
 }
 
+/// The rows and columns of `f` that the query groups.
+fn frequency_frame(take f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
+    match q {
+        19 => {
+            let time = dataframe.frame_column(f, "EventTime")?
+            dataframe
+                .frame_new([
+                dataframe.frame_column(f, "UserID")?,
+                dataframe.col_minute(time, "Minute")?,
+                dataframe.frame_column(f, "SearchPhrase")?,
+            ])
+        },
+        22 => dataframe.frame_filter(f, Contains(box.new(Col("URL")), b"google")),
+        23 => dataframe.frame_filter(
+            f,
+            And(
+                box.new(Contains(box.new(Col("Title")), b"Google")),
+                box.new(Not(box.new(Contains(box.new(Col("URL")), b".google.")))),
+            ),
+        ),
+        28 | 29 => means_project(f, q),
+        37 | 38 | 39 | 40 | 41 | 42 | 43 => pages_project(f, q),
+        _ => Ok(take f),
+    }
+}
+
 fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
-    let mut f = result.unwrap(dataframe.from_parquet_group(g))
-    if q == 19 {
-        let ts = result.unwrap(dataframe.frame_column(f, "EventTime"))
-        let minute = result.unwrap(dataframe.col_minute(ts, "Minute"))
-        f = result
-            .unwrap(dataframe
-            .frame_new([
-            result.unwrap(dataframe.frame_column(f, "UserID")),
-            take minute,
-            result.unwrap(dataframe.frame_column(f, "SearchPhrase")),
-        ]))
-    }
+    let whole = result.unwrap(dataframe.from_parquet_group(g))
+    let f = result.unwrap(frequency_frame(take whole, q))
     let keys = frequency_keys(q)
-    dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q))
+    dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q), min_keys(q))
         ?=> |_| Shape("cannot add to frequency table")
     Ok(())
+}
+
+/// How many of the first groups are not part of the answer.
+fn frequency_offset(q: u64) -> u64 {
+    match q {
+        39 | 40 | 43 => 1000,
+        41 => 100,
+        42 => 10000,
+        _ => 0,
+    }
 }
 
 fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
     if q == 5 || q == 6 {
         return "\(result_set.groups)"
     }
+    if q == 28 || q == 29 {
+        return means_answer(result_set.top)
+    }
     let mut out = string.new()
-    for item in result_set.top {
+    let shown = list.len(result_set.top)
+    for item in list.slice(result_set.top, order.min(frequency_offset(q), shown), shown) {
         if q == 35 {
             string.push(mut out, "1|")
         }
         for field in item.key {
             append_cell(mut out, field)
+        }
+        for least in item.mins {
+            append_cell(mut out, least)
         }
         match q {
             9 | 11 | 12 | 14 => string.push(mut out, "\(item.distinct)|"),
@@ -107,6 +164,7 @@ fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
                 append_cell(mut out, item.sums[1])
                 string.push(mut out, "\(item.distinct)|")
             },
+            23 => string.push(mut out, "\(item.rows)|\(item.distinct)|"),
             31 | 32 | 33 => {
                 string.push(mut out, "\(item.rows)|")
                 append_cell(mut out, item.sums[0])
@@ -124,6 +182,7 @@ fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
     take out
 }
 
+/// The groups a query ranks, those that its offset skips included.
 fn frequencies(
     root: Dir,
     tasks: Tasks,
@@ -132,7 +191,7 @@ fn frequencies(
     mut stats: ReadStats,
     q: u64,
     memory: u64,
-) -> Result[String, String] {
+) -> Result[dataframe.Frequencies, String] {
     let config = dataframe.FrequencyConfig(
         memory_bytes: memory,
         scratch_bytes: 64u64 << 30,
@@ -156,14 +215,15 @@ fn frequencies(
             Ok(())
         },
     )?
-    let cap = if q == 5 || q == 6 {
-        0u64
-    } else {
-        10u64
+    let cap = match q {
+        5 | 6 => 0u64,
+        8 => 65536,
+        28 | 29 => MEANS_GROUPS,
+        _ => frequency_offset(q) + 10,
     }
     let by: dataframe.FrequencyOrder = match q {
         9 | 11 | 12 | 14 => MostDistinct,
-        18 => ByKey,
+        18 | 43 => ByKey,
         _ => MostRows,
     }
     let result_set = dataframe.finish_frequencies(take table, cap, by)
@@ -172,5 +232,5 @@ fn frequencies(
     stats.written = result_set.io.bytes_written
     stats.reread = result_set.io.bytes_read
     stats.peak = result_set.io.peak_scratch_bytes
-    Ok(frequency_answer(q, result_set))
+    Ok(take result_set)
 }

@@ -6,7 +6,6 @@ pkg_v1.Package(
     sources: [
         ("main.hirsel", "main"),
         ("fixture.hirsel", "main"),
-        ("grouped.hirsel", "main"),
         ("scalars.hirsel", "main"),
         ("firstrows.hirsel", "main"),
         ("means.hirsel", "main"),
@@ -33,10 +32,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/dataframe",
                 major: 1,
-                root: "sha256:ac8a17d06e3d10a23d0a618cba993f21fa4c1c22a92e627d7831c54ed6fcc5a8",
+                root: "sha256:1fe0d01e72deaa78f94e0aec8a9becf6a7e38a4761bbd45a595c68b6f848814e",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/dataframe",
-                    rev: "5ec22b9fb7fcdb6a3fcc9a1e9fd29daa85f3dc1c",
+                    rev: "7ec85a48d924d92e53c28c270a98365fc73196f7",
                 ),
                 authority: [Dir, Tasks, Cores],
             ),

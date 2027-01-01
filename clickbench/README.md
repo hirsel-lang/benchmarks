@@ -125,9 +125,8 @@ hirsel prof costs "$dir/cpu.hprof" --observed --limit 1000000 --json > "$dir/cos
 | Query logic | Library work |
 | --- | --- |
 | [Scans and reductions](main.hirsel), [scalar expressions](scalars.hirsel) | [Parquet](https://github.com/hirsel-lang/parquet) projects columns, prunes groups and delivers parallel batches in order |
-| [Counts, sums and distinct keys](frequencies.hirsel) | [DataFrame frequencies](https://github.com/hirsel-lang/dataframe/blob/main/FREQUENCIES.md) group repeated keys in parallel lanes with [bounded memory](https://github.com/hirsel-lang/collections/tree/main/spill) |
-| [Grouped results](grouped.hirsel), [page filters](pages.hirsel) | [Partial aggregates](https://github.com/hirsel-lang/dataframe/blob/main/PARTIAL.md) merge typed states, including exact distinct sets |
-| [First rows](firstrows.hirsel), [mean ranking](means.hirsel) | [DataFrame ranking](https://github.com/hirsel-lang/dataframe/blob/main/RANK.md) selects winners. Q24 revisits cutoff ties and Q28–29 compare exact ratios |
+| [Counts, sums, distinct keys and least strings](frequencies.hirsel), [page filters](pages.hirsel) | [DataFrame frequencies](https://github.com/hirsel-lang/dataframe/blob/main/FREQUENCIES.md) group repeated keys in parallel lanes with [bounded memory](https://github.com/hirsel-lang/collections/tree/main/spill) |
+| [First rows](firstrows.hirsel), [mean ranking](means.hirsel) | [DataFrame ranking](https://github.com/hirsel-lang/dataframe/blob/main/RANK.md) selects the first rows. Q24 revisits cutoff ties and Q28–29 compare exact ratios |
 
 The [lock](hirsel.lock) records the source revisions. Query-specific predicates,
 tie rules, formatting and the harness live here. The portable performance suite

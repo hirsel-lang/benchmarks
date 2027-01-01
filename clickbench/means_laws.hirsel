@@ -13,7 +13,7 @@ fn referer_capture_keeps_nonmatches_and_strips_one_optional_prefix() {
 }
 
 @test
-fn lengths_and_minimum_use_original_bytes_across_row_groups() {
+fn lengths_and_minimum_use_original_bytes_across_row_groups(root: Dir, tasks: Tasks) {
     let mut w = result
         .unwrap(parquet.writer(
         [hit_field("CounterID", Int(32)), hit_field("URL", Blob), hit_field("Referer", Blob)],
@@ -29,59 +29,65 @@ fn lengths_and_minimum_use_original_bytes_across_row_groups() {
         parquet.push_bytes(mut w, string.as_bytes(referer))
     }
     let data = parquet.finish(take w)
-    let limits = parquet.limits()
-    let file = result.unwrap(parquet.open(data, limits))
+    result.unwrap(std.file.write(root, "means.parquet", data))
     for q in 28u64 .. 30 {
-        let plan = result.unwrap(parquet.plan(file, means_query(q)))
-        let parts = result
-            .unwrap(parquet.fold_column_groups(file, plan, data, [], limits, q, means_group))
-        assert(list.len(parts) == 2)
-        let merged = result.unwrap(dataframe.merge_groups(parts[0], parts[1]))
-        let f = result.unwrap(dataframe.finish_groups(merged))
-        let mut answer = string.new()
-        append_rows(mut answer, f)
-        if q == 28 {
-            assert(answer == "-7|5|3|")
-        } else {
-            assert(answer == "61|38|3|687474703A2F2F612FC3A9|")
+        let mut stats = empty_stats()
+        let got = result
+            .unwrap(frequencies(root, tasks, ["means.parquet"], 2, mut stats, q, 1048576))
+        assert(got.groups == 1)
+        let item = got.top[0]
+        let mut text = string.new()
+        append_cell(mut text, item.key[0])
+        append_cell(mut text, item.sums[0])
+        string.push(mut text, "\(item.rows)|")
+        for least in item.mins {
+            append_cell(mut text, least)
         }
-        assert(means_answer(q, f) == "")
+        if q == 28 {
+            assert(text == "-7|5|3|")
+        } else {
+            assert(text == "61|38|3|687474703A2F2F612FC3A9|")
+        }
+        assert(means_answer(got.top) == "")
     }
+}
+
+fn mean_groups(rows: List[(i64, i64, u64)]) -> List[dataframe.Frequency] {
+    let mut out: List[dataframe.Frequency] = []
+    for (key, total, hits) in rows {
+        list.push(
+            mut out,
+            dataframe.Frequency(
+                key: [Signed(key)],
+                rows: hits,
+                distinct: 0,
+                sums: [Signed(total)],
+                mins: [],
+            ),
+        )
+    }
+    take out
 }
 
 @test
 fn mean_ranking_compares_exact_ratios_before_key_and_limit() {
-    let mut keys: List[i64] = [1, 2, 3]
-    let mut totals: List[i64] = [9007199254740992, 9007199254740993, int.I64_MAX]
-    let mut counts: List[i64] = [100001, 100001, 100000]
-    for i in 0i64 .. 25 {
-        list.push(mut keys, 28 - i)
-        list.push(mut totals, 2 * (100001 + i))
-        list.push(mut counts, 100001 + i)
+    let mut rows: List[
+        (i64, i64, u64),
+    ] = [(1, 9007199254740992, 100001), (2, 9007199254740993, 100001), (3, int.I64_MAX, 100000)]
+    for i in 0u64 .. 25 {
+        let n: i64 = int.narrow(i)
+        list.push(mut rows, (28 - n, 2 * (100001 + n), 100001 + i))
     }
-    let f = result
-        .unwrap(dataframe
-        .frame_new([
-        result.unwrap(dataframe.col_i64("CounterID", take keys, None)),
-        result.unwrap(dataframe.col_i64("Total", take totals, None)),
-        result.unwrap(dataframe.col_i64("Hits", take counts, None)),
-    ]))
     let mut expected = string.from("2|9007199254740993|100001|1|9007199254740992|100001|")
     for key in 4i64 .. 27 {
         let hits = 100001 + 28 - key
         string.push(mut expected, "\(key)|\(2 * hits)|\(hits)|")
     }
-    assert(means_answer(28, f) == expected)
+    assert(means_answer(mean_groups(rows)) == expected)
 }
 
 @test
 fn different_denominators_with_equal_binary64_values_rank_by_exact_mean() {
-    let f = result
-        .unwrap(dataframe
-        .frame_new([
-        result.unwrap(dataframe.col_i64("CounterID", [1, 2], None)),
-        result.unwrap(dataframe.col_i64("Total", [409589747713, 409589743617], None)),
-        result.unwrap(dataframe.col_i64("Hits", [99997497, 99997496], None)),
-    ]))
-    assert(means_answer(28, f) == "2|409589743617|99997496|1|409589747713|99997497|")
+    let groups = mean_groups([(1, 409589747713, 99997497), (2, 409589743617, 99997496)])
+    assert(means_answer(groups) == "2|409589743617|99997496|1|409589747713|99997497|")
 }

@@ -38,64 +38,73 @@ fn means_host(url: Bytes) -> Bytes {
     clone(list.slice(url, host, slash))
 }
 
-fn means_group(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
-    let f = result.unwrap(dataframe.from_parquet_group(g))
-    let field = if q == 28 {
-        "URL"
-    } else {
-        "Referer"
+fn means_project(f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
+    if q == 28 {
+        let url = dataframe.frame_column(f, "URL")?
+        return dataframe
+            .frame_new([
+            dataframe.frame_column(f, "CounterID")?,
+            dataframe.col_byte_len(url, "Bytes")?,
+        ])
     }
-    let uri = result.unwrap(dataframe.frame_column(f, field))
-    let len = result.unwrap(dataframe.col_byte_len(uri, "Bytes"))
-    let mut aggs: List[
-        (String, dataframe.Agg),
-    ] = [("Total", Sum("Bytes")), ("Hits", Count("Bytes"))]
-    let (key, take projected) = if q == 28 {
-        let counter = result.unwrap(dataframe.frame_column(f, "CounterID"))
-        ("CounterID", dataframe.frame_new([take counter, take len]))
-    } else {
-        let host = result.unwrap(dataframe.col_map_bytes(uri, "Host", means_host))
-        list.push(mut aggs, ("First", Min("Referer")))
-        ("Host", dataframe.frame_new([take host, take len, take uri]))
-    }
-    let input = result.unwrap(take projected)
-    result.unwrap(dataframe.partial_group_by(input, [key], aggs))
+    let referer = dataframe.frame_column(f, "Referer")?
+    dataframe
+        .frame_new([
+        dataframe.col_map_bytes(referer, "Host", means_host)?,
+        dataframe.col_byte_len(referer, "Bytes")?,
+        take referer,
+    ])
 }
 
-fn means_number(column: dataframe.Column, i: u64) -> ix.u128.U128 {
-    let Signed(n) = dataframe.col_cell(column, i) else {
-        fail("missing mean component")
+// At most this many groups of 100 million rows have more than MEANS_ROWS.
+const MEANS_GROUPS: u64 = 1000
+
+const MEANS_ROWS: u64 = 100000
+
+fn means_total(item: dataframe.Frequency) -> ix.u128.U128 {
+    let Signed(n) = item.sums[0] else {
+        fail("missing total")
     }
     ix.u128.from_u64(int.narrow(n))
 }
 
-fn means_answer(q: u64, f: dataframe.Frame) -> String {
-    let having: dataframe.Expr = Lt(box.new(LitI64(100000)), box.new(Col("Hits")))
-    let qualified = result.unwrap(dataframe.frame_filter(f, having))
-    let key = if q == 28 {
-        "CounterID"
-    } else {
-        "Host"
+fn means_order(a: dataframe.Frequency, b: dataframe.Frequency) -> Order {
+    let x = ix.u128.wrapping_mul(means_total(a), ix.u128.from_u64(b.rows))
+    let y = ix.u128.wrapping_mul(means_total(b), ix.u128.from_u64(a.rows))
+    if x != y {
+        return order.compare(y, x)
     }
-    let ordered = result.unwrap(dataframe.frame_sort(qualified, [(take key, false, NullsLast)]))
-    let totals = result.unwrap(dataframe.frame_column(ordered, "Total"))
-    let counts = result.unwrap(dataframe.frame_column(ordered, "Hits"))
-    let best = result
-        .unwrap(dataframe.top_indices(
-        dataframe.frame_rows(ordered),
-        25,
-        0,
-        scoped fn(_: u64) -> bool {
-            true
-        },
+    if let (Signed(m), Signed(n)) = (a.key[0], b.key[0]) {
+        return order.compare(m, n)
+    }
+    let (Octets(m), Octets(n)) = (a.key[0], b.key[0]) else {
+        fail("expected an identifier or a host")
+    }
+    list.compare_bytes(m, n)
+}
+
+fn means_answer(groups: List[dataframe.Frequency]) -> String {
+    let mut best: List[u64] = []
+    for i in 0u64 .. list.len(groups) {
+        if groups[i].rows > MEANS_ROWS {
+            list.push(mut best, i)
+        }
+    }
+    list.sort(
+        mut best,
         scoped fn(i: u64, j: u64) -> Order {
-            let a = ix.u128.wrapping_mul(means_number(totals, i), means_number(counts, j))
-            let b = ix.u128.wrapping_mul(means_number(totals, j), means_number(counts, i))
-            order.compare(b, a)
+            means_order(groups[i], groups[j])
         },
-    ))
-    let out = result.unwrap(dataframe.frame_take(ordered, best))
-    let mut answer = string.new()
-    append_rows(mut answer, out)
-    take answer
+    )
+    list.truncate(mut best, order.min(25, list.len(best)))
+    let mut out = string.new()
+    for i in best {
+        append_cell(mut out, groups[i].key[0])
+        append_cell(mut out, groups[i].sums[0])
+        string.push(mut out, "\(groups[i].rows)|")
+        for least in groups[i].mins {
+            append_cell(mut out, least)
+        }
+    }
+    take out
 }

@@ -73,32 +73,3 @@ fn pages_project(f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, datafram
     }
     dataframe.frame_select(f, pages_keys(q))
 }
-
-fn pages_group(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
-    let f = result.unwrap(dataframe.from_parquet_group(g))
-    let input = result.unwrap(pages_project(f, q))
-    let keys = pages_keys(q)
-    let counts: List[(String, dataframe.Agg)] = [("PageViews", Count(clone(keys[0])))]
-    result.unwrap(dataframe.partial_group_by(input, keys, counts))
-}
-
-fn pages_answer(q: u64, f: dataframe.Frame) -> String {
-    let mut order: List[(String, bool, dataframe.NullOrder)] = []
-    if q != 43 {
-        list.push(mut order, ("PageViews", true, NullsLast))
-    }
-    for take name in pages_keys(q) {
-        list.push(mut order, (take name, false, NullsLast))
-    }
-    let offset: u64 = match q {
-        37 | 38 => 0,
-        39 | 40 | 43 => 1000,
-        41 => 100,
-        42 => 10000,
-        _ => fail("unknown page query"),
-    }
-    let page = result.unwrap(dataframe.frame_top_k(f, order, 10, offset))
-    let mut output = string.new()
-    append_rows(mut output, page)
-    take output
-}

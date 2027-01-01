@@ -15,18 +15,6 @@ fn append_cell(mut s: String, cell: parquet.Cell) {
     string.push(mut s, "|")
 }
 
-fn append_rows(mut s: String, f: dataframe.Frame) {
-    let mut columns: List[dataframe.Column] = []
-    for name in dataframe.frame_names(f) {
-        list.push(mut columns, result.unwrap(dataframe.frame_column(f, name)))
-    }
-    for i in 0u64 .. dataframe.frame_rows(f) {
-        for c in columns {
-            append_cell(mut s, dataframe.col_cell(c, i))
-        }
-    }
-}
-
 type ReadStats: plain {
     files: u64,
     groups: u64,
@@ -249,36 +237,9 @@ fn execute(
             }
             Ok(first_answer(q, best))
         },
-        8 | 22 | 23 | 28 | 29 | 37 | 38 | 39 | 40 | 41 | 42 | 43 => {
-            let mut state: Option[dataframe.GroupFold] = None
-            visit(
-                root,
-                tasks,
-                paths,
-                workers,
-                mut stats,
-                q,
-                grouped_query(q),
-                scoped fn() -> u64 {
-                    q
-                },
-                grouped_rows,
-                scoped fn(take part: Option[dataframe.GroupPartial]) -> Result[(), parquet.Fault] {
-                    match part {
-                        None => Ok(()),
-                        Some(groups) => push_partial(mut state, groups),
-                    }
-                },
-            )?
-            let Some(fold) = state else {
-                return Ok("")
-            }
-            let partial = dataframe.folded_groups(fold) ?=> |_| "cannot merge groups"
-            let table = dataframe.finish_groups(partial) ?=> |_| "cannot finalize groups"
-            Ok(grouped_answer(q, table))
-        },
         5
             | 6
+            | 8
             | 9
             | 10
             | 11
@@ -290,12 +251,26 @@ fn execute(
             | 17
             | 18
             | 19
+            | 22
+            | 23
+            | 28
+            | 29
             | 31
             | 32
             | 33
             | 34
             | 35
-            | 36 => frequencies(root, tasks, paths, workers, mut stats, q, memory),
+            | 36
+            | 37
+            | 38
+            | 39
+            | 40
+            | 41
+            | 42
+            | 43 => {
+            let groups = frequencies(root, tasks, paths, workers, mut stats, q, memory)?
+            Ok(frequency_answer(q, groups))
+        },
         _ => Error("unknown query \(q)"),
     }
 }

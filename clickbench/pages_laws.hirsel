@@ -1,17 +1,10 @@
-fn page_result(data: Bytes, q: u64) -> String {
-    let l = parquet.limits()
-    let file = result.unwrap(parquet.open(data, l))
-    let plan = result.unwrap(parquet.plan(file, pages_query(q)))
-    let groups = result.unwrap(parquet.fold_column_groups(file, plan, data, [], l, q, pages_group))
-    let mut merged = clone(groups[0])
-    for i in 1u64 .. list.len(groups) {
-        merged = result.unwrap(dataframe.merge_groups(merged, groups[i]))
-    }
-    pages_answer(q, result.unwrap(dataframe.finish_groups(merged)))
+fn page_result(root: Dir, tasks: Tasks, data: Bytes, q: u64) -> String {
+    result.unwrap(std.file.write(root, "pages.parquet", data))
+    answer(root, tasks, "pages.parquet", q)
 }
 
 @test
-fn page_counts_filter_each_column_and_break_ties_by_key() {
+fn page_counts_filter_each_column_and_break_ties_by_key(root: Dir, tasks: Tasks) {
     let mut w = result
         .unwrap(parquet.writer(
         [
@@ -48,12 +41,12 @@ fn page_counts_filter_each_column_and_break_ties_by_key() {
         parquet.push_bytes(mut w, string.as_bytes(title))
     }
     let data = parquet.finish(take w)
-    assert(page_result(data, 37) == "64|2|61|1|7A|1|")
-    assert(page_result(data, 38) == "62|2|61|1|7A|1|")
+    assert(page_result(root, tasks, data, 37) == "64|2|61|1|7A|1|")
+    assert(page_result(root, tasks, data, 38) == "62|2|61|1|7A|1|")
 }
 
 @test
-fn links_accept_negative_flags_and_offset_after_grouping() {
+fn links_accept_negative_flags_and_offset_after_grouping(root: Dir, tasks: Tasks) {
     let mut w = result
         .unwrap(parquet.writer(
         [
@@ -100,13 +93,13 @@ fn links_accept_negative_flags_and_offset_after_grouping() {
     }
     let data = parquet.finish(take w)
     assert(
-        page_result(data, 39)
+        page_result(root, tasks, data, 39)
             == "32393939|1|33303030|1|33303031|1|33303032|1|33303033|1|33303034|1|33303035|1|33303036|1|33303037|1|33303038|1|",
     )
 }
 
 @test
-fn source_is_conditional_and_minute_order_ignores_counts() {
+fn source_is_conditional_and_minute_order_ignores_counts(root: Dir, tasks: Tasks) {
     let mut w = result
         .unwrap(parquet.writer(
         [
@@ -165,21 +158,21 @@ fn source_is_conditional_and_minute_order_ignores_counts() {
     }
     let data = parquet.finish(take w)
     assert(
-        page_result(data, 40)
+        page_result(root, tasks, data, 40)
             == "0|0|0|72|31303030|1|1|1|0||31303031|1|2|0|1||31303032|1|3|0|0|72|31303033|1|",
     )
-    assert(page_result(data, 43) == "60000|1|60060|2|")
+    assert(page_result(root, tasks, data, 43) == "60000|1|60060|2|")
 }
 
 @test
-fn deep_pages_match_duckdb_on_the_generated_hits() {
+fn deep_pages_match_duckdb_on_the_generated_hits(root: Dir, tasks: Tasks) {
     let data = generate(32768, 4096, 0)
     assert(
-        page_result(data, 41)
+        page_result(root, tasks, data, 41)
             == "9711|15900|1|9728|15900|1|9818|15900|1|9925|15900|1|10015|15901|1|10032|15900|1|10229|15900|1|10336|15900|1|10426|15900|1|10443|15900|1|",
     )
     assert(
-        page_result(data, 42)
+        page_result(root, tasks, data, 42)
             == "677|239|1|677|246|1|677|251|1|677|272|1|677|279|1|677|284|1|677|289|1|677|296|1|677|317|1|677|322|1|",
     )
 }
