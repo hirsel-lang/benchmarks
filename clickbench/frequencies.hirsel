@@ -118,19 +118,24 @@ fn frequency_frame(g: parquet.ColumnGroup, q: u64) -> Result[dataframe.Frame, da
     }
 }
 
+fn projected_keys(g: parquet.ColumnGroup, keys: List[String]) -> bool {
+    let fields = parquet.group_fields(g)
+    for i in 0u64 .. list.len(keys) {
+        if i >= list.len(fields) || fields[i].name != keys[i] {
+            return false
+        }
+    }
+    true
+}
+
 fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
     let keys = frequency_keys(q)
     let distinct = distinct_key(q)
     let sums = sum_keys(q)
     let mins = min_keys(q)
-    if list.len(keys) == 1
-        && option.is_none(distinct)
-        && list.is_empty(sums)
-        && list.is_empty(mins)
-        && parquet.group_column_count(g) == 1
-        && parquet.group_fields(g)[0].name == keys[0] {
-        dataframe.feed_parquet_counts(input.feed, g, keys[0])
+    if list.is_empty(sums) && list.is_empty(mins) && projected_keys(g, keys) {
+        dataframe.feed_parquet_counts(input.feed, g, keys, distinct)
             ?=> |_| Shape("cannot add to frequency table")
         return Ok(())
     }
