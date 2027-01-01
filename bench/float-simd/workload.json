@@ -1,8 +1,9 @@
 {
   "schema": "hirsel.perf.workload/1",
   "id": "simd",
-  "title": "f64 GEMM, a radix-2 FFT stage and f32 vector scores against Clang vector code",
+  "title": "f64 GEMM, a radix-2 FFT stage and f32 vector scores with scalar and packet controls",
   "requires": [
+    {"name": "Rust", "argv": ["rustc", "--version"], "expect": "rustc"},
     {
       "name": "Clang",
       "argv": [
@@ -54,7 +55,14 @@
       "{setup}/kernels.o",
       "-o",
       "{setup}/clang"
-    ]
+    ],
+    ["{toolchain}/hirsel", "build", "{setup}/scalar", "--release", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-scalar-v3"],
+    ["cp", "-r", "{workload}/scalar", "{setup}/packet"],
+    ["cp", "{workload}/packet.hirsel", "{setup}/packet/kernels.hirsel"],
+    ["{toolchain}/hirsel", "build", "{setup}/packet", "--release", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-packet-v3"],
+    ["clang", "-O3", "-ffp-contract=off", "-march=x86-64-v3", "-c", "{workload}/kernels.c", "-o", "{setup}/scalar.o"],
+    ["clang", "-O2", "-Dpacket_gemm=scalar_gemm", "-Dpacket_fft=scalar_fft", "-Dpacket_score=scalar_score", "{workload}/peer.c", "{setup}/scalar.o", "-o", "{setup}/clang-scalar-v3"],
+    ["rustc", "--edition=2021", "-O", "-C", "target-cpu=x86-64-v3", "-C", "codegen-units=1", "-C", "panic=abort", "-D", "warnings", "{workload}/peer.rs", "-o", "{setup}/rust-scalar-v3"]
   ],
   "rows": [
     {
@@ -118,6 +126,43 @@
           "/ok": 1
         }
       }
+    },
+    {
+      "id": "scalar-v3",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel-scalar-v3"]},
+        {"engine":"clang","argv":["taskset","-c","{cpu}","{setup}/clang-scalar-v3"]},
+        {"engine":"rust","argv":["taskset","-c","{cpu}","{setup}/rust-scalar-v3"]}
+      ],
+      "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"gemm_ns","unit":"ns","better":"lower","from":"output","path":"/gemm_ns"},
+        {"name":"fft_ns","unit":"ns","better":"lower","from":"output","path":"/fft_ns"},
+        {"name":"dot_ns","unit":"ns","better":"lower","from":"output","path":"/dot_ns"},
+        {"name":"l2_ns","unit":"ns","better":"lower","from":"output","path":"/l2_ns"}
+      ],
+      "checks": {"expect":{"/ok":1}}
+    },
+    {
+      "id": "packet-v3",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {"engine":"hirsel","argv":["taskset","-c","{cpu}","{setup}/hirsel-packet-v3"]},
+        {"engine":"clang","argv":["taskset","-c","{cpu}","{setup}/clang"]}
+      ],
+      "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
+        {"name":"gemm_ns","unit":"ns","better":"lower","from":"output","path":"/gemm_ns"},
+        {"name":"fft_ns","unit":"ns","better":"lower","from":"output","path":"/fft_ns"},
+        {"name":"dot_ns","unit":"ns","better":"lower","from":"output","path":"/dot_ns"},
+        {"name":"l2_ns","unit":"ns","better":"lower","from":"output","path":"/l2_ns"}
+      ],
+      "checks": {"expect":{"/ok":1}}
     }
   ]
 }

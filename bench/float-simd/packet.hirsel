@@ -1,0 +1,86 @@
+pub fn gemm(a: List[f64], b: List[f64], mut c: List[f64], n: u64) {
+    for i in 0 .. n {
+        let mut j = 0u64
+        while n - j >= 4 {
+            let mut acc: Simd[f64, 4] = simd.splat(0.0)
+            for k in 0 .. n {
+                let x: Simd[f64, 4] = simd.splat(a[i * n + k])
+                let y: Simd[f64, 4] = list.lanes(b, k * n + j)
+                acc = simd.add(acc, simd.mul(x, y))
+            }
+            list.set_lanes(mut c, i * n + j, acc)
+            j += 4
+        }
+        while j < n {
+            let mut x = 0.0f64
+            for k in 0 .. n {
+                x += a[i * n + k] * b[k * n + j]
+            }
+            c[i * n + j] = x
+            j += 1
+        }
+    }
+}
+
+pub fn fft(re: List[f64], im: List[f64], wr: List[f64], wi: List[f64], mut out: List[f64], h: u64) {
+    let mut j = 0u64
+    while h - j >= 4 {
+        let br: Simd[f64, 4] = list.lanes(re, h + j)
+        let r: Simd[f64, 4] = list.lanes(wr, j)
+        let bi: Simd[f64, 4] = list.lanes(im, h + j)
+        let t: Simd[f64, 4] = list.lanes(wi, j)
+        let x = simd.sub(simd.mul(br, r), simd.mul(bi, t))
+        let y = simd.add(simd.mul(br, t), simd.mul(bi, r))
+        let ar: Simd[f64, 4] = list.lanes(re, j)
+        let ai: Simd[f64, 4] = list.lanes(im, j)
+        list.set_lanes(mut out, j, simd.add(ar, x))
+        list.set_lanes(mut out, h + j, simd.sub(ar, x))
+        list.set_lanes(mut out, 2 * h + j, simd.add(ai, y))
+        list.set_lanes(mut out, 3 * h + j, simd.sub(ai, y))
+        j += 4
+    }
+    while j < h {
+        let x = re[h + j] * wr[j] - im[h + j] * wi[j]
+        let y = re[h + j] * wi[j] + im[h + j] * wr[j];
+        out[j] = re[j] + x;
+        out[h + j] = re[j] - x;
+        out[2 * h + j] = im[j] + y;
+        out[3 * h + j] = im[j] - y
+        j += 1
+    }
+}
+
+pub fn score(a: List[f32], b: List[f32], l2: bool) -> f32 {
+    let n = list.len(a)
+    let mut acc: Simd[f32, 8] = simd.splat(0.0f32)
+    let mut i = 0u64
+    while n - i >= 8 {
+        let x: Simd[f32, 8] = list.lanes(a, i)
+        let y: Simd[f32, 8] = list.lanes(b, i)
+        let product = if l2 {
+            let d = simd.sub(x, y)
+            simd.mul(d, d)
+        } else {
+            simd.mul(x, y)
+        }
+        acc = simd.add(acc, product)
+        i += 8
+    }
+    let mut sum = simd.sum(acc)
+    while i < n {
+        let x = a[i]
+        let y = b[i]
+        let d = x - y
+        sum += if l2 {
+            d * d
+        } else {
+            x * y
+        }
+        i += 1
+    }
+    if l2 {
+        -sum
+    } else {
+        sum
+    }
+}

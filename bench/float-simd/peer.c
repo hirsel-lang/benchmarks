@@ -1,5 +1,5 @@
-// The matched C peer of scalar/main.hirsel: the packet kernels on the same inputs, with the same
-// repeats, checks and JSON line.
+// The scalar build maps the three packet names to the scalar kernels at compile time.
+// Both builds use the inputs, repeats, checks and JSON line from scalar/main.hirsel.
 #include <stddef.h>
 #include <stdint.h>
 #include <stdio.h>

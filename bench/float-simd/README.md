@@ -1,15 +1,36 @@
 # Float packet probes
 
-The scalar Hirsel packages run on the current compiler. `scalar` measures
-preallocated four-column f64 GEMM, a split-complex radix-2 stage and
-eight-residue f32 dot and negative squared L2. It stores its inputs before each call,
-checks every output word and prints the median of 31 trials per kernel. `workload.json`
-runs it beside `peer.c`, which times the packet arm of `kernels.c` the same way. `bounds`
-uses the existing u32×8 packet to inspect the release loop after proving both
-source and destination extents. The 257-element slice begins at offset one.
+The portable `simd` workload uses four-column f64 GEMM, one split-complex
+radix-2 stage, f32 dot and negative squared L2. It needs Clang, rustc and
+an x86-64-v3 host. All rows pin each process to the same CPU.
 
-The portable runner pins both engines to the same CPU. Its `perf` counters cover the whole
-process, including the warmup and the output checks.
+| Row | Hirsel | Clang | Rust |
+| --- | --- | --- | --- |
+| `kernels` | Historical scalar source, default CPU | Explicit vectors, v3 | |
+| `scalar-v3` | Scalar source, v3 | Scalar source, v3 | Scalar source, v3 |
+| `packet-v3` | Explicit vectors, v3 | Explicit vectors, v3 | |
+
+The historical row mixes CPU targets and source styles. Use the other two
+rows for matched comparisons. Scalar source allows automatic vectorization.
+The packet build replaces only `scalar/kernels.hirsel` with `packet.hirsel`
+and runs the same driver. Both C builds use `peer.c` with a separately
+compiled `kernels.c` and contraction disabled. The Rust peer uses safe
+slices, a non-inlined call and an opaque input after each store.
+
+Each process warms up once, then reports median nanoseconds per call over
+31 trials. Each trial runs 128 GEMMs of order 32, 512 FFT stages of
+512 butterflies each, and 16,384 calls each to dot and L2 on 385 elements.
+Each call follows a store to its input. Every trial checks all GEMM and
+FFT words and both final scores. The `perf` counters include warmup,
+checks and process overhead.
+
+GEMM visits k in order. The scores accumulate eight independent residues
+using separate multiplies and adds, sum by adjacent pairs in lane order,
+then visit the scalar tail. L2 negates the final sum. `simd.sum` implements
+this pair tree in the packet build.
+
+`bounds` uses u32×8 packets to inspect the release loop after proving both
+source and destination extents. The 257-element slice begins at offset one.
 
 `fma` takes the argument count as runtime input to prevent constant folding.
 Run the executable with no arguments. Its `closed` entry takes no grants.
