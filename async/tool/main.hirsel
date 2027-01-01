@@ -27,7 +27,7 @@ const MIN_SAMPLES: u64 = 5
 
 const USAGE: u8 = 2u8
 
-type PinnedFile: codec {
+type PinnedFile: codec + buildable {
     name: String,
     path: String,
     url: String,
@@ -35,14 +35,14 @@ type PinnedFile: codec {
     sha256: String,
 }
 
-type HirselSourcePin: codec {
+type HirselSourcePin: codec + buildable {
     repository: String,
     commit: String,
     package_dir: String,
     files: List[PinnedFile],
 }
 
-type PublicPrecedent: codec {
+type PublicPrecedent: codec + buildable {
     name: String,
     tag: Option[String],
     commit: String,
@@ -50,7 +50,7 @@ type PublicPrecedent: codec {
     files: List[String],
 }
 
-type Pins: codec {
+type Pins: codec + buildable {
     hirsel_source: HirselSourcePin,
     public_precedents: List[PublicPrecedent],
 }

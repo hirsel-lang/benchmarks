@@ -4,7 +4,7 @@
 
 This suite compares Hirsel's async runtime directly against Rust/Tokio (`current_thread` runtime) on the exact same single P-core, using identical CLI arguments, identical work sizes, and identical JSON verification contracts.
 
-- **Hirsel benchmark source (no duplicate kernels)**: pinned in [`pins.json`](pins.json) to `hirsel-lang/hirsel` commit `c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1` (`tools/perf/portable/workloads/runtime/async_stress/{main.hirsel,hirsel.hdata}`), verified by exact byte length and SHA-256 before building.
+- **Hirsel benchmark source (no duplicate kernels)**: pinned in [`pins.json`](pins.json) to `hirsel-lang/hirsel` commit `3ee359bca18610de052950159d6cc17b50f50893` (`tools/perf/portable/workloads/runtime/async_stress/{main.hirsel,hirsel.hdata}`), verified by exact byte length and SHA-256 before building.
 - **Rust/Tokio peer**: lives in `tokio/`, implementing the exact same CLI modes, parameters, verification invariants, and JSON schema on Tokio's `current_thread` runtime.
 - **Public precedents**: grounded in pinned revisions of Tokio (`tokio-1.53.2`, `ff0c4068a4ba5f3af0fe3c5657ba42879b6ea599`), Go (`go1.27.5`, `f5502b774a978526436e7e00b1ddcdd37467d183`), and CAF benchmarks (`bf9621e4e6da368a65019eaeeb1634cc61bd9af9`).
 
@@ -24,6 +24,12 @@ This suite compares Hirsel's async runtime directly against Rust/Tokio (`current
    - Any failure, mismatch, non-zero exit, or missing cleanup marks the row `INVALID`, excludes it from rankings (`ranked: false`), preserves the failure reason in the raw JSON, and exits non-zero.
 6. **Portable perf compatibility**: [`workload.json`](workload.json) conforms to `hirsel.perf.workload/1` so the exact same paired rows can also be executed through Hirsel's native portable perf harness (`hirsel-perf/run --workload /path/to/async --rows async`).
 
+### Portable measurements
+
+Configuration epoch 2 records `instructions:u` and `cycles:u` across each child process and divides by the verified operation count. Both engines use the runner’s first eligible CPU. The standalone driver can instead give `mixed-ring` its own shared CPU list with `--mixed-cpu`.
+
+Compare `in_process_ns` or `ns_per_op` for the kernel itself. The portable `wall_with_perf_ns` also includes the counter process, while the standalone `wall_ns` measures a separate run without counters. Keep those timings separate.
+
 ## Semantic parity, tiers & exclusions from rankings
 
 - **Tier 1 — Direct Matched Rankings** (`tier: "direct"`, `ranked: true`, single physical P-core):
@@ -33,7 +39,7 @@ This suite compares Hirsel's async runtime directly against Rust/Tokio (`current
 - **Tier 2 — Qualified Comparisons** (`tier: "qualified"`, `ranked: false`, verified to the exact same count/checksum/cleanup rules but separated from direct rankings):
   - `fanin-cancel` (`fanin cancel 16 512 4 16`, single P-core): Hirsel uses native `clock.idle(mut hand)` quiescence + `task.cancel` + linear `resource type` drop; Tokio emulates quiescence with a one-shot `NotifyOnFirstPending` wrapper + `yield_now()` loop + `JoinHandle::abort()`.
   - `timer-ties` (`timer-ties 512 8 3 8`, single P-core): Hirsel uses a nanosecond virtual clock (`100–800 ns`) + explicit `clock.idle`/`clock.advance_to`; Tokio uses a 1 ms hashed timing wheel (`1–8 ms`) with `start_paused(true)` auto-advance + `NotifyOnFirstPending`.
-  - `mixed-ring` (`mixed-ring 4 16 128 32768 4`, 4 identical physical P-cores with no hyperthread siblings on both sides): Hirsel spawns memory-isolated units (`task.spawn_unit`) for each ring, every 4th link, and each CPU worker over `conn`; Tokio runs all tasks on a shared-heap `multi_thread` work-stealing pool over bounded `mpsc` + `oneshot`.
+  - `mixed-ring` (`mixed-ring 4 16 128 32768 4`, one shared physical core in portable runs or the same four physical cores in the standalone example): Hirsel spawns memory-isolated units (`task.spawn_unit`) for each ring, every 4th link, and each CPU worker over `conn`; Tokio runs all tasks on a shared-heap `multi_thread` work-stealing pool over bounded `mpsc` + `oneshot`.
 - **Tier 3 — Excluded due to semantic mismatch** (no simulated substitutes):
   - `chained-unit`: Hirsel `spawn_unit` allocates an isolated per-unit heap and capability boundary per hop; Tokio has no equivalent isolated-heap unit primitive.
   - `slot-churn`: Hirsel `TaskSet` supports non-aborting `task.remove(set, id) -> Option[Task[T]]` followed by re-insertion and generational ABA stale-ID rejection; `tokio::task::JoinSet` has no non-aborting handle extraction API.

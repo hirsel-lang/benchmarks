@@ -1,22 +1,22 @@
 {
   "hirsel_source": {
     "repository": "https://github.com/hirsel-lang/hirsel",
-    "commit": "c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1",
+    "commit": "3ee359bca18610de052950159d6cc17b50f50893",
     "package_dir": "tools/perf/portable/workloads/runtime/async_stress",
     "files": [
       {
         "name": "main.hirsel",
         "path": "tools/perf/portable/workloads/runtime/async_stress/main.hirsel",
-        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress/main.hirsel",
-        "bytes": 34608,
-        "sha256": "53cd94bcfce96bd6c14e56d2311137183063e614d2455c7283fff8ca8cab9617"
+        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/3ee359bca18610de052950159d6cc17b50f50893/tools/perf/portable/workloads/runtime/async_stress/main.hirsel",
+        "bytes": 34533,
+        "sha256": "38aae69a0dc4439792b60aee5cb577c909ee96eb9926804d28e0906c310d0234"
       },
       {
         "name": "hirsel.hdata",
         "path": "tools/perf/portable/workloads/runtime/async_stress/hirsel.hdata",
-        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress/hirsel.hdata",
-        "bytes": 348,
-        "sha256": "143ea2f90c057c9083a7cda5e7022e4611213f875d745a6252cfb7509a0142b0"
+        "url": "https://raw.githubusercontent.com/hirsel-lang/hirsel/3ee359bca18610de052950159d6cc17b50f50893/tools/perf/portable/workloads/runtime/async_stress/hirsel.hdata",
+        "bytes": 326,
+        "sha256": "38c12f9c1f932fb57ac1143e3e8d0c8b89c8b5c984b9bd982b07573a875ae291"
       }
     ]
   },

@@ -1,7 +1,7 @@
 {
   "hirsel_contract": {
     "repository": "https://github.com/hirsel-lang/hirsel",
-    "commit": "c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1",
+    "commit": "3ee359bca18610de052950159d6cc17b50f50893",
     "path": "tools/perf/portable/workloads/runtime/async_stress"
   },
   "tokio": {

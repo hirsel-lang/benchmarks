@@ -1,6 +1,6 @@
 # Tokio Async Stress Comparison Peer
 
-Standalone external Rust/Tokio peer matching Hirsel's portable async stress contract at [`tools/perf/portable/workloads/runtime/async_stress`](https://github.com/hirsel-lang/hirsel/tree/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress) (commit `c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1`).
+Standalone external Rust/Tokio peer matching Hirsel's portable async stress contract at [`tools/perf/portable/workloads/runtime/async_stress`](https://github.com/hirsel-lang/hirsel/tree/3ee359bca18610de052950159d6cc17b50f50893/tools/perf/portable/workloads/runtime/async_stress) (commit `3ee359bca18610de052950159d6cc17b50f50893`).
 
 This executable accepts the identical positional CLI and emits matching machine-readable JSON fields, exact work counts, exact deterministic checksums, and matching in-process timing boundaries (`/total_ns` around the rounds loop after runtime initialization).
 

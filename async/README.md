@@ -2,11 +2,13 @@
 
 Paired release-mode comparison of [Hirsel](https://github.com/hirsel-lang/hirsel)'s async runtime against [Rust/Tokio](https://github.com/tokio-rs/tokio) (`tokio 1.53.2`, direct `rustc`, no `cargo`) on identical CLI arguments, identical work counts, exact 64-bit checksum verification, and equal CPU pinning on the same host.
 
-- **No duplicate Hirsel kernels**: [`pins.json`](pins.json) pins Hirsel's existing `async_stress` source at commit [`c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1`](https://github.com/hirsel-lang/hirsel/tree/c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1/tools/perf/portable/workloads/runtime/async_stress) with exact byte lengths and SHA-256 digests.
+- **No duplicate Hirsel kernels**: [`pins.json`](pins.json) pins Hirsel's existing `async_stress` source at commit [`3ee359bca18610de052950159d6cc17b50f50893`](https://github.com/hirsel-lang/hirsel/tree/3ee359bca18610de052950159d6cc17b50f50893/tools/perf/portable/workloads/runtime/async_stress) with exact byte lengths and SHA-256 digests.
 - **Rust/Tokio peer**: [`tokio/`](tokio/README.md) implements the exact same CLI and JSON contract using pinned `tokio 1.53.2` + `pin-project-lite 0.2.19` compiled directly via `rustc`.
 - **Native portable perf compatibility**: [`workload.json`](workload.json) conforms to `hirsel.perf.workload/1` (`direct` and `qualified` tiers kept separate) alongside the standalone pure-Hirsel paired driver [`tool/main.hirsel`](tool/main.hirsel).
 
-## Results on `13th Gen Intel(R) Core(TM) i9-13900` (`bazelbox-04`)
+## Historical results on `13th Gen Intel(R) Core(TM) i9-13900` (`bazelbox-04`)
+
+These measurements used the original kernel pin `c11a9f0b2e08e9e4c1f1cb0750bb0495cee641e1`. The current pin adopts the compiler’s inferred waits and explicit pattern matching. The workloads and expected answers are unchanged.
 
 - **Host**: `bazelbox-04` — `13th Gen Intel(R) Core(TM) i9-13900`, `Linux 7.0.0-22-generic x86_64`, governor `powersave`, turbo `on`, allowed CPUs `0-3,8-11,16-31` (P-cores `0-15`).
 - **Equal CPU pinning**:
@@ -88,7 +90,7 @@ From `async/` on x86-64 Linux with `hirsel`, `rustc`, `make`, `taskset`, `/usr/b
 # 1. Build the pure-Hirsel paired driver
 hirsel build --release tool --frozen --grant Exec=host -o target/async-bench-driver
 
-# 2. Fetch, SHA-256 verify, and build the pinned Hirsel async_stress binary (commit c11a9f0b2e0)
+# 2. Fetch, SHA-256 verify, and build the pinned Hirsel async_stress binary (commit 3ee359bca18)
 ./target/async-bench-driver build --hirsel "$(command -v hirsel)"
 
 # 3. Build the pinned Rust/Tokio peer directly with rustc (no cargo)
@@ -113,7 +115,7 @@ make -C tokio build
   --report target/report.md
 ```
 
-Or run via Hirsel's native portable perf harness:
+The portable runner requires Linux `perf`. Its working files stay in the setup directory. It pins every case, including `mixed-ring`, to the same single core for both engines. For a four-core ring, use the standalone command above.
 
 ```sh
 bash hirsel-perf/run --workload /absolute/path/to/hirsel-public-benchmarks/async --rows async
