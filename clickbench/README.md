@@ -30,7 +30,7 @@ and their edge cases. Its timings describe only this input.
 
 `make check` runs the package tests and compares all 43 answers against DuckDB
 at one and four workers over five generated datasets. It includes an empty
-input, a single row, duplicate keys, embedded zero bytes and a 1 MiB sorting
+input, a single row, duplicate keys, embedded zero bytes and a 1 MiB grouping
 workspace that must spill. It also compares 65,535 rows laid out as one file
 and two files with different group sizes.
 
@@ -50,10 +50,10 @@ directory grant. To run just the first million rows, use
 `HITS=target/hits/hits_0.parquet`. Supplied inputs must have compatible types,
 column order and non-null values for the requested fields.
 
-`WORKSPACE_MIB` controls the sorter's workspace, from 1 to 12,288 MiB, with
-64 MiB by default. Parquet decoding, in-flight batches, resident aggregates
+`WORKSPACE_MIB` controls the frequency table's workspace, from 1 to 12,288 MiB,
+with 64 MiB by default. One grouping lane per worker shares it. Parquet decoding, in-flight batches, resident aggregates
 and output use additional memory. The Hirsel build declares a 16 GiB root
-limit. The sorter allows up to 64 GiB of scratch for a query. DuckDB's
+limit. The table allows up to 64 GiB of scratch for a query. DuckDB's
 `DUCKDB_MEMORY` controls its buffer manager and defaults to 4GB. It also has
 a 64GB temporary storage limit. Neither workspace setting bounds process RSS.
 Check the recorded peaks and run counts before calling a run memory-resident.
@@ -125,7 +125,7 @@ hirsel prof costs "$dir/cpu.hprof" --observed --limit 1000000 --json > "$dir/cos
 | Query logic | Library work |
 | --- | --- |
 | [Scans and reductions](main.hirsel), [scalar expressions](scalars.hirsel) | [Parquet](https://github.com/hirsel-lang/parquet) projects columns, prunes groups and delivers parallel batches in order |
-| [Counts, sums and distinct keys](frequencies.hirsel) | [DataFrame frequencies](https://github.com/hirsel-lang/dataframe/blob/main/FREQUENCIES.md) combine repeated keys and use [bounded sorting](https://github.com/hirsel-lang/collections/tree/main/spill) |
+| [Counts, sums and distinct keys](frequencies.hirsel) | [DataFrame frequencies](https://github.com/hirsel-lang/dataframe/blob/main/FREQUENCIES.md) group repeated keys in parallel lanes with [bounded memory](https://github.com/hirsel-lang/collections/tree/main/spill) |
 | [Grouped results](grouped.hirsel), [page filters](pages.hirsel) | [Partial aggregates](https://github.com/hirsel-lang/dataframe/blob/main/PARTIAL.md) merge typed states, including exact distinct sets |
 | [First rows](firstrows.hirsel), [mean ranking](means.hirsel) | [DataFrame ranking](https://github.com/hirsel-lang/dataframe/blob/main/RANK.md) selects winners. Q24 revisits cutoff ties and Q28–29 compare exact ratios |
 
@@ -154,5 +154,5 @@ null-rate indices `0,1,2` (0%, 1%, 20%), key widths `0,1,2` (4B, 16B, 64B)
 and ordered or shuffled layouts `0,1`. Generate each selected case with
 `sweep-case`, then use the existing `measure` target for Q9, Q10, Q19, Q33,
 Q34, Q35 plus Q8 and Q23 controls. Its normal `samples.csv`, `.time`, `.scan.csv`
-and answer files retain timings, RSS, exact parity and sorter counters. `LIMIT`
+and answer files retain timings, RSS, exact parity and spill counters. `LIMIT`
 on `sweep-plan` bounds a cheap smoke before allocating the full matrix.

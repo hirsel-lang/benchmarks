@@ -112,7 +112,14 @@ fn frequencies(
     q: u64,
     memory: u64,
 ) -> Result[String, String] {
-    let mut table = dataframe.frequencies(root, memory, 64u64 << 30, 16)
+    let config = dataframe.FrequencyConfig(
+        memory_bytes: memory,
+        scratch_bytes: 64u64 << 30,
+        fan_in: 16,
+        lanes: workers,
+        distinct: option.is_some(distinct_key(q)),
+    )
+    let mut table = dataframe.frequencies(tasks, root, config)
         ?=> |_| "cannot open frequency table"
     visit(
         root,

@@ -81,7 +81,7 @@ fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) {
     let selected: List[u64] = [9, 10, 14, 17, 18, 19, 33, 34]
     for q in selected {
         let mut low = empty_stats()
-        let spilled = result.unwrap(execute(root, tasks, paths, 4, mut low, q, 32768))
+        let spilled = result.unwrap(execute(root, tasks, paths, 4, mut low, q, 131072))
         let mut high = empty_stats()
         let one = result.unwrap(execute(root, tasks, ["whole.parquet"], 1, mut high, q, 2097152))
         assert(spilled == one, "split differs for Q\(q)")
