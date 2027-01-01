@@ -3,19 +3,21 @@
 The [Koru ECS suite at 67a2c9c](https://github.com/korulang/koru-benchmarks/tree/67a2c9cd196c0033ef9c668aa6db018753dabb94/suites/ecs-store)
 supplies 24 case shapes, seeds and expected sums under the [MIT license](LICENSE-koru).
 Five additional controls isolate layout, selectivity and dense-set mutation.
-All 29 rows run single-threaded in Hirsel and a C17 peer. No engine framework
-or Koru runtime is linked. These rows measure array kernels, with no claims
-about end-to-end Koru or Rust ECS performance.
+All 29 rows run single-threaded in Hirsel, C17 and safe Rust. The peers
+implement the same array kernels, layouts, warmups and schedules. These
+results describe the kernels only. No engine framework or Koru runtime is linked.
 
-Run on Linux x86-64 with a Hirsel kit, GNU Make, Bash, jq and cc.
+Run on Linux x86-64 with a Hirsel kit, GNU Make, Bash, jq, cc and rustc.
 
     make check HIRSEL=hirsel
     target/hirsel rf-fused-8
     target/peer rf-fused-8
+    target/rust rf-fused-8
 
 The check runs the focused laws and verifies each engine independently against
-the row ID, checksum and logical work count in workload.json. Kernel durations
-must be positive. Both compilers target x86-64-v3. Portable wall time and PMU
+the row ID, checksum and logical work count in workload.json. It checks
+rejection of malformed IDs and wrong argument counts. Kernel durations
+must be positive. All compilers target x86-64-v3. Portable wall time and PMU
 counters cover the entire process, including warmup and verification.
 The kernel_ns field covers the measured loops alone. Counters and nanosecond
 samples must be compared separately. Each row emits one JSON object.
@@ -34,6 +36,10 @@ samples must be compared separately. Each row emits one JSON object.
 
 Unless specified above, 100 warmup frames precede 1,000 timed frames.
 Both scalar widths are instantiated from the same C source in width.inc.
-The C peer counts operations inside the loops. Hirsel reports logical work
-using dimensions and verified results. Neither counter alone proves emitted
+The [Rust peer](peer.rs) specializes generic kernels for each width and
+pairs each dense position column with its velocity using slice iterators.
+It uses checked indexing and dense swap removal elsewhere. Epoch 2 adds
+Rust as the third engine while retaining every C and Hirsel row. The C peer
+counts operations inside the loops. Hirsel and Rust report logical work
+from dimensions and verified results. Neither counter alone proves emitted
 loop structure. Inspect disassembly before attributing a speed difference.
