@@ -16,9 +16,8 @@ pub fn main(root: Dir, argv: Args, out: Stdout, err: Stderr) -> Result[(), Exit]
             return Error(Exit(status: 1u8))
         }
         for t in tokens {
-            if t.kind != source.lex.EOF
-                && t.kind != source.lex.COMMENT
-                && t.kind != source.lex.DOC {
+            let kind = source.lex.kind_of(t)
+            if kind != source.lex.EOF && kind != source.lex.COMMENT && kind != source.lex.DOC {
                 total += 1
             }
         }

@@ -2,6 +2,7 @@
   "schema": "hirsel.perf.workload/1",
   "id": "per-token",
   "title": "Compile time per source token against rustc",
+  "config_epoch": 2,
   "requires": [
     {
       "name": "Rust 1.99.0",
