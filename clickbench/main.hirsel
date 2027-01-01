@@ -88,6 +88,54 @@ fn fold_source[C: cross, A: cross](
     (source.fold)(mut rows, source.context)
 }
 
+fn scan_limits() -> parquet.Limits {
+    let mut l = parquet.limits()
+    l.file_bytes = 1u64 << 38
+    l.footer_bytes = 1u64 << 27
+    l.work_bytes = 1u64 << 33
+    l.group_bytes = 1u64 << 31
+    l.output_bytes = 1u64 << 31
+    l
+}
+
+fn join_names(paths: List[String]) -> (String, List[u64]) {
+    let mut names = string.new()
+    let mut ends: List[u64] = []
+    for path in paths {
+        string.push(mut names, path)
+        list.push(mut ends, string.byte_len(names))
+    }
+    (take names, take ends)
+}
+
+fn scan_fault(q: u64, e: parquet.Fault) -> String {
+    match e {
+        Shape(msg) | Corrupt(msg) | Unsupported(msg) | Over(msg) => "query \(q) scan: \(msg)",
+        NoColumn(name)
+            | Incompatible(name)
+            | MissingColumn(name) => "query \(q) invalid column \(name)",
+        Truncated => "query \(q) truncated file or read error",
+        NotParquet
+            | MissingRange(..)
+            | Nullability(..)
+            | Narrowing(..)
+            | UnexpectedNull(..)
+            | OutOfRange(..)
+            | Partial(..)
+            | Predicate(..)
+            | Rejected(..)
+            | Decode => "query \(q) Parquet scan failed",
+    }
+}
+
+fn add_scan(mut stats: ReadStats, report: parquet.ScanStats) {
+    stats.files += report.files
+    stats.groups += report.groups
+    stats.skipped += report.skipped
+    stats.bytes += report.bytes_read
+    stats.workers = order.max(stats.workers, report.workers)
+}
+
 fn visit[C: cross, A: cross](
     root: Dir,
     tasks: Tasks,
@@ -100,24 +148,13 @@ fn visit[C: cross, A: cross](
     fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
     emit: scoped fn(take A) -> Result[(), parquet.Fault],
 ) -> Result[(), String] {
-    let mut l = parquet.limits()
-    l.file_bytes = 1u64 << 38
-    l.footer_bytes = 1u64 << 27
-    l.work_bytes = 1u64 << 33
-    l.group_bytes = 1u64 << 31
-    l.output_bytes = 1u64 << 31
-    let mut names = string.new()
-    let mut ends: List[u64] = []
-    for path in paths {
-        string.push(mut names, path)
-        list.push(mut ends, string.byte_len(names))
-    }
+    let (names, ends) = join_names(paths)
     let report = parquet.scan_files_parallel(
         tasks,
         workers,
         list.len(paths),
         query,
-        l,
+        scan_limits(),
         scoped fn() -> Source[C, A] {
             Source(
                 root: clone(root),
@@ -134,28 +171,8 @@ fn visit[C: cross, A: cross](
             emit(take part)
         },
     )
-        ?=> |e| match e {
-            Shape(msg) | Corrupt(msg) | Unsupported(msg) | Over(msg) => "query \(q) scan: \(msg)",
-            NoColumn(name)
-                | Incompatible(name)
-                | MissingColumn(name) => "query \(q) invalid column \(name)",
-            Truncated => "query \(q) truncated file or read error",
-            NotParquet
-                | MissingRange(..)
-                | Nullability(..)
-                | Narrowing(..)
-                | UnexpectedNull(..)
-                | OutOfRange(..)
-                | Partial(..)
-                | Predicate(..)
-                | Rejected(..)
-                | Decode => "query \(q) Parquet scan failed",
-        }
-    stats.files += report.files
-    stats.groups += report.groups
-    stats.skipped += report.skipped
-    stats.bytes += report.bytes_read
-    stats.workers = order.max(stats.workers, report.workers)
+        ?=> |e| scan_fault(q, e)
+    add_scan(mut stats, report)
     Ok(())
 }
 
@@ -168,24 +185,38 @@ fn first_pass(
     q: u64,
     take query: parquet.Query,
 ) -> Result[First, String] {
+    let (names, ends) = join_names(paths)
     let mut total = first_empty()
-    visit(
-        root,
+    let report = parquet.scan_files_top(
         tasks,
-        paths,
         workers,
-        mut stats,
-        q,
-        take query,
-        scoped fn() -> u64 {
-            q
+        list.len(paths),
+        query,
+        first_order(q),
+        scan_limits(),
+        scoped fn() -> Source[u64, First] {
+            Source(
+                root: clone(root),
+                names: clone(names),
+                ends: clone(ends),
+                context: q,
+                fold: first_rows,
+            )
         },
-        first_rows,
-        scoped fn(take part: First) -> Result[(), parquet.Fault] {
+        open_source,
+        load_file_range,
+        fold_source,
+        scoped fn(
+            _i: u64,
+            _j: u64,
+            take part: First,
+        ) -> Result[Option[parquet.Cell], parquet.Fault] {
             first_merge(mut total, take part)
-            Ok(())
+            Ok(first_cutoff(total, q))
         },
-    )?
+    )
+        ?=> |e| scan_fault(q, e)
+    add_scan(mut stats, report)
     Ok(take total)
 }
 

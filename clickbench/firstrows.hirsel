@@ -22,18 +22,47 @@ fn unpack_first(part: First) -> FirstRows {
     result.unwrap(std.codec.decode(c, part.encoded))
 }
 
+const FIRST_COUNT: u64 = 10
+
 fn first_query(q: u64) -> parquet.Query {
-    let columns: List[String] = match q {
-        24 => ["EventTime", "URL"],
-        25 | 27 => ["EventTime", "SearchPhrase"],
-        26 => ["SearchPhrase"],
+    let (take columns, take filter): (List[String], parquet.Pred) = match q {
+        24 => (["EventTime", "URL"], HasBytes("URL", b"google")),
+        25 | 27 => (["EventTime", "SearchPhrase"], Gt("SearchPhrase", Octets([]))),
+        26 => (["SearchPhrase"], Gt("SearchPhrase", Octets([]))),
         _ => fail("unknown first rows query"),
     }
-    parquet.Query(columns: Some(take columns), groups: None, filter: None)
+    parquet.Query(columns: Some(take columns), groups: None, filter: Some(take filter))
 }
 
-// Q24 can prune all-column reads by time. Revisit both endpoints because
-// even a row outside the first pass's ten can win the physical-field tie.
+fn first_order(q: u64) -> parquet.ScanOrder {
+    Lowest(
+        if q == 26 {
+            "SearchPhrase"
+        } else {
+            "EventTime"
+        },
+    )
+}
+
+// The key of the last winner, once every place is taken.
+fn first_cutoff(part: First, q: u64) -> Option[parquet.Cell] {
+    let rows = unpack_first(part)
+    if list.len(rows) < FIRST_COUNT {
+        return None
+    }
+    let (time, fields) = rows[FIRST_COUNT - 1]
+    if q != 26 {
+        return Some(Signed(time))
+    }
+    let Binary(phrase) = fields[0] else {
+        fail("expected a phrase")
+    }
+    Some(Octets(clone(phrase)))
+}
+
+// Q24 reads all columns only between the first pass's earliest and latest time. Both ends
+// need a second visit because even a row outside the first pass's ten can win the
+// physical-field tie.
 fn second_query(part: First) -> Option[parquet.Query] {
     let total = unpack_first(part)
     if list.is_empty(total) {
@@ -42,7 +71,12 @@ fn second_query(part: First) -> Option[parquet.Query] {
     let earliest = total[0].0
     let cutoff = total[list.len(total) - 1].0
     let mut query = parquet.everything()
-    query.filter = Some(And([Ge("EventTime", Signed(earliest)), Le("EventTime", Signed(cutoff))]))
+    query
+        .filter = Some(And([
+        Ge("EventTime", Signed(earliest)),
+        Le("EventTime", Signed(cutoff)),
+        HasBytes("URL", b"google"),
+    ]))
     Some(take query)
 }
 
@@ -119,15 +153,11 @@ fn first_fields(g: parquet.ColumnGroup, row: u64, q: u64, text_col: u64) -> List
 fn first_group(g: parquet.ColumnGroup, q: u64) -> First {
     let all = parquet.group_all_pass(g)
     let mask = parquet.group_row_mask(g)
-    let full = q == FIRST_PAYLOAD || q == 24
-    let text_col = first_column(
-        g,
-        if full {
-            "URL"
-        } else {
-            "SearchPhrase"
-        },
-    )
+    let text_col = if q == 24 || q == FIRST_PAYLOAD {
+        0u64
+    } else {
+        first_column(g, "SearchPhrase")
+    }
     let time_col = if q == 26 {
         0u64
     } else {
@@ -136,18 +166,10 @@ fn first_group(g: parquet.ColumnGroup, q: u64) -> First {
     let best = result
         .unwrap(dataframe.top_indices(
         parquet.group_rows(g),
-        10,
+        FIRST_COUNT,
         0,
         scoped fn(i: u64) -> bool {
-            if !all && mask[i] == 0 {
-                return false
-            }
-            let value = parquet.col_var_at(g, text_col, i)
-            if full {
-                option.is_some(std.list.find_bytes(value, 0, b"google"))
-            } else {
-                !list.is_empty(value)
-            }
+            all || mask[i] != 0
         },
         scoped fn(a: u64, b: u64) -> Order {
             if q != 26 {
@@ -190,8 +212,8 @@ fn first_merge(mut total: First, take part: First) {
     let mut rows = unpack_first(total)
     std.list.append_owned(mut rows, take batch)
     list.sort_ordered(mut rows)
-    if list.len(rows) > 10 {
-        list.truncate(mut rows, 10)
+    if list.len(rows) > FIRST_COUNT {
+        list.truncate(mut rows, FIRST_COUNT)
     }
     total = pack_first(rows)
 }
