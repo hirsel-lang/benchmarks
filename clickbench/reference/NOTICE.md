@@ -11,7 +11,8 @@ The repository's MIT license does not apply to the ClickBench input. Respect
 the [terms](https://creativecommons.org/licenses/by-nc-sa/4.0/) when using or
 redistributing that material or adaptations. [DuckDB](https://github.com/duckdb/duckdb)
 provides the [MIT-licensed](https://github.com/duckdb/duckdb/blob/8d78114e90a53823803660bf821f6073ac87da8c/LICENSE)
-C API.
+C API. [ClickHouse](https://github.com/ClickHouse/ClickHouse) is a separate
+download under the [Apache License 2.0](https://github.com/ClickHouse/ClickHouse/blob/v26.12.14.7-stable/LICENSE).
 
 ## Adaptations for exact comparison
 
@@ -41,6 +42,13 @@ The reader returns dates in days and timestamps in seconds, in UTC.
   input prints as `NULL`. Scalar queries Q1–7, Q21 and Q30 separate fields
   with `|`. Other queries put a `|` after every field. A result without
   rows has zero answer bytes.
+
+[clickhouse.sed](../clickhouse.sed) makes the same changes for ClickHouse and
+leaves the result in the run's folder. Three spellings differ. Its `.` also
+matches a line feed, so Q29 excludes that byte from the rest of the address.
+Q24 orders by the tuple of all columns. Q4 widens the sum to 128 bits itself.
+ClickHouse needs at least one row in the input, as its aggregates return zero
+where DuckDB's return `NULL`.
 
 ## Commands
 

@@ -52,7 +52,7 @@ repeat the exact settings on the original source and input.
 
 | Target | Work and evidence in `target/NAME/` |
 | --- | --- |
-| `measure` | Alternate Hirsel and DuckDB. Compare canonical answers for every query and pair. Record elapsed samples, scans, process usage and SHA-256 identities. |
+| `measure` | Take turns between Hirsel, DuckDB and ClickHouse. Compare canonical answers for every query and round. The report shows the first two; ClickHouse's times are in `samples.csv`. Record elapsed samples, scans, process usage and SHA-256 identities. |
 | `build-profile` | On a disposable copy, build with the normal cache, repeat unchanged, then change the top-k limit from 10 to 11. Check the executable hit, the single changed body and the resulting binary. Preserve `build/*.trace.json`, `--self-profile` reports and `prof builds`. |
 | `capture` | Build the identical release image with frames, create a source bundle and build a separate task runtime. Record per-query CPU, sampled heap and task archives. Run user-mode counters in a fourth process if available. Compare each successful output with DuckDB. |
 | `explain` | Read existing captures. Check archive hashes. Use `prof top`, `peak-mem`, `tail`, `costs --observed`, `annotate --code` and `callers`. No replay of the workload. |

@@ -3,6 +3,7 @@ CPU ?= $(shell awk '/Cpus_allowed_list/{split($$2,n,/[-,]/); print n[1]}' /proc/
 THREADS ?= 1
 WORKSPACE_MIB ?= 64
 DUCKDB_MEMORY ?= 4GB
+CLICKHOUSE_MEMORY ?= 4G
 QUERY ?= all
 HITS ?= target/hits.parquet
 PAIRS ?= 3
@@ -12,10 +13,11 @@ RUNS ?= $(NAME)
 PORTABLE ?=
 NATIVE ?= target/hirsel
 DUCKDB := duckdb-shared-libs-linux-amd64.tar.gz
+CLICKHOUSE := clickhouse-common-static-26.12.14.7
 SQL := https://raw.githubusercontent.com/ClickHouse/ClickBench/6a24dbfc49a683e588ee3603e7fd02dc91509a69/duckdb/queries.sql
 
 .DEFAULT_GOAL := check
-.PHONY: check test native peer inputs fixture differential measure full-data study report report-tool report-profile report-test report-check sweep-plan sweep-case
+.PHONY: check test native peer clickhouse inputs fixture differential measure full-data study report report-tool report-profile report-test report-check sweep-plan sweep-case
 .DELETE_ON_ERROR:
 .NOTPARALLEL:
 
@@ -38,12 +40,18 @@ target/queries.sql: | target
 target/$(DUCKDB): | target
 	curl -fsSL --retry 3 "https://github.com/duckdb/duckdb/releases/download/v2.0.1/$(DUCKDB)" -o $@
 
+target/$(CLICKHOUSE)-amd64.tgz: | target
+	curl -fsSL --retry 3 "https://github.com/ClickHouse/ClickHouse/releases/download/v26.12.14.7-stable/$(@F)" -o $@
+
 inputs: target/queries.sql target/$(DUCKDB)
-	cd target && sha256sum --quiet -c ../reference/inputs.sha256
+	cd target && sha256sum --quiet --ignore-missing -c ../reference/inputs.sha256
 
 peer: inputs
 	tar -C target -xzf target/$(DUCKDB) duckdb.h libduckdb.so
 	$(CXX) $(CPPFLAGS) -std=c++17 -Wall -Wextra -O3 -Itarget peer.cpp -Ltarget -lduckdb -Wl,-rpath,'$$ORIGIN' -o target/duckdb
+
+clickhouse: target/$(CLICKHOUSE)-amd64.tgz inputs
+	tar -C target -xzf $< --strip-components=3 $(CLICKHOUSE)/usr/bin/clickhouse
 
 fixture: native
 	$(NATIVE) generate
@@ -119,8 +127,8 @@ endef
 define identity
 	{ date -u; hostname; uname -smr; uptime; lscpu | grep -E '^Model name|^Thread\(s\) per core'; \
 	  $(HIRSEL) --version; } > "$$sink/host.txt"; \
-	printf 'input=%s\ncpu=%s\nthreads=%s\nworkspace_mib=%s\nduckdb_memory=%s\nquery=%s\n' \
-	  "$(HITS)" "$(CPU)" "$(THREADS)" "$(WORKSPACE_MIB)" "$(DUCKDB_MEMORY)" "$(QUERY)" > "$$sink/settings.txt"; \
+	printf 'input=%s\ncpu=%s\nthreads=%s\nworkspace_mib=%s\nduckdb_memory=%s\nclickhouse_memory=%s\nquery=%s\n' \
+	  "$(HITS)" "$(CPU)" "$(THREADS)" "$(WORKSPACE_MIB)" "$(DUCKDB_MEMORY)" "$(CLICKHOUSE_MEMORY)" "$(QUERY)" > "$$sink/settings.txt"; \
 	$(call workspace_sources,$$sink); \
 	xargs -0 sha256sum -- < "$$names" > "$$sink/source.sha256"; \
 	rm -- "$$names"; \
@@ -132,8 +140,25 @@ define identity
 	esac
 endef
 
+# The table takes its columns from the files. Only the two time fields change type.
+define clickhouse_sql
+	{ target/clickhouse local --schema_inference_make_columns_nullable 0 \
+	    --query "DESCRIBE file('$(abspath $(HITS))', Parquet)" | awk -F'\t' '\
+	      $$1=="EventDate" {$$2="Date"} $$1=="EventTime" {$$2="DateTime"} \
+	      {printf "%s%s %s", (NR==1 ? "CREATE TABLE hits (" : ", "), $$1, $$2}'; \
+	  echo ") ENGINE = File(Parquet, '$(abspath $(HITS))');"; \
+	  sed -f clickhouse.sed target/queries.sql | sed -n "$(QUERY:all=)p"; \
+	} > "$(OUT)/clickhouse.sql"
+endef
+
+# The first time is the table's. The others pair up with the answers.
+define clickhouse_lines
+	awk -v q="$(QUERY)" 'NR==FNR {ns[NR-1]=sprintf("%.0f",$$1*1e9); next} \
+	  {id=q=="all"?FNR:q} id<=7 || id==21 || id==30 {sub(/[|]$$/,"")} {print id, ns[FNR], $$0}'
+endef
+
 # Each process emits one complete line per query. Never reuse an earlier arm.
-measure: peer
+measure: peer clickhouse
 	@set -eu; export LC_ALL=C; \
 	test "$(PAIRS)" -ge 1; mkdir -p "$(OUT)"; sink="$(OUT)"; \
 	test ! -e "$$sink/samples.csv" || { echo "Use a new NAME to keep measurements separate" >&2; exit 1; }; \
@@ -145,26 +170,37 @@ measure: peer
 	fi; \
 	$(identity); \
 	printf 'pairs=%s\n' "$(PAIRS)" >> "$(OUT)/settings.txt"; \
-	sha256sum $(NATIVE) target/duckdb target/libduckdb.so target/queries.sql hirsel.lock > "$(OUT)/build.sha256"; \
+	sha256sum $(NATIVE) target/duckdb target/libduckdb.so target/queries.sql hirsel.lock target/clickhouse > "$(OUT)/build.sha256"; \
+	$(clickhouse_sql); newline=$$(printf '\n.'); newline=$${newline%.}; \
 	echo 'engine,pair,qid,ns' > "$(OUT)/samples.csv"; \
 	for i in $$(seq 1 "$(PAIRS)"); do \
-	  order="hirsel duckdb"; if test $$((i % 2)) -eq 0; then order="duckdb hirsel"; fi; \
+	  case $$((i % 3)) in \
+	    1) order="hirsel duckdb clickhouse" ;; \
+	    2) order="duckdb clickhouse hirsel" ;; \
+	    0) order="clickhouse hirsel duckdb" ;; \
+	  esac; \
 	  for e in $$order; do \
 	    prefix="$(OUT)/$$i.$$e"; \
-	    if test "$$e" = hirsel; then \
-	      set -- $(NATIVE) "$(HITS)" "$(QUERY)" "$(THREADS)" "$(WORKSPACE_MIB)" "$$prefix.scan.csv"; \
-	    else \
-	      set -- target/duckdb "$(HITS)" "$(QUERY)" "$(THREADS)" "$(DUCKDB_MEMORY)" 64GB; \
+	    case "$$e" in \
+	      hirsel) set -- $(NATIVE) "$(HITS)" "$(QUERY)" "$(THREADS)" "$(WORKSPACE_MIB)" "$$prefix.scan.csv" ;; \
+	      duckdb) set -- target/duckdb "$(HITS)" "$(QUERY)" "$(THREADS)" "$(DUCKDB_MEMORY)" 64GB ;; \
+	      clickhouse) set -- target/clickhouse local --path "$$prefix.data" --queries-file "$(OUT)/clickhouse.sql" \
+	        --time --max_threads "$(THREADS)" --max_memory_usage "$(CLICKHOUSE_MEMORY)" --session_timezone UTC \
+	        --output-format CustomSeparated --format_custom_escaping_rule Raw --format_custom_field_delimiter '|' \
+	        --format_custom_row_after_delimiter '|' --format_custom_result_after_delimiter "$$newline" ;; \
+	    esac; \
+	    /usr/bin/time -v -o "$$prefix.time" taskset -c "$(CPU)" "$$@" > "$$prefix.raw" 2> "$$prefix.log" || { \
+	      tail -5 "$$prefix.log" >&2; exit 1; }; \
+	    if test "$$e" = clickhouse; then \
+	      $(clickhouse_lines) "$$prefix.log" "$$prefix.raw" > "$$prefix.lines"; mv "$$prefix.lines" "$$prefix.raw"; \
 	    fi; \
-	    /usr/bin/time -v -o "$$prefix.time" taskset -c "$(CPU)" "$$@" > "$$prefix.raw"; \
 	    awk -v q="$(QUERY)" -v e="$$e" -v i="$$i" \
 	      '$$1!=(q=="all"?NR:q) || $$2!~/^[0-9]+$$/ || $$2<=0 {bad=1} \
 	       {print e "," i "," $$1 "," $$2} END {exit bad || NR!=(q=="all"?43:1)}' \
 	      "$$prefix.raw" >> "$(OUT)/samples.csv"; \
 	    cut -d' ' -f1,3- "$$prefix.raw" > "$$prefix.answers"; \
 	  done; \
-	  cmp "$(OUT)/$$i.hirsel.answers" "$(OUT)/$$i.duckdb.answers"; \
-	  cmp "$(OUT)/1.duckdb.answers" "$(OUT)/$$i.duckdb.answers"; \
+	  for e in $$order; do cmp "$(OUT)/1.duckdb.answers" "$(OUT)/$$i.$$e.answers"; done; \
 	  sha256sum "$(OUT)/$$i.duckdb.answers"; \
 	  if test -n "$$expected"; then \
 	    hash=$$(awk -v k="$$expected" '$$2==k { print $$1 }' reference/answers.sha256); \

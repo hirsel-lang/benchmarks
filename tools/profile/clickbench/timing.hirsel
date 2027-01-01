@@ -106,11 +106,11 @@ fn open_run(d: Dir, path: String, refs: List[String]) -> Result[Run, String] {
     let pairs = n ?=> |_| "missing pair count"
     let keys = all_ids(config.query)?
     let hashes = digests(profile.evidence.read(d, "\(path)/build.sha256")?)?
-    if list.len(hashes) != 5 {
-        return Error("expected release, peer, library, queries and lock digests")
+    if list.len(hashes) != 6 {
+        return Error("expected release, peer, library, queries, lock and ClickHouse digests")
     }
     let pins = digests(profile.evidence.read(d, "reference/inputs.sha256")?)?
-    if list.len(pins) != 2 || hashes[3] != pins[1] {
+    if list.len(pins) != 3 || hashes[3] != pins[1] {
         return Error("unexpected ClickBench query digest")
     }
     let answers = profile.evidence.read(d, "\(path)/1.duckdb.answers")?
@@ -219,7 +219,7 @@ fn sample_table(data: String) -> Result[Map[(String, u64, u64), u64], String] {
         if list.len(fields) != 4 {
             return Error("malformed sample")
         }
-        if fields[0] != "hirsel" && fields[0] != "duckdb" {
+        if fields[0] != "hirsel" && fields[0] != "duckdb" && fields[0] != "clickhouse" {
             return Error("unexpected engine")
         }
         let k = (clone(fields[0]), positive(fields[1])?, positive(fields[2])?)
@@ -234,17 +234,18 @@ fn sample_table(data: String) -> Result[Map[(String, u64, u64), u64], String] {
 fn add_pairs(d: Dir, mut b: std.json.Builder, run: Run, root: String) -> Result[(), String] {
     let samples = sample_table(profile.evidence.read(d, "\(root)/samples.csv")?)?
     let width = list.len(run.keys)
-    if map.len(samples) % (2 * width) != 0 || map.len(samples) / (2 * width) != run.pairs {
+    if map.len(samples) != 3 * width * run.pairs {
         return Error("wrong number of measured pairs at \(root)")
     }
     for k in 1u64 .. run.pairs + 1 {
         let prefix = "\(root)/\(k)"
         let native = arm(d, "\(prefix).hirsel", run)?
         let peer = arm(d, "\(prefix).duckdb", run)?
+        let third = arm(d, "\(prefix).clickhouse", run)?
         let rows = profile.evidence.lines(profile.evidence.read(d, "\(prefix).hirsel.scan.csv")?)
         if list.len(rows) != width + 1
             || rows[0]
-                != "qid,ns,files,groups,skipped,bytes_read,workers,runs,spill_written,spill_read,peak_scratch" {
+                != "qid,ns,files,groups,skipped,bytes_read,workers,spill_blocks,spill_written,spill_read,peak_scratch" {
             return Error("wrong scan header or length")
         }
         std.json.begin_object(mut b)
@@ -257,7 +258,8 @@ fn add_pairs(d: Dir, mut b: std.json.Builder, run: Run, root: String) -> Result[
         for i in 0u64 .. width {
             let q = run.keys[i]
             if std.map.get_or(samples, ("hirsel", k, q), 0) != native[i]
-                || std.map.get_or(samples, ("duckdb", k, q), 0) != peer[i] {
+                || std.map.get_or(samples, ("duckdb", k, q), 0) != peer[i]
+                || std.map.get_or(samples, ("clickhouse", k, q), 0) != third[i] {
                 return Error("Q\(q) did not match samples.csv")
             }
             let stats = scan(rows[i + 1], q, native[i])?

@@ -3,7 +3,8 @@
 [Ordinary Hirsel functions](main.hirsel) query Parquet files directly. The
 [DuckDB peer](peer.cpp) evaluates the corresponding
 [ClickBench SQL](https://github.com/ClickHouse/ClickBench/blob/6a24dbfc49a683e588ee3603e7fd02dc91509a69/duckdb/queries.sql)
-over the same files. We compare every result field, including all 105 columns
+over the same files, and [adapted for ClickHouse](clickhouse.sed) it runs there
+as well. We compare every result field, including all 105 columns
 of the full input for Q24. [Reference conventions](reference/NOTICE.md) cover
 ties, nulls, signed sums, averages, time units, SQL changes and licensing.
 
@@ -12,7 +13,8 @@ ties, nulls, signed sums, averages, time units, SQL changes and licensing.
 Use Linux x86-64, a recent Hirsel toolchain, GNU Make, a C++17 compiler,
 curl, tar, taskset, sha256sum and GNU time. Run from this directory. The first
 peer build downloads the pinned query file and DuckDB 2.0.1 shared library
-into `target/` and checks [both hashes](reference/inputs.sha256).
+into `target/`. The first measurement adds ClickHouse 26.12.14.7, a download of
+233 MB. Every file must match its [hash](reference/inputs.sha256).
 
 ```sh
 hirsel fetch . --locked
@@ -39,7 +41,7 @@ and two files with different group sizes.
 ```sh
 make full-data
 make measure HITS='target/hits/hits_*.parquet' THREADS=4 CPU=0,2,4,6 \
-  WORKSPACE_MIB=384 DUCKDB_MEMORY=16GB PAIRS=1 NAME=full
+  WORKSPACE_MIB=384 DUCKDB_MEMORY=16GB CLICKHOUSE_MEMORY=12G PAIRS=1 NAME=full
 ```
 
 Only `make full-data` downloads the 100 Snappy Parquet files. It verifies
@@ -55,21 +57,25 @@ with 64 MiB by default. One grouping lane per worker shares it. Parquet decoding
 and output use additional memory. The Hirsel build declares a 16 GiB root
 limit. The table allows up to 64 GiB of scratch for a query. DuckDB's
 `DUCKDB_MEMORY` controls its buffer manager and defaults to 4GB. It also has
-a 64GB temporary storage limit. Neither workspace setting bounds process RSS.
-Check the recorded peaks and run counts before calling a run memory-resident.
+a 64GB temporary storage limit. `CLICKHOUSE_MEMORY` limits one ClickHouse
+query, which also spills to disk, and defaults to 4G. None of these settings
+bounds process RSS.
+Check the recorded peaks and spill counts before calling a run memory-resident.
 
 ## Read the results
 
-`make measure` alternates which process runs first on successive pairs. Each
+`make measure` changes which engine runs first from one round to the next.
+`PAIRS` counts the rounds. Each
 program executes the requested queries once in order. A timer starts before
 planning and ends after formatting the answer. Building the native code,
 process startup, enumerating input paths, DuckDB connection and view setup,
 and printing are outside the query timers. Hirsel uses its normal build cache.
-The phase report goes to `target/build.log`. DuckDB plans SQL during execution.
+The phase report goes to `target/build.log`. DuckDB and ClickHouse plan SQL
+inside the timer. ClickHouse reports whole milliseconds.
 These direct Parquet measurements are separate from loaded-table scores.
 
-The harness requires matching answers within and across pairs. Full runs on
-either standard input also check the [canonical answer digests](reference/answers.sha256).
+The harness requires matching answers from all three engines in every round.
+Full runs on either standard input also check the [canonical answer digests](reference/answers.sha256).
 Each run writes under `target/NAME/`. Choose a new name to retain earlier results.
 
 | File | What to inspect |
@@ -79,6 +85,7 @@ Each run writes under `target/NAME/`. Choose a new name to retain earlier result
 | `samples.csv` | Elapsed nanoseconds for each engine, pair and one-based query ID |
 | `*.time` | Whole-process wall time, CPU, peak RSS in KiB and page faults |
 | `*.answers`, `*.raw` | Canonical answers and the original timed lines |
+| `clickhouse.sql` | The table and queries as ClickHouse ran them |
 | `*.scan.csv` | File visits, row groups, pruning, projected reads, workers and spill I/O |
 
 For local library experiments, put path members under the ClickBench workspace.

@@ -734,7 +734,7 @@ function observationDetail(r,x) {
   h+=label('Paired observations','Uninstrumented release builds');
   h+=tbl(['Pair','Hirsel','DuckDB','H / D','Difference'],x.rows.map((v,i)=>[i+1,time(v[1]),time(v[2]),ratio(v[1]/v[2]),time(v[1]-v[2])]));
   h+='<article>'+label('Scan and temporary files','Hirsel')+
-    tbl(['Pair','Files','Groups read','Skipped','Bytes read','Workers','Sort runs','Written','Reread','Peak scratch'],x.rows.map((v,i)=>[i+1,...v.slice(3,6).map(number),bytes(v[6]),v[7],number(v[8]),...v.slice(9).map(bytes)]))+
+    tbl(['Pair','Files','Groups read','Skipped','Bytes read','Workers','Spill blocks','Written','Reread','Peak scratch'],x.rows.map((v,i)=>[i+1,...v.slice(3,6).map(number),bytes(v[6]),v[7],number(v[8]),...v.slice(9).map(bytes)]))+
     note('Counts include each pass over the data. Q24 may visit the files twice. Temporary traffic is logical data handled by the sorter. Physical device I/O can differ.')+'</article>';
   const counters=x.profile?.counters;
   if (counters) {
