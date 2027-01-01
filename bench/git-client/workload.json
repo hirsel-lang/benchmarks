@@ -35,7 +35,8 @@
       "{workload}",
       "{setup}",
       "{toolchain}/hirsel",
-      "abfa6382ba19a8d81a33c80a31e810f86ec234f3"
+      "2a41ad2f6b12be447bfa2ae9c6196d3433395512",
+      "cc0f7b7a6250278112920d9207fa034adf303c8c"
     ]
   ],
   "rows": [
@@ -50,7 +51,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "cat-file",
@@ -63,7 +64,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "cat-file",
@@ -73,6 +74,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "process_ns",
           "unit": "ns",
@@ -105,7 +108,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "batch-check",
@@ -118,7 +121,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "batch-check",
@@ -128,6 +131,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "object_ns",
           "unit": "ns",
@@ -160,7 +165,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "diff",
@@ -173,7 +178,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "diff",
@@ -183,6 +188,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "wall_ns",
           "unit": "ns",
@@ -214,7 +221,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "diff-each",
@@ -227,7 +234,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "diff-each",
@@ -237,6 +244,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "process_ns",
           "unit": "ns",
@@ -269,7 +278,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "fetch",
@@ -282,7 +291,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "fetch",
@@ -292,6 +301,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "wall_ns",
           "unit": "ns",
@@ -323,7 +334,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "index-pack-large",
@@ -336,7 +347,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "index-pack-large",
@@ -346,6 +357,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "wall_ns",
           "unit": "ns",
@@ -377,7 +390,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "receive-large",
@@ -390,7 +403,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2,4",
+            "{cpu}",
             "bash",
             "{workload}/row.sh",
             "receive-large",
@@ -400,6 +413,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "wall_ns",
           "unit": "ns",

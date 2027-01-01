@@ -49,14 +49,10 @@ pub fn main(files: Dir, c: Clock, out: Stdout, argv: Args) -> Result[(), WriteEr
         text = take other
     }
     let mut got = string.new()
-    let _ = crdt.read(text, mut got, 0, crdt.len(text))
-    let codec: std.codec.Codec[crdt.Text] = std.codec.of()
+    let read = crdt.read(text, mut got, 0, crdt.len(text))
     let mut encoded: Bytes = list.new()
-    match std.codec.encode(codec, mut encoded, text) {
-        Ok(()) => {},
-        Error(_) => fail("the text does not encode"),
-    }
-    let equal = got == end && crdt.verify(text)
+    crdt.save(text, mut encoded, Plain)
+    let equal = read && got == end && crdt.verify(text)
     stdout.write(
         out,
         "{\"replay_ns\":\(to - from),\"edits\":\(list.len(patches)),\"scalars\":\(crdt.len(text)),\"encoded_bytes\":\(list.len(encoded)),\"equal\":\(equal)}\n",

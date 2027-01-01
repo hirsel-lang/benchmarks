@@ -76,9 +76,11 @@ receive-large)
 	git init -q --bare into.git
 	if [[ $engine == git ]]; then
 		now from
-		"$client" -C into.git index-pack --stdin <"$setup/large.pack" >"$out"
+		"$client" -C into.git index-pack --stdin <"$setup/receive.pack" >"$out"
 		now to
-		answer=$(objects into.git)
+		read -r tip <"$setup/large.reply"
+		read -r _ sum <"$out"
+		answer="$(objects into.git) $(git -C into.git rev-parse "$tip^{tree}") $sum"
 	else
 		mkdir spool
 		cd spool

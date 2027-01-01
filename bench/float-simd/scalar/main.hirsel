@@ -4,18 +4,8 @@ fn filled(n: u64, x: f64) -> List[f64] {
     take xs
 }
 
-fn before(a: u64, b: u64) -> Order {
-    if a < b {
-        Less
-    } else if a > b {
-        Greater
-    } else {
-        Equal
-    }
-}
-
 fn median(take xs: List[u64], reps: u64) -> f64 {
-    list.sort(mut xs, before)
+    list.sort_ordered(mut xs)
     let ns: f64 = float.from_int(xs[list.len(xs) / 2])
     let n: f64 = float.from_int(reps)
     ns / n

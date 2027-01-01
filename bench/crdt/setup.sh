@@ -18,13 +18,12 @@ recordings() {
 	python3 -I "$workload/traces.py" traces/sequential_traces .
 }
 
-# The compiler reads only below its working directory and locks path dependencies relative to it,
-# so the workspace that holds both the replay and the package is the root.
 replay() {
-	cp -R "$workload/hirsel" driver
-	echo 'pkg_v1.Workspace(members: ["driver", "source/packages/crdt"])' >hirsel.hdata
+	cp -R "$workload/hirsel" source/driver
+	cd source
+	sed -i 's|members: \[|members: ["driver", |' hirsel.hdata
 	"$hirsel" lock . >&2
-	"$hirsel" build driver --frozen --release --dir . --grant Clock --grant Stdout --grant Args -o hirsel-crdt >&2
+	"$hirsel" build driver --frozen --release --dir . --grant Clock --grant Stdout --grant Args -o "$setup/hirsel-crdt" >&2
 }
 
 peer() {

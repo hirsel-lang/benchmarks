@@ -1,6 +1,6 @@
-# setup.sh WORKLOAD SETUP HIRSEL COMMIT: builds the client and the inputs every row reads.
+# setup.sh WORKLOAD SETUP HIRSEL COMMIT SSH_COMMIT: builds the client and the inputs every row reads.
 set -euo pipefail
-workload=$1 setup=$2 commit=$4
+workload=$1 setup=$2 commit=$4 ssh_commit=$5
 export HIRSEL=$3 GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=$setup/gitconfig
 printf '[pack]\n\tthreads = 1\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n' >"$GIT_CONFIG_GLOBAL"
 cd "$setup"
@@ -12,8 +12,20 @@ client() {
 	git init -q source
 	git -C source fetch -q --depth 1 https://github.com/hirsel-lang/git "$commit"
 	git -C source checkout -q --detach FETCH_HEAD
+	git clone -q --depth 1 --revision "$ssh_commit" https://github.com/hirsel-lang/ssh source/ssh
+	sed -i 's/ waits {$/ {/' source/ssh/*.hirsel
+	sed -i 's|members: \[|members: ["ssh", |' source/hirsel.hdata
+	sed -i '/^            "ssh",$/,/^                authority:/ {
+		s/Published(/Path(/
+		/^[[:space:]]*root:/,/^                ),$/c\                path: "../ssh",
+	}' source/cli/hirsel.hdata
+	sed -i '
+		/^    let mut job = task.try_spawn(/i\    let packet: (Launch, H, Closing, fn(Launch, H, Sender[Event]) -> Result[(), Exit]) = (take launch, take extra, take closing, body)
+		s/^        (take launch, take extra, take closing, body),/        take packet,/
+	' source/cli/stopping.hirsel
+	(cd source && "$HIRSEL" lock .) >&2
 	make -s -C source install DEST=target/client >&2
-	make -s -C source verification >&2
+	(cd source && "$HIRSEL" build perf --frozen --release -o target/git-fixture) >&2
 	mv source/target/client/hirsel-git source/target/git-fixture .
 }
 
@@ -32,6 +44,8 @@ large() {
 	cat large.git/objects/pack/*.pack >large.pack
 	[[ $(stat -c %s large.pack) -gt 209715200 ]]
 	tip=$(git -C large.git rev-parse main)
+	printf '%s\n' "$tip" | git -C large.git pack-objects --revs --stdout -q >receive.pack
+	[[ $(stat -c %s receive.pack) -gt 209715200 ]]
 	{
 		printf '%s\n' "$tip"
 		{

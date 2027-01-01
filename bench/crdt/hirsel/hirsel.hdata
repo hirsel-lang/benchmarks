@@ -8,7 +8,7 @@ pkg_v1.Package(
     ],
     dependencies: [
         ("std", Toolchain(package: "std", major: 1, authority: [])),
-        ("crdt", Path(package: "hirsel.ai/crdt", major: 1, path: "../source/packages/crdt", authority: [])),
+        ("crdt", Path(package: "hirsel.ai/crdt", major: 1, path: "../packages/crdt", authority: [])),
     ],
     program: Some(Program(module: Some("main"))),
 )

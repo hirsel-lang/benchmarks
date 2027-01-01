@@ -19,7 +19,7 @@
       "{workload}",
       "{setup}",
       "{toolchain}/hirsel",
-      "b484477264c0121641398df886a3e858d072a655"
+      "c2647ba2a52174a8ac0aff230bce51611bfe877b"
     ]
   ],
   "rows": [
@@ -41,6 +41,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "allocations_per_op",
           "unit": "allocations",
@@ -83,6 +85,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "allocations_per_op",
           "unit": "allocations",
@@ -125,13 +129,16 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "allocations_per_op",
           "unit": "allocations",
           "better": "lower",
           "from": "output",
           "path": "/allocations",
-          "per": "/operations"
+          "per": "/operations",
+          "zero": true
         },
         {
           "name": "bytes_per_op",
@@ -139,7 +146,8 @@
           "better": "lower",
           "from": "output",
           "path": "/allocated_bytes",
-          "per": "/operations"
+          "per": "/operations",
+          "zero": true
         }
       ],
       "checks": {
@@ -167,6 +175,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "allocations_per_op",
           "unit": "allocations",

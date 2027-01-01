@@ -14,7 +14,7 @@ capture() {
 }
 
 total() {
-	grep -o "\"$2\",\"[a-z]*\",[0-9]*,[0-9]*" "$1/stages" | awk -F, '{ n += $4 } END { printf "%d\n", n }'
+	grep -o "\"$2\",\"[a-z]*\",[0-9]*,[0-9]*" "$1/stages" | awk -F, '{ n += $4 } END { if (n <= 0) exit 1; printf "%d\n", n }'
 }
 
 lost() {
@@ -26,7 +26,11 @@ lost() {
 base=$!
 (capture "$count")
 wait "$base"
+base_allocations=$(total 0 allocations)
+base_bytes=$(total 0 allocated_bytes)
+allocations=$(total "$count" allocations)
+bytes=$(total "$count" allocated_bytes)
 printf '{"allocations":%d,"allocated_bytes":%d,"operations":%d,"answer":%s,"lost":%s}\n' \
-	$(($(total "$count" allocations) - $(total 0 allocations))) \
-	$(($(total "$count" allocated_bytes) - $(total 0 allocated_bytes))) \
+	$((allocations - base_allocations)) \
+	$((bytes - base_bytes)) \
 	"$count" "$(<"$count/answer")" "$(lost)"

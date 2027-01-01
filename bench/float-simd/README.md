@@ -8,6 +8,9 @@ runs it beside `peer.c`, which times the packet arm of `kernels.c` the same way.
 uses the existing u32×8 packet to inspect the release loop after proving both
 source and destination extents. The 257-element slice begins at offset one.
 
+The portable runner pins both engines to the same CPU. Its `perf` counters cover the whole
+process, including the warmup and the output checks.
+
 `fma` takes the argument count as runtime input to prevent constant folding.
 Run the executable with no arguments. Its `closed` entry takes no grants.
 `entry` compares rounding and gradual underflow before and after a timed wait.

@@ -15,16 +15,17 @@ with the text the recording ends with.
 | `TRACE-edit` | Typing the session into one document |
 | `TRACE-merge` | Applying the recorded operations to a second, empty document |
 
-Every sample is one process on processor 2. Reading the trace, making the operations for `merge`,
-encoding and checking the text are outside `replay_ns`. `peak_rss` covers the whole process.
+Each sample runs on the CPU selected by the runner. Reading the trace, making the operations
+for `merge`, encoding and checking the text are outside `replay_ns`. The `perf` counters and
+`peak_rss` cover the whole process.
 
-The engines are not asked for identical work, so read these before a ratio:
+The following differences affect comparisons.
 
 - Loro commits once per recorded transaction. Hirsel has no transactions and records each edit.
 - In `merge`, Loro decodes and imports one encoded update per transaction. Hirsel applies operations
   already in memory, one at a time, so its time has no decoding.
-- `encoded_bytes` is Loro's snapshot, which holds its history, and the Hirsel codec's encoding of
-  the whole text state. The formats differ.
+- `encoded_bytes` is Loro's snapshot, which holds its history, and Hirsel's uncompressed
+  `crdt.save` output for the whole text state. The formats differ.
 
 `setup.sh` fetches the pinned package, the traces (checked against the package's SHA-256 list) and
 Loro's crates, so preparing needs Git, Python 3, Cargo and the network. Timing needs none of them.

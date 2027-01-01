@@ -67,7 +67,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/hirsel"
           ]
         },
@@ -76,12 +76,14 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "{setup}/clang"
           ]
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "gemm_ns",
           "unit": "ns",

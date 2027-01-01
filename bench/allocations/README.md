@@ -2,7 +2,9 @@
 
 Each row counts what one more operation allocates once everything is warm. `row.sh` captures every
 allocation of two runs that differ only in how many operations they do, and subtracts. The counts do
-not depend on the machine's speed. A row fails if a capture lost anything.
+not depend on the machine's speed. Both captures must record allocations and lose no events.
+A warmed Store read can allocate zero bytes, so equal totals are valid for that row.
+The `perf` counters cover both profiled runs and the work of reading the captures.
 
 | Row | One operation |
 | --- | --- |

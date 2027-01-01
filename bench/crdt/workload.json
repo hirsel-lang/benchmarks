@@ -19,7 +19,7 @@
       "{workload}",
       "{setup}",
       "{toolchain}/hirsel",
-      "5ef0e9c1193292218ee2f8a6d4634c8a8bb9f714"
+      "c0ddb8746b9d4922962934f6b7a7be3e6e1cf6f4"
     ]
   ],
   "rows": [
@@ -34,7 +34,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -48,7 +48,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -59,6 +59,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
@@ -99,7 +101,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -113,7 +115,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -124,6 +126,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
@@ -164,7 +168,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -178,7 +182,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -189,6 +193,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
@@ -229,7 +235,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -243,7 +249,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -254,6 +260,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
@@ -294,7 +302,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -308,7 +316,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -319,6 +327,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
@@ -359,7 +369,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -373,7 +383,7 @@
           "argv": [
             "taskset",
             "-c",
-            "2",
+            "{cpu}",
             "env",
             "-C",
             "{setup}",
@@ -384,6 +394,8 @@
         }
       ],
       "metrics": [
+        {"name":"instructions","unit":"instructions","better":"lower","from":"counter","path":"instructions:u"},
+        {"name":"cycles","unit":"cycles","better":"lower","from":"counter","path":"cycles:u"},
         {
           "name": "replay_ns",
           "unit": "ns",
