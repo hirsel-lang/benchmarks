@@ -24,11 +24,11 @@ The Hirsel arm always runs an explicit toolchain: `--hirsel PATH --hirsel-source
 
 ### Hirsel's access path
 
-The Hub creates each actor's Place, exposes it on the App's surface and returns its URL. The client then opens the Wire session straight to that Place, not through the Hub.
+The Hub creates each actor’s Place or finds the existing one. It publishes the Wire endpoint on the App’s suffix and returns the URL and credential. The client opens its Wire session directly with the actor.
 
 - Neither side uses TLS, so neither number includes it. The Hirsel host runs with `host.edge.tls=proxy`, the setting for a host behind a proxy that ends TLS. No proxy runs in this test.
-- Each new connection to an actor makes one admission call to the Hub, and Hirsel's number includes it. RivetKit has no such call in this setup.
-- A session counts as open once the Hub has admitted it, which matches RivetKit's `conn.ready`.
+- Each connection includes one lookup at the Hub. The actor accepts the shared benchmark credential from the configured Hub origin.
+- A session counts as open once the client reaches Ready, which matches RivetKit's `conn.ready`.
 - Cold and warm writes are reported separately. A cold write also waits for the actor to be created and the session to open.
 
 ### Acknowledgement fairness
@@ -37,7 +37,7 @@ The acknowledgement boundary is the same logical boundary for both subjects, but
 
 | Subject | Promise made by an acknowledgement | Individual disk sync before that response |
 |---|---|---|
-| Hirsel | `transact_recovered` is returned after the Store journal commit. | Not promised by the protocol. |
+| Hirsel | `transact_unrecovered` is returned after the Store journal commit. | Not promised by the protocol. |
 | RivetKit 3.1.2 | The actor action response is returned after the SQLite operation returns from the engine. | Not promised by the protocol. |
 
 The recovery trace records successful sync calls during the write phase. It does not support a per-acknowledgement fsync claim. Both recovery receipts must show all acknowledged rows matching after SIGKILL.

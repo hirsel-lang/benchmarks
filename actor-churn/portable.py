@@ -84,6 +84,15 @@ def verified_rows(written, recovered):
     return json.dumps([[key, row, rows[key, row]] for key, row in sorted(rows)])
 
 
+def probe_rows(node, platform, target, phase, output, env):
+    probe = sp.run([node, HERE / "driver/recovery.mjs", platform, target, phase, output],
+                   env=env, timeout=60, stdout=sys.stderr, stderr=sp.PIPE, text=True)
+    if probe.returncode:
+        # The runner keeps only the last part of stderr. Keep the error ahead of the Node stack.
+        reason = probe.stderr.split("\n    at ", 1)[0].strip()
+        raise SystemExit(f"{platform} recovery {phase} exited {probe.returncode}: {reason}")
+
+
 def measure(subject, prep, node, loadgen_cpus):
     out = Path.cwd()
     env = bench.driver_env(prep, subject)
@@ -91,13 +100,7 @@ def measure(subject, prep, node, loadgen_cpus):
     rows = out / "rows.json"
     written = out / "written.json"
     for phase in ("write", "read"):  # the read exits 1 when a row differs from its acknowledged write
-        probe = sp.run([node, HERE / "driver/recovery.mjs", platform, subject.target, phase,
-                        written if phase == "write" else rows],
-                       env=env, timeout=60, stdout=sys.stderr, stderr=sp.PIPE, text=True)
-        if probe.returncode:
-            # The runner keeps only the last part of stderr. Keep the error ahead of the Node stack.
-            reason = probe.stderr.split("\n    at ", 1)[0].strip()
-            raise SystemExit(f"{platform} recovery {phase} exited {probe.returncode}: {reason}")
+        probe_rows(node, platform, subject.target, phase, written if phase == "write" else rows, env)
     contents = verified_rows(written, rows)
     with (HERE / "portable-schedule.json").open("rb") as source, (out / "plan.jsonl").open("wb") as plan:
         sp.run([bench.REPO / "target/churn-plan", str(ACTORS)], stdin=source, stdout=plan, check=True)

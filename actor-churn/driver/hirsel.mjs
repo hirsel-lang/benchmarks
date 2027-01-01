@@ -16,25 +16,27 @@ if (!edge) throw new Error("HIRSEL_EDGE must name the host's public listener");
 const load = (p) => import(pathToFileURL(join(sdk, p)).href);
 const { Client } = await load("client/live.js");
 const { MemoryStorage } = await load("client/memory.js");
-const { managedProtocol } = await load("client/state.js");
+const { subprotocol } = await load("client/protocol/frame.js");
 const { bind, identity, kind, stub, want } = await load("main/entries.js");
 
 const ORIGIN = "https://hub.churn.test";
 
-// Node's own HTTP client, whose connections all go to the edge whatever the URL names. A `host`
-// header would be ignored, and a port in the URL would be sent in `Host`.
+// Keep the published Hub and actor names in Host while dialing their loopback listeners.
+// Node ignores Host overrides, and a port in the URL would be sent in Host.
 await fetch("data:,");
 const Agent = globalThis[Symbol.for("undici.globalDispatcher.1")].constructor;
-const [host, port] = edge.split(":");
-const dispatcher = new Agent({
-  connect(_target, done) {
-    const socket = connect({ host, port: Number(port), noDelay: true });
-    socket.once("error", done).once("connect", () => {
-      socket.off("error", done);
-      done(null, socket);
-    });
-  },
-});
+function listener(host, port) {
+  return new Agent({
+    connect(_target, done) {
+      const socket = connect({ host, port: Number(port), noDelay: true });
+      socket.once("error", done).once("connect", () => {
+        socket.off("error", done);
+        done(null, socket);
+      });
+    },
+  });
+}
+const dispatcher = listener(...edge.split(":"));
 
 // Settles when the host has admitted the connection, or with the reason that it did not.
 const admitted = (client) => new Promise((resolve, reject) => {
@@ -49,24 +51,27 @@ const admitted = (client) => new Promise((resolve, reject) => {
 });
 
 export default {
-  protocol: managedProtocol,
+  protocol: subprotocol,
 
   async init({ target, recordSocket, recordAdmission }) {
-    return { hub: new URL(target), recordSocket, recordAdmission, nextSocket: 0 };
+    const { hostname, port } = new URL(target);
+    return { hub: listener(hostname, port || 80), recordSocket, recordAdmission, nextSocket: 0 };
   },
 
   async open(target, key) {
     const { hub, recordSocket } = target;
-    const r = await fetch(new URL("/actor", hub), {
+    const r = await fetch("http://hub.churn.test/actor", {
+      dispatcher: hub,
       method: "POST", headers: { "x-actor-key": key },
     });
     if (!r.ok) throw new Error(`ensure ${r.status} ${await r.text()}`);
     const { url, credential } = await r.json();
+    if (!credential) throw new Error("Hub omitted the actor credential");
     target.recordAdmission?.(key);
-    const token = new TextEncoder().encode(credential ?? "actor-churn");
+    const token = new TextEncoder().encode(credential);
     const client = await Client.open({
       url, wants: want, kinds: kind, identity, stubs: stub,
-      managed: true, credential: async () => token,
+      credential: async () => token,
       storage: new MemoryStorage(),
       socket: (url, protocols) => {
         const id = target.nextSocket++;

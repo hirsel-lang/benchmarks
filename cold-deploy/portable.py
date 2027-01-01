@@ -146,13 +146,12 @@ def main():
         state, env = subject.init_state(hirsel, work)
         edge, listen = subject.free_address().split(":")[1], subject.free_address()
         probe_env = dict(env, HIRSEL_SDK=prep["sdk"], HIRSEL_EDGE=f"127.0.0.1:{edge}")
-        probe = [churn.peer("node") / "bin/node", REPO / "actor-churn/driver/recovery.mjs",
-                 "hirsel", f"http://{listen}"]
+        node, target = churn.peer("node") / "bin/node", f"http://{listen}"
         host = Host(hirsel, work, state, env, edge, listen)
         try:
             subject.deploy(hirsel, work, prep, listen, process=host.process, started=host.started)
             result = host.serve()
-            sp.run([*probe, "write", work / "written.json"], env=probe_env, check=True, timeout=60)
+            churn.probe_rows(node, "hirsel", target, "write", work / "written.json", probe_env)
         finally:
             host.stop()
         host = Host(hirsel, work, state, env, edge, listen)
@@ -160,7 +159,7 @@ def main():
             subject.until("restarted Hub", lambda: host.ready, process=host.process)
             if host.status["digest"] != result["app"]:
                 raise RuntimeError("restarted a different App")
-            sp.run([*probe, "read", work / "read.json"], env=probe_env, check=True, timeout=60)
+            churn.probe_rows(node, "hirsel", target, "read", work / "read.json", probe_env)
             result["restart_ready_ns"] = host.ready - host.begin
         finally:
             host.stop()

@@ -38,7 +38,7 @@ PROTOCOL = {
     "rivet": "RivetKit 3.1.2 BARE actor connection over WebSocket",
 }
 ACK = {
-    "hirsel": "Runner transact_recovered acknowledgement after Store journal commit",
+    "hirsel": "Runner transact_unrecovered acknowledgement after Store journal commit",
     "workerd": "Durable Object SQLite write behind the output gate",
     "rivet": "Actor action response after the SQLite operation returns from the engine",
 }
@@ -624,7 +624,6 @@ def run_cell(a):
                         "settings": settings,
                     }
                 run["protocol"] = f"Hirsel Runner WebSocket ({hirsel_prep['subprotocol']}) via generated TypeScript SDK"
-                run["durability"]["ack_contract"] = "Runner transact_recovered acknowledgement after Store journal commit"
                 check(run, "hirsel_sdk_subprotocol", hirsel_prep["subprotocol"], "non-empty", bool(hirsel_prep["subprotocol"]))
                 predeploy_hirsel(a, work, out, hirsel_prep)
                 leased_cell(a, work, out, run, hirsel_prep=hirsel_prep)

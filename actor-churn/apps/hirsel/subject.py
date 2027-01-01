@@ -130,31 +130,24 @@ def until(what, check, limit=120.0, process=None):
 def composition(actor, children, placement):
     room = "Process" if placement == "dedicated" else "Packed"
     return f"""pub fn compose() -> List[app.Decl] {{
-    let hub = app.place("hub", "src/hub")
-    let actors = app.place("actors", "src/{actor}")
+    let hub = app.program("hub", "src/hub")
+    let actors = app.program("actors", "src/{actor}")
     [
-        app.host(hub, app.Process),
+        app.host(hub),
         app.memory(hub, 1073741824),
         http.publish(http.site("hub.churn.test", hub)),
-        app.create(app.program("hub", "src/hub"), actors, {children}),
-        app.manage(app.program("hub", "src/hub"), actors, [
-            app.List, app.Remove, app.Upgrade, app.Grant, app.End,
+        app.create(hub, actors, {children}),
+        app.manage(hub, actors, [
+            app.List, app.Remove, app.Upgrade, app.End,
             app.Status, app.Control, app.Link, app.Refer,
         ]),
         app.rooms(actors, [app.{room}]),
-        http.publish(http.suffix_site(app.suffix("actors"), actors)),
-        app.surface(actors, "churn", app.Wire, "/churn", [app.Fixed("https://hub.churn.test")], true),
+        http.publish(http.serving(http.suffix_site(app.suffix("actors"), actors), app.WireOnly)),
+        app.wake(actors),
         app.memory(actors, {4294967296 if placement == "packed" else 134217728}),
     ]
 }}
 """
-
-
-def room(source, placement):
-    """The Hub source whose children run in the room of `placement`."""
-    packed = "const ROOM: places.Room = Packed\n"
-    assert source.count(packed) == 1, "the Hub names its children's room once"
-    return source.replace(packed, packed.replace("Packed", "Process")) if placement == "dedicated" else source
 
 
 def build(hirsel, env, work, name):
@@ -189,8 +182,6 @@ def prepare(hirsel, prep_dir, actors, placement="packed", children=None):
     actor_dir = "actor-dedicated" if placement == "dedicated" else "actor"
     for name in ("hub", actor_dir, "rows"):
         shutil.copytree(HERE / name, prep_dir / "src" / name, dirs_exist_ok=True)
-    hub_main = prep_dir / "src/hub/main.hirsel"
-    hub_main.write_text(room(hub_main.read_text(), placement))
     (prep_dir / "hirsel.hdata").write_text(
         f'pkg_v1.Workspace(apps: [("app.hirsel", "churn")], members: ["src/hub", "src/{actor_dir}", "src/rows"])\n'
     )
@@ -205,13 +196,11 @@ def prepare(hirsel, prep_dir, actors, placement="packed", children=None):
     proto_dir = prep_dir / "ts-protocol"
     run(hirsel, env, "sdk", "ts-protocol", "--output", proto_dir.name, cwd=prep_dir)
     frame_js = proto_dir / "frame.js"
-    # The driver opens managed sessions, which have their own wire revision.
-    state_js = sdk_dir / "client/state.js"
-    m = re.search(r"export const managedProtocol\s*=\s*['\"]([^'\"]+)['\"]", state_js.read_text())
+    m = re.search(r"export const subprotocol\s*=\s*['\"]([^'\"]+)['\"]", frame_js.read_text())
     if frame_js.read_bytes() != (sdk_dir / "client/protocol/frame.js").read_bytes():
         raise RuntimeError("SDK and standalone Runner protocol disagree")
     if not m:
-        raise RuntimeError(f"could not find managedProtocol in {state_js}")
+        raise RuntimeError(f"could not find subprotocol in {frame_js}")
     subprotocol = m.group(1)
     manifest = prep_dir / "app.hirsel"
     manifest.write_text(composition(actor_dir, children or actors * 10, placement))

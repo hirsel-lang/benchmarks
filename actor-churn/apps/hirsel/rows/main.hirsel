@@ -1,6 +1,3 @@
-// The rows and entries of one churn actor. The Hub reads them too, to name what a connection may
-// call (`child_exports`), so they live apart from the actor's own authority.
-
 pub type Handles: shareable + send {
     rows: store.Table[u32, String],
 }
@@ -37,6 +34,52 @@ pub fn get_row(
 
 pub fn place(mut reg: runner.Registry[(), Handles]) -> Result[(), runner.RegisterError] {
     runner.query(mut reg, code.describe(get_row), runner.slots(), 65536u64, runner.DEFAULT_STEPS)?
-    // The host relays a session that the Hub admits, and runs only unrecovered transactions there.
     runner.transact_unrecovered(mut reg, code.describe(put_row), 65536u64, runner.DEFAULT_STEPS)
+}
+
+pub fn session_config() -> runner.WireConfig {
+    let origin = result.unwrap(std.http_origin.origin_policy(["https://hub.churn.test"], false))
+    let mut session = runner.wire_defaults(65536u64, take origin)
+    session.n_pool = 33554432u64
+    take session
+}
+
+fn caller(
+    offered: Bytes,
+) -> Result[runner.BindAnswer[runner.BoundCaller], runner.BindRefusal] {
+    if offered != b"Bearer actor-churn" {
+        return Error(Rejected)
+    }
+    Ok(Named(runner.BoundCaller(
+        origin: None,
+        caller: store.Caller(issuer: 3u8, subject: b"actor-churn"),
+        expires_at_ms: None,
+    )))
+}
+
+fn wire_plan() -> runner.WirePlan {
+    runner.WirePlan(
+        mode: PlainWire(clone(code.identity(code.describe(caller))), 4096u64, 65536u64),
+        group: runner.GroupFact(entries: list.new(), slots: list.new()),
+    )
+}
+
+pub fn startup() -> FrozenBytes {
+    let mut plan = runner.empty_startup(1048576u64, 4u64, Some(8388608u64))
+    plan.wire = Some(wire_plan())
+    runner.freeze_startup(Fixed(take plan))
+}
+
+pub fn provide(
+    _plan: runner.Closed,
+    take _inputs: (),
+) -> Result[runner.StartupLive[(), Handles, (), ()], Exit] {
+    Ok(runner.StartupLive(
+        wire: Some(LivePlain(runner.wire_plain(code.describe(caller), 4096u64, 65536u64))),
+        http: None,
+        triggers: None,
+        members: None,
+        claim: None,
+        call: None,
+    ))
 }

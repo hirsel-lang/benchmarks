@@ -1,6 +1,7 @@
 {
   "schema": "hirsel.perf.workload/1",
   "id": "cold-deploy",
+  "config_epoch": 2,
   "title": "Packed deployment with first use and verified restart",
   "requires": [
     {
@@ -128,7 +129,17 @@
           "/served": true,
           "/state_verified": true,
           "/first_durable_ack_ok": true,
-          "/recovery_ok": true
+          "/recovery_ok": true,
+          "/planned": 32,
+          "/opened": 32,
+          "/sent": 32,
+          "/unsent": 0,
+          "/acknowledged": 32,
+          "/errors": 0,
+          "/admission_errors": 0,
+          "/late": 0,
+          "/placement": "packed",
+          "/schedule": "packed-10000-create-restart-32"
         }
       }
     }
