@@ -24,11 +24,11 @@ const reference = "33562bede4b87316611bc4f825ac9ac840c342bfcf5d66c4929d869f3dd1b
 const clients = 3
 
 type settings struct {
-	Parent, Child, Driver    string
-	Parents, Branches, Group int
-	Mode, Out, Data, From    string
-	Start                    int
-	Duration, ProbeWarmup    time.Duration
+	Parent, Child, Driver, Restate string
+	Parents, Branches, Group       int
+	Mode, Out, Data, From          string
+	Start                          int
+	Duration, ProbeWarmup          time.Duration
 }
 
 type build struct {
@@ -36,6 +36,7 @@ type build struct {
 	Loadgen, Parent, Child, Coordinator               string
 	Parents, Branches, Generators, LogicalCPUs, Group int
 	Host                                              string
+	Peer                                              peerFiles `json:",omitzero"`
 }
 
 func digest(path string) (string, error) {
@@ -56,7 +57,16 @@ func (cfg settings) pin() (build, error) {
 		return build{}, err
 	}
 	b := build{Reference: reference, Parents: cfg.Parents, Branches: cfg.Branches, Generators: clients, LogicalCPUs: runtime.NumCPU(), Host: host, Group: cfg.Group}
-	for dst, bin := range map[*string]string{&b.Loadgen: cfg.Driver, &b.Parent: cfg.Parent, &b.Child: cfg.Child, &b.Coordinator: "/proc/self/exe"} {
+	files := map[*string]string{&b.Loadgen: cfg.Driver, &b.Coordinator: "/proc/self/exe"}
+	if cfg.Restate == "" {
+		files[&b.Parent], files[&b.Child] = cfg.Parent, cfg.Child
+	} else {
+		files[&b.Peer.Node] = filepath.Join(cfg.Restate, "node")
+		files[&b.Peer.Server] = filepath.Join(cfg.Restate, "restate-server")
+		files[&b.Peer.App] = filepath.Join(cfg.Restate, "dist/app.js")
+		files[&b.Peer.Bench] = filepath.Join(cfg.Restate, "dist/bench.js")
+	}
+	for dst, bin := range files {
 		if *dst, err = digest(bin); err != nil {
 			return build{}, err
 		}
@@ -84,6 +94,7 @@ func main() {
 	var cfg settings
 	flag.StringVar(&cfg.Parent, "parent", "./worker", "Hirsel parent executable")
 	flag.StringVar(&cfg.Child, "child", "", "branch executable (defaults to parent)")
+	flag.StringVar(&cfg.Restate, "restate", "", "probe the upstream Restate services in this runtime directory")
 	flag.StringVar(&cfg.Driver, "loadgen", "./loadgen", "unmodified upstream load generator")
 	flag.IntVar(&cfg.Parents, "parents", 6, "parent processes")
 	flag.IntVar(&cfg.Branches, "branches", 12, "child processes (at least eight)")
@@ -108,10 +119,22 @@ func bench(cfg settings) error {
 		cfg.Out == "" || cfg.Data == "" || flag.NArg() != 0 {
 		return errors.New("need -out, -data, positive rates and duration, at least one parent and eight branches")
 	}
-	if cfg.Child == "" {
-		cfg.Child = cfg.Parent
+	paths := []*string{&cfg.Driver, &cfg.Out, &cfg.Data}
+	protocol := "HTTP /w/fanoutRemote, DBOS wire format only"
+	if cfg.Restate == "" {
+		if cfg.Child == "" {
+			cfg.Child = cfg.Parent
+		}
+		paths = append(paths, &cfg.Parent, &cfg.Child)
+	} else {
+		if cfg.Mode != "probe" || cfg.Child != "" || cfg.Parent != "./worker" || cfg.Group != maxGroup {
+			return errors.New("-restate is a probe target and does not take Store worker settings")
+		}
+		cfg.Parent, cfg.Group = "", 0
+		paths = append(paths, &cfg.Restate)
+		protocol = "HTTP/2 Restate W/fanoutRemote, per-request scope"
 	}
-	for _, p := range []*string{&cfg.Parent, &cfg.Child, &cfg.Driver, &cfg.Out, &cfg.Data} {
+	for _, p := range paths {
 		path, err := filepath.Abs(*p)
 		if err != nil {
 			return err
@@ -145,7 +168,7 @@ func bench(cfg settings) error {
 	}
 	if err = write(filepath.Join(cfg.Out, "manifest.json"), map[string]any{
 		"build": b, "settings": cfg, "started": time.Now().UTC(), "go": runtime.Version(),
-		"protocol": "HTTP /w/fanoutRemote, DBOS wire format only",
+		"protocol": protocol,
 	}); err != nil {
 		return err
 	}
@@ -159,11 +182,13 @@ func bench(cfg settings) error {
 }
 
 type testbed struct {
-	cfg              settings
-	fleet            *fleet
-	dir, base, state string
-	idle             float64
-	limit            float64
+	cfg        settings
+	fleet      *fleet
+	dir, state string
+	target     []string
+	pids       []int
+	idle       float64
+	limit      float64
 }
 
 func run(cfg settings, mode string, peak *capacity) (err error) {
@@ -177,6 +202,9 @@ func run(cfg settings, mode string, peak *capacity) (err error) {
 	}
 	defer logFile.Close()
 	state := filepath.Join(cfg.Data, mode)
+	if cfg.Restate != "" {
+		return probeRestate(cfg, d, state, logFile)
+	}
 	f, err := newFleet(cfg, state, logFile)
 	if err != nil {
 		return err
@@ -189,7 +217,11 @@ func run(cfg settings, mode string, peak *capacity) (err error) {
 	server := http.Server{Handler: f, ReadHeaderTimeout: 5 * time.Second}
 	go server.Serve(listener)
 	defer server.Close()
-	t := testbed{cfg: cfg, dir: d, state: state, base: "http://" + listener.Addr().String(), fleet: f, limit: peak.LimitMS}
+	t := testbed{cfg: cfg, dir: d, state: state, fleet: f, limit: peak.LimitMS,
+		target: []string{"--system", "dbos", "--dbos-url", "http://" + listener.Addr().String()}}
+	for _, worker := range f.all() {
+		t.pids = append(t.pids, worker.cmd.Process.Pid)
+	}
 	log.Printf("%s ready with %d parents and %d branches", mode, cfg.Parents, cfg.Branches)
 	if mode != "probe" {
 		if err = t.quiet(true); err != nil {
@@ -264,7 +296,7 @@ type result struct {
 	Verified          bool
 	StepCounts        []int64
 	Parents, Children work
-	Joined            int64
+	Joined            int64 `json:",omitempty"`
 	Windows           []window
 	Client            generator
 }
@@ -307,8 +339,13 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 		return r, err
 	}
 	log.Printf("starting %s at %d/s for %s plus %s warmup", name, rate, duration*time.Duration(n), warmup)
-	joined, initial := t.fleet.counters()
-	parents, children := activity(t.fleet.parents), activity(t.fleet.children)
+	var joined int64
+	var initial []int64
+	var parents, children work
+	if t.fleet != nil {
+		joined, initial = t.fleet.counters()
+		parents, children = activity(t.fleet.parents), activity(t.fleet.children)
+	}
 	var jobs [clients]*exec.Cmd
 	var args []string
 	drain := "60s"
@@ -328,10 +365,12 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 		}
 		defer lf.Close()
 		args = append(args, dst)
-		cmd := exec.Command(t.cfg.Driver, "run", "--system", "dbos", "--dbos-url", t.base,
+		params := append([]string{"run"}, t.target...)
+		params = append(params,
 			"--workload", "w4", "--run-id", name, "--instance", id, "--seed", "1",
 			"--rate", strings.Join(rates, ","), "--warmup", warmup.String(), "--duration", duration.String(),
 			"--arrivals", "poisson", "--drain", drain, "--request-log", "--out", dst)
+		cmd := exec.Command(t.cfg.Driver, params...)
 		cmd.Stdout = lf
 		cmd.Stderr = lf
 		jobs[i] = cmd
@@ -353,8 +392,10 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 	if err := errors.Join(append(failures[:], monitorErr)...); err != nil {
 		return r, fmt.Errorf("load generator: %w", err)
 	}
-	if err := t.fleet.drained(); err != nil {
-		return r, err
+	if t.fleet != nil {
+		if err := t.fleet.drained(); err != nil {
+			return r, err
+		}
 	}
 	for _, path := range args {
 		var data report
@@ -397,6 +438,9 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 		r.Pass = r.Pass && w.Pass
 		log.Printf("%s/%s offered %d/s ok %d/%d p50 %.2f p99 %.2f worst p99 %.2f ms pass=%t",
 			name, p.Name, rate, p.OK, p.Scheduled, p.Latency.P50, p.Latency.P99, w.WorstP99, w.Pass)
+	}
+	if t.fleet == nil {
+		return scoreRestate(t.dir, dir, r, successful, n)
 	}
 	after, steps := t.fleet.counters()
 	r.Parents = activity(t.fleet.parents).since(parents)

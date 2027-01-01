@@ -94,6 +94,53 @@ with the same binaries, host, worker counts, `-group` and `-child` settings. Mod
 and `high` use the same peak file and measure five minutes at 100/s and
 75% of peak respectively. Every invocation uses new `-out` and `-data` paths.
 
+## Compare with local Restate
+
+For a single-node control, use a disposable Linux x86-64 machine with eight
+cores, a disk that honors sync, Node.js 26.15.1 and the same `RESTATE_SRC`.
+The server comes from the pinned upstream EBS image. Extracting it never
+starts a container. The optional target checks the server digest and builds
+the two original TypeScript services using their npm lock.
+
+```bash
+image=ghcr.io/restatedev/restate:1.8.2-rc.1@sha256:22a69e8ffc97d0a2ee5266e2a7af8b17823cbc029a8060c0b5eb1bdda143f2ba
+docker pull --platform linux/amd64 "$image"
+(
+  set -eu
+  scratch=$(mktemp -d)
+  cid=$(docker create --platform linux/amd64 "$image")
+  trap 'docker rm "$cid" >/dev/null; rm -r -- "$scratch"' EXIT
+  docker cp "$cid:/usr/local/bin/restate-server" "$scratch/server"
+  RESTATE_SERVER="$scratch/server" make peer
+)
+make native
+cd target
+./w4 -mode probe -restate ./peer -rate 225 -probe-warmup 15s -duration 60s \
+  -out restate-run -data restate-data
+./w4 -mode probe -rate 225 -probe-warmup 15s -duration 60s \
+  -out store-run -data store-data
+```
+
+Run each pair on one idle, isolated host with no public ingress. The
+upstream Node apps listen on 9080, 9081, 9464 and 9465. The local server
+uses its default ports including 8080, 9070 and 5122. Reverse the order
+for the next pair and choose fresh directories. Inspect
+`probe/probe/evaluation.json` under each output directory.
+
+Both probes use a new data directory, six parent and twelve branch
+processes, three identical arrival streams, seed 1 and the same time
+and tail checks. The Restate probe uses its HTTP/2 transport with a scope
+per request. It requires replication one and WAL sync, and records the
+effective config, service registrations and step counters. The two
+`StepCounts` entries are the parent and branch counter deltas. A valid
+run requires zero parent steps and exactly 24 branch steps per success,
+including warmup. The Store probe also scans retained rows and joins.
+
+This compares two applications on one machine. Restate includes the generic
+engine, Node services and HTTP/2 calls. The Store version specializes the
+workflow and uses pipes between local processes. Neither probe tests
+multi-zone replication, failover or two-hour stability.
+
 ## Which writes can share a transaction?
 
 Each worker starts as soon as it has a command. It takes up to `-group`
@@ -111,7 +158,7 @@ The counts do not measure disk syncs. Use `-group 1` to disable grouping.
 
 ## What counts
 
-- The stock generator's `--system dbos` selects the HTTP transport and the
+- For the Store and Lash runs, the stock generator's `--system dbos` selects the HTTP transport and the
   `POST /w/fanoutRemote` endpoint. The DBOS server and PostgreSQL are absent.
   Raw reports retain that transport label. Identify the implementation by
   the worker hashes in `manifest.json`.

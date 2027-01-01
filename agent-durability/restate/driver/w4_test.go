@@ -277,3 +277,38 @@ func TestInterruptedHold(t *testing.T) {
 		t.Fatal("accepted interrupted hold")
 	}
 }
+
+func TestRestateEvidence(t *testing.T) {
+	const synced = `
+default-replication = 1
+[bifrost]
+default-provider = "replicated"
+[bifrost.local]
+rocksdb-disable-wal = false
+rocksdb-disable-wal-fsync = false
+[log-server]
+rocksdb-disable-wal-fsync = false
+`
+	if !syncedLog([]byte(synced)) {
+		t.Fatal("refused local synced logs")
+	}
+	for from, to := range map[string]string{
+		"default-replication = 1":           "default-replication = 2",
+		"rocksdb-disable-wal = false":       "rocksdb-disable-wal = true",
+		"rocksdb-disable-wal-fsync = false": "rocksdb-disable-wal-fsync = true",
+		"replicated":                        "local",
+	} {
+		if syncedLog([]byte(strings.Replace(synced, from, to, 1))) {
+			t.Errorf("accepted %s", to)
+		}
+	}
+	const row = "bench_step_executions_total{pod=\"sample\"} "
+	if count, err := stepCounter([]byte("# HELP description\n" + row + "72\n")); err != nil || count != 72 {
+		t.Fatal(count, err)
+	}
+	for _, s := range []string{"", row + "0\n" + row + "72", row + "unknown", row + "-1"} {
+		if _, err := stepCounter([]byte(s)); err == nil {
+			t.Errorf("accepted %q", s)
+		}
+	}
+}

@@ -14,7 +14,7 @@ LASH_LOCK := 850fdc5601dd44cf58ab95b99ac6a70acadc5a4427dd7d17a5d67e63778bd5d1
 export CGO_ENABLED := 0
 export GOWORK := off
 
-.PHONY: all native worker lash-child check
+.PHONY: all native worker lash-child check peer
 all: native lash-child
 
 native: worker target/w4 target/loadgen
@@ -33,6 +33,28 @@ target/loadgen: driver/main.go Makefile | target
 	git -C "$$RESTATE_SRC" archive "$(REF)" loadgen | tar -xf - -C "$$src"
 	cd "$$src/loadgen"
 	"$(GO)" build -mod=readonly -trimpath -buildvcs=false -o "$(OUT)/loadgen" .
+
+# Optional Linux x86-64 control. The pinned app is built separately from
+# the Hirsel targets so normal checks need neither Node nor Restate.
+peer: target/w4 target/loadgen target/peer/restate-server
+
+target/peer/restate-server: | target
+	: "$${RESTATE_SRC:?set RESTATE_SRC to the pinned upstream checkout}"
+	: "$${RESTATE_SERVER:?set RESTATE_SERVER to the extracted Linux x86-64 binary}"
+	test "$$(node --version)" = v26.15.1
+	printf '%s  %s\n' e5111d26eb6d2bf87582c3d583140bb465aa457309b065416f1f223aa9876a43 "$$RESTATE_SERVER" | sha256sum -c -
+	src=$$(mktemp -d "$(OUT)/peer.XXXXXXXX")
+	trap 'rm -r -- "$${src:?}"' EXIT
+	git -C "$$RESTATE_SRC" archive "$(REF)" restate | tar -xf - -C "$$src"
+	mkdir "$$src/runtime"
+	cp "$$RESTATE_SERVER" "$$src/runtime/restate-server"
+	cp "$$(command -v node)" "$$src/runtime/node"
+	cd "$$src/restate"
+	npm ci --ignore-scripts --no-audit --no-fund
+	npm run build
+	npm prune --omit=dev --ignore-scripts --no-audit --no-fund
+	mv dist node_modules package.json "$$src/runtime/"
+	mv -T "$$src/runtime" "$(OUT)/peer"
 
 worker: | target
 	"$(HIRSEL)" build store --release --frozen $(PACKAGES) --compile-timeout 30m -o "$(OUT)/worker"

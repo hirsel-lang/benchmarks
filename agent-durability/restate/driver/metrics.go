@@ -23,7 +23,7 @@ type sample struct {
 	ServerCores                                float64
 	RSSBytes, WriteBytes, DiskBytes, FreeBytes int64
 	GeneratorCores                             [clients]float64
-	Joins, Steps                               int64
+	Joins, Steps                               int64 `json:",omitempty"`
 }
 type counters struct {
 	cpu, rss, writes int64
@@ -69,10 +69,10 @@ func (t *testbed) resource() (counters, error) {
 	if err != nil {
 		return sum, err
 	}
-	for _, p := range t.fleet.all() {
-		c, err := proc(p.cmd.Process.Pid)
+	for _, pid := range t.pids {
+		c, err := proc(pid)
 		if err != nil {
-			return sum, fmt.Errorf("sampling worker %d: %w", p.cmd.Process.Pid, err)
+			return sum, fmt.Errorf("sampling worker %d: %w", pid, err)
 		}
 		sum.cpu += c.cpu
 		sum.rss += c.rss
@@ -132,10 +132,12 @@ func (t *testbed) monitor(dir string, jobs [clients]*exec.Cmd, done <-chan struc
 			}
 		}
 		row := sample{At: now.UTC(), RSSBytes: c.rss, DiskBytes: disk, FreeBytes: free, WriteBytes: c.writes}
-		joined, steps := t.fleet.counters()
-		row.Joins = joined
-		for _, v := range steps {
-			row.Steps += v
+		if t.fleet != nil {
+			joined, steps := t.fleet.counters()
+			row.Joins = joined
+			for _, v := range steps {
+				row.Steps += v
+			}
 		}
 		var cur [clients + 1]int64
 		cur[clients] = c.cpu
