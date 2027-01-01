@@ -75,7 +75,7 @@ type Source[C: cross, A: cross]: cross {
     names: String,
     ends: List[u64],
     context: C,
-    fold: fn(parquet.ColumnGroup, C) -> A,
+    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
 }
 
 fn open_source[C: cross, A: cross](
@@ -93,8 +93,11 @@ fn open_source[C: cross, A: cross](
     Ok((take fd, n))
 }
 
-fn fold_source[C: cross, A: cross](group: parquet.ColumnGroup, source: Source[C, A]) -> A {
-    (source.fold)(group, source.context)
+fn fold_source[C: cross, A: cross](
+    mut rows: parquet.GroupReader[HostFile],
+    source: Source[C, A],
+) -> Result[A, parquet.Fault] {
+    (source.fold)(mut rows, source.context)
 }
 
 fn visit[C: cross, A: cross](
@@ -106,7 +109,7 @@ fn visit[C: cross, A: cross](
     q: u64,
     take query: parquet.Query,
     context: scoped fn() -> C,
-    fold: fn(parquet.ColumnGroup, C) -> A,
+    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
     emit: scoped fn(take A) -> Result[(), parquet.Fault],
 ) -> Result[(), String] {
     let mut l = parquet.limits()
@@ -189,7 +192,7 @@ fn first_pass(
         scoped fn() -> u64 {
             q
         },
-        first_group,
+        first_rows,
         scoped fn(take part: First) -> Result[(), parquet.Fault] {
             first_merge(mut total, take part)
             Ok(())
@@ -221,7 +224,7 @@ fn execute(
                 scoped fn() -> u64 {
                     q
                 },
-                scalar_group,
+                scalar_rows,
                 scoped fn(take part: Scalar) -> Result[(), parquet.Fault] {
                     scalar_merge(mut total, take part)
                     Ok(())
@@ -259,14 +262,12 @@ fn execute(
                 scoped fn() -> u64 {
                     q
                 },
-                grouped_batch,
-                scoped fn(take part: dataframe.GroupPartial) -> Result[(), parquet.Fault] {
-                    let folded = match state {
-                        None => dataframe.group_fold(part),
-                        Some(previous) => dataframe.push_groups(previous, part),
+                grouped_rows,
+                scoped fn(take part: Option[dataframe.GroupPartial]) -> Result[(), parquet.Fault] {
+                    match part {
+                        None => Ok(()),
+                        Some(groups) => push_partial(mut state, groups),
                     }
-                    state = Some(folded ?=> |_| Shape("group reduction failed"))
-                    Ok(())
                 },
             )?
             let Some(fold) = state else {

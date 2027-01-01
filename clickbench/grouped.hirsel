@@ -50,6 +50,36 @@ fn grouped_batch(g: parquet.ColumnGroup, q: u64) -> dataframe.GroupPartial {
     result.unwrap(dataframe.partial_group_by(selected, ["SearchPhrase"], aggs))
 }
 
+fn push_partial(
+    mut state: Option[dataframe.GroupFold],
+    part: dataframe.GroupPartial,
+) -> Result[(), parquet.Fault] {
+    let folded = match state {
+        None => dataframe.group_fold(part),
+        Some(previous) => dataframe.push_groups(previous, part),
+    }
+    state = Some(folded ?=> |_| Shape("group reduction failed"))
+    Ok(())
+}
+
+/// None when no row passes the filter.
+fn grouped_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    q: u64,
+) -> Result[Option[dataframe.GroupPartial], parquet.Fault] {
+    let mut state: Option[dataframe.GroupFold] = None
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            push_partial(mut state, grouped_batch(g, q))
+        },
+    )?
+    let Some(fold) = state else {
+        return Ok(None)
+    }
+    Ok(Some(dataframe.folded_groups(fold) ?=> |_| Shape("group reduction failed")))
+}
+
 fn grouped_answer(q: u64, f: dataframe.Frame) -> String {
     if q >= 37 {
         return pages_answer(q, f)

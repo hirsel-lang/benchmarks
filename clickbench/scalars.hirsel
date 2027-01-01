@@ -124,6 +124,18 @@ fn scalar_merge(mut total: Scalar, take part: Scalar) {
     total.latest = order.max(total.latest, part.latest)
 }
 
+fn scalar_rows(mut rows: parquet.GroupReader[HostFile], q: u64) -> Result[Scalar, parquet.Fault] {
+    let mut total = scalar_empty()
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            scalar_merge(mut total, scalar_group(g, q))
+            Ok(())
+        },
+    )?
+    Ok(take total)
+}
+
 fn scalar_answer(q: u64, total: Scalar) -> String {
     match q {
         1 | 2 | 21 => "\(total.count)",

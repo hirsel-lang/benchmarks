@@ -7,7 +7,11 @@ fn sweep_hash(x: u64) -> u64 {
 }
 
 fn sweep_value(i: u64, cardinality: u64, zipf: u64, layout: u64) -> u64 {
-    let base = if layout == 0u64 { i } else { sweep_hash(i) }
+    let base = if layout == 0u64 {
+        i
+    } else {
+        sweep_hash(i)
+    }
     let m = base % cardinality
     match zipf {
         0 => m,
@@ -36,7 +40,15 @@ fn sweep_text(value: u64, width: u64) -> String {
     }
 }
 
-fn append_sweep_case(mut out: String, cardinality: u64, zipf: u64, null_rate: u64, width: u64, layout: u64, first: bool) {
+fn append_sweep_case(
+    mut out: String,
+    cardinality: u64,
+    zipf: u64,
+    null_rate: u64,
+    width: u64,
+    layout: u64,
+    first: bool,
+) {
     if !first {
         string.push(mut out, ",\n")
     }
@@ -59,7 +71,15 @@ pub fn sweep_plan(root: Dir, path: String, limit: u64) -> Result[(), String] {
                 for width in 0u64 .. 3u64 {
                     for layout in 0u64 .. 2u64 {
                         if limit == 0u64 || count < limit {
-                            append_sweep_case(mut out, cardinality, zipf, null_rate, width, layout, first)
+                            append_sweep_case(
+                                mut out,
+                                cardinality,
+                                zipf,
+                                null_rate,
+                                width,
+                                layout,
+                                first,
+                            )
                             first = false
                             count += 1u64
                         }
@@ -84,19 +104,36 @@ pub fn sweep_generate(
     width: u64,
     layout: u64,
 ) -> Result[(), String] {
-    if rows_per_group == 0u64 || cardinality == 0u64 || zipf > 3u64 || null_rate > 2u64 || width > 2u64 || layout > 1u64 {
+    if rows_per_group == 0u64
+        || cardinality == 0u64
+        || zipf > 3u64
+        || null_rate > 2u64
+        || width > 2u64
+        || layout > 1u64 {
         return Error("invalid sweep generator arguments")
     }
     let mut w = result.unwrap(parquet.writer(fixture_columns(), Zstd(1), rows_per_group))
     for i in 0u64 .. rows {
-        let x = if layout == 0u64 { i } else { sweep_hash(i) }
+        let x = if layout == 0u64 {
+            i
+        } else {
+            sweep_hash(i)
+        }
         let v = sweep_value(i, cardinality, zipf, layout)
         let lane = x % 20u64
         let cycle = x / 20u64
         let day = fixture_day(lane, cycle)
         let minute = (cycle + lane * 173u64) % 1440u64
-        let title = if v % 7u64 == 0u64 { "" } else { "Page (v % 53u64)" }
-        let model = if v % 6u64 == 0u64 { "" } else { "Model (v % 83u64)" }
+        let title = if v % 7u64 == 0u64 {
+            ""
+        } else {
+            "Page (v % 53u64)"
+        }
+        let model = if v % 6u64 == 0u64 {
+            ""
+        } else {
+            "Model (v % 83u64)"
+        }
         let phrase = sweep_text(v, width)
         let ip: i64 = int.truncate(v % 65521u64)
 
@@ -106,9 +143,27 @@ pub fn sweep_generate(
         parquet.push_i64(mut w, int.truncate(cycle % 3u64))
         parquet.push_i64(mut w, int.truncate(day * 86400u64 + minute * 60u64))
         parquet.push_u64(mut w, day)
-        parquet.push_i64(mut w, if lane < 10u64 { 62i64 } else { 17i64 })
-        parquet.push_i64(mut w, if v % 7u64 == 0u64 { -41i64 } else { ip - 32768i64 })
-        if width == 0u64 && sweep_missing(i, null_rate) { parquet.push_null(mut w) } else { parquet.push_i64(mut w, int.truncate(v)) }
+        parquet.push_i64(
+            mut w,
+            if lane < 10u64 {
+                62i64
+            } else {
+                17i64
+            },
+        )
+        parquet.push_i64(
+            mut w,
+            if v % 7u64 == 0u64 {
+                -41i64
+            } else {
+                ip - 32768i64
+            },
+        )
+        if width == 0u64 && sweep_missing(i, null_rate) {
+            parquet.push_null(mut w)
+        } else {
+            parquet.push_i64(mut w, int.truncate(v))
+        }
         parquet.push_i64(mut w, fixture_user(x, v))
         parquet.push_bytes(mut w, string.as_bytes("https://example.test/page/(v % 65521u64)"))
         parquet.push_bytes(mut w, string.as_bytes("https://referer.test/(v % 991u64)"))
@@ -118,14 +173,25 @@ pub fn sweep_generate(
         parquet.push_bytes(mut w, string.as_bytes(model))
         parquet.push_i64(mut w, int.truncate(1u64 + v % 17u64))
         parquet.push_i64(mut w, int.truncate(v % 11u64))
-        if width != 0u64 && sweep_missing(i, null_rate) { parquet.push_null(mut w) } else { parquet.push_bytes(mut w, string.as_bytes(phrase)) }
+        if width != 0u64 && sweep_missing(i, null_rate) {
+            parquet.push_null(mut w)
+        } else {
+            parquet.push_bytes(mut w, string.as_bytes(phrase))
+        }
         parquet.push_i64(mut w, int.truncate(1u64 + v % 17u64))
         parquet.push_i64(mut w, int.truncate(320u64 + v % 512u64))
         parquet.push_i64(mut w, int.truncate(180u64 + v % 512u64))
         parquet.push_i64(mut w, int.truncate(v % 3u64))
         parquet.push_i64(mut w, int.truncate(v % 2u64))
         parquet.push_i64(mut w, int.truncate(v % 29u64))
-        parquet.push_i64(mut w, if v % 7u64 == 0u64 { -1i64 } else { 3594120000172545465i64 })
+        parquet.push_i64(
+            mut w,
+            if v % 7u64 == 0u64 {
+                -1i64
+            } else {
+                3594120000172545465i64
+            },
+        )
         parquet.push_i64(mut w, int.truncate(v))
         parquet.push_i64(mut w, ip)
     }

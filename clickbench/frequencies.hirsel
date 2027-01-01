@@ -55,8 +55,19 @@ type FrequencyInput: cross {
     feed: dataframe.FrequencyFeed,
 }
 
-/// Whether the table took the rows.
-fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> bool {
+fn frequency_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    input: FrequencyInput,
+) -> Result[(), parquet.Fault] {
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            frequency_group(g, input)
+        },
+    )
+}
+
+fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
     let mut f = result.unwrap(dataframe.from_parquet_group(g))
     if q == 19 {
@@ -71,7 +82,9 @@ fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> bool {
         ]))
     }
     let keys = frequency_keys(q)
-    result.is_ok(dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q)))
+    dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q))
+        ?=> |_| Shape("cannot add to frequency table")
+    Ok(())
 }
 
 fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
@@ -138,11 +151,8 @@ fn frequencies(
         scoped fn() -> FrequencyInput {
             FrequencyInput(q, feed: dataframe.frequency_feed(table))
         },
-        frequency_group,
-        scoped fn(take added: bool) -> Result[(), parquet.Fault] {
-            if !added {
-                return Error(Shape("cannot add to frequency table"))
-            }
+        frequency_rows,
+        scoped fn(take _added: ()) -> Result[(), parquet.Fault] {
             Ok(())
         },
     )?

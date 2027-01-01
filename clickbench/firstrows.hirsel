@@ -196,6 +196,18 @@ fn first_merge(mut total: First, take part: First) {
     total = pack_first(rows)
 }
 
+fn first_rows(mut rows: parquet.GroupReader[HostFile], q: u64) -> Result[First, parquet.Fault] {
+    let mut total = first_empty()
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            first_merge(mut total, first_group(g, q))
+            Ok(())
+        },
+    )?
+    Ok(take total)
+}
+
 fn first_answer(q: u64, total: First) -> String {
     let mut s = string.new()
     for row in unpack_first(total) {

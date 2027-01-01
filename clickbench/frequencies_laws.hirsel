@@ -42,10 +42,7 @@ fn regions_file(part: u64) -> Bytes {
 }
 
 @test
-fn grouped_ranks_count_distinct_across_files_and_keep_key_boundaries(
-    root: Dir,
-    tasks: Tasks,
-) {
+fn grouped_ranks_count_distinct_across_files_and_keep_key_boundaries(root: Dir, tasks: Tasks) {
     for i in 0u64 .. 2 {
         result.unwrap(std.file.write(root, "regions-\(i).parquet", regions_file(i)))
     }
