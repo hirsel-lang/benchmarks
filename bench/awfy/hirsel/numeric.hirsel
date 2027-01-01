@@ -19,17 +19,16 @@ pub fn mandelbrot(size: u64) -> bool {
             let mut zrzr = 0.0f64
             let mut zi = 0.0f64
             let mut zizi = 0.0f64
-            let mut step = 0u32
             let mut escape = 0u32
-            while escape == 0 && step < 50 {
+            for _ in 0u32 .. 50 {
                 let zr = zrzr - zizi + cr
                 zi = 2.0 * zr * zi + ci
                 zrzr = zr * zr
                 zizi = zi * zi
                 if float.gt(zrzr + zizi, 4.0) {
                     escape = 1
+                    break
                 }
-                step += 1
             }
             byte = (byte << 1) + escape
             bits += 1
@@ -130,21 +129,28 @@ fn create_bodies() -> Inline[Body, 5] {
 
 fn advance(mut bodies: Inline[Body, 5], dt: f64) {
     for i in 0u64 .. 5 {
+        let b = bodies[i]
+        let mut vx = b.vx
+        let mut vy = b.vy
+        let mut vz = b.vz
         for j in i + 1 .. 5 {
-            let dx = bodies[i].x - bodies[j].x
-            let dy = bodies[i].y - bodies[j].y
-            let dz = bodies[i].z - bodies[j].z
+            let dx = b.x - bodies[j].x
+            let dy = b.y - bodies[j].y
+            let dz = b.z - bodies[j].z
             let squared = dx * dx + dy * dy + dz * dz
             let mag = dt / (squared * float.sqrt(squared))
-            let i_mass = bodies[i].mass
+            let i_mass = b.mass
             let j_mass = bodies[j].mass
-            bodies[i].vx -= dx * j_mass * mag
-            bodies[i].vy -= dy * j_mass * mag
-            bodies[i].vz -= dz * j_mass * mag
+            vx -= dx * j_mass * mag
+            vy -= dy * j_mass * mag
+            vz -= dz * j_mass * mag
             bodies[j].vx += dx * i_mass * mag
             bodies[j].vy += dy * i_mass * mag
             bodies[j].vz += dz * i_mass * mag
         }
+        bodies[i].vx = vx
+        bodies[i].vy = vy
+        bodies[i].vz = vz
     }
     for i in 0u64 .. 5 {
         bodies[i].x += dt * bodies[i].vx

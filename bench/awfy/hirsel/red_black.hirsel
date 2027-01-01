@@ -155,8 +155,6 @@ pub fn put[K: plain, V: plain](
         node = tree.links[node].children[side]
     }
     let index = list.len(tree.links)
-    list.reserve(mut tree.entries, 1)
-    list.reserve(mut tree.links, 1)
     list.push(mut tree.entries, (key, copy value))
     list.push(mut tree.links, Links(children: [0, 0], parent: parent, red: true))
     if parent == 0 {

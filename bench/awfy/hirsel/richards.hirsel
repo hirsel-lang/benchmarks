@@ -31,7 +31,6 @@ type TaskControl {
     identity: u64,
     priority: u64,
     input: Option[u64],
-    packet_pending: bool,
     waiting: bool,
     holding: bool,
     action: Action
@@ -91,7 +90,6 @@ fn create_task(
             identity: identity,
             priority: priority,
             input: input,
-            packet_pending: input != None,
             waiting: waiting,
             holding: false,
             action: action,
@@ -133,7 +131,6 @@ fn queue_packet(mut s: Scheduler, p: u64) -> Option[u64] {
     let input = s.tasks[t].input
     if input == None {
         s.tasks[t].input = Some(p)
-        s.tasks[t].packet_pending = true
         if s.tasks[t].priority > s.tasks[s.current].priority {
             return Some(t)
         }
@@ -172,8 +169,8 @@ fn run_handler(
             device = append(mut s, p, device)
         }
     }
-    s.tasks[t].action = Handler(work, device)
     let Some(work_packet) = work else {
+        s.tasks[t].action = Handler(work, device)
         return mark_waiting(mut s)
     }
     let n = s.packets[work_packet].datum
@@ -182,6 +179,7 @@ fn run_handler(
         return queue_packet(mut s, work_packet)
     }
     let Some(device_packet) = device else {
+        s.tasks[t].action = Handler(work, device)
         return mark_waiting(mut s)
     }
     s.tasks[t].action = Handler(work, s.packets[device_packet].link)
@@ -234,17 +232,7 @@ fn run_worker(
     queue_packet(mut s, p)
 }
 
-fn run_task(mut s: Scheduler, t: u64) -> Option[u64] {
-    let mut message: Option[u64] = None
-    if s.tasks[t].packet_pending && s.tasks[t].waiting && !s.tasks[t].holding {
-        let p = option.unwrap(s.tasks[t].input)
-        let link = s.packets[p].link
-        s.tasks[t].input = link
-        s.tasks[t].packet_pending = link != None
-        s.tasks[t].waiting = false
-        s.tasks[t].holding = false
-        message = Some(p)
-    }
+fn run_task(mut s: Scheduler, t: u64, message: Option[u64]) -> Option[u64] {
     match s.tasks[t].action {
         Device(pending) => run_device(mut s, t, message, pending),
         Handler(work, device) => run_handler(mut s, t, message, work, device),
@@ -256,13 +244,23 @@ fn run_task(mut s: Scheduler, t: u64) -> Option[u64] {
 fn schedule(mut s: Scheduler) {
     let mut current = s.head
     while let Some(t) = current {
-        if s.tasks[t].holding || (!s.tasks[t].packet_pending && s.tasks[t].waiting) {
+        if s.tasks[t].holding {
             current = s.tasks[t].link
-        } else {
-            s.current = t
-            s.current_identity = s.tasks[t].identity
-            current = run_task(mut s, t)
+            continue
         }
+        let mut message: Option[u64] = None
+        if s.tasks[t].waiting {
+            let Some(p) = s.tasks[t].input else {
+                current = s.tasks[t].link
+                continue
+            }
+            s.tasks[t].input = s.packets[p].link
+            s.tasks[t].waiting = false
+            message = Some(p)
+        }
+        s.current = t
+        s.current_identity = s.tasks[t].identity
+        current = run_task(mut s, t, message)
     }
 }
 

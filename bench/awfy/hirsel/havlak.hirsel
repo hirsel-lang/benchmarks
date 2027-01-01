@@ -93,20 +93,11 @@ type SimpleLoop {
 }
 
 fn append_unique(mut items: List[u64], n: u64) -> Result[(), Capacity] {
-    if contains(items, n) {
+    if list.contains(items, n) {
         Ok(())
     } else {
         Ok(list.push(mut items, n))
     }
-}
-
-fn contains(items: List[u64], target: u64) -> bool {
-    for item in items {
-        if item == target {
-            return true
-        }
-    }
-    false
 }
 
 fn new_loop(
@@ -181,8 +172,8 @@ type Finder {
 
 fn new_finder(size: u64) -> Result[Finder, Capacity] {
     let mut f = Finder(
-        incoming: list.new(),
-        back: list.new(),
+        incoming: list.with_capacity(size),
+        back: list.with_capacity(size),
         number: numbers.new()?,
         header: list.new(),
         kind: list.new(),
@@ -282,14 +273,12 @@ fn process_header(
             list.push(mut pool, root)
         }
     }
-    let mut work: List[u64] = list.new()
-    list.append(mut work, pool)
     if list.len(pool) != 0 {
         f.kind[w] = Reducible
     }
     let mut cursor = 0u64
-    while cursor < list.len(work) {
-        let x = f.nodes[work[cursor]].ordinal
+    while cursor < list.len(pool) {
+        let x = f.nodes[pool[cursor]].ordinal
         if list.len(f.incoming[x]) > MAX_NON_BACK_PREDS {
             return Ok(false)
         }
@@ -301,8 +290,7 @@ fn process_header(
             if !ancestor(f, w, y) {
                 f.kind[w] = Irreducible
                 append_unique(mut f.incoming[w], y)?
-            } else if y != w && !contains(pool, root) {
-                list.push(mut work, root)
+            } else if y != w && !list.contains(pool, root) {
                 list.push(mut pool, root)
             }
             i += 1
@@ -370,13 +358,16 @@ pub fn benchmark(size: u64) -> Result[bool, Capacity] {
     }
     build_cfg(mut graph)?
     find_loops(graph, mut loops)?
-    let mut extra = 0u64
+    // Each preliminary pass adds three loops to the first forest.
+    let full_count = expected - 3 * size
     for _ in 0u64 .. 50 {
         let mut other: List[SimpleLoop] = list.new()
         let _ = new_loop(mut other, None, true)?
         find_loops(graph, mut other)?
-        extra += list.len(other)
+        if list.len(other) != full_count {
+            return Ok(false)
+        }
     }
     nest_forest(mut loops)?
-    Ok(extra > 0 && list.len(loops) == expected && list.len(graph.blocks) == 5213)
+    Ok(list.len(loops) == expected && list.len(graph.blocks) == 5213)
 }

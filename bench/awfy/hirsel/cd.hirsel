@@ -287,7 +287,7 @@ fn handle_frame(
 ) -> Result[u64, Capacity] {
     let fresh: Result[red_black.Tree[u64, bool], Capacity] = red_black.new()
     let mut seen = fresh?
-    let mut motions: List[Motion] = list.new()
+    let mut motions: List[Motion] = list.with_capacity(list.len(frame))
     for aircraft in frame {
         let current = aircraft.position
         let old = red_black.put(mut state, aircraft.callsign, current, compare_callsigns)?
@@ -330,7 +330,7 @@ fn handle_frame(
 }
 
 fn simulate(size: u64, time: f64) -> Result[List[Aircraft], Capacity] {
-    let mut frame: List[Aircraft] = list.new()
+    let mut frame: List[Aircraft] = list.with_capacity(size)
     let mut i = 0u64
     while i < size {
         let (sine, cosine) = float.sin_cos(time)
