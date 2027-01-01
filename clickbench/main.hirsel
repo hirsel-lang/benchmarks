@@ -70,6 +70,30 @@ fn load_file_range(
     Ok(())
 }
 
+type Source[A: cross]: shareable + cross {
+    root: Dir,
+    names: String,
+    ends: List[u64],
+    q: u64,
+    fold: fn(parquet.ColumnGroup, u64) -> A,
+}
+
+fn open_source[A: cross](source: Source[A], i: u64) -> Result[(HostFile, u64), parquet.Fault] {
+    let start = if i == 0 {
+        0
+    } else {
+        source.ends[i - 1]
+    }
+    let path = string.slice(source.names, start, source.ends[i])
+    let mut fd = std.file.open(source.root, path, Read) ?=> |_| Truncated
+    let n = (std.file.stat(mut fd) ?=> |_| Truncated).size
+    Ok((take fd, n))
+}
+
+fn fold_source[A: cross](group: parquet.ColumnGroup, source: Source[A]) -> A {
+    (source.fold)(group, source.q)
+}
+
 fn visit[A: cross](
     root: Dir,
     tasks: Tasks,
@@ -87,20 +111,22 @@ fn visit[A: cross](
     l.work_bytes = 1u64 << 33
     l.group_bytes = 1u64 << 31
     l.output_bytes = 1u64 << 31
+    let mut names = string.new()
+    let mut ends: List[u64] = []
+    for path in paths {
+        string.push(mut names, path)
+        list.push(mut ends, string.byte_len(names))
+    }
     let report = parquet.scan_files_parallel(
         tasks,
         workers,
         list.len(paths),
         query,
         l,
-        q,
-        scoped fn(i: u64) -> Result[(HostFile, u64), parquet.Fault] {
-            let mut fd = std.file.open(root, paths[i], Read) ?=> |_| Truncated
-            let n = (std.file.stat(mut fd) ?=> |_| Truncated).size
-            Ok((take fd, n))
-        },
+        Source(root, names: take names, ends: take ends, q, fold),
+        open_source,
         load_file_range,
-        fold,
+        fold_source,
         scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] {
             emit(take part)
         },
