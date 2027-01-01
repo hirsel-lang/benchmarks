@@ -145,7 +145,7 @@ fn scan[B, A: cross](
     name: String,
     take columns: List[String],
     take filter: Option[parquet.Pred],
-    take indexes: Indexes,
+    indexes: Indexes,
     batch: Batch[B],
     fold: Fold[B, A],
     emit: scoped fn(take A) -> Result[(), parquet.Fault],
@@ -188,7 +188,7 @@ fn read_rows(
     name: String,
     take columns: List[String],
     take filter: Option[parquet.Pred],
-    take indexes: Indexes,
+    indexes: Indexes,
     batch: Batch[dataframe.Frame],
 ) -> Result[dataframe.Frame, String] {
     let mut all: List[dataframe.Frame] = []
@@ -197,7 +197,7 @@ fn read_rows(
         name,
         take columns,
         take filter,
-        take indexes,
+        indexes,
         batch,
         kept_rows,
         scoped fn(take part: Option[dataframe.Frame]) -> Result[(), parquet.Fault] {
@@ -217,7 +217,7 @@ fn read_groups(
     name: String,
     take columns: List[String],
     take filter: Option[parquet.Pred],
-    take indexes: Indexes,
+    indexes: Indexes,
     batch: Batch[dataframe.GroupPartial],
     finish: dataframe.FrameStep,
 ) -> Result[dataframe.Frame, String] {
@@ -227,7 +227,7 @@ fn read_groups(
         name,
         take columns,
         take filter,
-        take indexes,
+        indexes,
         batch,
         grouped_rows,
         scoped fn(take part: Option[dataframe.GroupPartial]) -> Result[(), parquet.Fault] {
@@ -293,6 +293,24 @@ fn one_index(f: dataframe.Frame, key: String) -> Result[Indexes, String] {
 
 fn indexed(f: dataframe.Frame, keys: List[String]) -> Result[dataframe.JoinIndex, String] {
     Ok(dataframe.join_index(f, keys) ?=> |e| failed("join", e))
+}
+
+/// `filter`, and only the rows whose `column` is a key of the first index.
+fn only_joined(
+    take filter: Option[parquet.Pred],
+    x: Indexes,
+    column: String,
+) -> Option[parquet.Pred] {
+    let Some(index) = x.first else {
+        return filter
+    }
+    let Some(take keys) = dataframe.join_filter(index, column) else {
+        return filter
+    }
+    let Some(take own) = filter else {
+        return Some(take keys)
+    }
+    Some(And([take own, take keys]))
 }
 
 fn joined(
