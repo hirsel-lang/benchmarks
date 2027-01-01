@@ -29,9 +29,10 @@ type counters struct {
 	cpu, rss, writes int64
 }
 
-func proc(pid int) (counters, error) {
-	prefix := fmt.Sprintf("/proc/%d/", pid)
-	data, err := os.ReadFile(prefix + "stat")
+// The generator can be exiting at the last tick. Its CPU counters remain
+// readable in stat after the kernel has withdrawn access to io.
+func processStat(pid int) (counters, error) {
+	data, err := os.ReadFile(fmt.Sprintf("/proc/%d/stat", pid))
 	if err != nil {
 		return counters{}, err
 	}
@@ -52,14 +53,22 @@ func proc(pid int) (counters, error) {
 	if err != nil {
 		return counters{}, err
 	}
-	ioData, err := os.ReadFile(prefix + "io")
+	return counters{cpu: ut + st, rss: rss * int64(os.Getpagesize())}, nil
+}
+
+func proc(pid int) (counters, error) {
+	snapshot, err := processStat(pid)
+	if err != nil {
+		return counters{}, err
+	}
+	ioData, err := os.ReadFile(fmt.Sprintf("/proc/%d/io", pid))
 	if err != nil {
 		return counters{}, err
 	}
 	for _, line := range strings.Split(string(ioData), "\n") {
 		if n, ok := strings.CutPrefix(line, "write_bytes: "); ok {
-			writes, err := strconv.ParseInt(n, 10, 64)
-			return counters{ut + st, rss * int64(os.Getpagesize()), writes}, err
+			snapshot.writes, err = strconv.ParseInt(n, 10, 64)
+			return snapshot, err
 		}
 	}
 	return counters{}, fmt.Errorf("missing write_bytes for %d", pid)
@@ -145,7 +154,7 @@ func (t *testbed) monitor(dir string, jobs [clients]*exec.Cmd, done <-chan struc
 			if job.Process == nil {
 				return rows, fmt.Errorf("generator %d did not start", i)
 			}
-			snapshot, err := proc(job.Process.Pid)
+			snapshot, err := processStat(job.Process.Pid)
 			if err != nil {
 				if os.IsNotExist(err) {
 					cur[i] = previous[i]
