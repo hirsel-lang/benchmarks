@@ -56,16 +56,26 @@ fn json(_req: std.http.Request, _r: Region, mut _b: std.http.Responder, s: Servi
 }
 
 fn ping_post(
-    _req: std.http.Request,
+    req: std.http.Request,
     _r: Region,
     mut b: std.http.Responder,
     s: Service,
 ) -> Reply {
+    if let Some(data) = std.http.inline_body(req) {
+        return ping_reply(data, s)
+    }
     let mut body: Bytes = list.new()
     if let Error(e) = std.http.read_body(mut b, mut body) {
         return std.http.empty_reply(e.status, e.close)
     }
-    let Ok(take decoded) = std.json.decode_typed(s.message, take body, 65536) else {
+    ping_reply(body, s)
+}
+
+fn ping_reply(body: Bytes, s: Service) -> Reply {
+    let Some(text) = string.view_utf8(body) else {
+        return std.http.empty_reply(400, true)
+    }
+    let Ok(take decoded) = std.json.from_string(s.message, text, 65536) else {
         return std.http.empty_reply(400, true)
     }
     let Message(message: take message) = take decoded
