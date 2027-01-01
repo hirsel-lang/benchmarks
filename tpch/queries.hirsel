@@ -20,22 +20,14 @@ fn in_1994(column: String) -> parquet.Pred {
 }
 
 /// `l_extendedprice * (1 - l_discount)`, in units of 1/10000.
-fn with_revenue(f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
-    dataframe.frame_with(
-        f,
-        "revenue",
-        Mul(col("l_extendedprice"), box.new(Sub(whole(100), col("l_discount")))),
-    )
+fn revenue() -> (String, dataframe.Expr) {
+    ("revenue", Mul(col("l_extendedprice"), box.new(Sub(whole(100), col("l_discount")))))
 }
 
 fn priced(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
-    let f = dataframe.frame_with(
-        with_revenue(f)?,
-        "charge",
-        Mul(col("revenue"), box.new(Add(whole(100), col("l_tax")))),
-    )?
-    dataframe.partial_group_by(
+    dataframe.partial_group_by_computed(
         f,
+        [revenue(), ("charge", Mul(col("revenue"), box.new(Add(whole(100), col("l_tax")))))],
         ["l_returnflag", "l_linestatus"],
         [
             ("quantity", Sum("l_quantity")),
@@ -88,9 +80,9 @@ fn sold_in_listed(
     f: dataframe.Frame,
     x: Indexes,
 ) -> Result[dataframe.GroupPartial, dataframe.Fault] {
-    let f = with_revenue(joined(f, x.first, ["l_orderkey"], Inner)?)?
-    dataframe.partial_group_by(
-        f,
+    dataframe.partial_group_by_computed(
+        joined(f, x.first, ["l_orderkey"], Inner)?,
+        [revenue()],
         ["l_orderkey", "o_orderdate", "o_shippriority"],
         [("total", Sum("revenue"))],
     )
@@ -159,8 +151,12 @@ fn placed_with_nation(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame,
 
 fn sold_at_home(f: dataframe.Frame, x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
     let ordered = joined(f, x.first, ["l_orderkey"], Inner)?
-    let f = with_revenue(joined(ordered, x.second, ["l_suppkey", "c_nationkey"], Semi)?)?
-    dataframe.partial_group_by(f, ["c_nationkey"], [("total", Sum("revenue"))])
+    dataframe.partial_group_by_computed(
+        joined(ordered, x.second, ["l_suppkey", "c_nationkey"], Semi)?,
+        [revenue()],
+        ["c_nationkey"],
+        [("total", Sum("revenue"))],
+    )
 }
 
 fn named(f: dataframe.Frame, x: Indexes) -> Result[dataframe.Frame, dataframe.Fault] {
@@ -232,8 +228,12 @@ fn query_5(db: Db) -> Result[String, String] {
 }
 
 fn saved(f: dataframe.Frame, _x: Indexes) -> Result[dataframe.GroupPartial, dataframe.Fault] {
-    let f = dataframe.frame_with(f, "saving", Mul(col("l_extendedprice"), col("l_discount")))?
-    dataframe.partial_group_by(f, [], [("total", Sum("saving"))])
+    dataframe.partial_group_by_computed(
+        f,
+        [("saving", Mul(col("l_extendedprice"), col("l_discount")))],
+        [],
+        [("total", Sum("saving"))],
+    )
 }
 
 fn query_6(db: Db) -> Result[String, String] {
