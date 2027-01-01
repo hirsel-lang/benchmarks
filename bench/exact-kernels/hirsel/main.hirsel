@@ -65,6 +65,18 @@ fn folded(xs: Inline[f64, 30]) -> u64 {
     h
 }
 
+fn folded_packet(xs: Inline[Simd[f64, 4], 30]) -> Inline[u64, 4] {
+    let seed = 14695981039346656037u64
+    let mut h = [seed, seed, seed, seed]
+    for x in xs {
+        h[0] = mix(h[0], float.to_bits64(simd.extract(x, 0)))
+        h[1] = mix(h[1], float.to_bits64(simd.extract(x, 1)))
+        h[2] = mix(h[2], float.to_bits64(simd.extract(x, 2)))
+        h[3] = mix(h[3], float.to_bits64(simd.extract(x, 3)))
+    }
+    h
+}
+
 fn filled[T: plain](n: u64, x: T) -> List[T] {
     let mut xs: List[T] = list.new()
     list.fill(mut xs, n, x)
@@ -292,7 +304,8 @@ type Setup {
     tri: List[f64],
     masks: List[u64],
     rows: List[u64],
-    begin: Inline[f64, 35]
+    begin: Inline[f64, 35],
+    lanes: Inline[u64, 4]
 }
 
 fn prepare(kernel: String, n: u64) -> Setup {
@@ -302,6 +315,7 @@ fn prepare(kernel: String, n: u64) -> Setup {
         masks: list.new(),
         rows: list.new(),
         begin: start(),
+        lanes: [0, 0, 0, 0],
     )
     if kernel == "mandelbrot-simd" {
         let scale = 2.0 / (float.from_int(n) : f64)
@@ -331,6 +345,13 @@ fn once(mut s: Setup, kernel: String, n: u64) -> Option[u64] {
         Some(folded(nbody.scalar(s.begin, n)))
     } else if kernel == "nbody-simd" {
         Some(folded(nbody.packet(s.begin, n)))
+    } else if kernel == "nbody-simd-all" {
+        s.lanes = folded_packet(nbody.packet_all(s.begin, n))
+        let mut h = 14695981039346656037u64
+        for lane in s.lanes {
+            h = mix(h, lane)
+        }
+        Some(h)
     } else if kernel == "mandelbrot" {
         Some(mandelbrot(n))
     } else if kernel == "mandelbrot-simd" {
@@ -384,9 +405,15 @@ pub fn main(argv: Args, clock: Clock, out: Stdout) -> Result[(), Exit] {
     }
     list.sort_ordered(mut took)
     let ns = took[TRIALS / 2] / reps
-    result
-        .unwrap(stdout.write(
-        out, "{\"answer\":\"\(option.unwrap(answer))\",\"kernel_ns\":\(ns)}\n",
-    ))
+    let h = option.unwrap(answer)
+    if kernel == "nbody-simd-all" {
+        let v = s.lanes
+        result
+            .unwrap(stdout.write(
+            out, "{\"answer\":\"\(h)\",\"lane0\":\"\(v[0])\",\"lane1\":\"\(v[1])\",\"lane2\":\"\(v[2])\",\"lane3\":\"\(v[3])\",\"kernel_ns\":\(ns)}\n",
+        ))
+    } else {
+        result.unwrap(stdout.write(out, "{\"answer\":\"\(h)\",\"kernel_ns\":\(ns)}\n"))
+    }
     Ok(())
 }

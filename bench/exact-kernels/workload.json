@@ -217,6 +217,74 @@
       }
     },
     {
+      "id": "nbody-simd-all",
+      "samples": 5,
+      "timeout_s": 120,
+      "engines": [
+        {
+          "engine": "hirsel",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/hirsel",
+            "nbody-simd-all",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "gcc",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/gcc-v3",
+            "nbody-simd-all",
+            "50000",
+            "1"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust-v3",
+            "nbody-simd-all",
+            "50000",
+            "1"
+          ]
+        }
+      ],
+      "metrics": [
+        {
+          "name": "kernel_ns",
+          "unit": "ns",
+          "better": "lower",
+          "from": "output",
+          "path": "/kernel_ns"
+        }
+      ],
+      "checks": {
+        "expect": {
+          "/answer": "7244787914737891282",
+          "/lane0": "8404134167917911751",
+          "/lane1": "9354698192156489776",
+          "/lane2": "17338347521916300218",
+          "/lane3": "18128467605405667086"
+        },
+        "same": [
+          "/answer",
+          "/lane0",
+          "/lane1",
+          "/lane2",
+          "/lane3"
+        ]
+      }
+    },
+    {
       "id": "mandelbrot",
       "samples": 5,
       "timeout_s": 120,

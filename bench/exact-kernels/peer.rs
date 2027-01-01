@@ -27,7 +27,7 @@ fn mix(h: u64, x: u64) -> u64 {
 trait Lane: Copy + Add<Output = Self> + Sub<Output = Self> + Mul<Output = Self> + Div<Output = Self> {
     fn splat(x: f64) -> Self;
     fn sqrt(self) -> Self;
-    fn last(self) -> f64;
+    fn lane(self, i: usize) -> f64;
 }
 
 impl Lane for f64 {
@@ -40,7 +40,7 @@ impl Lane for f64 {
         f64::sqrt(self)
     }
     #[inline(always)]
-    fn last(self) -> f64 {
+    fn lane(self, _: usize) -> f64 {
         self
     }
 }
@@ -90,18 +90,18 @@ impl Lane for F64x4 {
         F64x4(unsafe { _mm256_sqrt_pd(self.0) })
     }
     #[inline(always)]
-    fn last(self) -> f64 {
-        self.lanes()[3]
+    fn lane(self, i: usize) -> f64 {
+        self.lanes()[i]
     }
 }
 
 #[inline(never)]
-fn nbody<T: Lane>(p: &[f64; 35], steps: u64) -> u64 {
+fn nbody<T: Lane, const N: usize>(p: &[f64; 35], steps: u64, second: T) -> [u64; N] {
     let dt = T::splat(0.01);
     macro_rules! bodies {
         ($($at:literal $x:ident $y:ident $z:ident $vx:ident $vy:ident $vz:ident $m:ident;)*) => {$(
-            let (mut $x, mut $y, mut $z) =
-                (T::splat(p[7 * $at]), T::splat(p[7 * $at + 1]), T::splat(p[7 * $at + 2]));
+            let mut $x = if $at == 1 { second } else { T::splat(p[7 * $at]) };
+            let (mut $y, mut $z) = (T::splat(p[7 * $at + 1]), T::splat(p[7 * $at + 2]));
             let (mut $vx, mut $vy, mut $vz) =
                 (T::splat(p[7 * $at + 3]), T::splat(p[7 * $at + 4]), T::splat(p[7 * $at + 5]));
             let $m = T::splat(p[7 * $at + 6]);
@@ -127,9 +127,11 @@ fn nbody<T: Lane>(p: &[f64; 35], steps: u64) -> u64 {
     }
     macro_rules! fold {
         ($($x:ident)*) => {{
-            let mut h = SEED;
-            $(h = mix(h, $x.last().to_bits());)*
-            h
+            std::array::from_fn(|i| {
+                let mut h = SEED;
+                $(h = mix(h, $x.lane(4 - N + i).to_bits());)*
+                h
+            })
         }};
     }
     bodies! {
@@ -359,13 +361,20 @@ fn main() {
     let mut rows = vec![0u64; (n + 1) * 8];
     let mut took = Vec::new();
     let mut answer = None;
+    let mut lanes = [0; 4];
     for _ in 0..TRIALS {
         let from = Instant::now();
         for _ in 0..reps {
             let n = black_box(n);
             let got = match args[1].as_str() {
-                "nbody" => nbody::<f64>(&begin, n as u64),
-                "nbody-simd" => nbody::<F64x4>(&begin, n as u64),
+                "nbody" => nbody::<f64, 1>(&begin, n as u64, begin[7])[0],
+                "nbody-simd" => nbody::<F64x4, 1>(&begin, n as u64, F64x4::splat(begin[7]))[0],
+                "nbody-simd-all" => {
+                    let x = begin[7];
+                    let starts = F64x4::load(&[x, x + 0.00390625, x + 0.0078125, x + 0.01171875], 0);
+                    lanes = nbody::<F64x4, 4>(&begin, n as u64, starts);
+                    lanes.into_iter().fold(SEED, mix)
+                }
                 "mandelbrot" => mandelbrot(n as u64),
                 "mandelbrot-simd" => mandelbrot_packet(&cols, n as u64),
                 "spectral-norm" => spectral(&tri, n, false),
@@ -381,5 +390,11 @@ fn main() {
         took.push(from.elapsed().as_nanos() as u64);
     }
     took.sort();
-    println!("{{\"answer\":\"{}\",\"kernel_ns\":{}}}", answer.unwrap(), took[TRIALS / 2] / reps);
+    print!("{{\"answer\":\"{}\",", answer.unwrap());
+    if args[1] == "nbody-simd-all" {
+        for (i, h) in lanes.iter().enumerate() {
+            print!("\"lane{i}\":\"{h}\",");
+        }
+    }
+    println!("\"kernel_ns\":{}}}", took[TRIALS / 2] / reps);
 }

@@ -26,7 +26,7 @@ static double begin[35] = {
     0.0026806777249038932, 0.001628241700382423, -0.00009515922545197159, 0.000051513890204661145,
 };
 static double *cols, *tri;
-static u64 masks[512], *rows;
+static u64 masks[512], *rows, lanes[4];
 
 static u64 now(void) {
     struct timespec t;
@@ -46,15 +46,19 @@ static u64 bits(double x) {
 
 static inline double splat1(double x) { return x; }
 static inline double sqrt1(double x) { return sqrt(x); }
-static inline double last1(double x) { return x; }
+static inline double lane1(double x, int i) { (void)i; return x; }
 #ifdef __AVX2__
 static inline f64x4 splat4(double x) { return (f64x4)_mm256_set1_pd(x); }
 static inline f64x4 sqrt4(f64x4 x) { return (f64x4)_mm256_sqrt_pd((__m256d)x); }
-static inline double last4(f64x4 x) { return x[3]; }
+static inline double lane4(f64x4 x, int i) { return x[i]; }
+static inline f64x4 starts(double x) {
+    return (f64x4){x, x + 0.00390625, x + 0.0078125, x + 0.01171875};
+}
 #endif
 
 #define BODY(T, W, i) \
-    T x##i = splat##W(p[7 * i]), y##i = splat##W(p[7 * i + 1]), z##i = splat##W(p[7 * i + 2]); \
+    T x##i = (i == 1) ? second : splat##W(p[7 * i]); \
+    T y##i = splat##W(p[7 * i + 1]), z##i = splat##W(p[7 * i + 2]); \
     T vx##i = splat##W(p[7 * i + 3]), vy##i = splat##W(p[7 * i + 4]), vz##i = splat##W(p[7 * i + 5]); \
     const T m##i = splat##W(p[7 * i + 6]);
 #define PAIR(T, W, i, j) { \
@@ -66,24 +70,31 @@ static inline double last4(f64x4 x) { return x[3]; }
     vx##j = vx##j + x * b; vy##j = vy##j + y * b; vz##j = vz##j + z * b; }
 #define MOVE(i) x##i = x##i + dt * vx##i; y##i = y##i + dt * vy##i; z##i = z##i + dt * vz##i;
 #define FOLD(W, i) \
-    h = mix(h, bits(last##W(x##i))); h = mix(h, bits(last##W(y##i))); h = mix(h, bits(last##W(z##i))); \
-    h = mix(h, bits(last##W(vx##i))); h = mix(h, bits(last##W(vy##i))); h = mix(h, bits(last##W(vz##i)));
-#define NBODY(NAME, T, W) \
+    h = mix(h, bits(lane##W(x##i, j))); h = mix(h, bits(lane##W(y##i, j))); h = mix(h, bits(lane##W(z##i, j))); \
+    h = mix(h, bits(lane##W(vx##i, j))); h = mix(h, bits(lane##W(vy##i, j))); h = mix(h, bits(lane##W(vz##i, j)));
+#define NBODY(NAME, T, W, START, COUNT) \
     __attribute__((noinline)) static u64 NAME(const double *p, u64 steps) { \
-        const T dt = splat##W(0.01); \
+        const T dt = splat##W(0.01), second = START(p[7]); \
         BODY(T, W, 0) BODY(T, W, 1) BODY(T, W, 2) BODY(T, W, 3) BODY(T, W, 4) \
         for (u64 s = 0; s < steps; s++) { \
             PAIR(T, W, 0, 1) PAIR(T, W, 0, 2) PAIR(T, W, 0, 3) PAIR(T, W, 0, 4) PAIR(T, W, 1, 2) \
             PAIR(T, W, 1, 3) PAIR(T, W, 1, 4) PAIR(T, W, 2, 3) PAIR(T, W, 2, 4) PAIR(T, W, 3, 4) \
             MOVE(0) MOVE(1) MOVE(2) MOVE(3) MOVE(4) \
         } \
-        u64 h = 14695981039346656037u; \
-        FOLD(W, 0) FOLD(W, 1) FOLD(W, 2) FOLD(W, 3) FOLD(W, 4) \
-        return h; \
+        u64 answer = 14695981039346656037u; \
+        for (int j = 4 - COUNT; j < 4; j++) { \
+            u64 h = 14695981039346656037u; \
+            FOLD(W, 0) FOLD(W, 1) FOLD(W, 2) FOLD(W, 3) FOLD(W, 4) \
+            if (COUNT == 1) return h; \
+            lanes[j] = h; \
+            answer = mix(answer, h); \
+        } \
+        return answer; \
     }
-NBODY(nbody, double, 1)
+NBODY(nbody, double, 1, splat1, 1)
 #ifdef __AVX2__
-NBODY(nbody_packet, f64x4, 4)
+NBODY(nbody_packet, f64x4, 4, splat4, 1)
+NBODY(nbody_packet_all, f64x4, 4, starts, 4)
 #endif
 
 __attribute__((noinline)) static u64 mandelbrot(u64 n) {
@@ -244,6 +255,7 @@ static u64 once(const char *kernel, u64 n) {
     if (!strcmp(kernel, "row8")) return lcs_rows(n, 8);
 #ifdef __AVX2__
     if (!strcmp(kernel, "nbody-simd")) return nbody_packet(begin, n);
+    if (!strcmp(kernel, "nbody-simd-all")) return nbody_packet_all(begin, n);
     if (!strcmp(kernel, "mandelbrot-simd")) return mandelbrot_packet(n);
     if (!strcmp(kernel, "spectral-norm-simd")) return spectral(n, times_packet);
 #endif
@@ -282,6 +294,9 @@ int main(int argc, char **argv) {
         took[t] = now() - from;
     }
     qsort(took, TRIALS, sizeof *took, order);
-    printf("{\"answer\":\"%llu\",\"kernel_ns\":%llu}\n", (unsigned long long)answer,
-           (unsigned long long)(took[TRIALS / 2] / reps));
+    printf("{\"answer\":\"%llu\",", (unsigned long long)answer);
+    if (!strcmp(argv[1], "nbody-simd-all")) {
+        for (int i = 0; i < 4; i++) printf("\"lane%d\":\"%llu\",", i, (unsigned long long)lanes[i]);
+    }
+    printf("\"kernel_ns\":%llu}\n", (unsigned long long)(took[TRIALS / 2] / reps));
 }

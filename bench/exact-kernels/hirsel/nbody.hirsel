@@ -1,5 +1,5 @@
 // All thirty coordinates stay in locals across every step, as in the C and Rust peers, so the
-// kernel prices floating-point register allocation. `packet` runs four equal systems at once.
+// kernel prices floating-point register allocation.
 pub fn scalar(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
     let dt: f64 = 0.01
     let mut x0: f64 = p[0]
@@ -218,10 +218,33 @@ pub fn scalar(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
     ]
 }
 
+fn last(v: Simd[f64, 4]) -> f64 noalloc {
+    simd.extract(v, 3)
+}
+
+fn all(v: Simd[f64, 4]) -> Simd[f64, 4] noalloc {
+    v
+}
+
 pub fn packet(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
+    run_packet::[f64](p, steps, simd.splat(p[7]), last)
+}
+
+pub fn packet_all(p: Inline[f64, 35], steps: u64) -> Inline[Simd[f64, 4], 30] {
+    let x = p[7]
+    let starts: Simd[f64, 4] = simd.from([x, x + 0.00390625, x + 0.0078125, x + 0.01171875])
+    run_packet::[Simd[f64, 4]](p, steps, starts, all)
+}
+
+fn run_packet[T: plain](
+    p: Inline[f64, 35],
+    steps: u64,
+    starts: Simd[f64, 4],
+    project: fn(Simd[f64, 4]) -> T noalloc,
+) -> Inline[T, 30] {
     let dt: Simd[f64, 4] = simd.splat(0.01)
     let mut x0: Simd[f64, 4] = simd.splat(p[0])
-    let mut x1: Simd[f64, 4] = simd.splat(p[7])
+    let mut x1 = starts
     let mut x2: Simd[f64, 4] = simd.splat(p[14])
     let mut x3: Simd[f64, 4] = simd.splat(p[21])
     let mut x4: Simd[f64, 4] = simd.splat(p[28])
@@ -403,35 +426,35 @@ pub fn packet(p: Inline[f64, 35], steps: u64) -> Inline[f64, 30] {
         z4 = simd.add(z4, simd.mul(dt, vz4))
     }
     [
-        simd.extract(x0, 3),
-        simd.extract(y0, 3),
-        simd.extract(z0, 3),
-        simd.extract(vx0, 3),
-        simd.extract(vy0, 3),
-        simd.extract(vz0, 3),
-        simd.extract(x1, 3),
-        simd.extract(y1, 3),
-        simd.extract(z1, 3),
-        simd.extract(vx1, 3),
-        simd.extract(vy1, 3),
-        simd.extract(vz1, 3),
-        simd.extract(x2, 3),
-        simd.extract(y2, 3),
-        simd.extract(z2, 3),
-        simd.extract(vx2, 3),
-        simd.extract(vy2, 3),
-        simd.extract(vz2, 3),
-        simd.extract(x3, 3),
-        simd.extract(y3, 3),
-        simd.extract(z3, 3),
-        simd.extract(vx3, 3),
-        simd.extract(vy3, 3),
-        simd.extract(vz3, 3),
-        simd.extract(x4, 3),
-        simd.extract(y4, 3),
-        simd.extract(z4, 3),
-        simd.extract(vx4, 3),
-        simd.extract(vy4, 3),
-        simd.extract(vz4, 3),
+        project(x0),
+        project(y0),
+        project(z0),
+        project(vx0),
+        project(vy0),
+        project(vz0),
+        project(x1),
+        project(y1),
+        project(z1),
+        project(vx1),
+        project(vy1),
+        project(vz1),
+        project(x2),
+        project(y2),
+        project(z2),
+        project(vx2),
+        project(vy2),
+        project(vz2),
+        project(x3),
+        project(y3),
+        project(z3),
+        project(vx3),
+        project(vy3),
+        project(vz3),
+        project(x4),
+        project(y4),
+        project(z4),
+        project(vx4),
+        project(vy4),
+        project(vz4),
     ]
 }
