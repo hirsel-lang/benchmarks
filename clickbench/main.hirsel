@@ -70,15 +70,18 @@ fn load_file_range(
     Ok(())
 }
 
-type Source[A: cross]: shareable + cross {
+type Source[C: cross, A: cross]: cross {
     root: Dir,
     names: String,
     ends: List[u64],
-    q: u64,
-    fold: fn(parquet.ColumnGroup, u64) -> A,
+    context: C,
+    fold: fn(parquet.ColumnGroup, C) -> A,
 }
 
-fn open_source[A: cross](source: Source[A], i: u64) -> Result[(HostFile, u64), parquet.Fault] {
+fn open_source[C: cross, A: cross](
+    source: Source[C, A],
+    i: u64,
+) -> Result[(HostFile, u64), parquet.Fault] {
     let start = if i == 0 {
         0
     } else {
@@ -90,11 +93,11 @@ fn open_source[A: cross](source: Source[A], i: u64) -> Result[(HostFile, u64), p
     Ok((take fd, n))
 }
 
-fn fold_source[A: cross](group: parquet.ColumnGroup, source: Source[A]) -> A {
-    (source.fold)(group, source.q)
+fn fold_source[C: cross, A: cross](group: parquet.ColumnGroup, source: Source[C, A]) -> A {
+    (source.fold)(group, source.context)
 }
 
-fn visit[A: cross](
+fn visit[C: cross, A: cross](
     root: Dir,
     tasks: Tasks,
     paths: List[String],
@@ -102,7 +105,8 @@ fn visit[A: cross](
     mut stats: ReadStats,
     q: u64,
     take query: parquet.Query,
-    fold: fn(parquet.ColumnGroup, u64) -> A,
+    context: scoped fn() -> C,
+    fold: fn(parquet.ColumnGroup, C) -> A,
     emit: scoped fn(take A) -> Result[(), parquet.Fault],
 ) -> Result[(), String] {
     let mut l = parquet.limits()
@@ -123,7 +127,15 @@ fn visit[A: cross](
         list.len(paths),
         query,
         l,
-        Source(root, names: take names, ends: take ends, q, fold),
+        scoped fn() -> Source[C, A] {
+            Source(
+                root: clone(root),
+                names: clone(names),
+                ends: clone(ends),
+                context: context(),
+                fold,
+            )
+        },
         open_source,
         load_file_range,
         fold_source,
@@ -174,6 +186,9 @@ fn first_pass(
         mut stats,
         q,
         take query,
+        scoped fn() -> u64 {
+            q
+        },
         first_group,
         scoped fn(take part: First) -> Result[(), parquet.Fault] {
             first_merge(mut total, take part)
@@ -203,6 +218,9 @@ fn execute(
                 mut stats,
                 q,
                 scalar_query(q),
+                scoped fn() -> u64 {
+                    q
+                },
                 scalar_group,
                 scoped fn(take part: Scalar) -> Result[(), parquet.Fault] {
                     scalar_merge(mut total, take part)
@@ -238,6 +256,9 @@ fn execute(
                 mut stats,
                 q,
                 grouped_query(q),
+                scoped fn() -> u64 {
+                    q
+                },
                 grouped_batch,
                 scoped fn(take part: dataframe.GroupPartial) -> Result[(), parquet.Fault] {
                     let folded = match state {
@@ -356,7 +377,11 @@ pub fn cli(
 ) -> Result[(), String] {
     let mode = word_at(argv, 0)
     if mode == "sweep-plan" {
-        let path = if args.get(argv, 1) == None { "target/cardinality-plan.json" } else { word_at(argv, 1) }
+        let path = if args.get(argv, 1) == None {
+            "target/cardinality-plan.json"
+        } else {
+            word_at(argv, 1)
+        }
         let limit = option_num(argv, 2, 0)?
         if args.get(argv, 3) != None {
             return Error("expected sweep-plan [FILE [LIMIT]]")
@@ -366,7 +391,9 @@ pub fn cli(
     if mode == "sweep-generate" {
         let path = word_at(argv, 1)
         if path == "" {
-            return Error("expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT")
+            return Error(
+                "expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT",
+            )
         }
         let rows = number(argv, 2)?
         let group = number(argv, 3)?
@@ -376,7 +403,9 @@ pub fn cli(
         let width = number(argv, 7)?
         let layout = number(argv, 8)?
         if args.get(argv, 9) != None {
-            return Error("expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT")
+            return Error(
+                "expected sweep-generate FILE ROWS GROUP CARDINALITY ZIPF NULL_RATE WIDTH LAYOUT",
+            )
         }
         return sweep_generate(root, path, rows, group, cardinality, zipf, null_rate, width, layout)
     }
@@ -469,12 +498,6 @@ pub fn cli(
     Ok(())
 }
 
-pub fn main(
-    argv: Args,
-    root: Dir,
-    clock: Clock,
-    out: Stdout,
-    tasks: Tasks,
-) -> Result[(), String] {
+pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout, tasks: Tasks) -> Result[(), String] {
     cli(argv, root, clock, out, tasks, "target/hits.parquet")
 }

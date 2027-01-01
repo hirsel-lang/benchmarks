@@ -50,7 +50,14 @@ fn frequency_query(q: u64) -> parquet.Query {
     parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
 }
 
-fn frequency_group(g: parquet.ColumnGroup, q: u64) -> dataframe.FrequencyBatch {
+type FrequencyInput: cross {
+    q: u64,
+    feed: dataframe.FrequencyFeed,
+}
+
+/// Whether the table took the rows.
+fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> bool {
+    let q = input.q
     let mut f = result.unwrap(dataframe.from_parquet_group(g))
     if q == 19 {
         let ts = result.unwrap(dataframe.frame_column(f, "EventTime"))
@@ -63,7 +70,8 @@ fn frequency_group(g: parquet.ColumnGroup, q: u64) -> dataframe.FrequencyBatch {
             result.unwrap(dataframe.frame_column(f, "SearchPhrase")),
         ]))
     }
-    result.unwrap(dataframe.frequency_batch(f, frequency_keys(q), distinct_key(q), sum_keys(q)))
+    let keys = frequency_keys(q)
+    result.is_ok(dataframe.feed_frequencies(input.feed, f, keys, distinct_key(q), sum_keys(q)))
 }
 
 fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
@@ -118,8 +126,7 @@ fn frequencies(
         lanes: workers,
         distinct: option.is_some(distinct_key(q)),
     )
-    let mut table = dataframe.frequencies(tasks, root, config)
-        ?=> |_| "cannot open frequency table"
+    let table = dataframe.frequencies(tasks, root, config) ?=> |_| "cannot open frequency table"
     visit(
         root,
         tasks,
@@ -128,10 +135,14 @@ fn frequencies(
         mut stats,
         q,
         frequency_query(q),
+        scoped fn() -> FrequencyInput {
+            FrequencyInput(q, feed: dataframe.frequency_feed(table))
+        },
         frequency_group,
-        scoped fn(take part: dataframe.FrequencyBatch) -> Result[(), parquet.Fault] {
-            dataframe.push_frequencies(mut table, take part)
-                ?=> |_| Shape("cannot add to frequency table")
+        scoped fn(take added: bool) -> Result[(), parquet.Fault] {
+            if !added {
+                return Error(Shape("cannot add to frequency table"))
+            }
             Ok(())
         },
     )?
