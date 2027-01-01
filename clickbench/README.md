@@ -53,7 +53,10 @@ directory grant. To run just the first million rows, use
 column order and non-null values for the requested fields.
 
 `WORKSPACE_MIB` controls the frequency table's workspace, from 1 to 12,288 MiB,
-with 64 MiB by default. One grouping lane per worker shares it. Parquet decoding, in-flight batches, resident aggregates
+with 64 MiB by default. One grouping lane per worker shares it. Q18 orders
+counts by the keys alone, so it merges the first ten distinct keys and their
+counts from each group without opening a frequency table. Parquet decoding,
+in-flight batches, resident aggregates
 and output use additional memory. The Hirsel build declares a 16 GiB root
 limit. The table allows up to 64 GiB of scratch for a query. DuckDB's
 `DUCKDB_MEMORY` controls its buffer manager and defaults to 4GB. It also has

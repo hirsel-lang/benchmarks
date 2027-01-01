@@ -103,15 +103,6 @@ fn frequency_frame(g: parquet.ColumnGroup, q: u64) -> Result[dataframe.Frame, da
     }
     let f = dataframe.from_parquet_group(g)?
     match q {
-        19 => {
-            let time = dataframe.frame_column(f, "EventTime")?
-            dataframe
-                .frame_new([
-                dataframe.frame_column(f, "UserID")?,
-                dataframe.col_minute(time, "Minute")?,
-                dataframe.frame_column(f, "SearchPhrase")?,
-            ])
-        },
         29 => means_project(f),
         37 | 38 | 39 | 40 | 41 | 42 | 43 => pages_project(f, q),
         _ => Ok(take f),
@@ -134,6 +125,13 @@ fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), 
     let distinct = distinct_key(q)
     let sums = sum_keys(q)
     let mins = min_keys(q)
+    if q == 19 {
+        let time = dataframe.parquet_column(g, "EventTime") ?=> |_| Shape("cannot read time")
+        let minute = dataframe.col_minute(time, "Minute") ?=> |_| Shape("cannot project minute")
+        dataframe.feed_parquet_counts_with(input.feed, g, keys, distinct, [take minute])
+            ?=> |_| Shape("cannot add to frequency table")
+        return Ok(())
+    }
     if list.is_empty(sums) && list.is_empty(mins) && projected_keys(g, keys) {
         dataframe.feed_parquet_counts(input.feed, g, keys, distinct)
             ?=> |_| Shape("cannot add to frequency table")
@@ -159,12 +157,16 @@ fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
     if q == 5 || q == 6 {
         return "\(result_set.groups)"
     }
+    frequency_top(q, result_set.top)
+}
+
+fn frequency_top(q: u64, top: List[dataframe.Frequency]) -> String {
     if q == 28 || q == 29 {
-        return means_answer(result_set.top)
+        return means_answer(top)
     }
     let mut out = string.new()
-    let shown = list.len(result_set.top)
-    for item in list.slice(result_set.top, order.min(frequency_offset(q), shown), shown) {
+    let shown = list.len(top)
+    for item in list.slice(top, order.min(frequency_offset(q), shown), shown) {
         if q == 35 {
             string.push(mut out, "1|")
         }
@@ -251,4 +253,56 @@ fn frequencies(
     stats.reread = result_set.io.bytes_read
     stats.peak = result_set.io.peak_scratch_bytes
     Ok(take result_set)
+}
+
+fn ordered_count_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    order: (u64, u64),
+) -> Result[dataframe.FirstCounts, parquet.Fault] {
+    let keys = frequency_keys(order.0)
+    let mut total = dataframe.first_counts(order.1)
+    parquet.each_rows(
+        mut rows,
+        scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
+            let part = dataframe.first_parquet_counts(g, keys, order.1)
+                ?=> |_| Shape("cannot rank count keys")
+            dataframe.merge_first_counts(mut total, take part)
+                ?=> |_| Shape("cannot merge count keys")
+            Ok(())
+        },
+    )?
+    Ok(take total)
+}
+
+/// A count ordered only by its keys needs the leading groups of each scan.
+fn ordered_count_answer(
+    root: Dir,
+    tasks: Tasks,
+    paths: List[String],
+    workers: u64,
+    mut stats: ReadStats,
+    q: u64,
+    limit: u64,
+) -> Result[String, String] {
+    let k = frequency_offset(q) + limit
+    let mut total = dataframe.first_counts(k)
+    visit(
+        root,
+        tasks,
+        paths,
+        workers,
+        mut stats,
+        q,
+        frequency_query(q),
+        scoped fn() -> (u64, u64) {
+            (q, k)
+        },
+        ordered_count_rows,
+        scoped fn(take part: dataframe.FirstCounts) -> Result[(), parquet.Fault] {
+            dataframe.merge_first_counts(mut total, take part)
+                ?=> |_| Shape("cannot merge file counts")
+            Ok(())
+        },
+    )?
+    Ok(frequency_top(q, dataframe.first_count_rows(total)))
 }

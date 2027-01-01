@@ -220,6 +220,7 @@ fn execute(
             )?
             Ok(scalar_answer(q, total))
         },
+        18 => ordered_count_answer(root, tasks, paths, workers, mut stats, q, 10),
         24 | 25 | 26 | 27 => {
             let mut best = first_pass(root, tasks, paths, workers, mut stats, q, first_query(q))?
             if q == 24 {
@@ -249,7 +250,6 @@ fn execute(
             | 15
             | 16
             | 17
-            | 18
             | 19
             | 22
             | 23

@@ -79,7 +79,18 @@ fn frequency_results_survive_spill_and_repartitioning(root: Dir, tasks: Tasks) {
     let selected: List[u64] = [9, 10, 14, 17, 18, 19, 33, 34]
     for q in selected {
         let mut low = empty_stats()
-        let spilled = result.unwrap(execute(root, tasks, paths, 4, mut low, q, 262144))
+        let spilled = if q == 18 {
+            // Keep the full ByKey spill proof and compare the bounded
+            // operation across the same file and worker boundaries.
+            let groups = result.unwrap(frequencies(root, tasks, paths, 4, mut low, q, 262144))
+            let full = frequency_answer(q, groups)
+            let mut prefix = empty_stats()
+            assert(result.unwrap(execute(root, tasks, paths, 4, mut prefix, q, 262144)) == full)
+            assert(prefix.blocks == 0 && prefix.files == 2)
+            take full
+        } else {
+            result.unwrap(execute(root, tasks, paths, 4, mut low, q, 262144))
+        }
         let mut high = empty_stats()
         let one = result.unwrap(execute(root, tasks, ["whole.parquet"], 1, mut high, q, 4194304))
         assert(spilled == one, "split differs for Q\(q)")
