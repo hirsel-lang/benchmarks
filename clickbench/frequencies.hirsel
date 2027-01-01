@@ -215,7 +215,13 @@ fn frequencies(
         memory_bytes: memory,
         scratch_bytes: 64u64 << 30,
         lanes: workers,
-        distinct: option.is_some(distinct_key(q)),
+        counts: if q == 5 || q == 6 {
+            GroupsAlone
+        } else if option.is_some(distinct_key(q)) {
+            DistinctRows
+        } else {
+            GroupRows
+        },
     )
     let table = dataframe.frequencies(tasks, root, config) ?=> |_| "cannot open frequency table"
     visit(
@@ -245,16 +251,12 @@ fn frequencies(
         _ => MostRows,
     }
     let (take answer, io) = if q == 5 || q == 6 {
-        let (
-            groups,
-            io,
-        ) = dataframe.count_frequencies(take table) ?=> |_| "cannot count frequency table"
+        let (groups, io) = dataframe.count_frequencies(take table)
+            ?=> |_| "cannot count frequency table"
         (Counted(groups), io)
     } else {
-        let dataframe.Frequencies(
-            top: take top,
-            io,
-        ) = dataframe.finish_frequencies(take table, cap, by)
+        let dataframe.Frequencies(top: take top, io) = dataframe
+            .finish_frequencies(take table, cap, by)
             ?=> |_| "cannot finish frequency table"
         (Ranked(take top), io)
     }
