@@ -60,16 +60,20 @@ fn push(mut towers: Towers, pile: u64, take owned_disk: Box[Disk]) -> bool {
     true
 }
 
+fn move_top(mut towers: Towers, from: u64, to: u64) -> bool {
+    let disk = pop(mut towers, from)
+    let moved = push(mut towers, to, take disk)
+    towers.moves += 1
+    moved
+}
+
 fn move_disks(mut towers: Towers, n: u64, from: u64, to: u64) -> bool {
     if n == 1 {
-        let disk = pop(mut towers, from)
-        let moved = push(mut towers, to, take disk)
-        towers.moves += 1
-        return moved
+        return move_top(mut towers, from, to)
     }
     let other = 3 - from - to
     move_disks(mut towers, n - 1, from, other)
-        && move_disks(mut towers, 1, from, to)
+        && move_top(mut towers, from, to)
         && move_disks(mut towers, n - 1, other, to)
 }
 

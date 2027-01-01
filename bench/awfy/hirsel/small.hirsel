@@ -15,24 +15,23 @@ fn step(mut ball: Ball) -> bool {
     let mut bounced = false
     ball.x += ball.vx
     ball.y += ball.vy
+    // Starting inside the square, each crossing reverses that axis of velocity.
     if ball.x > 500 {
         ball.x = 500
-        ball.vx = 0 - int.abs(ball.vx)
+        ball.vx = 0 - ball.vx
         bounced = true
-    }
-    if ball.x < 0 {
+    } else if ball.x < 0 {
         ball.x = 0
-        ball.vx = int.abs(ball.vx)
+        ball.vx = 0 - ball.vx
         bounced = true
     }
     if ball.y > 500 {
         ball.y = 500
-        ball.vy = 0 - int.abs(ball.vy)
+        ball.vy = 0 - ball.vy
         bounced = true
-    }
-    if ball.y < 0 {
+    } else if ball.y < 0 {
         ball.y = 0
-        ball.vy = int.abs(ball.vy)
+        ball.vy = 0 - ball.vy
         bounced = true
     }
     bounced
