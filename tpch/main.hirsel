@@ -96,14 +96,14 @@ fn kept_rows(
     mut rows: parquet.GroupReader[HostFile],
     batch: Batch[dataframe.Frame],
     indexes: Indexes,
-) -> Result[Option[dataframe.FrameBatch], parquet.Fault] {
-    let mut kept: List[dataframe.FrameBatch] = []
+) -> Result[Option[dataframe.Frame], parquet.Fault] {
+    let mut kept: List[dataframe.Frame] = []
     each_batch(
         mut rows,
         batch,
         indexes,
         scoped fn(take f: dataframe.Frame) -> Result[(), dataframe.Fault] {
-            list.push(mut kept, dataframe.frame_batch(f))
+            list.push(mut kept, take f)
             Ok(())
         },
     )?
@@ -111,7 +111,7 @@ fn kept_rows(
         return Ok(None)
     }
     let all = dataframe.frame_concat(kept) ?=> |e| in_scan(e)
-    Ok(Some(dataframe.frame_batch(all)))
+    Ok(Some(take all))
 }
 
 fn grouped_rows(
@@ -191,7 +191,7 @@ fn read_rows(
     take indexes: Indexes,
     batch: Batch[dataframe.Frame],
 ) -> Result[dataframe.Frame, String] {
-    let mut all: List[dataframe.FrameBatch] = []
+    let mut all: List[dataframe.Frame] = []
     scan(
         db,
         name,
@@ -200,7 +200,7 @@ fn read_rows(
         take indexes,
         batch,
         kept_rows,
-        scoped fn(take part: Option[dataframe.FrameBatch]) -> Result[(), parquet.Fault] {
+        scoped fn(take part: Option[dataframe.Frame]) -> Result[(), parquet.Fault] {
             if let Some(take rows) = part {
                 list.push(mut all, take rows)
             }
