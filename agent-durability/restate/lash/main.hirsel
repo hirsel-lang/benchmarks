@@ -1,0 +1,260 @@
+type Host {
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    telemetry: Telemetry
+}
+
+type Worker {
+    db: store.Db,
+    handles: Tables,
+    registry: runner.Registry[Grant, Tables],
+    grants: runner.PlaceGrants[Grant]
+}
+
+fn open(host: Host, dir: Dir) -> Worker {
+    let opts = store.writer_opening(Directory, 2147483648u64, store.default_settings())
+    let mut db = result.unwrap(store.open(host.tasks, dir, host.clock, host.random, opts))
+    let mut schema = result.unwrap(store.declare_migrate(mut db))
+    let handles = result.unwrap(declare(mut schema))
+    let sealed = result.unwrap(store.seal(mut db, take schema))
+    result.unwrap(store.durable(mut db, sealed))
+    let ran = store.run(
+        mut db,
+        None,
+        store.copy_env(handles.lash),
+        fn(mut tx, h) -> Result[(), lash.Refused] nowait {
+            lash.open_session(mut tx, h, "scripted", All)
+        },
+    )
+    let Ok(Committed(done)) = take ran else {
+        fail("W4 open_session did not commit")
+    }
+    result.unwrap(store.durable(mut db, done.ticket))
+    let mut reg: runner.Registry[Grant, Tables] = runner.registry()
+    result
+        .unwrap(lash.register_standard(
+        mut reg,
+        code.describe(advance),
+        code.describe(effect),
+        code.describe(settle),
+        select,
+        4194304u64,
+        33554432u64,
+    ))
+    let policy = runner.Grants(
+        attempt: Some(runner.Mint(
+            seed: (),
+            mint: mint,
+            mint_bytes: 131072u64,
+            mint_steps: runner.DEFAULT_STEPS,
+        )),
+        claim: None,
+        call: None,
+        bind: None,
+    )
+    let grants = runner.grant_task(host.tasks, store.copy_env(handles), take policy)
+    Worker(db: take db, handles: take handles, registry: take reg, grants: take grants)
+}
+
+fn close(take worker: Worker) {
+    let Worker(db: take db, grants: take grants, ..) = take worker
+    runner.stop_grants(Some(take grants))
+    result.unwrap(store.close(take db))
+}
+
+fn drive(take worker: Worker, host: Host) -> Worker {
+    let Worker(db: take db, handles, grants: take grants, registry: take r) = take worker
+    let config = runner.TriggerConfig(
+        entries: lash.entries(result.unwrap(wired())),
+        author: store.Caller(issuer: 0u8, subject: []),
+    )
+    let (
+        post,
+        reg,
+        settled,
+    ) = runner.run_due_triggers(
+        take db,
+        take r,
+        handles,
+        take config,
+        b"w4",
+        host.clock,
+        host.tasks,
+        runner.grant_attempts_of(grants),
+        runner.head_telemetry(host.telemetry, host.random, 0u64),
+    )
+    let _ = result.unwrap(take settled)
+    Worker(db: take post, handles: take handles, registry: take reg, grants: take grants)
+}
+
+fn submit(mut db: store.Db, handles: Tables, line: String, index: String) -> u64 {
+    let ran = store.run(
+        mut db,
+        None,
+        (store.copy_env(handles), clone(line), string.from(index)),
+        fn(mut tx, env) -> Result[u64, lash.Refused] nowait {
+            let h = view env.0
+            let placed = lash.submit(
+                mut tx,
+                h.lash,
+                agent(h),
+                wired()?,
+                store.Caller(issuer: 1u8, subject: []),
+                NextTurn,
+                lash.Submit(client_key: clone(env.1), text: clone(env.1)),
+            )?
+            let Placed(run) = placed else {
+                return Error(Conflict)
+            }
+            let branch = Branch(
+                command: clone(env.1),
+                index: clone(env.2),
+                steps: list.new(),
+                answered: false,
+            )
+            store.put(mut tx, h.ids, env.1, run) ?=> |_| Storage
+            store.put(mut tx, h.branches, run, branch) ?=> |_| Storage
+            Ok(run)
+        },
+    )
+    let Ok(Committed(done)) = take ran else {
+        fail("W4 submit did not commit")
+    }
+    result.unwrap(store.durable(mut db, done.ticket))
+    done.value
+}
+
+fn find_run(worker: Worker, line: String) -> Option[u64] {
+    let reader = result.unwrap(store.reader(worker.db))
+    result.unwrap(store.get(reader, store.snapshot(worker.db), worker.handles.ids, line))
+}
+
+fn read_branch(worker: Worker, run: u64) -> Branch {
+    let reader = result.unwrap(store.reader(worker.db))
+    let snap = store.snapshot(worker.db)
+    option.unwrap(result.unwrap(store.get(reader, snap, worker.handles.branches, run)))
+}
+
+fn command(take worker: Worker, host: Host, line: String, index: String) -> (Worker, u64, String) {
+    let mut w = take worker
+    let mut before = 0u64
+    let run = if let Some(id) = find_run(w, line) {
+        let saved = read_branch(w, id)
+        if saved.index != index || saved.command != line {
+            fail("W4 index mismatch")
+        }
+        before = list.len(saved.steps)
+        if saved.answered && before == 3u64 {
+            return (take w, 0u64, clone(saved.steps[2u64]))
+        }
+        id
+    } else {
+        submit(mut w.db, w.handles, line, index)
+    }
+    let mut post = drive(take w, host)
+    let saved = read_branch(post, run)
+    if !saved.answered
+        || list.len(saved.steps) != 3u64
+        || saved.index != index
+        || saved.command != line {
+        fail("W4 branch did not finish")
+    }
+    if store.tend_owed(mut post.db) {
+        let policy = runner.operator.upkeep_defaults()
+        let limits = store.Limits(
+            rows: policy.rows,
+            byte_limit: policy.projector_bytes,
+            postings: policy.projector_postings,
+        )
+        let _ = result.unwrap(store.tend_one(mut post.db, limits))
+    }
+    (take post, list.len(saved.steps) - before, clone(saved.steps[2u64]))
+}
+
+fn parse(line: String) -> Option[String] {
+    let parts = string.split(line, " ")
+    if string.piece_count(parts) != 3u64 || option.unwrap(string.piece(parts, 0u64)) != "C" {
+        return None
+    }
+    let id = option.unwrap(string.piece(parts, 1u64))
+    let index = option.unwrap(string.piece(parts, 2u64))
+    if string.byte_len(id) == 0u64
+        || string.byte_len(id) > 96u64
+        || string.byte_len(index) != 1u64
+        || string.as_bytes(index)[0u64] < b'0'
+        || string.as_bytes(index)[0u64] > b'7' {
+        return None
+    }
+    for b in string.as_bytes(id) {
+        if !int.is_ascii_alnum(b) && b != b'_' && b != b'-' {
+            return None
+        }
+    }
+    Some(string.from(index))
+}
+
+fn audit(worker: Worker, out: Stdout) {
+    let reader = result.unwrap(store.reader(worker.db))
+    let snap = store.snapshot(worker.db)
+    let h = view worker.handles
+    let mut rows = result.unwrap(store.scan(reader, snap, h.branches, Unbounded, Unbounded))
+    let mut children = 0u64
+    let mut steps = 0u64
+    while let Some((run, take branch)) = result.unwrap(store.next(reader, mut rows)) {
+        if !branch.answered
+            || list.len(branch.steps) != 3u64
+            || parse(branch.command) != Some(clone(branch.index))
+            || result.unwrap(store.get(reader, snap, h.ids, branch.command)) != Some(run) {
+            fail("W4 incomplete or misidentified branch")
+        }
+        let prefix = "step-\(branch.index):"
+        for value in branch.steps {
+            if string.byte_len(value) != 128u64 || !string.starts_with(value, prefix) {
+                fail("W4 invalid step result")
+            }
+            for i in string.byte_len(prefix) .. 128u64 {
+                if string.as_bytes(value)[i] != b'x' {
+                    fail("W4 invalid step padding")
+                }
+            }
+            steps += 1u64
+        }
+        children += 1u64
+    }
+    if children != result.unwrap(store.count_at(reader, snap, h.ids, Unbounded, Unbounded)) {
+        fail("W4 missing branch")
+    }
+    result.unwrap(stdout.write(out, "COUNTS 0 0 \(children) \(steps)\n"))
+}
+
+pub fn main(
+    input: Stdin,
+    out: Stdout,
+    dir: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+    telemetry: Telemetry,
+) -> Result[(), Exit] {
+    let h = Host(clock: clock, random: random, tasks: tasks, telemetry: telemetry)
+    let mut worker = open(h, dir)
+    let mut lines = std.io.lines(Stdin(input), 102u64)
+    let mut line = string.new()
+    result.unwrap(stdout.write(out, "READY\n"))
+    while result.unwrap(std.io.read_line(mut lines, mut line)) {
+        if line == "AUDIT" {
+            audit(worker, out)
+            continue
+        }
+        let Some(index) = parse(line) else {
+            close(take worker)
+            return Error(Exit(status: 64))
+        }
+        let (after, count, value) = command(take worker, h, line, index)
+        worker = take after
+        result.unwrap(stdout.write(out, "OK \(count) \(value)\n"))
+    }
+    close(take worker)
+    Ok(())
+}

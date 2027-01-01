@@ -1,0 +1,190 @@
+type Branch: codec + send {
+    command: String,
+    index: String,
+    steps: List[String],
+    answered: bool
+}
+
+type Tables: shareable + send {
+    lash: lash.Handles,
+    ids: store.Table[String, u64],
+    branches: store.Table[u64, Branch]
+}
+
+fn declare(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let h = lash.declare_tables(mut d)?
+    let ids: store.TableDecl[String, u64] = store.declare_table(mut d, "w4.ids")?
+    let branches: store.TableDecl[u64, Branch] = store.declare_table(mut d, "w4.branches")?
+    Ok(Tables(
+        lash: take h,
+        ids: store.finish(mut d, take ids)?,
+        branches: store.finish(mut d, take branches)?,
+    ))
+}
+
+fn select(h: Tables) -> lash.Handles nowait {
+    clone(h.lash)
+}
+
+type Grant: send {
+    h: Tables,
+    ctx: runner.TriggerContext
+}
+
+fn mint(_seed: (), h: Tables, ctx: runner.TriggerContext) -> Result[Grant, Capacity] nowait {
+    Ok(Grant(h: clone(h), ctx: runner.share_trigger_context(ctx)))
+}
+
+fn step(index: String) -> String {
+    let mut value = "step-\(index):"
+    while string.byte_len(value) < 128u64 {
+        string.push(mut value, "x")
+    }
+    take value
+}
+
+fn execute(
+    mut tx: store.Tx,
+    _handles: lash.Handles,
+    branches: store.Table[u64, Branch],
+    call: lash.Invoke,
+) -> Result[lash.Reply, lash.Fault] nowait {
+    let run = call.key.run
+    let Some(take saved) = store.fetch(tx, branches, run) ?=> |_| Unavailable else {
+        return Error(Unavailable)
+    }
+    let mut branch = take saved
+    if call.args != b"{}"
+        || call.key.ordinal != 0u64
+        || call.key.round >= 3u64
+        || call.key.round != list.len(branch.steps)
+        || branch.answered {
+        return Error(BadArgs("unexpected W4 step"))
+    }
+    let value = step(branch.index)
+    list.push(mut branch.steps, clone(value))
+    store.put(mut tx, branches, run, branch) ?=> |_| Unavailable
+    Ok(Now(string.into_bytes(take value)))
+}
+
+fn model(
+    _g: Grant,
+    take r: lash.Request,
+    mut _preview: Option[lash.preview.Source],
+) -> Result[lash.Answer, lash.ModelFault] {
+    if list.is_empty(r.messages) || list.len(r.tools) != 1u64 || r.tools[0u64].name != "step" {
+        return Error(Rejected("unexpected W4 prompt"))
+    }
+    let mut calls: List[lash.Call] = list.new()
+    let mut text = string.new()
+    let mut stop = "tool_use"
+    let last = view r.messages[list.len(r.messages) - 1u64]
+    let next = if let User(_) = last {
+        "1"
+    } else if let ToolResult(id, Returned(Inline(raw)), p) = last {
+        if p.error || list.len(raw) != 128u64 || raw != string.as_bytes(p.text) {
+            return Error(Rejected("bad W4 result"))
+        }
+        if id == "1" {
+            "2"
+        } else if id == "2" {
+            "3"
+        } else if id == "3" {
+            text = clone(p.text)
+            stop = "end_turn"
+            ""
+        } else {
+            return Error(Rejected("bad W4 call id"))
+        }
+    } else {
+        return Error(Rejected("W4 step failed"))
+    }
+    if next != "" {
+        list.push(mut calls, lash.Call(id: take next, name: "step", args: Inline(b"{}")))
+    }
+    Ok(lash.Answer(
+        text: take text,
+        calls: take calls,
+        stop: take stop,
+        usage: lash.unknown_usage(),
+        layout: list.new(),
+        prefix: list.new(),
+    ))
+}
+
+fn pressure(_tx: store.Tx, p: lash.Pressure) -> lash.Pressed nowait {
+    if p.round == 0u64 && p.run > 0u64 && p.run % 8u64 == 0u64 && p.next_pos > 0u64 {
+        return OpenFrame(lash.FrameOpen(base: p.next_pos - 1u64, reason: "new branch", seed: ""))
+    }
+    Continue
+}
+
+fn agent(h: Tables) -> lash.Agent[Grant, store.Table[u64, Branch]] nowait {
+    let mut a = lash.agent("w4", lash.custom("scripted", code.describe(model)), clone(h.branches))
+    a.pressure = Some(code.describe(pressure))
+    list.push(
+        mut a.tools,
+        lash.inside("step", "Run one W4 step", "{\"type\":\"object\"}", code.describe(execute)),
+    )
+    take a
+}
+
+fn wired() -> Result[lash.Wiring, lash.Refused] nowait {
+    lash.wiring(code.describe(advance), code.describe(effect))
+}
+
+fn advance(
+    mut tx: store.Tx,
+    h: Tables,
+    _caller: store.Caller,
+    take wake: runner.park.ParkId,
+) -> Result[(), lash.Refused] nowait {
+    lash.advance_park(mut tx, h.lash, agent(h), wired()?, wake)
+}
+
+fn effect(
+    g: Grant,
+    _reader: store.Reader,
+    _snap: store.Snapshot,
+    _caller: store.Caller,
+    take key: lash.EffectKey,
+) -> Result[lash.Worked, Capacity] {
+    lash.effect(g.ctx, g.h.lash, g, take key, agent(g.h), code.describe(settle), None)
+}
+
+fn settle(
+    mut tx: store.Tx,
+    h: Tables,
+    attempt: runner.triggers.Attempt,
+    take m: lash.Settle,
+) -> Result[lash.Filed, store.Error] nowait {
+    let Ok(w) = wired() else {
+        return Error(Missing("W4 wiring"))
+    }
+    let run = m.key.run
+    let mut final_text: Option[String] = None
+    if let Got(Model(a)) = m.report {
+        if list.is_empty(a.calls) {
+            final_text = Some(clone(a.text))
+        }
+    }
+    let filed = lash.settle(mut tx, h.lash, agent(h), w, attempt, take m)?
+    if let (Recorded, Some(text)) = (clone(filed), take final_text) {
+        let Some(r) = store.fetch(tx, h.lash.runs, run)? else {
+            return Error(Missing("W4 run"))
+        }
+        let Finished(Answered) = r.phase else {
+            return Error(Missing("W4 answer"))
+        }
+        let Some(take saved) = store.fetch(tx, h.branches, run)? else {
+            return Error(Missing("W4 branch"))
+        }
+        let mut branch = take saved
+        if list.len(branch.steps) != 3u64 || text != branch.steps[2u64] {
+            return Error(Missing("W4 last step"))
+        }
+        branch.answered = true
+        store.put(mut tx, h.branches, run, branch)?
+    }
+    Ok(take filed)
+}

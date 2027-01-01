@@ -1,4 +1,8 @@
-# Lash and Nanocode durability
+# Agent durability
+
+For the [Restate W4 and S2 workload](restate/), run eight parallel child workflows with three durable steps each on Lash or Hirsel Store, then measure two hours at 70% of the highest passing ten-minute rate.
+
+## Lash and Nanocode
 
 The suite runs the pinned Nanocode W and W-compact workloads against two native Lash Store backends and two Nanocode gate-log backends. `pins.env` selects the revisions the next build uses. `pins.json` records those of the latest archived wave. [Reference specification](https://github.com/nanocodexyz/nanocode-durability-bench/blob/92bc5dd615314192ca86adcf1586bf8930e840e0/SPEC.md)
 

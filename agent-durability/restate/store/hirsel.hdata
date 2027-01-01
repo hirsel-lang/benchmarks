@@ -1,0 +1,13 @@
+pkg_v1.Package(
+    name: "local/durable_workers",
+    version: "1.0.0",
+    min_hirsel: "0.7.0",
+    charge: ChargeV1,
+    sources: [("main.hirsel", "main")],
+    dependencies: [
+        ("std", Toolchain(package: "std", major: 1, authority: [])),
+        ("store", Toolchain(package: "store", major: 1, authority: [])),
+    ],
+    build: Some(Build(root_limit: Some(8589934592))),
+    program: Some(Program(module: Some("main"), function: Some("main"), grants: Some([Dir("."), Clock, Random, Tasks, Stdin, Stdout]))),
+)

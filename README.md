@@ -55,7 +55,7 @@ Licensed under [MIT](LICENSE).
 | Suite | Measures |
 |---|---|
 | [actor-churn](actor-churn/) | Actor lifecycle, placement, recovery, and durability under load |
-| [agent-durability](agent-durability/) | Agent turn durability, storage, and compaction behavior |
+| [agent-durability](agent-durability/) | Agent turn durability and compaction, plus [Lash and Hirsel parallel workflows](agent-durability/restate/) under two hours of sustained load |
 | [bench](bench/) | Compile, edit-loop, cross-build, multicore, and workload suites |
 | [cold-deploy](cold-deploy/) | Cold deployment qualification and receipt validation |
 | [compiler-generations](compiler-generations/) | Compiler generation and emitted-program timing |

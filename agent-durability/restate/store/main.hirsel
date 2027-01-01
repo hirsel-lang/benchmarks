@@ -1,0 +1,211 @@
+type Branch: codec + key + send {
+    request: String,
+    index: u64,
+}
+
+type Tables: shareable + send {
+    pending: store.Table[String, u64],
+    joined: store.Table[String, String],
+    children: store.Table[Branch, List[String]],
+}
+
+fn schema(mut d: store.Declare) -> Result[Tables, store.Error] {
+    let a: store.TableDecl[String, u64] = store.declare_table(mut d, "w4.pending")?
+    let b: store.TableDecl[String, String] = store.declare_table(mut d, "w4.joined")?
+    let c: store.TableDecl[Branch, List[String]] = store.declare_table(mut d, "w4.children")?
+    Ok(Tables(
+        pending: store.finish(mut d, take a)?,
+        joined: store.finish(mut d, take b)?,
+        children: store.finish(mut d, take c)?,
+    ))
+}
+
+fn step(index: u64) -> String nowait {
+    let mut value = "step-\(index):"
+    string.push_repeat(mut value, "x", 128 - string.byte_len(value))
+    take value
+}
+
+fn valid_join(values: String) -> bool nowait {
+    let mut at = 0u64
+    for i in 0u64 .. 8u64 {
+        let Some((value, next)) = string.next_split(values, at, " ") else {
+            return false
+        }
+        if value != step(i) {
+            return false
+        }
+        at = next
+    }
+    option.is_none(string.next_split(values, at, " "))
+}
+
+type Action = Begin(String) | Join(String, String) | Advance(Branch)
+
+type Reply = Dispatch | Joined(String) | Saved(u64, String, bool)
+
+fn apply(mut tx: store.Tx, env: (Tables, Action)) -> Result[Reply, store.Error] nowait {
+    let (h, cmd) = env
+    match cmd {
+        Begin(id) => {
+            if let Some(take values) = store.fetch(tx, h.joined, id)? {
+                return Ok(Joined(take values))
+            }
+            if option.is_none(store.fetch(tx, h.pending, id)?) {
+                store.put(mut tx, h.pending, id, 8u64)?
+            }
+            Ok(Dispatch)
+        },
+        Join(id, values) => {
+            if !valid_join(values) || !store.delete(mut tx, h.pending, id)? {
+                fail("join requires one accepted parent and eight ordered results")
+            }
+            store.put(mut tx, h.joined, id, values)?
+            Ok(Joined(string.from(values)))
+        },
+        Advance(b) => {
+            let mut steps = match store.fetch(tx, h.children, b)? {
+                None => list.new(),
+                Some(take done) => take done,
+            }
+            if list.len(steps) == 3 {
+                return Ok(Saved(3, string.from(steps[2]), false))
+            }
+            let value = step(b.index)
+            list.push(mut steps, string.from(value))
+            store.put(mut tx, h.children, b, steps)?
+            Ok(Saved(list.len(steps), take value, true))
+        },
+    }
+}
+
+fn commit(mut db: store.Db, tables: Tables, take action: Action) -> Reply {
+    let attempt = result
+        .unwrap(store.run(mut db, None, (store.copy_env(tables), take action), apply))
+    match take attempt {
+        Committed(take done) => {
+            result.unwrap(store.durable(mut db, done.ticket))
+            if store.tend_owed(mut db) {
+                let limits = store.Limits(rows: 256, byte_limit: 1048576, postings: 4096)
+                let _ = result.unwrap(store.tend_one(mut db, limits))
+            }
+            let store.Done(value: take reply, ..) = take done
+            take reply
+        },
+        Refused(cause) => fail("Store refused \(store.full_refusal(cause))"),
+        Aborted(_) => fail("transaction aborted"),
+        Failed(_) => fail("transaction failed"),
+        Stopped(_) => fail("transaction stopped"),
+    }
+}
+
+fn child(mut db: store.Db, h: Tables, id: String, index: u64, single: bool) -> String {
+    if index >= 8 {
+        fail("bad child index")
+    }
+    let mut ran = 0u64
+    loop {
+        let key = Branch(request: string.from(id), index)
+        let Saved(n, take value, executed) = commit(mut db, h, Advance(take key)) else {
+            fail("expected child result")
+        }
+        if executed {
+            ran += 1
+        }
+        if n == 3 || single {
+            return "OK \(ran) \(value)"
+        }
+    }
+}
+
+fn recover(db: store.Db, h: Tables, out: Stdout) {
+    let r = result.unwrap(store.reader(db))
+    let snap = store.snapshot(db)
+    let mut rows = result.unwrap(store.scan(r, snap, h.pending, Unbounded, Unbounded))
+    while let Some((id, width)) = result.unwrap(store.next(r, mut rows)) {
+        if width != 8 {
+            fail("invalid pending width")
+        }
+        result.unwrap(stdout.write(out, "RECOVER \(id)\n"))
+    }
+}
+
+fn check(db: store.Db, h: Tables) -> String {
+    let r = result.unwrap(store.reader(db))
+    let snap = store.snapshot(db)
+    let mut completed = 0u64
+    let mut children = 0u64
+    let mut parents = result.unwrap(store.scan(r, snap, h.joined, Unbounded, Unbounded))
+    while let Some((_, values)) = result.unwrap(store.next(r, mut parents)) {
+        if !valid_join(values) {
+            fail("invalid persisted join")
+        }
+        completed += 1
+    }
+    let mut branches = result.unwrap(store.scan(r, snap, h.children, Unbounded, Unbounded))
+    while let Some((key, steps)) = result.unwrap(store.next(r, mut branches)) {
+        if list.len(steps) != 3 || key.index >= 8 {
+            fail("unfinished branch")
+        }
+        for value in steps {
+            if value != step(key.index) {
+                fail("invalid persisted step")
+            }
+        }
+        children += 1
+    }
+    let pending = result.unwrap(store.count_at(r, snap, h.pending, Unbounded, Unbounded))
+    "COUNTS \(pending) \(completed) \(children) \(children * 3)"
+}
+
+fn answer(mut db: store.Db, h: Tables, line: String) -> String {
+    if line == "AUDIT" {
+        return check(db, h)
+    }
+    let Some((tag, rest)) = string.split_once(line, " ") else {
+        fail("expected operation and request")
+    }
+    if tag == "A" {
+        return match commit(mut db, h, Begin(string.from(rest))) {
+            Dispatch => string.from("DISPATCH"),
+            Joined(values) => "DONE \(values)",
+            Saved(..) => fail("unexpected child result"),
+        }
+    }
+    let Some((id, data)) = string.split_once(rest, " ") else {
+        fail("missing argument")
+    }
+    if tag == "J" {
+        let Joined(values) = commit(mut db, h, Join(string.from(id), string.from(data))) else {
+            fail("missing durable join")
+        }
+        return "DONE \(values)"
+    }
+    if tag == "C" || tag == "S" {
+        return child(mut db, h, id, result.unwrap(int.parse_uint(data, 10)), tag == "S")
+    }
+    fail("unknown operation")
+}
+
+pub fn main(
+    input: Stdin,
+    out: Stdout,
+    dir: Dir,
+    clock: Clock,
+    random: Random,
+    tasks: Tasks,
+) -> Result[(), Exit] {
+    let config = store.writer_opening(Directory, 2147483648, store.default_settings())
+    let mut db = result.unwrap(store.open(tasks, dir, clock, random, config))
+    let tables = result.unwrap(store.bind_declaration(mut db, Migrate, schema))
+    recover(db, tables, out)
+    result.unwrap(stdout.write(out, "READY\n"))
+    let mut lines = std.io.lines(Stdin(input), 2048)
+    let mut line = string.new()
+    while result.unwrap(std.io.read_line(mut lines, mut line)) {
+        let reply = answer(mut db, tables, line)
+        result.unwrap(stdout.write(out, "\(reply)\n"))
+    }
+    result.unwrap(store.close(take db))
+    Ok(())
+}
