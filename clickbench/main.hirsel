@@ -176,6 +176,49 @@ fn visit[C: cross, A: cross](
     Ok(())
 }
 
+/// `visit` in the order of one column. `emit` returns the key that bounds the rows still wanted.
+fn visit_top[C: cross, A: cross](
+    root: Dir,
+    tasks: Tasks,
+    paths: List[String],
+    workers: u64,
+    mut stats: ReadStats,
+    q: u64,
+    take query: parquet.Query,
+    by: parquet.ScanOrder,
+    context: scoped fn() -> C,
+    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
+    emit: scoped fn(take A) -> Result[Option[parquet.Cell], parquet.Fault],
+) -> Result[(), String] {
+    let (names, ends) = join_names(paths)
+    let report = parquet.scan_files_top(
+        tasks,
+        workers,
+        list.len(paths),
+        query,
+        by,
+        scan_limits(),
+        scoped fn() -> Source[C, A] {
+            Source(
+                root: clone(root),
+                names: clone(names),
+                ends: clone(ends),
+                context: context(),
+                fold,
+            )
+        },
+        open_source,
+        load_file_range,
+        fold_source,
+        scoped fn(_i: u64, _j: u64, take part: A) -> Result[Option[parquet.Cell], parquet.Fault] {
+            emit(take part)
+        },
+    )
+        ?=> |e| scan_fault(q, e)
+    add_scan(mut stats, report)
+    Ok(())
+}
+
 fn first_pass(
     root: Dir,
     tasks: Tasks,
@@ -185,38 +228,25 @@ fn first_pass(
     q: u64,
     take query: parquet.Query,
 ) -> Result[First, String] {
-    let (names, ends) = join_names(paths)
     let mut total = first_empty()
-    let report = parquet.scan_files_top(
+    visit_top(
+        root,
         tasks,
+        paths,
         workers,
-        list.len(paths),
-        query,
+        mut stats,
+        q,
+        take query,
         first_order(q),
-        scan_limits(),
-        scoped fn() -> Source[u64, First] {
-            Source(
-                root: clone(root),
-                names: clone(names),
-                ends: clone(ends),
-                context: q,
-                fold: first_rows,
-            )
+        scoped fn() -> u64 {
+            q
         },
-        open_source,
-        load_file_range,
-        fold_source,
-        scoped fn(
-            _i: u64,
-            _j: u64,
-            take part: First,
-        ) -> Result[Option[parquet.Cell], parquet.Fault] {
+        first_rows,
+        scoped fn(take part: First) -> Result[Option[parquet.Cell], parquet.Fault] {
             first_merge(mut total, take part)
             Ok(first_cutoff(total, q))
         },
-    )
-        ?=> |e| scan_fault(q, e)
-    add_scan(mut stats, report)
+    )?
     Ok(take total)
 }
 

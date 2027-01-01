@@ -283,7 +283,7 @@ fn ordered_count_answer(
 ) -> Result[String, String] {
     let k = frequency_offset(q) + limit
     let mut total = dataframe.first_counts(k)
-    visit(
+    visit_top(
         root,
         tasks,
         paths,
@@ -291,14 +291,15 @@ fn ordered_count_answer(
         mut stats,
         q,
         frequency_query(q),
+        Lowest(clone(frequency_keys(q)[0])),
         scoped fn() -> (u64, u64) {
             (q, k)
         },
         ordered_count_rows,
-        scoped fn(take part: dataframe.FirstCounts) -> Result[(), parquet.Fault] {
+        scoped fn(take part: dataframe.FirstCounts) -> Result[Option[parquet.Cell], parquet.Fault] {
             dataframe.merge_first_counts(mut total, take part)
                 ?=> |_| Shape("cannot merge file counts")
-            Ok(())
+            Ok(dataframe.first_count_bound(total))
         },
     )?
     Ok(frequency_top(q, dataframe.first_count_rows(total)))
