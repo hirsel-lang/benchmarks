@@ -51,25 +51,3 @@ fn pages_query(q: u64) -> parquet.Query {
     }
     parquet.Query(columns: Some(take columns), groups: None, filter: Some(And(take terms)))
 }
-
-fn pages_project(f: dataframe.Frame, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
-    if q == 43 {
-        let time = dataframe.frame_column(f, "EventTime")?
-        return dataframe.frame_new([dataframe.col_time_bin(time, "Minute", Minute)?])
-    }
-    if q == 40 {
-        let direct: dataframe.Expr = And(
-            box.new(Eq(box.new(Col("SearchEngineID")), box.new(LitI64(0)))),
-            box.new(Eq(box.new(Col("AdvEngineID")), box.new(LitI64(0)))),
-        )
-        return dataframe
-            .frame_new([
-            dataframe.frame_column(f, "TraficSourceID")?,
-            dataframe.frame_column(f, "SearchEngineID")?,
-            dataframe.frame_column(f, "AdvEngineID")?,
-            dataframe.frame_when_bytes(f, direct, "Referer", [], "Src")?,
-            dataframe.frame_column(f, "URL")?,
-        ])
-    }
-    dataframe.frame_select(f, pages_keys(q))
-}

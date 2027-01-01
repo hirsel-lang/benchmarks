@@ -1,14 +1,19 @@
+fn host_of(url: Bytes) -> Bytes {
+    let (start, end) = means_host(url)
+    clone(list.slice(url, start, end))
+}
+
 @test
 fn referer_capture_keeps_nonmatches_and_strips_one_optional_prefix() {
-    assert(means_host(b"http://a/") == b"a")
-    assert(means_host(b"https://www.www.example:80/x") == b"www.example:80")
-    assert(means_host(b"http://www./") == b"www.")
-    assert(means_host(b"http://a\nb/") == b"a\nb")
+    assert(host_of(b"http://a/") == b"a")
+    assert(host_of(b"https://www.www.example:80/x") == b"www.example:80")
+    assert(host_of(b"http://www./") == b"www.")
+    assert(host_of(b"http://a\nb/") == b"a\nb")
     let unchanged: List[
         Bytes,
     ] = [b"", b"direct", b"HTTP://a/x", b"http://a", b"https:///x", b"https://a/x\ny"]
     for url in unchanged {
-        assert(means_host(url) == url)
+        assert(host_of(url) == url)
     }
 }
 

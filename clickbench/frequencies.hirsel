@@ -97,52 +97,45 @@ fn frequency_rows(
     )
 }
 
-fn frequency_frame(g: parquet.ColumnGroup, q: u64) -> Result[dataframe.Frame, dataframe.Fault] {
-    if q == 28 {
-        return dataframe.from_parquet_group_lengths(g, [("URL", "Bytes")])
-    }
-    let f = dataframe.from_parquet_group(g)?
+fn page_columns(
+    g: parquet.ColumnGroup,
+    q: u64,
+) -> Result[List[dataframe.PageColumn], dataframe.Fault] {
     match q {
-        29 => means_project(f),
-        37 | 38 | 39 | 40 | 41 | 42 | 43 => pages_project(f, q),
-        _ => Ok(take f),
+        19 => {
+            let time = dataframe.parquet_column(g, "EventTime")?
+            Ok([Computed(dataframe.col_minute(time, "Minute")?)])
+        },
+        28 => Ok([Size("Bytes", "URL")]),
+        29 => Ok([Part("Host", "Referer", means_host), Size("Bytes", "Referer")]),
+        40 => {
+            let f = dataframe.from_parquet_group(g)?
+            let direct: dataframe.Expr = And(
+                box.new(Eq(box.new(Col("SearchEngineID")), box.new(LitI64(0)))),
+                box.new(Eq(box.new(Col("AdvEngineID")), box.new(LitI64(0)))),
+            )
+            Ok([Computed(dataframe.frame_when_bytes(f, direct, "Referer", [], "Src")?)])
+        },
+        43 => {
+            let time = dataframe.parquet_column(g, "EventTime")?
+            Ok([Computed(dataframe.col_time_bin(time, "Minute", Minute)?)])
+        },
+        _ => Ok([]),
     }
-}
-
-fn projected(g: parquet.ColumnGroup, names: List[String]) -> bool {
-    let fields = parquet.group_fields(g)
-    for name in names {
-        let mut i = 0u64
-        while i < list.len(fields) && fields[i].name != name {
-            i += 1
-        }
-        if i == list.len(fields) {
-            return false
-        }
-    }
-    true
 }
 
 fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
-    let keys = frequency_keys(q)
-    let distinct = distinct_key(q)
-    let sums = sum_keys(q)
-    let mins = min_keys(q)
-    if q == 19 {
-        let time = dataframe.parquet_column(g, "EventTime") ?=> |_| Shape("cannot read time")
-        let minute = dataframe.col_minute(time, "Minute") ?=> |_| Shape("cannot project minute")
-        dataframe.feed_parquet_frequencies(input.feed, g, keys, distinct, sums, [take minute])
-            ?=> |_| Shape("cannot add to frequency table")
-        return Ok(())
-    }
-    if list.is_empty(mins) && projected(g, keys) && projected(g, sums) {
-        dataframe.feed_parquet_frequencies(input.feed, g, keys, distinct, sums, [])
-            ?=> |_| Shape("cannot add to frequency table")
-        return Ok(())
-    }
-    let f = frequency_frame(g, q) ?=> |_| Shape("cannot project frequency columns")
-    dataframe.feed_frequencies(input.feed, f, keys, distinct, sums, mins)
+    let computed = page_columns(g, q) ?=> |_| Shape("cannot compute frequency columns")
+    dataframe.feed_parquet_frequencies(
+        input.feed,
+        g,
+        frequency_keys(q),
+        distinct_key(q),
+        sum_keys(q),
+        min_keys(q),
+        computed,
+    )
         ?=> |_| Shape("cannot add to frequency table")
     Ok(())
 }

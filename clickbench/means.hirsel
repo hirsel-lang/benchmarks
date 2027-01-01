@@ -16,36 +16,27 @@ fn means_query(q: u64) -> parquet.Query {
     )
 }
 
-fn means_host(url: Bytes) -> Bytes {
+/// Where the host of an address is, or all of a string that is no address.
+fn means_host(url: Bytes) -> (u64, u64) {
+    let whole = (0u64, list.len(url))
     let start = if list.starts_with(url, b"https://") {
         8u64
     } else if list.starts_with(url, b"http://") {
         7u64
     } else {
-        return clone(url)
+        return whole
     }
     let Some(slash) = list.find_byte(url, start, list.len(url), 47) else {
-        return clone(url)
+        return whole
     }
     if slash == start || option.is_some(list.find_byte(url, slash + 1, list.len(url), 10)) {
-        return clone(url)
+        return whole
     }
-    let host = if slash > start + 4 && list.starts_with_at(url, start, b"www.") {
-        start + 4
+    if slash > start + 4 && list.starts_with_at(url, start, b"www.") {
+        (start + 4, slash)
     } else {
-        start
+        (start, slash)
     }
-    clone(list.slice(url, host, slash))
-}
-
-fn means_project(f: dataframe.Frame) -> Result[dataframe.Frame, dataframe.Fault] {
-    let referer = dataframe.frame_column(f, "Referer")?
-    dataframe
-        .frame_new([
-        dataframe.col_map_bytes(referer, "Host", means_host)?,
-        dataframe.col_byte_len(referer, "Bytes")?,
-        take referer,
-    ])
 }
 
 // At most this many groups of 100 million rows have more than MEANS_ROWS.

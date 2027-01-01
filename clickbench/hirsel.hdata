@@ -32,10 +32,10 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/dataframe",
                 major: 1,
-                root: "sha256:a6967de2976ad786bf22b0af23e18c1d0a859a39fd5ca177ed0a7eaf4ad499cc",
+                root: "sha256:76f286eeeb89d7148159011a2517ddf68db84978a2366e355afe250dfdddd6e5",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/dataframe",
-                    rev: "5a588e81c97b24b295649366fff7258421dbaacb",
+                    rev: "5c74e639404c3e65e895ddbc3f698c3e837d063b",
                 ),
                 authority: [Dir, Tasks, Cores],
             ),
