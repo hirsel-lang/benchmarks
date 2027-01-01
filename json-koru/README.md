@@ -21,7 +21,8 @@ All rows read the input once. Each batch executes 128 independent passes on the
 same bytes, replacing the upstream three-second loop with fixed work for instruction
 comparisons. `parse_ns` sums parser intervals, including token consumption in the
 tokens row. `batch_ns` includes parsing, consumption of the decoded value, per-pass
-timing and disposal. These intervals overlap. File I/O and schema preparation are
+timing and disposal. The runner checks two disjoint phases, parsing and the remaining
+batch time (`other_ns`). File I/O and schema preparation are
 outside both. Process wall time and counters cover the whole invocation. Compare
 only matching modes and fixtures. Hirsel reads UTF-8 before timing. Both
 implementations use the supplied valid UTF-8 and unique object keys.

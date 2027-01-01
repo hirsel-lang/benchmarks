@@ -23,14 +23,12 @@
   ],
   "setup": [
     [
-      "{toolchain}/hirsel",
+      "bash",
+      "-c",
+      "cd \"$1\" && exec \"$2\" build . --frozen --release --target-cpu x86-64-v3 -o \"$3\"",
       "build",
       "{workload}",
-      "--frozen",
-      "--release",
-      "--target-cpu",
-      "x86-64-v3",
-      "-o",
+      "{toolchain}/hirsel",
       "{setup}/hirsel"
     ],
     [

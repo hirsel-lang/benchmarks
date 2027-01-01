@@ -184,5 +184,5 @@ func main() {
 		detail += h
 	}
 	batch := time.Since(start).Nanoseconds()
-	fmt.Printf("{\"mode\":\"%s\",\"input_bytes\":%d,\"passes\":%d,\"work\":%d,\"checksum\":%d,\"detail\":%d,\"parse_ns\":%d,\"batch_ns\":%d}\n", mode, len(data), passes, passes*len(data), checksum, detail, parseNS, batch)
+	fmt.Printf("{\"mode\":\"%s\",\"input_bytes\":%d,\"passes\":%d,\"work\":%d,\"checksum\":%d,\"detail\":%d,\"parse_ns\":%d,\"batch_ns\":%d,\"other_ns\":%d}\n", mode, len(data), passes, passes*len(data), checksum, detail, parseNS, batch, batch-parseNS)
 }

@@ -93,7 +93,7 @@ pub fn main(argv: Args, root: Dir, clock: Clock, out: Stdout) -> Result[(), Stri
     let batch_ns = host.mono_ns(clock) - start
     stdout.write(
         out,
-        "{\"mode\":\"\(name)\",\"input_bytes\":\(n),\"passes\":\(passes),\"work\":\(passes*n),\"checksum\":\(checksum),\"detail\":\(detail),\"parse_ns\":\(parse_ns),\"batch_ns\":\(batch_ns)}\n",
+        "{\"mode\":\"\(name)\",\"input_bytes\":\(n),\"passes\":\(passes),\"work\":\(passes*n),\"checksum\":\(checksum),\"detail\":\(detail),\"parse_ns\":\(parse_ns),\"batch_ns\":\(batch_ns),\"other_ns\":\(batch_ns-parse_ns)}\n",
     ) ?=> |_| "stdout"
     Ok(())
 }

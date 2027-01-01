@@ -138,8 +138,8 @@
             "path": "/parse_ns"
           },
           {
-            "name": "batch",
-            "path": "/batch_ns"
+            "name": "outside-parser",
+            "path": "/other_ns"
           }
         ]
       },
@@ -261,8 +261,8 @@
             "path": "/parse_ns"
           },
           {
-            "name": "batch",
-            "path": "/batch_ns"
+            "name": "outside-parser",
+            "path": "/other_ns"
           }
         ]
       },
@@ -384,8 +384,8 @@
             "path": "/parse_ns"
           },
           {
-            "name": "batch",
-            "path": "/batch_ns"
+            "name": "outside-parser",
+            "path": "/other_ns"
           }
         ]
       },
@@ -507,8 +507,8 @@
             "path": "/parse_ns"
           },
           {
-            "name": "batch",
-            "path": "/batch_ns"
+            "name": "outside-parser",
+            "path": "/other_ns"
           }
         ]
       },
@@ -630,8 +630,8 @@
             "path": "/parse_ns"
           },
           {
-            "name": "batch",
-            "path": "/batch_ns"
+            "name": "outside-parser",
+            "path": "/other_ns"
           }
         ]
       },
