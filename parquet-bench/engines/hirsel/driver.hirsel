@@ -1260,7 +1260,7 @@ fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parqu
                 Float16 => {
                     let mut v: List[f16] = list.with_capacity(rows)
                     for w in ws {
-                        list.push(mut v, float.narrow16(float.from_bits32(w)))
+                        list.push(mut v, float.narrow(float.from_bits32(w)))
                     }
                     Ok(Float16Col(take v, take valid))
                 },

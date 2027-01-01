@@ -6,14 +6,27 @@ pkg_v1.Package(
     sources: [("main.hirsel", "main")],
     dependencies: [
         (
+            "dataframe",
+            Published(
+                package: "hirsel.ai/dataframe",
+                major: 1,
+                root: "sha256:f0e6e0bc331350623025e7fd4978603faf3c79da21423855ee4ae7e9d7ae81e7",
+                locator: Git(
+                    url: "https://github.com/hirsel-lang/dataframe",
+                    rev: "13c904af3a1da78a19e73657015a8d91bee15ead",
+                ),
+                authority: [Dir, Tasks, Cores],
+            ),
+        ),
+        (
             "log_parquet",
             Published(
                 package: "hirsel.ai/log_parquet",
                 major: 1,
-                root: "sha256:0472a78eeed651308c45ce353f2eecc94b62aff29ca5a94d329bc4d9f7b7f6ed",
+                root: "sha256:4753133f76ba4aa32def0e0c6dfbec3e9b6144cd18de3a90c7748cf522c9c956",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/durable",
-                    rev: "1c35c620d21fccc36b2fa0141054ed771bc0a543",
+                    rev: "7c1d8574d523d6dfbd613017f57c9c0421be4000",
                     dir: Some("log_parquet"),
                 ),
                 authority: [Dir, Clock, Random, Tasks],
@@ -24,25 +37,12 @@ pkg_v1.Package(
             Published(
                 package: "hirsel.ai/parquet",
                 major: 3,
-                root: "sha256:64604b65cad071ec5e2c13b02a3460c091be5b04bf1440d06baea9b550038b51",
+                root: "sha256:d15ba3c0ab095c945efe0ad8c636bd12a9974ddb4d0adb8ce381077f0ea15b1f",
                 locator: Git(
                     url: "https://github.com/hirsel-lang/parquet",
-                    rev: "10c6a60b04a09e6be5deff4f304620fb7d7d52b1",
+                    rev: "b2f397c38817d3f112e25e7466d0874906787445",
                 ),
                 authority: [Tasks],
-            ),
-        ),
-        (
-            "dataframe",
-            Published(
-                package: "hirsel.ai/dataframe",
-                major: 1,
-                root: "sha256:8cae8ea16c45b3ec538c54fbbccc44cc236980664fe083cbed3857716a3eb8a3",
-                locator: Git(
-                    url: "https://github.com/hirsel-lang/dataframe",
-                    rev: "c365aec1fa3485ff0706696fadca8a240068e033",
-                ),
-                authority: [Dir, Tasks, Cores],
             ),
         ),
         ("std", Toolchain(package: "std", major: 1, authority: [])),
