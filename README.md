@@ -23,12 +23,12 @@ directory with pinned dependencies and the commands to reproduce it.
 | [language-index](language-index/) | 96 small programs beside C, from the Agentic Language Index |
 | [llama2](llama2/) | FP32 and Q8_0 Transformer inference (`stories15M`) beside `llama2.c` |
 | [orderbook](orderbook/) | L3 limit order book matching throughput, tail latency (p50–p99.99), and RSS beside C++ |
-| [osprey-compute-kernels](osprey-compute-kernels/) | 22 pinned Osprey compute kernels with faithful Hirsel and C peers, exact output and work checks |
+| [osprey-compute-kernels](osprey-compute-kernels/) | 22 serial Osprey kernels and a separate word-frequency fold with exact Hirsel, C and Rust output |
 | [kujo-kernels](kujo-kernels/) | Kujo Grace–Ichor numeric, JSON, fractal and sort shapes with faithful, jump and hoisted controls |
 | [json-koru](json-koru/) | Koru-shaped JSON recognition, token, DOM and typed extraction lanes beside Go `encoding/json` |
 | [iteration-koru](iteration-koru/) | Koru iteration, bounded-channel and task fan-in shapes beside Rust with FIFO and liveness checks |
 | [temporal-mini](temporal-mini/) | Koru Temporal Mini workflow framing and WAL batching with exact C parity |
-| [netwasm-compute](netwasm-compute/) | NetWasm-shaped CRC32, bounded-stack sort and binary64 NBody with exact C parity |
+| [netwasm-compute](netwasm-compute/) | NetWasm-shaped CRC32, bounded-stack sort and binary64 NBody with exact checksums and work counts in Hirsel, C and Rust |
 | [ecs-koru](ecs-koru/) | Koru-shaped dense/sparse ECS, layout, churn and fusion kernels with derived C checksums |
 | [pkg-registry](pkg-registry/) | Package lock/verify/pack beside Cargo, plus live loopback `registry` HTTPS/HTTP throughput, latency, RSS, and security laws |
 | [proc-dag](proc-dag/) | Serial and parallel subprocess DAG execution and syscall counts beside C and Rust |

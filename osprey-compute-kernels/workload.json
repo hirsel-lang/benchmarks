@@ -1,9 +1,17 @@
 {
   "schema": "hirsel.perf.workload/1",
   "id": "osprey-compute-kernels",
-  "title": "Pinned Osprey compute kernels, faithful scalar Hirsel and C peers",
-  "config_epoch": 1,
+  "title": "Pinned Osprey compute kernels with C and safe Rust peers",
+  "config_epoch": 2,
   "requires": [
+    {
+      "name": "GNU Make",
+      "argv": [
+        "make",
+        "--version"
+      ],
+      "expect": "GNU Make"
+    },
     {
       "name": "GCC",
       "argv": [
@@ -11,6 +19,14 @@
         "--version"
       ],
       "expect": "gcc"
+    },
+    {
+      "name": "Rust",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc"
     },
     {
       "name": "perf",
@@ -49,6 +65,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/ackermann"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "ackermann"
           ]
         }
       ],
@@ -102,6 +125,13 @@
           "argv": [
             "{setup}/c/binarytrees"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "binarytrees"
+          ]
         }
       ],
       "metrics": [
@@ -153,6 +183,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/coins"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "coins"
           ]
         }
       ],
@@ -206,6 +243,13 @@
           "argv": [
             "{setup}/c/collatz"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "collatz"
+          ]
         }
       ],
       "metrics": [
@@ -257,6 +301,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/coprime"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "coprime"
           ]
         }
       ],
@@ -310,6 +361,13 @@
           "argv": [
             "{setup}/c/digitsum"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "digitsum"
+          ]
         }
       ],
       "metrics": [
@@ -361,6 +419,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/exprtree"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "exprtree"
           ]
         }
       ],
@@ -414,6 +479,13 @@
           "argv": [
             "{setup}/c/factorial"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "factorial"
+          ]
         }
       ],
       "metrics": [
@@ -465,6 +537,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/fib"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "fib"
           ]
         }
       ],
@@ -518,6 +597,13 @@
           "argv": [
             "{setup}/c/gcdsum"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "gcdsum"
+          ]
         }
       ],
       "metrics": [
@@ -569,6 +655,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/hanoi"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "hanoi"
           ]
         }
       ],
@@ -622,6 +715,13 @@
           "argv": [
             "{setup}/c/isqrt"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "isqrt"
+          ]
         }
       ],
       "metrics": [
@@ -673,6 +773,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/josephus"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "josephus"
           ]
         }
       ],
@@ -726,6 +833,13 @@
           "argv": [
             "{setup}/c/listops"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "listops"
+          ]
         }
       ],
       "metrics": [
@@ -777,6 +891,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/mutual"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "mutual"
           ]
         }
       ],
@@ -830,6 +951,13 @@
           "argv": [
             "{setup}/c/nestedloop"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "nestedloop"
+          ]
         }
       ],
       "metrics": [
@@ -881,6 +1009,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/pascal"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "pascal"
           ]
         }
       ],
@@ -934,6 +1069,13 @@
           "argv": [
             "{setup}/c/powmod"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "powmod"
+          ]
         }
       ],
       "metrics": [
@@ -985,6 +1127,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/primes"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "primes"
           ]
         }
       ],
@@ -1038,6 +1187,13 @@
           "argv": [
             "{setup}/c/tak"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "tak"
+          ]
         }
       ],
       "metrics": [
@@ -1089,6 +1245,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/textstats"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "textstats"
           ]
         }
       ],
@@ -1142,6 +1305,13 @@
           "argv": [
             "{setup}/c/wordfreq"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "wordfreq"
+          ]
         }
       ],
       "metrics": [
@@ -1193,6 +1363,13 @@
           "engine": "c",
           "argv": [
             "{setup}/c/wordfreq-fold"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "wordfreq-fold"
           ]
         }
       ],

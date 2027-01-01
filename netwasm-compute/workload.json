@@ -2,7 +2,7 @@
   "schema": "hirsel.perf.workload/1",
   "id": "netwasm-compute",
   "title": "NetWasm compute workloads with indexed storage and allocation-free kernels",
-  "config_epoch": 1,
+  "config_epoch": 2,
   "requires": [
     {
       "name": "GNU Make",
@@ -19,6 +19,14 @@
         "--version"
       ],
       "expect": "gcc"
+    },
+    {
+      "name": "Rust",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc"
     },
     {
       "name": "perf",
@@ -58,6 +66,13 @@
           "engine": "c",
           "argv": [
             "{setup}/peer",
+            "crc32"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
             "crc32"
           ]
         }
@@ -138,6 +153,13 @@
             "{setup}/peer",
             "sort"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
+            "sort"
+          ]
         }
       ],
       "metrics": [
@@ -214,6 +236,13 @@
           "engine": "c",
           "argv": [
             "{setup}/peer",
+            "nbody"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "{setup}/rust",
             "nbody"
           ]
         }
