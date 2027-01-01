@@ -150,11 +150,14 @@ fn frequency_offset(q: u64) -> u64 {
     }
 }
 
-fn frequency_answer(q: u64, result_set: dataframe.Frequencies) -> String {
-    if q == 5 || q == 6 {
-        return "\(result_set.groups)"
+/// The number of groups, or those a query ranks with the ones that its offset skips.
+type FrequencyAnswer = Counted(u64) | Ranked(List[dataframe.Frequency])
+
+fn frequency_answer(q: u64, answer: FrequencyAnswer) -> String {
+    match answer {
+        Counted(groups) => "\(groups)",
+        Ranked(top) => frequency_top(q, top),
     }
-    frequency_top(q, result_set.top)
 }
 
 fn frequency_top(q: u64, top: List[dataframe.Frequency]) -> String {
@@ -199,7 +202,6 @@ fn frequency_top(q: u64, top: List[dataframe.Frequency]) -> String {
     take out
 }
 
-/// The groups a query ranks, those that its offset skips included.
 fn frequencies(
     root: Dir,
     tasks: Tasks,
@@ -208,7 +210,7 @@ fn frequencies(
     mut stats: ReadStats,
     q: u64,
     memory: u64,
-) -> Result[dataframe.Frequencies, String] {
+) -> Result[FrequencyAnswer, String] {
     let config = dataframe.FrequencyConfig(
         memory_bytes: memory,
         scratch_bytes: 64u64 << 30,
@@ -233,8 +235,7 @@ fn frequencies(
         },
     )?
     let cap = match q {
-        5 | 6 => 0u64,
-        8 => 65536,
+        8 => 65536u64,
         28 | 29 => MEANS_GROUPS,
         _ => frequency_offset(q) + 10,
     }
@@ -243,13 +244,25 @@ fn frequencies(
         18 | 43 => ByKey,
         _ => MostRows,
     }
-    let result_set = dataframe.finish_frequencies(take table, cap, by)
-        ?=> |_| "cannot finish frequency table"
-    stats.blocks = result_set.io.blocks
-    stats.written = result_set.io.bytes_written
-    stats.reread = result_set.io.bytes_read
-    stats.peak = result_set.io.peak_scratch_bytes
-    Ok(take result_set)
+    let (take answer, io) = if q == 5 || q == 6 {
+        let (
+            groups,
+            io,
+        ) = dataframe.count_frequencies(take table) ?=> |_| "cannot count frequency table"
+        (Counted(groups), io)
+    } else {
+        let dataframe.Frequencies(
+            top: take top,
+            io,
+        ) = dataframe.finish_frequencies(take table, cap, by)
+            ?=> |_| "cannot finish frequency table"
+        (Ranked(take top), io)
+    }
+    stats.blocks = io.blocks
+    stats.written = io.bytes_written
+    stats.reread = io.bytes_read
+    stats.peak = io.peak_scratch_bytes
+    Ok(take answer)
 }
 
 fn ordered_count_rows(

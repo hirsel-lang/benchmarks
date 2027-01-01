@@ -37,10 +37,14 @@ fn lengths_and_minimum_use_original_bytes_across_row_groups(root: Dir, tasks: Ta
     result.unwrap(std.file.write(root, "means.parquet", data))
     for q in 28u64 .. 30 {
         let mut stats = empty_stats()
-        let got = result
-            .unwrap(frequencies(root, tasks, ["means.parquet"], 2, mut stats, q, 1048576))
-        assert(got.groups == 1)
-        let item = got.top[0]
+        let Ranked(
+            top,
+        ) = result
+            .unwrap(frequencies(root, tasks, ["means.parquet"], 2, mut stats, q, 1048576)) else {
+            fail("Q\(q) only counted")
+        }
+        assert(list.len(top) == 1)
+        let item = top[0]
         let mut text = string.new()
         append_cell(mut text, item.key[0])
         append_cell(mut text, item.sums[0])
@@ -53,7 +57,7 @@ fn lengths_and_minimum_use_original_bytes_across_row_groups(root: Dir, tasks: Ta
         } else {
             assert(text == "61|38|3|687474703A2F2F612FC3A9|")
         }
-        assert(means_answer(got.top) == "")
+        assert(means_answer(top) == "")
     }
 }
 
