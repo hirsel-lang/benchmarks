@@ -1,11 +1,11 @@
-type Element: codec {
+type Element: codec + readable + buildable {
     name: String,
     number: u8,
     group: u8
 }
 
 // JSON represents shells as numbers. Hirsel encodes List[u8] as base64.
-type Shells: codec {
+type Shells: codec + readable {
     shells: List[u16]
 }
 
@@ -54,7 +54,7 @@ fn error_reply(status: u16, take body: Bytes) -> Result[std.http.Outcome, std.ht
     Ok(Reply(take reply))
 }
 
-fn handle[T, U](
+fn handle[T: buildable, U: readable](
     req: std.http.Request,
     source: std.http_client.Endpoint,
     path: String,

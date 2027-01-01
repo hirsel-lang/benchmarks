@@ -44,6 +44,7 @@ fn base(
         random: r,
         stop: runner.Stop(lag_ms: 0u64, grace_ms: 1000u64),
         idle: None,
+        errors: None,
     ))
 }
 
