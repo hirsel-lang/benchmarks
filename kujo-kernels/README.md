@@ -1,14 +1,21 @@
 # Kujo-derived numeric and JSON kernels
 
 Run `make check HIRSEL=/path/to/hirsel` in this directory with Go 1.21 or
-later. The check builds Hirsel and Go, generates the JSON fixture once, checks
-its SHA-256, verifies valid and invalid JSON fixtures, and compares each
-program’s eight results against [the answers](expected.txt).
+later and Rust 1.88 or later. The check builds Hirsel, Go and Rust, generates
+the JSON fixture once, checks its SHA-256, verifies valid and invalid JSON
+fixtures, and compares each program’s eight results against
+[the answers](expected.txt).
+
+The [Rust peer](peer.rs) builds with `rustc` directly. It uses
+`serde_json::Value` for JSON and `sort_unstable` for sorting.
+Setup checks the [pinned crate archives](rust-sources.sha256) in the local
+registry cache or downloads them from `static.crates.io` with `curl`.
+All three programs use their compiler’s default CPU target.
 
 The [portable workload](workload.json) times each process on one CPU. It
 measures wall time, user instructions, cycles and peak RSS. The JSON row
 includes reading the file, parsing a full tree and counting the outer array
-in both languages. Sort includes filling a two-million-element list, calling
+in all three languages. Sort includes filling a two-million-element list, calling
 each language’s ordered integer sort, checking monotonic order and hashing
 every sorted element.
 

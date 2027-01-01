@@ -2,7 +2,7 @@
   "schema": "hirsel.perf.workload/1",
   "id": "kujo-kernels",
   "title": "Kujo-derived numeric loops, JSON count, and sorting with faithful controls",
-  "config_epoch": 2,
+  "config_epoch": 3,
   "requires": [
     {
       "name": "Go",
@@ -12,6 +12,14 @@
         "g=$(command -v go || echo \"$HOME/.local/go/bin/go\"); \"$g\" version"
       ],
       "expect": "go version go1."
+    },
+    {
+      "name": "Rust",
+      "argv": [
+        "rustc",
+        "--version"
+      ],
+      "expect": "rustc 1."
     },
     {
       "name": "taskset",
@@ -36,6 +44,14 @@
         "--version"
       ],
       "expect": "sha256sum"
+    },
+    {
+      "name": "tar",
+      "argv": [
+        "tar",
+        "--version"
+      ],
+      "expect": "tar"
     }
   ],
   "setup": [
@@ -73,6 +89,16 @@
             "-c",
             "{cpu}",
             "{setup}/go",
+            "tail-lcg"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
             "tail-lcg"
           ]
         }
@@ -142,6 +168,16 @@
             "{setup}/go",
             "jump-lcg"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
+            "jump-lcg"
+          ]
         }
       ],
       "metrics": [
@@ -209,6 +245,16 @@
             "{setup}/go",
             "vector-sum"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
+            "vector-sum"
+          ]
         }
       ],
       "metrics": [
@@ -274,6 +320,16 @@
             "-c",
             "{cpu}",
             "{setup}/go",
+            "hoisted-vector-sum"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
             "hoisted-vector-sum"
           ]
         }
@@ -359,6 +415,24 @@
             "json-count",
             "payload.json"
           ]
+        },
+        {
+          "engine": "rust",
+          "before": [
+            [
+              "cp",
+              "{setup}/payload.json",
+              "payload.json"
+            ]
+          ],
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
+            "json-count",
+            "payload.json"
+          ]
         }
       ],
       "metrics": [
@@ -424,6 +498,16 @@
             "-c",
             "{cpu}",
             "{setup}/go",
+            "mandelbrot"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
             "mandelbrot"
           ]
         }
@@ -493,6 +577,16 @@
             "{setup}/go",
             "collatz"
           ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
+            "collatz"
+          ]
         }
       ],
       "metrics": [
@@ -558,6 +652,16 @@
             "-c",
             "{cpu}",
             "{setup}/go",
+            "sort"
+          ]
+        },
+        {
+          "engine": "rust",
+          "argv": [
+            "taskset",
+            "-c",
+            "{cpu}",
+            "{setup}/rust",
             "sort"
           ]
         }

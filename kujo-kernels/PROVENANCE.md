@@ -14,6 +14,8 @@ input sizes and expected results. Its [MIT notice](LICENSE.kujo) is retained.
 - `peer.go prepare` reproduces the byte stream in `prepare.sh`.
   The Makefile checks the generated file against the SHA-256 of that stream
   before any measurement. The small JSON fixtures are local correctness cases.
-- The two ports allocate typed integer storage directly. Both use a mutable
-  library sort instead of retaining a second unsorted array. Both JSON arms
-  construct a full document. No timings from upstream are imported.
+- All three ports allocate typed integer storage directly and sort it in place.
+  Their JSON parsers construct a full document. Rust uses
+  [serde_json 1.0.151](https://crates.io/crates/serde_json/1.0.151) with
+  the default standard library features. The [archive hashes](rust-sources.sha256)
+  also pin its four dependencies. No timings from upstream are imported.
