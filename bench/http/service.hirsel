@@ -27,7 +27,7 @@ type CounterSource {
     pending: List[(ReadHalf, WriteHalf)]
 }
 
-fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) {
+fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) -> store.Ticket {
     let written = result
         .unwrap(store.run(
         mut db,
@@ -38,8 +38,10 @@ fn put_counter(mut db: store.Db, table: store.Table[u64, u64], value: u64) {
         },
     ))
     match take written {
-        Committed(take done) => result.unwrap(store.durable(mut db, done.ticket)),
-        _ => fail("counter transaction did not commit"),
+        Committed(take done) => done.ticket,
+        store.Aborted(..) | store.Failed(..) | store.Refused(..) | store.Stopped(..) => {
+            fail("counter transaction did not commit")
+        },
     }
 }
 
@@ -56,7 +58,9 @@ fn get_counter(db: store.Db, table: store.Table[u64, u64]) -> u64 {
     ))
     match take read {
         Seen(take row) => row.value,
-        _ => fail("counter read did not complete"),
+        store.Failed(..) | store.Refused(..) | store.Stopped(..) => {
+            fail("counter read did not complete")
+        },
     }
 }
 
@@ -89,21 +93,22 @@ fn receive_counter(
         } else {
             now
         }
-        match host.recv_bounded(mut input, mut source.buffer, 1, At(source.clock, end)) {
-            Ok(1) if source.buffer[0] == 0xa3 => {
+        let received = host.recv_bounded(mut input, mut source.buffer, 1, At(source.clock, end))
+        if let Ok(1) = received {
+            if source.buffer[0] == 0xa3 {
                 let socket = result.unwrap(net.join(take input, take writer))
                 return Some((take socket, get_counter(db, table) + 1))
-            },
-            Error(TimedOut) if !wait => {
-                list.push(mut source.pending, (take input, take writer))
-                return None
-            },
-            _ => {
-                let _ = take input
-                let _ = take writer
-                result.unwrap(stderr.write(source.err, "skipped unexpected loopback connection\n"))
             }
         }
+        if let Error(TimedOut) = received {
+            if !wait {
+                list.push(mut source.pending, (take input, take writer))
+                return None
+            }
+        }
+        let _ = take input
+        let _ = take writer
+        result.unwrap(stderr.write(source.err, "skipped unexpected loopback connection\n"))
     }
 }
 
@@ -161,7 +166,8 @@ fn place_writer(take job: PlaceJob) {
     let table = result.unwrap(store.finish(mut declaration, take counter))
     let ticket = result.unwrap(store.seal(mut db, take declaration))
     result.unwrap(store.durable(mut db, ticket))
-    put_counter(mut db, table, 0)
+    let initial = put_counter(mut db, table, 0)
+    result.unwrap(store.durable(mut db, initial))
     let mut source = CounterSource(
         listener: take listener,
         clock: clock,
@@ -177,22 +183,7 @@ fn place_writer(take job: PlaceJob) {
         let mut last: Option[store.Ticket] = None
         let mut next = Some(take first)
         while let Some(take request) = replace(mut next, None) {
-            let value = request.1
-            let written = result
-                .unwrap(store.run(
-                mut db,
-                None,
-                (store.copy_env(table), store.copy_env(value)),
-                fn(mut tx, call_env) -> Result[(), store.Error] {
-                    store.put(mut tx, call_env.0, 1u64, call_env.1)
-                },
-            ))
-            match take written {
-                Committed(take done) => {
-                    last = Some(done.ticket)
-                },
-                _ => fail("counter transaction did not commit"),
-            }
+            last = Some(put_counter(mut db, table, request.1))
             list.push(mut replies, take request)
             if list.len(replies) == batch_limit {
                 break
@@ -209,10 +200,7 @@ fn place_writer(take job: PlaceJob) {
     result.unwrap(store.close(take db))
 }
 
-fn place_increment(
-    place: Service,
-    deadline: u64,
-) -> Result[Option[Bytes], std.http.ResponseError] {
+fn place_increment(place: Service, deadline: u64) -> Result[Option[Bytes], std.http.ResponseError] {
     let connected = host.connect(place.net, place.address, At(place.clock, deadline))
     let socket = match take connected {
         Ok(take s) => take s,
@@ -224,7 +212,7 @@ fn place_increment(
     let hello = b"\xa3"
     match host.send_pair(mut output, hello, b"", At(place.clock, deadline)) {
         Ok(1) => {},
-        _ => return Ok(None)
+        Ok(_) | Error(_) => return Ok(None)
     }
     let mut payload: Bytes = list.with_capacity(8)
     while list.len(payload) < 8 {
@@ -260,8 +248,7 @@ fn reply(
     take body: Bytes,
 ) -> Result[std.http.Outcome, std.http.ResponseError] {
     let mut response = std.http.response(status, take body, false)?
-    let field = std.http.copy_bytes(string.as_bytes(content_type))
-    std.http.header(mut response, b"content-type", take field)?
+    std.http.header(mut response, b"content-type", string.as_bytes(content_type))?
     Ok(Reply(take response))
 }
 
@@ -302,8 +289,7 @@ fn bulk_reply(
         return reply(404, "text/plain", list.new())
     }
     let mut response = std.http.response_shared(200, arc.share(body), false)?
-    let field = std.http.copy_bytes(string.as_bytes("application/octet-stream"))
-    std.http.header(mut response, b"content-type", take field)?
+    std.http.header(mut response, b"content-type", b"application/octet-stream")?
     Ok(Reply(take response))
 }
 
@@ -340,7 +326,7 @@ pub fn main(
             Some(flag) if flag == "--bulk" => {
                 bulk_enabled = true
             },
-            _ => return Error(Exit(status: 2)),
+            None | Some(_) => return Error(Exit(status: 2)),
         }
     }
     let (place_listener, place_address) = result.unwrap(host.listen(net, std.net.localhost(0), 128))
@@ -376,6 +362,7 @@ pub fn main(
         ip_sockets_max: 128,
         refuse_max: 4,
         refuse_ms: 1000,
+        retry_after_s: Some(1),
         inbox_cap: 256,
         head_max: 8192,
         fields_max: 64,

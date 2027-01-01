@@ -7,7 +7,9 @@ generator, through the portable runner:
 bash hirsel-perf/run --workload PATH/TO/bench/http
 ```
 
-It needs Python 3, two physical cores and Go 1.22 or later. For a machine without Go, run
+It needs Python 3, at least two physical cores in the runner's CPU affinity mask and a Go 1.26
+toolchain. The server uses the first allowed processor. The load generator uses up to four others
+outside that physical core. For a machine without Go, run
 `python3 portable.py peers` first: it leaves the static Go programs in `bin/`, and the workload
 uses them.
 
@@ -19,9 +21,9 @@ uses them.
 | `counter-group` | `/store/group-commit` | the same |
 | `soak-15m` | `/plaintext` at 2,000/s, Hirsel only | resident-set growth and p99 |
 
-The server runs one worker on one processor and the generator runs on other physical cores. A
-row fails when a reply is wrong, dropped or late, or when the generator uses more than 80% of its
-processors.
+The server runs one worker. A measured rate fails if any reply is wrong or dropped, or if fewer
+than 99% finish in the arrival window. The knee search also stops with an error if the generator
+uses more than 80% of its processors.
 
 The knee search doubles the offered rate until a step fails and then narrows the bracket to 10%.
 A step passes when every reply is valid, at least 99% complete before the arrival window ends,

@@ -62,25 +62,27 @@ fn http(errors: Stderr) -> runner.PlaceHttp[(), (), ()] {
     limits.http_max = 4u64
     limits.handler_bytes = 16777216u64
     runner.PlaceHttp(
-        raw: std.router.builder(),
-        app: runner.no_http_app(),
-        managed: [route("/upload", Scoped(upload)), route("/echo", Scoped(echo))],
-        fallback: None,
-        http: limits,
-        err: errors,
-        relay: runner.RelayConfig(
-            http_max: 1u64,
-            sends_max: 1u64,
-            positions_max: 1u64,
-            arg_max: 4096u64,
+        settings: runner.DriverHttp(
+            raw: std.router.builder(),
+            app: runner.no_http_app(),
+            managed: [route("/upload", Scoped(upload)), route("/echo", Scoped(echo))],
+            fallback: None,
+            http: take limits,
+            relay: runner.RelayConfig(
+                http_max: 1u64,
+                sends_max: 1u64,
+                positions_max: 1u64,
+                arg_max: 4096u64,
+            ),
+            server_bytes: Some(201326592u64),
+            state_bytes: Some(65536u64),
+            request_bytes: Some(262144u64),
+            subscription_read_bytes: None,
+            frame_bytes: Some(65536u64),
+            stream_queue: Some(0u64),
+            services: runner.no_services(),
         ),
-        server_bytes: Some(201326592u64),
-        state_bytes: Some(65536u64),
-        request_bytes: Some(262144u64),
-        subscription_read_bytes: None,
-        frame_bytes: Some(65536u64),
-        stream_queue: Some(0u64),
-        services: runner.no_services(),
+        err: errors,
     )
 }
 
@@ -179,13 +181,13 @@ pub fn main(
                     break
                 },
                 Ok(Starting(_)) => (),
-                _ => break,
+                Ok(Draining | Paused) | Error(_) => break,
             }
         }
     }
     match task.join(take running) {
         Ok(Error(take why)) => failed(errors, runner.start_text(why)),
-        _ => Error(Exit(status: 1u8)),
+        Ok(Ok(_)) | Error(_) => Error(Exit(status: 1u8)),
     }
 }
 
