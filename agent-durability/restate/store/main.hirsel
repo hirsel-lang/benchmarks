@@ -40,12 +40,11 @@ fn valid_join(values: String) -> bool nowait {
     option.is_none(string.next_split(values, at, " "))
 }
 
-type Action = Begin(String) | Join(String, String) | Advance(Branch)
+type Action = Begin(String) | Join(String, String) | Advance(Branch, bool)
 
-type Reply = Dispatch | Joined(String) | Saved(u64, String, bool)
+type Reply = Dispatch | Joined(String) | Saved(String, bool) | More(Branch)
 
-fn apply(mut tx: store.Tx, env: (Tables, Action)) -> Result[Reply, store.Error] nowait {
-    let (h, cmd) = env
+fn apply(mut tx: store.Tx, h: Tables, cmd: Action) -> Result[Reply, store.Error] nowait {
     match cmd {
         Begin(id) => {
             if let Some(take values) = store.fetch(tx, h.joined, id)? {
@@ -63,25 +62,43 @@ fn apply(mut tx: store.Tx, env: (Tables, Action)) -> Result[Reply, store.Error] 
             store.put(mut tx, h.joined, id, values)?
             Ok(Joined(string.from(values)))
         },
-        Advance(b) => {
+        Advance(b, single) => {
             let mut steps = match store.fetch(tx, h.children, b)? {
                 None => list.new(),
                 Some(take done) => take done,
             }
             if list.len(steps) == 3 {
-                return Ok(Saved(3, string.from(steps[2]), false))
+                return Ok(Saved(string.from(steps[2]), false))
             }
             let value = step(b.index)
             list.push(mut steps, string.from(value))
             store.put(mut tx, h.children, b, steps)?
-            Ok(Saved(list.len(steps), take value, true))
+            if single || list.len(steps) == 3 {
+                return Ok(Saved(take value, true))
+            }
+            Ok(More(clone(b)))
         },
     }
 }
 
-fn commit(mut db: store.Db, tables: Tables, take action: Action) -> Reply {
+fn apply_round(
+    mut tx: store.Tx,
+    env: (Tables, List[(u64, Action)]),
+) -> Result[List[(u64, Reply)], store.Error] nowait {
+    let mut replies: List[(u64, Reply)] = list.new()
+    for (slot, action) in env.1 {
+        list.push(mut replies, (slot, apply(mut tx, env.0, action)?))
+    }
+    Ok(take replies)
+}
+
+fn commit(
+    mut db: store.Db,
+    tables: Tables,
+    take actions: List[(u64, Action)],
+) -> List[(u64, Reply)] {
     let attempt = result
-        .unwrap(store.run(mut db, None, (store.copy_env(tables), take action), apply))
+        .unwrap(store.run(mut db, None, (store.copy_env(tables), take actions), apply_round))
     match take attempt {
         Committed(take done) => {
             result.unwrap(store.durable(mut db, done.ticket))
@@ -99,23 +116,43 @@ fn commit(mut db: store.Db, tables: Tables, take action: Action) -> Reply {
     }
 }
 
-fn child(mut db: store.Db, h: Tables, id: String, index: u64, single: bool) -> String {
-    if index >= 8 {
-        fail("bad child index")
+fn execute(mut db: store.Db, h: Tables, take actions: List[(u64, Action)]) -> String {
+    let mut active = take actions
+    let mut lines: List[String] = list.new()
+    for _ in active {
+        list.push(mut lines, string.new())
     }
-    let mut ran = 0u64
-    loop {
-        let key = Branch(request: string.from(id), index)
-        let Saved(n, take value, executed) = commit(mut db, h, Advance(take key)) else {
-            fail("expected child result")
-        }
-        if executed {
-            ran += 1
-        }
-        if n == 3 || single {
-            return "OK \(ran) \(value)"
+    let mut round = 0u64
+    while list.len(active) != 0 {
+        round += 1
+        let replies = commit(mut db, h, take active)
+        active = list.new()
+        for take (slot, take reply) in take replies {
+            match take reply {
+                Dispatch => {
+                    let _ = list.set(mut lines, slot, "DISPATCH")
+                },
+                Joined(values) => {
+                    let _ = list.set(mut lines, slot, "DONE \(values)")
+                },
+                Saved(value, executed) => {
+                    let ran = if executed {
+                        round
+                    } else {
+                        0u64
+                    }
+                    let _ = list.set(mut lines, slot, "OK \(ran) \(value)")
+                },
+                More(take key) => {
+                    list.push(mut active, (slot, Advance(take key, false)))
+                },
+            }
         }
     }
+    let mut output = string.new()
+    string.join(mut output, lines, "\n")
+    string.push(mut output, "\n")
+    take output
 }
 
 fn recover(db: store.Db, h: Tables, out: Stdout) {
@@ -158,33 +195,43 @@ fn check(db: store.Db, h: Tables) -> String {
     "COUNTS \(pending) \(completed) \(children) \(children * 3)"
 }
 
-fn answer(mut db: store.Db, h: Tables, line: String) -> String {
-    if line == "AUDIT" {
-        return check(db, h)
-    }
+fn parse(line: String) -> Action {
     let Some((tag, rest)) = string.split_once(line, " ") else {
         fail("expected operation and request")
     }
     if tag == "A" {
-        return match commit(mut db, h, Begin(string.from(rest))) {
-            Dispatch => string.from("DISPATCH"),
-            Joined(values) => "DONE \(values)",
-            Saved(..) => fail("unexpected child result"),
-        }
+        return Begin(string.from(rest))
     }
     let Some((id, data)) = string.split_once(rest, " ") else {
         fail("missing argument")
     }
     if tag == "J" {
-        let Joined(values) = commit(mut db, h, Join(string.from(id), string.from(data))) else {
-            fail("missing durable join")
-        }
-        return "DONE \(values)"
+        return Join(string.from(id), string.from(data))
     }
     if tag == "C" || tag == "S" {
-        return child(mut db, h, id, result.unwrap(int.parse_uint(data, 10)), tag == "S")
+        let index = result.unwrap(int.parse_uint(data, 10))
+        if index >= 8 {
+            fail("bad child index")
+        }
+        return Advance(Branch(request: string.from(id), index), tag == "S")
     }
     fail("unknown operation")
+}
+
+fn independent(a: Action, b: Action) -> bool nowait {
+    match a {
+        Begin(id) | Join(id, _) => match b {
+            Begin(other) | Join(other, _) => id != other,
+            Advance(..) => false,
+        },
+        Advance(key, single) => match b {
+            Advance(
+                other,
+                mode,
+            ) => single == mode && (key.index != other.index || key.request != other.request),
+            Begin(..) | Join(..) => false,
+        },
+    }
 }
 
 pub fn main(
@@ -203,8 +250,34 @@ pub fn main(
     let mut lines = std.io.lines(Stdin(input), 2048)
     let mut line = string.new()
     while result.unwrap(std.io.read_line(mut lines, mut line)) {
-        let reply = answer(mut db, tables, line)
-        result.unwrap(stdout.write(out, "\(reply)\n"))
+        if line == "AUDIT" {
+            let counts = check(db, tables)
+            result.unwrap(stdout.write(out, "\(counts)\n"))
+            continue
+        }
+        let mut actions: List[(u64, Action)] = list.new()
+        if let Some(("B", count)) = string.split_once(line, " ") {
+            let n = result.unwrap(int.parse_uint(count, 10))
+            if n == 0 || n > 64 {
+                fail("bad group size")
+            }
+            for slot in 0u64 .. n {
+                if !result.unwrap(std.io.read_line(mut lines, mut line)) {
+                    fail("incomplete group")
+                }
+                let action = parse(line)
+                for (_, previous) in actions {
+                    if !independent(previous, action) {
+                        fail("mixed or duplicate group")
+                    }
+                }
+                list.push(mut actions, (slot, take action))
+            }
+        } else {
+            list.push(mut actions, (0u64, parse(line)))
+        }
+        let replies = execute(mut db, tables, take actions)
+        result.unwrap(stdout.write(out, replies))
     }
     result.unwrap(store.close(take db))
     Ok(())

@@ -35,7 +35,7 @@ func expect(t *testing.T, w *worker, request, expected string) {
 
 func TestResume(t *testing.T) {
 	path := binary(t, "W4_PARENT")
-	cfg := settings{Parent: path, Child: path, Parents: 1, Branches: width}
+	cfg := settings{Parent: path, Child: path, Parents: 1, Branches: width, Group: maxGroup}
 	state := t.TempDir()
 	const id = "crash-after-commit"
 	open := func() *fleet {
@@ -54,20 +54,7 @@ func TestResume(t *testing.T) {
 			expect(t, w, fmt.Sprintf("S %s %d", id, i), "OK 1 "+expected(i))
 		}
 	}
-	for _, w := range f.all() {
-		proc := w.cmd.Process
-		comm, err := exec.Command("ps", "-o", "comm=", "-p", fmt.Sprint(proc.Pid)).Output()
-		if err != nil || strings.TrimSpace(string(comm)) != filepath.Base(path) || filepath.Base(path) != "worker" {
-			_ = f.close()
-			t.Fatal("failed to identify isolated test worker")
-		}
-		if err = proc.Kill(); err != nil {
-			t.Fatal(err)
-		}
-		if err = w.close(); err == nil {
-			t.Fatal("test worker exited normally")
-		}
-	}
+	interrupt(t, f)
 	f = open()
 	defer f.close()
 	got, err := f.process(id)
@@ -89,7 +76,7 @@ func TestResume(t *testing.T) {
 }
 
 func TestReplay(t *testing.T) {
-	cfg := settings{Parent: binary(t, "W4_PARENT"), Child: binary(t, "W4_CHILD"), Parents: 2, Branches: width}
+	cfg := settings{Parent: binary(t, "W4_PARENT"), Child: binary(t, "W4_CHILD"), Parents: 2, Branches: width, Group: maxGroup}
 	state := t.TempDir()
 	for epoch := range 2 {
 		f, err := newFleet(cfg, state, os.Stderr)
@@ -185,5 +172,108 @@ func TestClientLag(t *testing.T) {
 		if err != nil || g.BehindUnix != 1022 || g.LagOnsetUnix != int64(1000+lag) || g.Saturated != (lag <= 22) || !g.SaturatedAnytime {
 			t.Fatal(g, err)
 		}
+	}
+}
+
+func interrupt(t *testing.T, f *fleet) {
+	t.Helper()
+	for _, w := range f.all() {
+		proc := w.cmd.Process
+		comm, err := exec.Command("ps", "-o", "comm=", "-p", fmt.Sprint(proc.Pid)).Output()
+		if err != nil || strings.TrimSpace(string(comm)) != filepath.Base(w.cmd.Path) || filepath.Base(w.cmd.Path) != "worker" {
+			_ = f.close()
+			t.Fatal("failed to identify isolated test worker")
+		}
+		if err = proc.Kill(); err != nil {
+			t.Fatal(err)
+		}
+		if err = w.close(); err == nil {
+			t.Fatal("test worker exited normally")
+		}
+	}
+}
+
+// Use complete groups with a different interruption point per branch. No
+// sleeps or scheduler assumptions are needed to get multi-command frames.
+func TestGroupResume(t *testing.T) {
+	path := binary(t, "W4_PARENT")
+	cfg := settings{Parent: path, Child: path, Parents: 1, Branches: width, Group: maxGroup}
+	state := t.TempDir()
+	f, err := newFleet(cfg, state, os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer func() {
+		if f != nil {
+			_ = f.close()
+		}
+	}()
+	var ids []string
+	var begin []*command
+	for i := range maxGroup {
+		id := fmt.Sprintf("recover-%d", i)
+		ids = append(ids, id)
+		begin = append(begin, &command{line: "A " + id})
+	}
+	if err = f.parents[0].send(begin); err != nil {
+		t.Fatal(err)
+	}
+	for _, c := range begin {
+		if c.reply != "DISPATCH" {
+			t.Fatal(c.reply)
+		}
+	}
+	var remaining [width]int64
+	for pos, w := range f.children {
+		for step := range depth {
+			var group []*command
+			for i, id := range ids {
+				index := (pos + width - shard(id, width)) % width
+				if step >= (i+pos)%(depth+1) {
+					remaining[pos]++
+					continue
+				}
+				group = append(group, &command{line: fmt.Sprintf("S %s %d", id, index)})
+			}
+			if err = w.send(group); err != nil {
+				t.Fatal(err)
+			}
+			for _, cmd := range group {
+				index := int(cmd.line[len(cmd.line)-1] - '0')
+				if cmd.reply != "OK 1 "+expected(index) {
+					t.Fatalf("out-of-order result for %q: %q", cmd.line, cmd.reply)
+				}
+			}
+		}
+	}
+	interrupt(t, f)
+	f, err = newFleet(cfg, state, os.Stderr)
+	if err != nil {
+		t.Fatal(err)
+	}
+	joins, counts := f.counters()
+	if joins != maxGroup {
+		t.Fatalf("got %d joins", joins)
+	}
+	for i, steps := range counts {
+		if steps != remaining[i] {
+			t.Fatalf("worker %d got %d missing steps, want %d", i, steps, remaining[i])
+		}
+	}
+	if err = f.verify(maxGroup); err != nil {
+		t.Fatal(err)
+	}
+}
+
+func TestInterruptedHold(t *testing.T) {
+	start := time.Unix(100, 0)
+	hold := 10 * time.Minute
+	p := phase{Measured: true, Start: start, End: start.Add(hold), Seconds: 600}
+	if !complete([]phase{p}, 1, hold) {
+		t.Fatal("refused complete hold")
+	}
+	p.End = p.End.Add(-time.Millisecond)
+	if complete([]phase{p}, 1, hold) {
+		t.Fatal("accepted interrupted hold")
 	}
 }

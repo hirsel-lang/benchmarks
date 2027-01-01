@@ -21,18 +21,34 @@ import (
 
 const width = 8
 const depth = 3
+const maxGroup = 64
 
 var validID = regexp.MustCompile(`^[A-Za-z0-9_-]{1,96}$`)
 
-type worker struct {
-	cmd    *exec.Cmd
-	input  io.WriteCloser
-	output *bufio.Scanner
-	mu     sync.Mutex
-	steps  atomic.Int64
+type command struct {
+	line  string
+	reply string
+	err   error
+	done  chan struct{}
 }
 
-func startWorker(path, dir string, log io.Writer) (*worker, []string, error) {
+type worker struct {
+	cmd      *exec.Cmd
+	input    io.WriteCloser
+	output   *bufio.Scanner
+	queue    chan *command
+	stopped  chan struct{}
+	life     sync.RWMutex
+	closed   bool
+	steps    atomic.Int64
+	commands atomic.Int64
+	groups   atomic.Int64
+}
+
+func startWorker(path, dir string, log io.Writer, limit int) (*worker, []string, error) {
+	if limit < 1 || limit > maxGroup {
+		return nil, nil, fmt.Errorf("invalid worker group width %d", limit)
+	}
 	if err := os.MkdirAll(dir, 0700); err != nil {
 		return nil, nil, err
 	}
@@ -56,6 +72,9 @@ func startWorker(path, dir string, log io.Writer) (*worker, []string, error) {
 	for w.output.Scan() {
 		text := w.output.Text()
 		if text == "READY" {
+			w.queue = make(chan *command, limit)
+			w.stopped = make(chan struct{})
+			go w.serve()
 			return w, recover, nil
 		}
 		id, ok := strings.CutPrefix(text, "RECOVER ")
@@ -67,20 +86,81 @@ func startWorker(path, dir string, log io.Writer) (*worker, []string, error) {
 	return nil, nil, fmt.Errorf("%s refused startup %q: %v", dir, w.output.Text(), w.close())
 }
 func (w *worker) exchange(request string) (string, error) {
-	w.mu.Lock()
-	defer w.mu.Unlock()
-	if _, err := io.WriteString(w.input, request+"\n"); err != nil {
-		return "", err
+	w.life.RLock()
+	if w.closed {
+		w.life.RUnlock()
+		return "", io.ErrClosedPipe
 	}
-	if w.output.Scan() {
-		return w.output.Text(), nil
+	c := command{line: request, done: make(chan struct{})}
+	w.queue <- &c
+	w.life.RUnlock()
+	<-c.done
+	return c.reply, c.err
+}
+
+// Start immediately. Only group independent work already waiting for this
+// worker. Each child can advance at most once per durable Store transaction.
+func (w *worker) serve() {
+	defer close(w.stopped)
+	var group [maxGroup]*command
+	var failure error
+	for head := range w.queue {
+		n := min(1+len(w.queue), cap(w.queue))
+		group[0] = head
+		for i := 1; i < n; i++ {
+			group[i] = <-w.queue
+		}
+		if failure == nil {
+			failure = w.send(group[:n])
+		}
+		for i, c := range group[:n] {
+			c.err = failure
+			close(c.done)
+			group[i] = nil
+		}
 	}
-	if err := w.output.Err(); err != nil {
-		return "", err
+}
+
+func (w *worker) send(group []*command) error {
+	var line string
+	if len(group) == 1 {
+		line = group[0].line + "\n"
+	} else {
+		var buf strings.Builder
+		buf.WriteString("B " + strconv.Itoa(len(group)) + "\n")
+		for _, c := range group {
+			buf.WriteString(c.line)
+			buf.WriteByte('\n')
+		}
+		line = buf.String()
 	}
-	return "", io.ErrUnexpectedEOF
+	if _, err := io.WriteString(w.input, line); err != nil {
+		return err
+	}
+	for _, c := range group {
+		if !w.output.Scan() {
+			if err := w.output.Err(); err != nil {
+				return err
+			}
+			return io.ErrUnexpectedEOF
+		}
+		c.reply = w.output.Text()
+	}
+	w.commands.Add(int64(len(group)))
+	w.groups.Add(1)
+	return nil
 }
 func (w *worker) close() error {
+	w.life.Lock()
+	defer w.life.Unlock()
+	if w.closed {
+		return nil
+	}
+	w.closed = true
+	if w.queue != nil {
+		close(w.queue)
+		<-w.stopped
+	}
 	_ = w.input.Close()
 	return w.cmd.Wait()
 }
@@ -114,6 +194,23 @@ func (f *fleet) counters() (int64, []int64) {
 		counts[i] = w.steps.Load()
 	}
 	return f.joins.Load(), counts
+}
+
+type work struct {
+	Commands, Groups int64
+}
+
+func activity(all []*worker) work {
+	var a work
+	for _, w := range all {
+		a.Commands += w.commands.Load()
+		a.Groups += w.groups.Load()
+	}
+	return a
+}
+
+func (a work) since(earlier work) work {
+	return work{Commands: a.Commands - earlier.Commands, Groups: a.Groups - earlier.Groups}
 }
 func (f *fleet) drained() error {
 	f.mu.Lock()
@@ -154,7 +251,12 @@ func newFleet(cfg settings, dir string, log io.Writer) (*fleet, error) {
 		if !parent {
 			bin, label = cfg.Child, fmt.Sprintf("branch-%02d", i-cfg.Parents)
 		}
-		w, ids, err := startWorker(bin, filepath.Join(dir, label), log)
+		limit := cfg.Group
+		if !parent && cfg.Child != cfg.Parent {
+			// The separate Lash protocol accepts one turn at a time.
+			limit = 1
+		}
+		w, ids, err := startWorker(bin, filepath.Join(dir, label), log, limit)
 		if err != nil {
 			_ = f.close()
 			return nil, err

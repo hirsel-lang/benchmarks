@@ -24,18 +24,18 @@ const reference = "33562bede4b87316611bc4f825ac9ac840c342bfcf5d66c4929d869f3dd1b
 const clients = 3
 
 type settings struct {
-	Parent, Child, Driver string
-	Parents, Branches     int
-	Mode, Out, Data, From string
-	Start                 int
-	Duration              time.Duration
+	Parent, Child, Driver    string
+	Parents, Branches, Group int
+	Mode, Out, Data, From    string
+	Start                    int
+	Duration, ProbeWarmup    time.Duration
 }
 
 type build struct {
-	Reference                                  string
-	Loadgen, Parent, Child, Coordinator        string
-	Parents, Branches, Generators, LogicalCPUs int
-	Host                                       string
+	Reference                                         string
+	Loadgen, Parent, Child, Coordinator               string
+	Parents, Branches, Generators, LogicalCPUs, Group int
+	Host                                              string
 }
 
 func digest(path string) (string, error) {
@@ -55,7 +55,7 @@ func (cfg settings) pin() (build, error) {
 	if err != nil {
 		return build{}, err
 	}
-	b := build{Reference: reference, Parents: cfg.Parents, Branches: cfg.Branches, Generators: clients, LogicalCPUs: runtime.NumCPU(), Host: host}
+	b := build{Reference: reference, Parents: cfg.Parents, Branches: cfg.Branches, Generators: clients, LogicalCPUs: runtime.NumCPU(), Host: host, Group: cfg.Group}
 	for dst, bin := range map[*string]string{&b.Loadgen: cfg.Driver, &b.Parent: cfg.Parent, &b.Child: cfg.Child, &b.Coordinator: "/proc/self/exe"} {
 		if *dst, err = digest(bin); err != nil {
 			return build{}, err
@@ -87,8 +87,10 @@ func main() {
 	flag.StringVar(&cfg.Driver, "loadgen", "./loadgen", "unmodified upstream load generator")
 	flag.IntVar(&cfg.Parents, "parents", 6, "parent processes")
 	flag.IntVar(&cfg.Branches, "branches", 12, "child processes (at least eight)")
+	flag.IntVar(&cfg.Group, "group", maxGroup, "maximum independent commands per Store worker group (1 to 64)")
 	flag.IntVar(&cfg.Start, "rate", 100, "total workflows/s for a probe or first ramp step")
 	flag.DurationVar(&cfg.Duration, "duration", 15*time.Second, "measured probe duration")
+	flag.DurationVar(&cfg.ProbeWarmup, "probe-warmup", 0, "unmeasured time before a probe")
 	flag.StringVar(&cfg.Out, "out", "", "new results directory")
 	flag.StringVar(&cfg.Data, "data", "", "new directory for disposable Stores")
 	flag.StringVar(&cfg.Mode, "mode", "probe", "probe, peak, s2, low, high or experiment (peak then S2)")
@@ -99,6 +101,9 @@ func main() {
 	}
 }
 func bench(cfg settings) error {
+	if cfg.Group < 1 || cfg.Group > maxGroup || cfg.ProbeWarmup < 0 {
+		return errors.New("need -group in 1..64 and nonnegative -probe-warmup")
+	}
 	if cfg.Parents < 1 || cfg.Branches < width || cfg.Duration < time.Second || cfg.Start < 1 ||
 		cfg.Out == "" || cfg.Data == "" || flag.NArg() != 0 {
 		return errors.New("need -out, -data, positive rates and duration, at least one parent and eight branches")
@@ -194,7 +199,7 @@ func run(cfg settings, mode string, peak *capacity) (err error) {
 	switch mode {
 	case "probe":
 		t.limit = 1000
-		_, err = t.point("probe", cfg.Start, 0, cfg.Duration, 1)
+		_, err = t.point("probe", cfg.Start, cfg.ProbeWarmup, cfg.Duration, 1)
 	case "peak":
 		err = t.search(peak)
 	case "s2", "low", "high":
@@ -251,16 +256,17 @@ type report struct {
 	Unfinished int64
 }
 type result struct {
-	Name       string
-	Rate       int
-	DurationS  float64
-	LimitMS    float64
-	Pass       bool
-	Verified   bool
-	StepCounts []int64
-	Joined     int64
-	Windows    []window
-	Client     generator
+	Name              string
+	Rate              int
+	DurationS         float64
+	LimitMS           float64
+	Pass              bool
+	Verified          bool
+	StepCounts        []int64
+	Parents, Children work
+	Joined            int64
+	Windows           []window
+	Client            generator
 }
 type window struct {
 	phase
@@ -278,6 +284,22 @@ func classify(p phase, limit float64) window {
 		w.WorstP99 > 0 && w.WorstP99 <= limit
 	return w
 }
+
+// An interrupted generator can still report the full planned duration.
+// Check each stream before crediting a hold or merging its latencies.
+func complete(phases []phase, n int, duration time.Duration) bool {
+	count := 0
+	for _, p := range phases {
+		if !p.Measured {
+			continue
+		}
+		if p.End.Sub(p.Start) < duration || p.Seconds != duration.Seconds() {
+			return false
+		}
+		count++
+	}
+	return count == n
+}
 func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n int) (result, error) {
 	dir := filepath.Join(t.dir, name)
 	r := result{Name: name, Rate: rate, LimitMS: t.limit, DurationS: duration.Seconds() * float64(n)}
@@ -286,6 +308,7 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 	}
 	log.Printf("starting %s at %d/s for %s plus %s warmup", name, rate, duration*time.Duration(n), warmup)
 	joined, initial := t.fleet.counters()
+	parents, children := activity(t.fleet.parents), activity(t.fleet.children)
 	var jobs [clients]*exec.Cmd
 	var args []string
 	drain := "60s"
@@ -333,6 +356,15 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 	if err := t.fleet.drained(); err != nil {
 		return r, err
 	}
+	for _, path := range args {
+		var data report
+		if err := read(filepath.Join(path, "summary.json"), &data); err != nil {
+			return r, err
+		}
+		if !complete(data.Phases, n, duration) {
+			return r, fmt.Errorf("incomplete generator interval in %s", path)
+		}
+	}
 	dst := filepath.Join(dir, "merged")
 	merge := exec.Command(t.cfg.Driver, append([]string{"report", "--out", dst}, args...)...)
 	data, err := merge.CombinedOutput()
@@ -367,6 +399,8 @@ func (t *testbed) point(name string, rate int, warmup, duration time.Duration, n
 			name, p.Name, rate, p.OK, p.Scheduled, p.Latency.P50, p.Latency.P99, w.WorstP99, w.Pass)
 	}
 	after, steps := t.fleet.counters()
+	r.Parents = activity(t.fleet.parents).since(parents)
+	r.Children = activity(t.fleet.children).since(children)
 	r.Joined = after - joined
 	count := int64(0)
 	for i := range steps {

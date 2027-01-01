@@ -58,8 +58,10 @@ The generated two-member lock must match the pinned SHA-256 before building.
 
 `make check` interrupts disposable Store workers after zero, one, two or three
 committed child steps, reopens them and checks that only missing work executes.
-It also tests simultaneous duplicate requests, replay after reopening both
-implementations, the tail limit and client lag classification.
+This includes 64 independent commands with different progress in the same
+group. The tests also cover simultaneous duplicate requests, replay after
+reopening both implementations, interrupted holds, the tail limit and
+client lag classification.
 
 ## Run
 
@@ -73,6 +75,12 @@ writes. Never run two profiles concurrently on one measurement host.
 ./w4 -mode probe -rate 10 -duration 15s -child ./lash-child \
   -out lash-check -data lash-check-db
 
+# Compare one command per transaction with the default on fresh Stores.
+./w4 -mode probe -rate 225 -probe-warmup 5s -duration 30s -group 1 \
+  -out serial -data serial-db
+./w4 -mode probe -rate 225 -probe-warmup 5s -duration 30s \
+  -out grouped -data grouped-db
+
 # Independent peak search and full two-hour soak per profile.
 ./w4 -mode experiment -rate 15 -child ./lash-child \
   -out lash -data lash-db
@@ -82,9 +90,24 @@ writes. Never run two profiles concurrently on one measurement host.
 `-rate` chooses the first ramp step. The reference point is always 10 workflows/s.
 Budget several hours per experiment. Keep logs even for failed points.
 For separate invocations use `-mode peak`, then `-mode s2 -peak lash/peak/peak.json`
-with the same binaries, host, worker counts and `-child` setting. Modes `low`
+with the same binaries, host, worker counts, `-group` and `-child` settings. Modes `low`
 and `high` use the same peak file and measure five minutes at 100/s and
 75% of peak respectively. Every invocation uses new `-out` and `-data` paths.
+
+## Which writes can share a transaction?
+
+Each worker starts as soon as it has a command. It takes up to `-group`
+commands already queued for the same Store (default 64). It never waits
+for more work. An accept and its join cannot share a group. A branch
+can contribute at most one step to a transaction. The worker waits for
+`store.durable` before advancing to the next step, releasing a dispatch
+or returning a join. An interrupted group resumes from each branch's own
+saved step. Separate Lash child processes still run one turn at a time.
+
+`evaluation.json` records `Commands` and `Groups` for parents and children,
+including warmup. Their ratio describes work per message. A group of new
+branches still needs **three** durable transactions, one per step.
+The counts do not measure disk syncs. Use `-group 1` to disable grouping.
 
 ## What counts
 
@@ -105,6 +128,8 @@ and `high` use the same peak file and measure five minutes at 100/s and
   Each must have every request succeed, no drops or unfinished requests,
   and the largest of the three per-generator p99s at or below the limit.
   Merged p99 is reported separately. Inspect `Pass` even on exit zero.
+  Each generator must cover the measured interval. A partial hold with
+  the correct planned duration still fails.
 - Saturated generators or invalid step counts invalidate the measurement.
   The driver checks the reference lag and CPU criteria using Linux process
   counters. Its quiet checks observe a stationary step count, no requests
