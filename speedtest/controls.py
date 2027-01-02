@@ -53,7 +53,7 @@ def pin_cpu():
 
 def build_command(engine, hirsel, source, here):
     if engine == "hirsel":
-        return [hirsel, "build", "primes", "--release", "--frozen", "--offline",
+        return [hirsel, "build", "primes", *run.DIRECT_FLAGS,
                 "--grant", "Stdout", "--grant", "Clock"]
     if engine == "rust":
         # Match Hirsel's incremental cache on noop/edit: rustc disables incremental

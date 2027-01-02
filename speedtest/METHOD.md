@@ -102,7 +102,9 @@ of those implementations.
 
 All builds and input generation precede the rounds. The temporary Hirsel
 workspace includes the local libraries so relative package bindings resolve.
-The live subject is `hirsel-direct`, built with `--frozen --offline --no-debug-bundle`.
+The live subject is `hirsel-direct`, built with `--frozen --offline`.
+The runner records the compiler's code generator, target, ABI, worker count
+and build key. An explicit package store adds `--package-store PATH`.
 Historical LLVM and Cranelift records retain their original identities.
 Cached peer timings cannot qualify a live comparison. `--reuse-prepared`
 can reuse trusted Game inputs and external executables. It always rebuilds

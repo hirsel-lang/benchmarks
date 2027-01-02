@@ -127,6 +127,25 @@ class TimingTrust(unittest.TestCase):
         renamed = json.loads(historical.replace("hirsel-llvm", run.DIRECT))
         self.assertFalse(run.judge(renamed)["green"])
 
+    def test_direct_flags_match_the_native_judge(self):
+        doc = json.loads((HERE.parent / "tools/fixtures/speedtest-results.json").read_text())
+        subject = doc["subjects"][0]
+        subject.update(id=run.DIRECT, backend="direct")
+        flags = run.DIRECT_FLAGS
+        self.assertEqual(flags, ["--frozen", "--offline"])
+        for args, accepted in (
+                (flags, True), (flags + ["--package-store", "/store"], True),
+                (flags[1:], False), (flags[::-1], False), (["--release", *flags], False),
+                (flags + ["--backend", "llvm"], False),
+                (flags + ["--package-store", ""], False),
+                (flags + ["--package-store", 42], False)):
+            with self.subTest(args=args):
+                subject["flags"] = args
+                self.assertEqual(run.live_direct([subject]), accepted)
+                report = run.judge(doc)
+                self.assertEqual(report["summary"]["trend"]["competition"] is not None, accepted)
+                self.assertFalse(report["green"])
+
     def test_complete_comparison_requires_both_pinned_groups(self):
         tasks = run.catalog_tasks("full")
         doc = dict(selection={"kind": "complete"}, tasks=tasks)

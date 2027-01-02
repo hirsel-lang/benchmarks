@@ -54,8 +54,7 @@ def profile(doc, sid, task, args, work, out_dir, upstream_error):
     stdin = run.prepare_input(task, work, upstream_error)
     hprof = out_dir / f"{task['group']}-{task['id']}-{sid}.hprof"
     cpus = sorted(os.sched_getaffinity(0))[:len(doc["host"]["pinned_cpus"][task["group"]])]
-    prof_flags = [f for f in desc["flags"] if f != "--no-debug-bundle"]
-    cmd = [compiler, "prof", "run", package, *prof_flags, *run.grants(task, package),
+    cmd = [compiler, "prof", "run", package, *desc["flags"], *run.grants(task, package),
            "--out", hprof, "--", *task["input_spec"]["args"]]
     run_cmd = ["taskset", "-c", ",".join(map(str, cpus)), *map(str, cmd)]
     if getattr(args, "sudo", False):

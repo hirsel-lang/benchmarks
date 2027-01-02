@@ -242,19 +242,25 @@ fn file(doc: std.json.Json, specs: std.json.Json, mut v: Report) -> String {
             return "unknown or duplicate subject"
         }
         if sid == "hirsel-direct" {
-            let args: List[String] = ["--release", "--frozen", "--offline", "--no-debug-bundle"]
+            let args: List[String] = ["--frozen", "--offline"]
+            let required = list.len(args)
             let n = j.size(sub, "flags")
-            if j.str(sub, "backend") != "direct" || (n != 4 && n != 6) {
-                return "missing Direct release flags"
+            if j.str(sub, "backend") != "direct" || (n != required && n != required + 2) {
+                return "missing Direct flags"
             }
             let flags = j.get(sub, "flags")
-            for k in 0 .. list.len(args) {
+            for k in 0 .. required {
                 if j.raw(j.at(flags, k)) != j.quote(args[k]) {
                     return "wrong Direct flags"
                 }
             }
-            if n == 6 && j.raw(j.at(flags, 4)) != j.quote("--package-store") {
-                return "unexpected Direct flags"
+            if n > required {
+                let Some(path) = std.json.as_text(j.at(flags, required + 1)) else {
+                    return "missing Direct package store"
+                }
+                if path == "" || j.raw(j.at(flags, required)) != j.quote("--package-store") {
+                    return "unexpected Direct flags"
+                }
             }
         }
         if backend(sid) {

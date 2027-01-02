@@ -35,7 +35,7 @@ TRIO = (DIRECT, "rust", CLANG)
 ARCHIVE = HERE / "results.json"
 CLANG_BENCH = ["-std=c23", "-O3", "-march=native", "-flto", "-funroll-loops",
                "-ffp-contract=off", "-s"]
-DIRECT_FLAGS = ["--frozen", "--offline", "--no-debug-bundle"]
+DIRECT_FLAGS = ["--frozen", "--offline"]
 SUBJECTS = (DIRECT, *CONTROLS, RUST_PARITY, *ADDED)
 LOAD_GATE = 0.25
 TIMING_BOUNDARY = "process_launch"
@@ -1165,9 +1165,11 @@ def live_direct(subjects):
     if len(native) != 1 or native[0]["id"] != DIRECT or native[0].get("backend") != "direct":
         return False
     flags = native[0].get("flags", [])
+    if not isinstance(flags, list) or flags[:len(DIRECT_FLAGS)] != DIRECT_FLAGS:
+        return False
     rest = flags[len(DIRECT_FLAGS):]
-    return flags[:len(DIRECT_FLAGS)] == DIRECT_FLAGS and (
-        not rest or len(rest) == 2 and rest[0] == "--package-store" and bool(rest[1]))
+    return not rest or (len(rest) == 2 and rest[0] == "--package-store"
+                        and isinstance(rest[1], str) and bool(rest[1]))
 
 
 def complete_tasks(doc):

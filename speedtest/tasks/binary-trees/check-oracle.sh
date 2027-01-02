@@ -8,7 +8,7 @@ HIRSEL="${HIRSEL:-hirsel}"
 TMP_DIR="$(mktemp -d "$DIR/.oracle.XXXXXX")"
 trap 'rm -rf "$TMP_DIR"' EXIT
 
-"$HIRSEL" build "$DIR" --release --frozen -o "$TMP_DIR/binary-trees"
+"$HIRSEL" build "$DIR" --frozen --offline -o "$TMP_DIR/binary-trees"
 "$TMP_DIR/binary-trees" 10 > "$TMP_DIR/out.txt"
 cmp -s "$TMP_DIR/out.txt" "$DIR/expected-10.txt"
 echo "binary-trees N=10: OK"
