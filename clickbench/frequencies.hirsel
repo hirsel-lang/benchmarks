@@ -100,8 +100,8 @@ fn frequency_rows(
     if counts_values(input.q) {
         return parquet.each_value(
             mut rows,
-            scoped fn(g: parquet.ColumnGroup, counts: List[u64]) -> Result[(), parquet.Fault] {
-                dataframe.feed_parquet_values(mut input.feed, g, counts)
+            scoped fn(g: parquet.ColumnGroup, c: u64) -> Result[(), parquet.Fault] {
+                dataframe.feed_parquet_values(mut input.feed, g, c)
                     ?=> |_| Shape("cannot add to frequency table")
                 Ok(())
             },
@@ -269,12 +269,16 @@ fn frequencies(
         _ => MostRows,
     }
     let (take answer, io) = if q == 5 || q == 6 {
-        let (groups, io) = dataframe.count_frequencies(take table)
-            ?=> |_| "cannot count frequency table"
+        let (
+            groups,
+            io,
+        ) = dataframe.count_frequencies(take table) ?=> |_| "cannot count frequency table"
         (Counted(groups), io)
     } else {
-        let dataframe.Frequencies(top: take top, io) = dataframe
-            .finish_frequencies(take table, cap, by)
+        let dataframe.Frequencies(
+            top: take top,
+            io,
+        ) = dataframe.finish_frequencies(take table, cap, by)
             ?=> |_| "cannot finish frequency table"
         (Ranked(take top), io)
     }

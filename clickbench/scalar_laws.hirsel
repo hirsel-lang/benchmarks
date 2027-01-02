@@ -3,7 +3,17 @@ fn scalar_fixture_answer(data: Bytes, q: u64) -> String {
     let file = result.unwrap(parquet.open(data, limits))
     let plan = result.unwrap(parquet.plan(file, scalar_query(q)))
     let parts = result
-        .unwrap(parquet.fold_column_groups(file, plan, data, [], limits, q, scalar_group))
+        .unwrap(parquet.fold_column_groups(
+        file,
+        plan,
+        data,
+        [],
+        limits,
+        q,
+        fn(g: parquet.ColumnGroup, q: u64) -> Scalar {
+            scalar_group(g, 0, q)
+        },
+    ))
     let mut total = scalar_empty()
     for take part in take parts {
         scalar_merge(mut total, take part)

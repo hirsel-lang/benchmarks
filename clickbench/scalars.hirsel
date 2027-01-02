@@ -1,17 +1,17 @@
 const USER: i64 = 435090932899640449
 
+// `users` is the sum of the upper halves of the ids and that of the lower ones.
 type Scalar: cross {
     count: u64,
     ads: i64,
     widths: i64,
-    user_hi: i64,
-    user_lo: u64,
+    users: (i64, u64),
     earliest: u64,
     latest: u64,
 }
 
 fn scalar_empty() -> Scalar {
-    Scalar(count: 0, ads: 0, widths: 0, user_hi: 0, user_lo: 0, earliest: int.U64_MAX, latest: 0)
+    Scalar(count: 0, ads: 0, widths: 0, users: (0, 0), earliest: int.U64_MAX, latest: 0)
 }
 
 fn scalar_query(q: u64) -> parquet.Query {
@@ -33,40 +33,58 @@ fn scalar_query(q: u64) -> parquet.Query {
 }
 
 fn scalar_user_sum(s: Scalar) -> ix.i128.I128 {
-    ix.i128.I128(hi: s.user_hi, lo: s.user_lo)
+    let high = ix.i128.shl(ix.i128.from_i64(s.users.0), 32)
+    ix.i128.wrapping_add(high, ix.i128.from_u64(s.users.1))
 }
 
-fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
+fn add_user(sum: (i64, u64), word: u64, times: u64) -> (i64, u64) noalloc {
+    let id: i64 = int.truncate(word)
+    (sum.0 + (id >> 32) * int.truncate(times), sum.1 + (word & 0xffffffff) * times)
+}
+
+/// Whether a query needs the values of a column, but not the rows they are in.
+fn scalar_values(q: u64) -> bool {
+    q == 3 || q == 4 || q == 30
+}
+
+fn scalar_group(g: parquet.ColumnGroup, c: u64, q: u64) -> Scalar {
     let mut part = scalar_empty()
     match q {
         1 | 2 | 20 => {
             part.count = parquet.group_surviving_rows(g)
         },
         3 => {
-            let a = parquet.col_agg_i64(g, 0)
-            let b = parquet.col_agg_i64(g, 1)
-            if a.count != b.count || a.count != parquet.group_rows(g) {
-                fail("null metric")
+            let metric = parquet.col_agg_i64(g, c)
+            if c == 0 {
+                part.count = metric.count
+                part.ads = metric.sum
+            } else {
+                part.widths = metric.sum
             }
-            part.count = a.count
-            part.ads = a.sum
-            part.widths = b.sum
         },
         4 => {
-            let sum = parquet.col_fold_u64(
-                g,
-                0,
-                ix.i128.ZERO,
-                scoped fn(s: ix.i128.I128, word: u64) -> ix.i128.I128 {
-                    ix.i128.wrapping_add(s, ix.i128.from_i64(int.truncate(word)))
-                },
-            )
-            part.count = parquet.group_surviving_rows(g)
-            part.user_hi = sum.hi
-            part.user_lo = sum.lo
+            let counts = parquet.value_counts(g)
+            if list.is_empty(counts) {
+                part.count = parquet.group_surviving_rows(g)
+                part
+                    .users = parquet.col_fold_u64(
+                    g,
+                    c,
+                    (0, 0),
+                    scoped fn(sum: (i64, u64), word: u64) -> (i64, u64) {
+                        add_user(sum, word, 1)
+                    },
+                )
+            } else {
+                let ids = parquet.col_dict_u64(g, c)
+                for i in 0u64 .. list.len(ids) {
+                    part.count += counts[i]
+                    part.users = add_user(part.users, ids[i], counts[i])
+                }
+            }
         },
         7 => {
-            let dates = parquet.col_agg_u64(g, 0)
+            let dates = parquet.col_agg_u64(g, c)
             part.count = dates.count
             part.earliest = dates.min
             part.latest = dates.max
@@ -74,7 +92,7 @@ fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
         21 => {
             part.count = parquet.col_fold_var(
                 g,
-                0,
+                c,
                 0u64,
                 scoped fn(n: u64, url: Bytes) -> u64 {
                     if let Some(_) = list.find_bytes(url, 0, b"google") {
@@ -86,7 +104,7 @@ fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
             )
         },
         30 => {
-            let widths = parquet.col_agg_i64(g, 0)
+            let widths = parquet.col_agg_i64(g, c)
             part.count = widths.count
             part.widths = widths.sum
         },
@@ -99,29 +117,43 @@ fn scalar_merge(mut total: Scalar, take part: Scalar) {
     total.count += part.count
     total.ads += part.ads
     total.widths += part.widths
-    let sum = ix.i128.wrapping_add(scalar_user_sum(total), scalar_user_sum(part))
-    total.user_hi = sum.hi
-    total.user_lo = sum.lo
+    total.users = (total.users.0 + part.users.0, total.users.1 + part.users.1)
     total.earliest = order.min(total.earliest, part.earliest)
     total.latest = order.max(total.latest, part.latest)
 }
 
-fn scalar_rows(mut rows: parquet.GroupReader[HostFile], mut q: u64) -> Result[Scalar, parquet.Fault] {
+fn scalar_rows(
+    mut rows: parquet.GroupReader[HostFile],
+    mut q: u64,
+) -> Result[Scalar, parquet.Fault] {
     let mut total = scalar_empty()
     if q == 7 {
         // The footer knows the first and last date of a row group.
         let dates = parquet.rows_stats(rows, 0)
-        if let (Some(Unsigned(earliest)), Some(Unsigned(latest))) = (view dates.min, view dates.max) {
+        if let (
+            Some(Unsigned(earliest)),
+            Some(Unsigned(latest)),
+        ) = (view dates.min, view dates.max) {
             total.count = 1
             total.earliest = earliest
             total.latest = latest
             return Ok(take total)
         }
     }
+    if scalar_values(q) {
+        parquet.each_value(
+            mut rows,
+            scoped fn(g: parquet.ColumnGroup, c: u64) -> Result[(), parquet.Fault] {
+                scalar_merge(mut total, scalar_group(g, c, q))
+                Ok(())
+            },
+        )?
+        return Ok(take total)
+    }
     parquet.each_rows(
         mut rows,
         scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
-            scalar_merge(mut total, scalar_group(g, q))
+            scalar_merge(mut total, scalar_group(g, 0, q))
             Ok(())
         },
     )?
