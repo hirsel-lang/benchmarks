@@ -4,7 +4,7 @@ Rows `regress/*` in hirsel-perf (`tools/perf/suites/regress.hirsel`). One receip
 covers SHA-256 throughput, Direct Exec starts and the guard and sync hooks, clock reads in
 the empty and Tasks shells, nested byte limits, and channel waiters.
 
-* `probe/` is the release probe. Its `main` entry runs in the empty shell and its
+* `probe/` is the native probe. Its `main` entry runs in the empty shell and its
   `tasks_main` entry in the Tasks shell. `clock`, `limit` and `waiters` write
   `begin NAME` and `end NAME` to stderr around the measured window.
 * `rust/sha256.rs` is the rustc twin. It has a SHA-NI compressor and a scalar
@@ -29,8 +29,8 @@ export HIRSEL_MAX_JOBS=2
 K=$PWD/target
 mkdir -p target probe/target spawn/target
 G="--grant Args --grant Stdout --grant Stderr --grant Clock"
-(cd probe && "$H" build . --release --entry local/regress_probe@1/main/main $G -o target/probe \
-  && "$H" build . --release --entry local/regress_probe@1/main/tasks_main $G --grant Tasks -o target/probe-tasks)
+(cd probe && "$H" build . --entry local/regress_probe@1/main/main $G -o target/probe \
+  && "$H" build . --entry local/regress_probe@1/main/tasks_main $G --grant Tasks -o target/probe-tasks)
 cp probe/target/probe probe/target/probe-tasks target/
 rustc --edition 2021 -C opt-level=3 rust/sha256.rs -o target/sha256-rust
 cp "$GUARD" target/guard
@@ -46,7 +46,7 @@ exec_v1.Policy(profiles: [
  ("sync-main", Profile(image: "$K/sync-main", argv0: "sync-main", args: [[Any]], env: [("PATH", Fixed("/usr/bin:/bin"))], dirs: [("kit", "$K")]))
 ])
 EOF
-(cd spawn && "$H" build . --release --grant Args --grant Stdout --grant Clock \
+(cd spawn && "$H" build . --grant Args --grant Stdout --grant Clock \
   --grant 'Exec=exec.policy static,probe,git,guard,sync-main' -o target/spawn)
 cp spawn/target/spawn spawn/exec.policy target/ && chmod 555 target/spawn
 cat >spawn/cold.policy <<EOF
@@ -54,7 +54,7 @@ exec_v1.Policy(profiles: [
  ("cold", Profile(image: "$K/spawn", argv0: "spawn", args: [[Any, Lit("static"), Lit("1")]], env: [], dirs: [("kit", "$K")]))
 ])
 EOF
-(cd spawn && "$H" build . --release --grant Args --grant Stdout --grant Clock \
+(cd spawn && "$H" build . --grant Args --grant Stdout --grant Clock \
   --grant 'Exec=cold.policy cold' -o target/spawn-cold)
 cp spawn/target/spawn-cold spawn/cold.policy target/
 rm spawn/exec.policy spawn/cold.policy
@@ -99,7 +99,7 @@ unmaps or protects memory.
 
 ## Attribution
 
-Profile the same release images with `hirsel prof attach PID --duration 2 --out
+Profile the same native images with `hirsel prof attach PID --duration 2 --out
 FILE.hprof` while a longer run of the same command is live, then `hirsel prof top
 FILE.hprof`. Timed numbers come only from the unattached runs above.
 

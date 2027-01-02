@@ -11,6 +11,6 @@ verify: target/$(MODE).stamp
 
 target/$(MODE).stamp: main.hirsel hirsel.hdata hirsel.lock Makefile $(MODE).sha256
 	mkdir -p $(DATA)
-	$(HIRSEL) build . --release --dir $(DATA) --grant Args -o target/generate-$(MODE)
+	$(HIRSEL) build . --dir $(DATA) --grant Args -o target/generate-$(MODE)
 	target/generate-$(MODE) "$(TREE_EXT)"
 	touch $@

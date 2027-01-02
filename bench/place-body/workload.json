@@ -22,7 +22,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . -o \"$3\"",
       "build",
       "{setup}/source",
       "{toolchain}/hirsel",

@@ -9,7 +9,7 @@ containing the pinned guest and install WABT for `wat2wasm`.
 ```sh
 wat2wasm reply.wat -o reply.wasm
 git -C "$HIRSEL_SOURCE" show 3da3a31e764ae29cfb97475a0304459afdc7bf71:core/programs/wasm_laws/box.wasm > box.wasm
-hirsel build . --release -o wasm
+hirsel build . -o wasm
 mkdir -p evidence
 taskset -c "$CPU" ./wasm > evidence/wasm.txt
 cp /proc/cpuinfo evidence/cpuinfo

@@ -91,7 +91,7 @@ def load_oracle() -> tuple[list[int], dict]:
     return sizes, oracle
 
 
-def build_driver(solution: Path, release: bool, work: Path) -> Path:
+def build_driver(solution: Path, work: Path) -> Path:
     for name in ("hirsel.hdata", "hirsel.lock"):
         shutil.copy2(HERE / name, work)
     shutil.copy2(HERE / "driver.hirsel", work)
@@ -99,7 +99,7 @@ def build_driver(solution: Path, release: bool, work: Path) -> Path:
     exe = work / "driver"
     result = subprocess.run(
         [
-            hirsel_binary(), "build", ".", "--frozen", *(["--release"] if release else []), "-o", "driver",
+            hirsel_binary(), "build", ".", "--frozen", "-o", "driver",
         ],
         cwd=work, capture_output=True, text=True,
     )
@@ -133,7 +133,6 @@ def run_matrix(exe: Path, sizes: list[int], oracle: dict, timeout: int) -> None:
 def main() -> None:
     parser = argparse.ArgumentParser(description=f"test a Hirsel {DS} solution against the five-peer oracle")
     parser.add_argument("solution", type=Path, nargs="?", default=Path(f"{DS}.hirsel"))
-    parser.add_argument("--release", action="store_true", help="build the release profile")
     parser.add_argument("--timeout", type=int, default=120, help="per-size timeout in seconds (default 120)")
     args = parser.parse_args()
 
@@ -142,7 +141,7 @@ def main() -> None:
         sizes, oracle = load_oracle()
         solution = args.solution.expanduser().resolve(strict=True)
         with tempfile.TemporaryDirectory(prefix=f"hirsel-{DS}-test-") as tmp:
-            exe = build_driver(solution, args.release, Path(tmp))
+            exe = build_driver(solution, Path(tmp))
             run_matrix(exe, sizes, oracle, args.timeout)
     except (OSError, ValueError, KeyError) as exc:
         sys.exit(f"error: {exc}")

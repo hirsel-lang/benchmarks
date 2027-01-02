@@ -30,4 +30,4 @@ target/peer: peer.c qoi.h Makefile
 
 target/hirsel: main.hirsel hirsel.hdata hirsel.lock Makefile
 	mkdir -p target
-	$(HIRSEL) build . --locked --release --dir target --grant Tasks --grant Clock --grant Stdout -o $@
+	$(HIRSEL) build . --locked --dir target --grant Tasks --grant Clock --grant Stdout -o $@

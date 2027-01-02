@@ -9,7 +9,7 @@ crate already in the root `Cargo.lock`. Each case runs as a child process per ar
 same corpus and the same fold over the outputs:
 
 - `hirsel/`: the Hirsel arm (`core-std-hirsel`), built by the pinned compiler
-  with `hirsel build bench/core-std/hirsel --release -o KIT/core-std-hirsel`.
+  with `hirsel build bench/core-std/hirsel -o KIT/core-std-hirsel`.
 - The SOTA Rust arm (`core-std-sota`) is a frozen offline control at
   `1163d25ed7fd1151459fc48aa21dac0392a6eb7f` (pinned in `control.json`), built with cargo from vendored crates. CRC32C and the
   WebSocket mask are short inline Rust, as the audit specifies.

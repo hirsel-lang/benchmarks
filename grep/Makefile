@@ -34,7 +34,7 @@ ripgrep: target/$(RG).tar.gz
 sync-fixtures: target/$(SQLITE).zip
 	echo "$(SQLITE_SHA)  $<" | sha256sum -c
 	python3 -m zipfile -e $< target
-	$(HIRSEL) build fixtures --release --dir target -o target/generate
+	$(HIRSEL) build fixtures --dir target -o target/generate
 	target/generate
 	cp target/$(SQLITE)/sqlite3.c target/inputs/
 	cd target && find inputs -type f -print0 | LC_ALL=C sort -z | xargs -0 sha256sum >fixtures.sha256

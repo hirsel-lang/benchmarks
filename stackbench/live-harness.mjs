@@ -94,7 +94,7 @@ export async function allocatePort() {
   });
 }
 
-export function buildStoreImage(kitPath, tag, { release = false, storeDir } = {}) {
+export function buildStoreImage(kitPath, tag, { storeDir } = {}) {
   const applianceDir = join(UPSTREAM_ROOT, 'appliance');
   const controller = readFileSync(join(applianceDir, 'Controller.Dockerfile'), 'utf8');
   const copyLine = controller.match(/^COPY --from=hirsel .*$/m)[0];
@@ -110,7 +110,7 @@ WORKDIR /src
 COPY . .
 ${copyLine}
 ${chmodLine}
-${buildLine}${release ? ' --release' : ''}
+${buildLine}
 
 FROM ${BASE_NODE_IMAGE}
 COPY --from=build /hirsel-store /usr/local/bin/hirsel-store

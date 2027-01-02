@@ -5,7 +5,7 @@ on the same repositories. A row fails unless both give the same answer. `workloa
 client and the last SSH revision with its `ssh.client.Command` API. The setup removes the
 obsolete `waits` annotations from SSH, binds that package in the client's workspace and gives
 the task input tuple in `cli/stopping.hirsel` its declared worker type. It then runs `make install`
-and builds the client's `perf` fixture in release mode. Every measured fetch is local.
+and builds the client's `perf` fixture. Every measured fetch is local.
 
 | Row | One sample |
 | --- | --- |

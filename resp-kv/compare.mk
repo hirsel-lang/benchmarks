@@ -16,7 +16,7 @@ test:
 
 target/server: main.hirsel hirsel.hdata hirsel.lock Makefile ../resp-kv/compare.mk
 	mkdir -p target
-	$(HIRSEL) build --release --locked . --grant 'Net=$(NET)' $(GRANTS) -o $@
+	$(HIRSEL) build --locked . --grant 'Net=$(NET)' $(GRANTS) -o $@
 
 target/load: load.c ../resp-kv/driver.h Makefile ../resp-kv/compare.mk
 	mkdir -p target

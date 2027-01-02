@@ -54,7 +54,7 @@ repeat the exact settings on the original source and input.
 | --- | --- |
 | `measure` | Take turns between Hirsel, DuckDB and ClickHouse. Compare canonical answers for every query and round. The report shows the first two; ClickHouse's times are in `samples.csv`. Record elapsed samples, scans, process usage and SHA-256 identities. |
 | `build-profile` | On a disposable copy, build with the normal cache, repeat unchanged, then change the top-k limit from 10 to 11. Check the executable hit, the single changed body and the resulting binary. Preserve `build/*.trace.json`, `--self-profile` reports and `prof builds`. |
-| `capture` | Build the identical release image with frames, create a source bundle and build a separate task runtime. Record per-query CPU, sampled heap and task archives. Run user-mode counters in a fourth process if available. Compare each successful output with DuckDB. |
+| `capture` | Build the same Direct image with frame reporting, create a source bundle and build a separate task runtime. Record per-query CPU, sampled heap and task archives. Run user-mode counters in a fourth process if available. Compare each successful output with DuckDB. |
 | `explain` | Read existing captures. Check archive hashes. Use `prof top`, `peak-mem`, `tail`, `costs --observed`, `annotate --code` and `callers`. No replay of the workload. |
 | `profile` | Run `capture` and `explain`. |
 | `refine` | Try one additional CPU capture for each query missing a ranking for either event. Keep it alongside the original under `profiles/refined/`. |
@@ -66,7 +66,7 @@ The default `SAMPLE_HZ` is 997 for the short fixture and 199 for other inputs.
 A higher request can cause kernel throttling and worse coverage. Use
 `make refine NAME=one QUERY=33 REFINE_HZ=99` followed by `make report NAME=one`
 to try a different rate. The alternative never replaces the primary or enters
-aggregate shares. Preserve the original archives, source bundle, release
+aggregate shares. Preserve the original archives, source bundle, native
 binary and `.build-id` directory to re-open captures.
 
 Each probe gives the limit a unique local name in the function being edited.
@@ -105,7 +105,7 @@ Open **Evidence → User and kernel** and select a query. Its **Kernel** view
 shows the recorded host, both event rankings, sampling coverage and stack
 quality. The original measurements and the **Hot functions** totals stay
 unchanged. The supplemental CPU capture needs the same input, settings,
-release, bundle and answers. It must achieve `user_and_kernel` for both
+image, bundle and answers. It must achieve `user_and_kernel` for both
 events. A refused attempt leaves its logs under `profiles/extra.*`.
 A completed pass creates `profiles/kernel/` and cannot overwrite a prior one.
 
@@ -195,13 +195,13 @@ Build the [existing hotspots program](https://github.com/hirsel-lang/hirsellang/
 from a complete matching Hirsel source checkout. Give the Makefile its absolute path.
 
 ```sh
-(cd "$HIRSEL_SRC" && hirsel build tools/perf/hotspots --frozen --release -o "$PWD/hotspots")
+(cd "$HIRSEL_SRC" && hirsel build tools/perf/hotspots --frozen -o "$PWD/hotspots")
 make explain NAME=one HOTSPOTS="$HIRSEL_SRC/hotspots"
 make report NAME=one
 ```
 
 `--observed` selects relevant rows after attribution. The importer refuses
-truncated cost or unclaimed-function tables. The miner receives the release
+truncated cost or unclaimed-function tables. The miner receives the Direct
 frame receipt and costs for the same image. Only ranked cycle captures supply
 leads. Read the underlying `profiles/qN/costs.json` for all selected rows.
 `PROF` defaults to `$(HIRSEL) prof`. It can name a matching standalone profiler

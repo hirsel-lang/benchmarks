@@ -31,7 +31,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . -o \"$3\"",
       "build",
       "{setup}/scalar",
       "{toolchain}/hirsel",
@@ -56,10 +56,10 @@
       "-o",
       "{setup}/clang"
     ],
-    ["{toolchain}/hirsel", "build", "{setup}/scalar", "--release", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-scalar-v3"],
+    ["{toolchain}/hirsel", "build", "{setup}/scalar", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-scalar-v3"],
     ["cp", "-r", "{workload}/scalar", "{setup}/packet"],
     ["cp", "{workload}/packet.hirsel", "{setup}/packet/kernels.hirsel"],
-    ["{toolchain}/hirsel", "build", "{setup}/packet", "--release", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-packet-v3"],
+    ["{toolchain}/hirsel", "build", "{setup}/packet", "--frozen", "--target-cpu", "x86-64-v3", "-o", "{setup}/hirsel-packet-v3"],
     ["clang", "-O3", "-ffp-contract=off", "-march=x86-64-v3", "-c", "{workload}/kernels.c", "-o", "{setup}/scalar.o"],
     ["clang", "-O2", "-Dpacket_gemm=scalar_gemm", "-Dpacket_fft=scalar_fft", "-Dpacket_score=scalar_score", "{workload}/peer.c", "{setup}/scalar.o", "-o", "{setup}/clang-scalar-v3"],
     ["rustc", "--edition=2021", "-O", "-C", "target-cpu=x86-64-v3", "-C", "codegen-units=1", "-C", "panic=abort", "-D", "warnings", "{workload}/peer.rs", "-o", "{setup}/rust-scalar-v3"]

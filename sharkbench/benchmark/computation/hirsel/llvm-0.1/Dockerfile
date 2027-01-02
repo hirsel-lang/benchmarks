@@ -4,7 +4,7 @@ WORKDIR /app
 COPY hirsel.hdata hirsel.lock ./
 COPY src ./src
 
-RUN hirsel build . --frozen --release \
+RUN hirsel build . --frozen \
     --grant Stdin --grant Stdout -o benchmark
 
 FROM debian:13-slim AS runner

@@ -107,7 +107,7 @@
     [
       "bash",
       "-c",
-      "set -e; for d in btree dlist hashmap heap radix rbtree rtree skiplist unionfind; do o=\"$3/$d/hirsel\"; mkdir -p \"$o\"; export HIRSEL_CACHE_DIR=$3/cache; b=\"$1/benchmarks/$d\"; cp \"$b\"/lang/hirsel/{driver.hirsel,hirsel.hdata,hirsel.lock} \"$b\"/solutions/*/hirsel/$d.hirsel \"$o\"; (cd \"$o\" && \"$2/hirsel\" build . --frozen --release -o driver); done",
+      "set -e; for d in btree dlist hashmap heap radix rbtree rtree skiplist unionfind; do o=\"$3/$d/hirsel\"; mkdir -p \"$o\"; export HIRSEL_CACHE_DIR=$3/cache; b=\"$1/benchmarks/$d\"; cp \"$b\"/lang/hirsel/{driver.hirsel,hirsel.hdata,hirsel.lock} \"$b\"/solutions/*/hirsel/$d.hirsel \"$o\"; (cd \"$o\" && \"$2/hirsel\" build . --frozen -o driver); done",
       "bash",
       "{workload}",
       "{toolchain}",

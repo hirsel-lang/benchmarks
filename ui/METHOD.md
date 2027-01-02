@@ -15,7 +15,7 @@ make measure-peers GPU=0
 make pair
 ```
 
-`prepare` fetches the exact commit into `target/ui` and builds in release mode using the upstream lock. It checks the compiler identity before and after the build. If you change a source pin, move its old checkout aside first. `make check` runs `bench check` on all CPU workloads. The driver replays each case twice and checks the picture, invariants and counts. Timed runs also check the output. `make measure` defaults to the six Rune workloads with built-in fonts, and adds the offscreen workloads when GPU support is enabled. Set `WORKLOAD=all` for every CPU workload. Standalone runs go in a new `target/out/measure.*` directory.
+`prepare` fetches the exact commit into `target/ui` and builds using the upstream lock. It checks the compiler identity before and after the build. If you change a source pin, move its old checkout aside first. `make check` runs `bench check` on all CPU workloads. The driver replays each case twice and checks the picture, invariants and counts. Timed runs also check the output. `make measure` defaults to the six Rune workloads with built-in fonts, and adds the offscreen workloads when GPU support is enabled. Set `WORKLOAD=all` for every CPU workload. Standalone runs go in a new `target/out/measure.*` directory.
 
 For peers, use Cargo with the toolchains in the external checkouts (Rune 1.99.1 and GPUI 1.100.0), or put the two recorded executables in `target/bin/`. The Makefile accepts prebuilt files only if their SHA-256 hashes match the pins. Otherwise it builds the external sources with their lockfiles. The peer builds are optional. `prepare`, `check`, `measure` and `chat` use only Hirsel. The upstream build commands run in `target/rune` and `target/gpui` respectively.
 

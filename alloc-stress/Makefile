@@ -10,7 +10,7 @@ test:
 
 target/hirsel: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
-	$(HIRSEL) build . --release -o $@
+	$(HIRSEL) build . -o $@
 
 target/c: peer.c
 	mkdir -p target

@@ -11,7 +11,7 @@ This suite compares Hirsel's async runtime directly against Rust/Tokio (`current
 ## Execution & isolation rules
 
 1. **Same host, same single P-core**: every process invocation is pinned with `taskset -c <CPU>` to one verified performance core (no cross-host or P-core-vs-E-core mixing).
-2. **Release builds with documented flags**: both binaries are compiled in release mode, and their exact compiler versions, build flags, byte sizes, and SHA-256 digests are recorded in the raw paired JSON output.
+2. **Build details.** The paired JSON records the compiler versions, flags, binary sizes and SHA-256 digests for the native Hirsel build and optimized Rust peer.
 3. **Warmups & rotating paired order**: every row runs at least 1 excluded warmup round followed by at least 5 measured paired samples (default: `1` warmup + `7` measured). Execution order alternates on every round (`hirsel-then-peer` on even rounds, `peer-then-hirsel` on odd rounds) to eliminate thermal/frequency drift bias.
 4. **Separated timings & memory**:
    - `in_process_ns`: internal monotonic clock around the benchmark loop (`total_ns` in stdout JSON), aligned across both implementations.

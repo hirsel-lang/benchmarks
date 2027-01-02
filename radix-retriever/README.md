@@ -18,7 +18,7 @@ mkdir -p target/hirsel
 curl -fsSL "$(jq -r .hirsel.url pins.json)" -o target/hirsel.tar.gz
 echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c
 tar -xzf target/hirsel.tar.gz -C target/hirsel
-target/hirsel/hirsel build --release tool --grant Exec=host -o target/radix-retriever
+target/hirsel/hirsel build tool --grant Exec=host -o target/radix-retriever
 target/radix-retriever check --hirsel target/hirsel/hirsel
 target/radix-retriever measure --hirsel target/hirsel/hirsel --rounds 4 --cpu 2 --width 64 --out target/results-u64.json
 ```
@@ -26,7 +26,7 @@ target/radix-retriever measure --hirsel target/hirsel/hirsel --rounds 4 --cpu 2 
 To run the standalone single-threaded benchmark binary directly after `target/radix-retriever fetch`:
 
 ```sh
-target/hirsel/hirsel build --release bench -o target/radix-retriever-bench
+target/hirsel/hirsel build bench -o target/radix-retriever-bench
 target/radix-retriever-bench --check --width 64 --input target/dog.gray
 target/radix-retriever-bench --width 64 --input target/dog.gray
 ```
@@ -76,7 +76,7 @@ Intel Core i7-9750H virtual machine).
   independent stable merge-sort check of pass 1's intermediate buffer.
 - [tool/main.hirsel](tool/main.hirsel): pure Hirsel runner for `fetch`, `check`, and `measure`.
   Fetches `dog.gray` from the pinned upstream commit, verifies its byte length and SHA-256, builds
-  `bench` in `--release`, runs the stability check, executes four fresh processes, and writes raw
+  `bench`, runs the stability check, executes four fresh processes, and writes raw
   samples and metadata to JSON.
 - [pins.json](pins.json): pinned stock Hirsel release and upstream `dog.gray` commit, URL, byte
   length, and SHA-256.

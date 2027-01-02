@@ -18,7 +18,7 @@ must give the right answers.
 | Binary size | The file as built, not stripped |
 
 The C program is built with the index's own command, `gcc -O3`. Hirsel is built with
-`hirsel build --release`. Hirsel's standard library comes compiled in the release, as the C library
+`hirsel build`. Hirsel's standard library comes compiled in the release, as the C library
 does.
 
 The token counter must first reproduce every count the index published for C. The whole-source

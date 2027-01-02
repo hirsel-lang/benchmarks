@@ -23,7 +23,7 @@ replay() {
 	cd source
 	sed -i 's|members: \[|members: ["driver", |' hirsel.hdata
 	"$hirsel" lock . >&2
-	"$hirsel" build driver --frozen --release --dir . --grant Clock --grant Stdout --grant Args -o "$setup/hirsel-crdt" >&2
+	"$hirsel" build driver --frozen --dir . --grant Clock --grant Stdout --grant Args -o "$setup/hirsel-crdt" >&2
 }
 
 peer() {

@@ -40,7 +40,7 @@ measure check: build
 	$(if $(filter check,$@),$(HIRSEL) test . --all --locked)
 
 build: target/c
-	$(HIRSEL) build --offline --release . -o target/h
+	$(HIRSEL) build --offline . -o target/h
 
 target/c: peer.cc $(wildcard upstream/*.cc upstream/*.h) Makefile
 	mkdir -p target

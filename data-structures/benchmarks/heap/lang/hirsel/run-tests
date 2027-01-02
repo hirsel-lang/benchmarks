@@ -113,7 +113,6 @@ def check_matrix(exe, sizes, oracle, timeout):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("solution", nargs="?", type=Path, default=Path(f"{DS}.hirsel"))
-    parser.add_argument("--release", action="store_true", help="build the release profile")
     parser.add_argument("--timeout", type=int, default=120, help="timeout in seconds per size")
     args = parser.parse_args()
     solution = args.solution.resolve()
@@ -136,7 +135,7 @@ def main():
             shutil.copyfile(HERE / name, tmp / name)
         shutil.copyfile(solution, tmp / f"{DS}.hirsel")
         exe = tmp / "driver"
-        build = [HIRSEL, "build", ".", "--frozen", "-o", "driver", *(["--release"] if args.release else [])]
+        build = [HIRSEL, "build", ".", "--frozen", "-o", "driver"]
         try:
             proc = subprocess.run(build, cwd=tmp, capture_output=True, text=True)
         except OSError as e:

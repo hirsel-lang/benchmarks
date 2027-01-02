@@ -404,13 +404,14 @@ pub fn add_mode_report(
 pub fn image(d: Dir, path: String, expected: String) -> Result[String, String] {
     let data = read(d, path)?
     region r {
-        let doc = std.json.parse(r, data) ?=> |_| "invalid release build"
+        let doc = std.json.parse(r, data) ?=> |_| "invalid native build"
         let native = key(built(doc)?, "native")?
         let actual = text(native, "identity")?
         if actual != expected
             || result.is_err(std.digest.from_hex(actual))
-            || text(key(native, "plan")?, "profile")? != "release" {
-            return Error("release image mismatch at \(path)")
+            || text(native, "backend")? != "direct"
+            || text(key(native, "plan")?, "codegen")? != "direct" {
+            return Error("Direct image mismatch at \(path)")
         }
         Ok(actual)
     }

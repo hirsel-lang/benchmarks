@@ -51,7 +51,7 @@ this directory:
 
 ```sh
 hirsel check .
-hirsel build . --release --entry local/cross_place@1/probe/main \
+hirsel build . --entry local/cross_place@1/probe/main \
   --grant Args --grant 'Net=Connect 127.0.0.1/32 1024-65535' --grant Clock \
   --grant Random --grant Tasks --grant Stdout -o probe
 ./probe CALLER_PORT tier0 WARMUP SAMPLES CONTROL_PORT

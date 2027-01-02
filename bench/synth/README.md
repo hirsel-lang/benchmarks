@@ -2,14 +2,14 @@
 
 Run from this directory with a fresh `build` directory. Set `H` to the native
 compiler and `CPU` to one allowed logical CPU. The driver requires read-only
-executable images and verifies the release plan against the Direct ELF digest.
+executable images and checks the native build plan and the Direct ELF digest.
 The Exec policy pins both images. Keep the build response with the output.
 
 ```bash
 set -eu
 export HIRSEL_MAX_JOBS=2
 mkdir -p build
-"$H" build hirsel --release --json -o build/synth-hirsel >build/build.json
+"$H" build hirsel --json -o build/synth-hirsel >build/build.json
 rustc --edition 2021 -C opt-level=3 rust/main.rs -o build/synth-rust
 chmod 555 build/synth-hirsel build/synth-rust
 cat >build/exec.policy <<EOF
@@ -22,7 +22,7 @@ exec_v1.Policy(profiles: [
  ], env: [], dirs: [("kit", "$PWD/build")]))
 ])
 EOF
-"$H" build driver --release --grant Args --grant Stdout --grant ReadOnlyDir=build --grant Tasks --grant "Exec=build/exec.policy hirsel,rust,perf" -o build/driver
+"$H" build driver --grant Args --grant Stdout --grant ReadOnlyDir=build --grant Tasks --grant "Exec=build/exec.policy hirsel,rust,perf" -o build/driver
 taskset -c "$CPU" build/driver "--hirsel-exec=build/exec.policy hirsel,rust,perf" dry 1 >build/dry
 taskset -c "$CPU" build/driver "--hirsel-exec=build/exec.policy hirsel,rust,perf" sample 1 >build/sample
 ```
@@ -110,7 +110,7 @@ before scaling the second down, and saturates an unrepresentable quotient.
 Both setup rows materialize all eight sparse indices. The selection rows
 consume plans built before the timer starts.
 
-The driver takes the Direct profile and image digest from the build response.
+The driver reads the backend, target and image digest from the build response.
 Check the actual clock route separately for each new kit, outside measurement. Direct uses the monotonic host clock and
 Rust uses `Instant`. A libc clock call may complete through the vDSO.
 A syscall trace of the empty row distinguishes kernel crossings.

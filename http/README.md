@@ -21,7 +21,7 @@ Python 3, and the Hirsel release in [pins.json](pins.json) as `hirsel` on your `
 [Get it](#get-the-pinned-hirsel) if you have another one or none. From this directory:
 
 ```sh
-hirsel build --release --locked tool --grant Exec=host -o target/http-bench
+hirsel build --locked tool --grant Exec=host -o target/http-bench
 target/http-bench check
 ```
 

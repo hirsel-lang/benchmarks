@@ -99,7 +99,7 @@ def measure(args, p, kernel):
                    '--runtime', str(args.runtime.resolve()), '--store', str(out / 'store'),
                    '--dir', str(host), '--grant', 'Stdout', '--json', '-o', str(exe)]
         if engine == 'llvm':
-            command.extend(['--release', '--set', f'build.root_limit={64 << 20}'])
+            command.extend(['--set', f'build.root_limit={64 << 20}'])
         built = None
         if not reuse_hirsel:
             runner.wait_load()

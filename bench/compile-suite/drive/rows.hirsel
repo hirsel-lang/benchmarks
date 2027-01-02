@@ -142,7 +142,7 @@ fn placed(p: Program, place: String) -> List[String] {
     [string.from("/usr/bin/cp"), string.from("-a"), "{setup}/\(p.tree)", "\(place)/src"]
 }
 
-/// One compiler run on `place`/src. `verb` is `check`, `dev`, `release` or `test`.
+/// One compiler run on `place`/src. `verb` is `check`, `build` or `test`.
 fn compile(
     p: Program,
     verb: String,
@@ -150,11 +150,6 @@ fn compile(
     jobs: u64,
     extra: List[String],
 ) -> List[String] {
-    let command = match verb {
-        "check" => "check",
-        "test" => "test",
-        _ => "build",
-    }
     let mut out: List[
         String,
     ] = [
@@ -164,7 +159,7 @@ fn compile(
         string.from("HIRSEL_RESIDENT_MAX=0"),
         string.from("HIRSEL_FORCE_BUILD_ID=compile-suite"), "HIRSEL_MAX_JOBS=\(jobs)",
         string.from(HIRSEL),
-        string.from(command),
+        string.from(verb),
         if p.package == "." {
             string.from("src")
         } else {
@@ -173,12 +168,9 @@ fn compile(
     ]
     also(mut out, p.flags)
     also(mut out, ["--json"])
-    if command == "build" {
+    if verb == "build" {
         also(mut out, p.grants)
         also(mut out, ["--report-phases", "-o", "image"])
-    }
-    if verb == "release" {
-        also(mut out, ["--release"])
     }
     if verb == "test" {
         also(mut out, ["--all", "--link-only", "--grant", "Tasks", "--grant", "Fs"])
@@ -407,34 +399,14 @@ fn explained(verb: String) -> List[String] {
 }
 
 fn cold(p: Program, verb: String, tier: String, samples: u64) -> Row {
-    let image = if verb == "check" || verb == "test" {
-        false
-    } else {
-        true
-    }
-    let mut engines: List[Engine] = list.new()
-    let verbs: List[String] = if image {
-        ["dev", "release"]
-    } else {
-        [clone(verb)]
-    }
-    for v in verbs {
-        let name = if image {
-            v
-        } else {
-            "hirsel"
-        }
-        list.push(
-            mut engines,
-            engine(name, cold_steps(p, v), compile(p, v, "{work}", 8u64, explained(v)), false, ""),
-        )
-    }
+    let image = verb == "build"
+    let args = compile(p, verb, "{work}", 8u64, explained(verb))
     Row(
-        id: "\(p.id)-\(if image { "build" } else { verb })",
+        id: "\(p.id)-\(verb)",
         tier: clone(tier),
         samples: samples,
         series: None,
-        engines: take engines,
+        engines: [engine("hirsel", cold_steps(p, verb), args, false, "")],
         metrics: metrics_of(p, verb, image),
         checks: if image {
             built_cold(p)
@@ -700,7 +672,7 @@ fn at_tree(steps: List[List[String]], place: String) -> List[List[String]] {
 /// answers only for the absolute path it was filled from, so each sample first builds the
 /// unedited tree where it will be edited, untimed.
 fn edited(p: Program, e: Edit, verb: String, tier: String) -> Row {
-    let image = (verb == "dev" || verb == "release") && !e.refused
+    let image = verb == "build" && !e.refused
     let edits = at_tree(e.steps, "{work}")
     let answered = verb == "check" && e.id == "noop"
     let extra = if answered {
@@ -792,12 +764,12 @@ fn sized(p: Program, shape: String, n: u64) -> Row {
             engine(
                 "hirsel",
                 [placed(p, "{work}")],
-                compile(p, "dev", "{work}", 1u64, []),
+                compile(p, "build", "{work}", 1u64, []),
                 false,
                 "",
             ),
         ],
-        metrics: metrics_of(p, "dev", true),
+        metrics: metrics_of(p, "build", true),
         checks: built_cold(p),
         artifact: written(p, true),
     )
@@ -842,7 +814,7 @@ fn literal_pair(n: u64) -> Row {
         let p = generated("literal-\(name)-\(n)", ["--grant", "Stdout"])
         list.push(
             mut engines,
-            engine(name, [placed(p, "{work}")], compile(p, "dev", "{work}", 1u64, []), false, ""),
+            engine(name, [placed(p, "{work}")], compile(p, "build", "{work}", 1u64, []), false, ""),
         )
     }
     Row(
@@ -851,7 +823,7 @@ fn literal_pair(n: u64) -> Row {
         samples: 3u64,
         series: None,
         engines: take engines,
-        metrics: metrics_of(generated("literal-line-\(n)", []), "dev", false),
+        metrics: metrics_of(generated("literal-line-\(n)", []), "build", false),
         checks: string.from(
             "{\"same\": [\"/result/counters/reachable\", \"/result/counters/compiled\"]}",
         ),
@@ -884,7 +856,7 @@ fn ordered(p: Program, broken: Option[Edit]) -> Row {
                     "seed-\(seed)"
                 },
                 before,
-                compile(p, "dev", "{work}", 4u64, extra),
+                compile(p, "build", "{work}", 4u64, extra),
                 refused,
                 "",
             ),
@@ -922,14 +894,14 @@ fn traced(p: Program, jobs: u64) -> Row {
             engine(
                 "plain",
                 [placed(p, "{work}")],
-                compile(p, "dev", "{work}", jobs, []),
+                compile(p, "build", "{work}", jobs, []),
                 false,
                 "",
             ),
             engine(
                 "traced",
                 [placed(p, "{work}")],
-                compile(p, "dev", "{work}", jobs, ["--generate-trace", "trace.json"]),
+                compile(p, "build", "{work}", jobs, ["--generate-trace", "trace.json"]),
                 false, "{\"verify\": [\"\(DRIVE)\", \"trace\", \"{work}/trace.json\"]}",
             ),
         ],
@@ -983,7 +955,7 @@ fn profiled(p: Program, id: String, jobs: u64, pin: bool) -> Row {
         if arm == "profiled" {
             list.push(mut extra, "--self-profile")
         }
-        let args = compile(p, "release", "{work}", jobs, extra)
+        let args = compile(p, "build", "{work}", jobs, extra)
         list.push(
             mut engines,
             engine(
@@ -1032,8 +1004,8 @@ fn growth_row(shape: String, n: u64, resident: bool) -> Row {
             n
         },
     )
-    let series = "\(shape)-\(if resident { "resident" } else { "local" })-release"
-    let mut row = edited(p, edit, "release", "secondary-edit")
+    let series = "\(shape)-\(if resident { "resident" } else { "local" })-build"
+    let mut row = edited(p, edit, "build", "secondary-edit")
     row.id = "\(series)-\(n)"
     row.series = Some((clone(series), n))
     row.checks = observable()
@@ -1063,7 +1035,7 @@ fn cache_study() -> Row {
         if arm == "local" {
             list.push(mut extra, "--no-remote-cache")
         }
-        let args = configured(compile(p, "release", "{work}", 2u64, extra), false, true, false)
+        let args = configured(compile(p, "build", "{work}", 2u64, extra), false, true, false)
         list.push(mut engines, engine(arm, [placed(p, "{work}")], args, false, ""))
     }
     Row(
@@ -1125,7 +1097,7 @@ fn verdict() -> Row {
     )
 }
 
-/// One release build from nothing, over an application that shares every library with an earlier
+/// One build from nothing, over an application that shares every library with an earlier
 /// build, and over the same application already built.
 fn cache_states() -> Row {
     let p = Program(
@@ -1137,8 +1109,8 @@ fn cache_states() -> Row {
     )
     let mut twin = clone(p)
     twin.package = "twin"
-    let build = compile(p, "release", "{work}", 4u64, [])
-    let other = compile(twin, "release", "{work}", 4u64, [])
+    let build = compile(p, "build", "{work}", 4u64, [])
+    let other = compile(twin, "build", "{work}", 4u64, [])
     let main = "{work}/src/app/main.hirsel"
     let changed: List[String] = [DRIVE, "edit", clone(main), "args.len(a)", "args.len(a) + 1u64"]
     let restored: List[String] = [DRIVE, "edit", main, "args.len(a) + 1u64", "args.len(a)"]
@@ -1188,11 +1160,11 @@ fn cache_states() -> Row {
     )
 }
 
-/// One cold release build by one worker and by four.
+/// One cold build by one worker and by four.
 fn workers(p: Program) -> Row {
     let mut engines: List[Engine] = list.new()
     for jobs in [1u64, 4u64] {
-        let args = compile(p, "release", "{work}", jobs, [])
+        let args = compile(p, "build", "{work}", jobs, [])
         list.push(
             mut engines,
             engine("j\(jobs)", [placed(p, "{work}")], args, false, built_cold(p)),
@@ -1204,7 +1176,7 @@ fn workers(p: Program) -> Row {
         samples: 1u64,
         series: None,
         engines: take engines,
-        metrics: metrics_of(p, "release", false),
+        metrics: metrics_of(p, "build", false),
         checks: "{\"same\": [\"artifact\"]}",
         artifact: written(p, true),
     )
@@ -1294,30 +1266,30 @@ fn incremental(mut out: List[Row]) {
     list.push(mut out, workers(find("place")))
     let mut broken = change("negative", "main.hirsel", "x ^ 17u64", "missing(x)", 0u64)
     broken.refused = true
-    let mut negative = edited(p, broken, "release", "edit")
+    let mut negative = edited(p, broken, "build", "edit")
     negative.id = "sibling-negative"
     list.push(mut out, take negative)
-    let mut restored = edited(p, edits_of_sibling()[0], "release", "edit")
+    let mut restored = edited(p, edits_of_sibling()[0], "build", "edit")
     restored.id = "sibling-restore"
     restored.checks = observable()
     let mut before: List[
         List[String],
-    ] = [placed(p, "{work}"), compile(p, "release", "{work}", 2u64, [])]
+    ] = [placed(p, "{work}"), compile(p, "build", "{work}", 2u64, [])]
     list.push(mut before, clone(at_tree(broken.steps, "{work}")[0]))
-    list.push(mut before, compile(p, "release", "{work}", 2u64, []))
+    list.push(mut before, compile(p, "build", "{work}", 2u64, []))
     let fix: List[String] = [DRIVE, "edit", "{work}/src/main.hirsel", "missing(x)", "x ^ 18u64"]
     list.push(mut before, take fix)
     restored.engines[
         0
-    ] = engine("restored", before, compile(p, "release", "{work}", 2u64, []), false, "")
+    ] = engine("restored", before, compile(p, "build", "{work}", 2u64, []), false, "")
     restored.engines[0].refusal_before = Some(4u64)
     list.push(mut out, take restored)
 
-    let mut warm = edited(p, edits_of_sibling()[0], "release", "diagnostic")
+    let mut warm = edited(p, edits_of_sibling()[0], "build", "diagnostic")
     warm.id = "sibling-edit-profile"
     warm.checks = observable()
     warm.metrics = whole()
-    warm.engines[0].argv = compile(p, "release", "{work}", 2u64, [])
+    warm.engines[0].argv = compile(p, "build", "{work}", 2u64, [])
     warm.engines[0].id = "plain"
     let mut profile = clone(warm.engines[0])
     profile.id = "profiled"
@@ -1363,7 +1335,7 @@ fn incremental(mut out: List[Row]) {
             ),
         ),
     ] {
-        let mut r = edited(program, edit, "release", "edit")
+        let mut r = edited(program, edit, "build", "edit")
         if program.id == "diamond" || program.id == "fanout-128" {
             r.checks = observable()
         }
@@ -1465,7 +1437,7 @@ fn module(p: Program, prepared: List[List[String]], exports: List[String], input
     )
 }
 
-/// A kernel's release build from nothing, and the program that build makes. The run's metrics
+/// A kernel's build from nothing, and the program that build makes. The run's metrics
 /// cover the whole process, which makes its own input.
 fn kernel(k: kernels.Kernel) -> (Row, Row) {
     let reads = k.name == "zstd-frame"
@@ -1483,7 +1455,7 @@ fn kernel(k: kernels.Kernel) -> (Row, Row) {
     let prepared: List[
         List[String],
     ] = [placed(p, "{work}"), copied("{work}/src/\(k.name).hdata", "{work}/src/hirsel.hdata")]
-    let build = compile(p, "release", "{work}", 8u64, [])
+    let build = compile(p, "build", "{work}", 8u64, [])
     let mut before = clone(prepared)
     list.push(mut before, clone(build))
     if reads {
@@ -1495,8 +1467,8 @@ fn kernel(k: kernels.Kernel) -> (Row, Row) {
             tier: "kernel-build",
             samples: 3u64,
             series: None,
-            engines: [engine("release", prepared, build, false, "")],
-            metrics: metrics_of(p, "release", true),
+            engines: [engine("hirsel", prepared, build, false, "")],
+            metrics: metrics_of(p, "build", true),
             checks: built_cold(p),
             artifact: written(p, true),
         ),
@@ -1506,7 +1478,7 @@ fn kernel(k: kernels.Kernel) -> (Row, Row) {
             samples: 3u64,
             series: None,
             engines: [
-                engine("release", before, ["/usr/bin/env", "-C", "{work}", "./image"], false, ""),
+                engine("hirsel", before, ["/usr/bin/env", "-C", "{work}", "./image"], false, ""),
             ],
             metrics: whole(),
             checks: "{\"stdout_sha256\": \"\(kernels.line_digest(k))\"}",
@@ -1717,21 +1689,6 @@ const LITERALS: u64 = 2048u64
 /// The size of the many-files tree that has twenty samples and a WebAssembly build.
 const FILES: u64 = 64u64
 
-/// Whether an edit is built with `--release` too.
-fn released(row: String) -> bool {
-    match row {
-        "git-noop"
-            | "git-leaf-body"
-            | "git-pub-type"
-            | "git-broken-syntax"
-            | "git-broken-type"
-            | "git-test-only"
-            | "diamond-dep-body"
-            | "diamond-dep-type" => true,
-        _ => false,
-    }
-}
-
 fn nonresident_build(args: List[String]) -> bool {
     list.contains(args, "build") && list.contains(args, "HIRSEL_RESIDENT_MAX=0")
 }
@@ -1768,7 +1725,7 @@ fn edit_store(mut row: Row) {
 fn rows() -> List[Row] {
     let mut out: List[Row] = list.new()
     for p in programs() {
-        for verb in ["check", "dev", "test"] {
+        for verb in ["check", "build", "test"] {
             list.push(mut out, cold(p, verb, "primary", 3u64))
         }
     }
@@ -1794,10 +1751,7 @@ fn rows() -> List[Row] {
         }
         for e in edits {
             list.push(mut out, edited(p, e, "check", tier))
-            list.push(mut out, edited(p, e, "dev", tier))
-            if released("\(id)-\(e.id)") {
-                list.push(mut out, edited(p, e, "release", tier))
-            }
+            list.push(mut out, edited(p, e, "build", tier))
             if e.id == "test-only" {
                 list.push(mut out, edited(p, e, "test", tier))
             }
@@ -1857,7 +1811,7 @@ fn rows() -> List[Row] {
 fn many_files(mut out: List[Row]) {
     for n in [16u64, 32u64, FILES, 128u64] {
         let p = generated("files-\(n)", ["--grant", "Stdout"])
-        let mut row = edited(p, edits_of_sibling()[0], "release", "edit-loop")
+        let mut row = edited(p, edits_of_sibling()[0], "build", "edit-loop")
         let warm = clone(row.engines[0])
         let fresh = clone(row.engines[1])
         let mut engines: List[Engine] = list.new()
@@ -1868,7 +1822,7 @@ fn many_files(mut out: List[Row]) {
                     engine(
                         "\(name)-j\(jobs)",
                         from.before,
-                        compile(p, "release", "{work}", jobs, []),
+                        compile(p, "build", "{work}", jobs, []),
                         false,
                         from.checks,
                     ),
@@ -1883,7 +1837,7 @@ fn many_files(mut out: List[Row]) {
         } else {
             5u64
         }
-        row.metrics = metrics_of(p, "release", true)
+        row.metrics = metrics_of(p, "build", true)
         list.push(mut out, take row)
     }
     let p = generated("files-\(FILES)", list.new())
@@ -1914,7 +1868,7 @@ fn simulation() -> Row {
             "Stderr",
         ],
     )
-    let mut row = cold(p, "release", "app", 3u64)
+    let mut row = cold(p, "build", "app", 3u64)
     row
         .checks =
         "{\"expect\": {\"/result/counters/reused\": 0, \"/result/counters/std_prelowered\": false}, \"same\": [\"observation\"], \"verify\": [\"{work}/image\", \"--placement\", \"--json\"]}"
@@ -1978,7 +1932,7 @@ fn document(
     for r in rows {
         list.push(mut lines, shown(r))
     }
-    "{\n  \"schema\": \"hirsel.perf.workload/1\",\n  \"id\": \"\(id)\",\n  \"title\": \"\(title)\",\n  \"config_epoch\": 5,\n  \"requires\": [\n    {\"name\": \"Git\", \"argv\": [\"git\", \"--version\"], \"expect\": \"git version\"},\n\(requires)],\n  \"setup\": [\n\(joined(steps, ",\n"))],\n  \"rows\": [\n\(joined(lines, ",\n"))]}\n"
+    "{\n  \"schema\": \"hirsel.perf.workload/1\",\n  \"id\": \"\(id)\",\n  \"title\": \"\(title)\",\n  \"config_epoch\": 6,\n  \"requires\": [\n    {\"name\": \"Git\", \"argv\": [\"git\", \"--version\"], \"expect\": \"git version\"},\n\(requires)],\n  \"setup\": [\n\(joined(steps, ",\n"))],\n  \"rows\": [\n\(joined(lines, ",\n"))]}\n"
 }
 
 pub fn workload() -> String {
@@ -2057,7 +2011,7 @@ fn asked(p: Program, verb: String, place: String, jobs: u64, extra: List[String]
 /// All of it happens in one directory: a cache answers only in the directory that filled it, so
 /// its files are put back and the directory itself stays.
 fn looped(p: Program, e: Edit, verb: String) -> Row {
-    let image = verb == "dev" || verb == "release"
+    let image = verb == "build"
     let quiet = e.id == "noop"
     // With its phases a check neither answers from a saved outcome nor saves one.
     let extra: List[String] = if verb == "check" && !quiet {
@@ -2204,7 +2158,7 @@ pub fn git_loop() -> String {
     let p = find("git")
     let mut lines: List[Row] = list.new()
     for e in loop_edits() {
-        for verb in ["check", "dev", "test", "release"] {
+        for verb in ["check", "build", "test"] {
             list.push(mut lines, looped(p, e, verb))
         }
     }
@@ -2253,7 +2207,7 @@ pub fn cross() -> String {
                         engine(
                             "hirsel",
                             [placed(p, "{work}")],
-                            compile(p, "dev", "{work}", 8u64, ["--target", clone(target)]),
+                            compile(p, "build", "{work}", 8u64, ["--target", clone(target)]),
                             false,
                             "",
                         ),

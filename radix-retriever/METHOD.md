@@ -77,7 +77,7 @@ Stage the same bytes under the filename expected by the unmodified upstream refe
 With Rust 1.96.0 on x86-64 Linux, run these commands from this directory.
 
 ```sh
-target/hirsel/hirsel build --release bench -o target/hirsel-bench
+target/hirsel/hirsel build bench -o target/hirsel-bench
 cd target
 cp dog.gray cat.gray
 curl -fsSL https://raw.githubusercontent.com/kujolang/kujo/976109f8af9473fe140744d2eeb277f3be167587/benchmarks/radix-cat/radix.rs -o radix.rs

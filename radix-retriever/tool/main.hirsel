@@ -274,7 +274,7 @@ fn ensure_fixture(h: Host, path: String, pin: FixturePin) -> Result[(), String] 
 
 fn build_bench(h: Host, hirsel: String) -> Result[u64, String] {
     let _ = step(h, "mkdir", ["-p", "target"], 30)?
-    let _ = step(h, hirsel, ["build", "--release", "bench", "-o", clone(BENCH_BIN)], 600)?
+    let _ = step(h, hirsel, ["build", "bench", "-o", clone(BENCH_BIN)], 600)?
     let st = std.dir.stat(h.root, BENCH_BIN) ?=> |_| "cannot stat \(BENCH_BIN)"
     Ok(st.size)
 }
@@ -452,7 +452,7 @@ fn format_results_json(
     string.push(mut out, "  \"build\": {\n")
     string.push(mut out, "    \"hirsel\": ")
     append_json_string(mut out, hirsel_ver)
-    string.push(mut out, ",\n    \"profile\": \"release\",\n")
+    string.push(mut out, ",\n")
     string.push(mut out, "    \"record_width_bits\": \(width),\n")
     string.push(mut out, "    \"binary_bytes\": \(binary_bytes)\n")
     string.push(mut out, "  },\n")

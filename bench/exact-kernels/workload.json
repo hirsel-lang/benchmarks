@@ -38,7 +38,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . -o \"$3\"",
       "build",
       "{setup}/source",
       "{toolchain}/hirsel",
@@ -47,7 +47,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --release --target-cpu x86-64-v3 -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --target-cpu x86-64-v3 -o \"$3\"",
       "build",
       "{setup}/source",
       "{toolchain}/hirsel",

@@ -63,6 +63,6 @@ pub fn build_suite(h: Host, hirsel: String, tasks: List[String]) -> Result[(), S
     step(h, "cp", ["-R", "suite", "target/suite"], "", 60)?
     write_file(h.root, "target/suite/kernels.hirsel", module(kernels))?
     step(h, hirsel, ["fmt", "target/suite"], "", 60)?
-    step(h, hirsel, ["build", "--release", "target/suite", "-o", "target/hirsel-suite"], "", 600)?
+    step(h, hirsel, ["build", "target/suite", "-o", "target/hirsel-suite"], "", 600)?
     say(h, "built \(list.len(kernels)) kernels from the pinned definitions")
 }

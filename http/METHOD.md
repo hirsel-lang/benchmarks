@@ -14,7 +14,7 @@ and Rust 1.91. It serves HTTP/1 through Hyper with Nagle's algorithm off and flu
 together. It always listens on port 8000. CI does not build it: `check --no-axum` leaves it out.
 
 The programs are built for different CPUs and take memory from different allocators. All of it is what
-the entry, or Hirsel's release build, does by itself:
+the entry, or the pinned Hirsel compiler, does by itself:
 
 | Server | CPU target | Allocator |
 |---|---|---|

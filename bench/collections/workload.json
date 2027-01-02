@@ -46,7 +46,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --frozen -o \"$3\"",
       "build",
       "{setup}/source/traces",
       "{toolchain}/hirsel",
@@ -55,7 +55,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --frozen -o \"$3\"",
       "build",
       "{setup}/source/heap",
       "{toolchain}/hirsel",
@@ -64,7 +64,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --frozen -o \"$3\"",
       "build",
       "{setup}/source/dlist",
       "{toolchain}/hirsel",
@@ -73,7 +73,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --frozen --release -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --frozen -o \"$3\"",
       "build",
       "{setup}/source/radix",
       "{toolchain}/hirsel",

@@ -253,8 +253,8 @@ fn images(dir: Dir) -> String {
         assert(result.unwrap(std.json.text_field(native, "identity")) == h)
         assert(result.unwrap(std.json.text_field(plan, "target")) == "x86_64-unknown-linux-gnu")
         assert(result.unwrap(std.json.text_field(plan, "codegen")) == "direct")
-        assert(result.unwrap(std.json.text_field(plan, "profile")) == "release")
-        "images direct release \(h) rust \(rust)"
+        assert(result.unwrap(std.json.text_field(native, "backend")) == "direct")
+        "images direct \(h) rust \(rust)"
     }
 }
 

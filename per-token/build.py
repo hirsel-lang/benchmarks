@@ -4,7 +4,7 @@
 build.py setup TOOLCHAIN SETUP
     export the pinned Hirsel sources and Rust crate, count the Hirsel tokens and build
     the crate's dependencies in both profiles
-build.py run TOOLCHAIN SETUP hirsel-dev|hirsel-release|rust-dev|rust-release
+build.py run TOOLCHAIN SETUP hirsel|rust-dev|rust-release
     compile and link a program once without reuse on one allowed CPU, run it and print one JSON line
 
 A clone at .clone beside this file serves both source exports instead of the network."""
@@ -93,7 +93,7 @@ def setup_all(toolchain, setup):
     count = setup / "count"
     token_workspace(compiler, count)
     sp.run([toolchain / "hirsel", "lock", ".", "--offline"], cwd=count, check=True, stdout=sys.stderr)
-    sp.run([toolchain / "hirsel", "build", "tokens", "--release", "--frozen", "--dir", compiler, "--grant",
+    sp.run([toolchain / "hirsel", "build", "tokens", "--frozen", "--dir", compiler, "--grant",
             "Stdout", "--grant", "Stderr", "--grant", "Args", "-o", "count-tokens"], cwd=count, check=True, stdout=sys.stderr)
     files = [f"{p}/{f}" for p in PACKAGES for f in sources(compiler / p)]
     tokens = int(sp.run([count / "count-tokens", *files], check=True, capture_output=True, text=True).stdout)
@@ -105,12 +105,11 @@ def setup_all(toolchain, setup):
 
 
 def run(toolchain, setup, engine):
-    release = engine.endswith("-release")
-    if engine.startswith("hirsel-"):
+    if engine == "hirsel":
         tokens = json.loads((setup / "tokens.json").read_text())["hirsel"]
         shutil.copytree(setup / "hirsel/compiler", "compiler")
         image = Path("image").resolve()
-        cmd = ["taskset", "-c", CPU, toolchain / "hirsel", "build", "hirsel-compiler", *["--release"] * release,
+        cmd = ["taskset", "-c", CPU, toolchain / "hirsel", "build", "hirsel-compiler",
                "--frozen", "--offline", "--json", "-o", image]
         begin = time.monotonic_ns()
         report = sp.run(cmd, cwd="compiler", env=hirsel_env(Path("cache").resolve()),
@@ -125,9 +124,9 @@ def run(toolchain, setup, engine):
         # The compiler names its modes when it is given one it does not have.
         ran = sp.run([image, "none"], capture_output=True, text=True)
         built = ran.returncode == 64 and "unknown mode `none`" in ran.stdout + ran.stderr
-    else:
+    elif engine in ("rust-dev", "rust-release"):
         tokens = RUST_TOKENS
-        image = setup / f"target-{engine}" / ("release" if release else "debug") / "probe"
+        image = setup / f"target-{engine}" / ("release" if engine == "rust-release" else "debug") / "probe"
         sp.run(**cargo(setup, engine, "clean", "--offline"))
         if image.exists() or any((image.parent / "deps").glob("libhirsel_core_ir-*.rlib")):
             raise SystemExit("Rust target still present after clean")
@@ -136,6 +135,8 @@ def run(toolchain, setup, engine):
         ns = time.monotonic_ns() - begin
         ran = sp.run([image], capture_output=True, text=True)
         built = ran.returncode == 0 and ran.stdout == "true\n"
+    else:
+        raise SystemExit(f"unknown engine: {engine}")
     print(json.dumps({"wall_ns": ns, "tokens": tokens, "ns_per_token": ns / tokens, "output_bytes": image.stat().st_size,
                       "ran": built}))
 

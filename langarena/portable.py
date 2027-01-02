@@ -143,7 +143,7 @@ def setup_all(toolchain, setup, matched_dir=None):
     manifest = package / "hirsel.hdata"
     for name in ["matmul", *(m for m in MODULES if m != "matmul")]:
         grants = ["--grant", "Tasks", "--grant", "Cores=16"] if name == "matmul" else []
-        sp.run([toolchain / "hirsel", "build", ".", "--release", "--frozen", "--offline", "--entry",
+        sp.run([toolchain / "hirsel", "build", ".", "--frozen", "--offline", "--entry",
                 f"local/langarena@1/{name}/main", "--grant", "Stdout", "--grant", "Args", "--dir", HERE / "rust",
                 *grants, "-o", name], cwd=package, env=env, check=True, stdout=sys.stderr)
         if name == "matmul":

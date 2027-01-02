@@ -7,7 +7,7 @@
     [
       "bash",
       "-c",
-      "set -euo pipefail\nexport HIRSEL_CACHE_DIR=\"$HOME/.cache/hirsel\"\ncd \"$2\"\nmkdir -p src/tokio\ncp -R \"$1/tool\" \"$1/pins.json\" src/\ncp -R \"$1/tokio/Makefile\" \"$1/tokio/src\" src/tokio/\ncd src\n\"$3\" build --release tool --frozen --grant Exec=host -o \"$2/async-bench-driver\"\n\"$2/async-bench-driver\" build --hirsel \"$3\"\nmake -C tokio build\ncp target/hirsel_async_stress \"$2/hirsel_async_stress\"\ncp tokio/target/async_stress_tokio \"$2/tokio_async_stress\"\n",
+      "set -euo pipefail\nexport HIRSEL_CACHE_DIR=\"$HOME/.cache/hirsel\"\ncd \"$2\"\nmkdir -p src/tokio\ncp -R \"$1/tool\" \"$1/pins.json\" src/\ncp -R \"$1/tokio/Makefile\" \"$1/tokio/src\" src/tokio/\ncd src\n\"$3\" build tool --frozen --grant Exec=host -o \"$2/async-bench-driver\"\n\"$2/async-bench-driver\" build --hirsel \"$3\"\nmake -C tokio build\ncp target/hirsel_async_stress \"$2/hirsel_async_stress\"\ncp tokio/target/async_stress_tokio \"$2/tokio_async_stress\"\n",
       "bash",
       "{workload}",
       "{setup}",

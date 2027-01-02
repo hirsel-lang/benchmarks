@@ -16,7 +16,8 @@ and regenerate all three documents from this directory.
 ./DRIVE cross > ../compile-cross/workload.json
 ```
 
-Epoch 5 pins the compiler input and the Place starter at the revision in the driver.
+Epoch 6 measures one native `build` per case. The driver keeps the compiler input
+and Place starter pinned to the same revision as epoch 5.
 The starter uses `MEMBER_KEY` for its hosted program. Setup fetches the
 QUIC libraries by their lock. The Git snapshot calls `ssh.client.Command`, so setup
 binds the last SSH revision with that API, removes its obsolete `waits` annotations
@@ -44,29 +45,27 @@ the headline. The secondary rows test how work grows as each input doubles.
 
 | Tier | Programs |
 |---|---|
-| `primary` | `hello`, the Git client, the compiler, a Place, a QUIC packet transfer and a diamond of four packages, each by `check`, dev, release and test linking |
-| `edit` | One edit of the Git client, QUIC or the diamond, by `check`, dev and release, built over the unedited program's cache and from nothing |
+| `primary` | `hello`, the Git client, the compiler, a Place, a QUIC packet transfer and a diamond of four packages, each by `check`, `build` and test linking |
+| `edit` | One edit of the Git client, QUIC or the diamond, by `check` and `build`, built over the unedited program's cache and from nothing |
 | `secondary` | Eight stress families in nine doubling series, plus paired literals |
-| `secondary-edit` | One edit beside 10,000 siblings, plus release scaling of unrelated and dependent bodies |
+| `secondary-edit` | One edit beside 10,000 siblings, plus build scaling of unrelated and dependent bodies |
 | `cross` | A compute library of arithmetic for two native targets, and as WebAssembly one of functions, four of the kernels and the 64-file tree |
 | `edit-loop` | One body edited in a tree of 16, 32, 64 or 128 files, with one and four workers, over the unedited tree's cache and from nothing |
-| `app` | Dev and release builds of a fleet simulation, a larger application still being developed |
+| `app` | A native build of a fleet simulation |
 | `diagnostic` | Seeded orders, traces and per-phase profiles |
 | `cache` | Local-only control and two independent empty local stores with the depot enabled |
-| `cache-state` | The diamond's release build from an empty cache, over the cache of another program with the same libraries, after a change to its own body and over its own finished executable |
-| `workers` | Cold release builds of the compiler and the Place with one and four workers |
-| `kernel-build` | A release build from nothing of each of the 41 small programs in [`kernels/`](kernels) |
+| `cache-state` | The diamond's native build from an empty cache, over the cache of another program with the same libraries, after a change to its own body and over its own finished executable |
+| `workers` | Cold builds of the compiler and the Place with one and four workers |
+| `kernel-build` | A cold build of each of the 41 small programs in [`kernels/`](kernels) |
 | `kernel-run` | Each of those programs run once at its default size, its input generation included |
 | `verdict` | One named Git test, which must execute and pass, and two small tests whose verdicts are reused or not |
 
 `protocol` is held out: budgets are set from the other programs and never tuned to it.
 
-Each primary program has a check, a paired dev and release build, and a test link.
+Each primary program has a check, a native build, and a test link.
 For hello, the diamond and the QUIC driver, setup adds one test to the copy used by
 the test row. The other programs already have tests. The Git client also has a
-test-only edit that must leave the application executable unchanged. The no-op, a leaf body,
-a public type, two broken edits and the test-only edit of the Git client, and both diamond edits,
-are also built by release.
+test-only edit that must leave the application executable unchanged.
 
 ## What a row checks
 
@@ -85,7 +84,7 @@ are also built by release.
 - **Workers.** One and four workers must write the same executable.
 - **WebAssembly.** Each `-wasm` row runs its first function on one input as a module and as
   native code, and both must give the same answer.
-- **Simulation.** The dev and the release build must print the same placement report.
+- **Simulation.** Each sample must print the same placement report.
 - **Verdicts.** Each test's own `source` says whether it ran. An edit to a table must execute the
   test that reads it and reuse the other test's pass. `--no-cache` must execute both, and
   undoing the edit must reuse both earlier passes.
@@ -131,14 +130,14 @@ combinations have no row:
 
 - **hello, Git, the compiler, the simulation and test links as WebAssembly.** A module exports
   pure functions. These programs need grants, which a compute build refuses, and a compute build
-  has no dev, release or test form.
+  cannot link tests.
 - **Everything except `hello` and Git for ARM64 Linux and Darwin.** Those need a bundle with the
   target's shell, which `compile-cross` checks on a minimal program and a real one.
 
 ## Incremental measurements
 
 Use the command above with an unpacked bundle containing both target shells.
-To select one row, append `--rows compile-suite/sibling-small-dev`. For a slope,
+To select one row, append `--rows compile-suite/sibling-small-build`. For a slope,
 select all four sizes of a series. Each sample starts from its own copy and cache.
 The runner rotates the starting engine. A failed edit must exit 1 before the
 recovery build can count. The recovered image, diagnostics and stdout must

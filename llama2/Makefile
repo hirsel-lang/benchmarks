@@ -46,7 +46,7 @@ measure check stock: build
 
 stock: target/fp-stock target/q-stock
 build: target/fp target/q
-	$(HIRSEL) build --offline --release . -o target/h
+	$(HIRSEL) build --offline . -o target/h
 
 target/fp target/q target/fp-stock target/q-stock: peer.c upstream/run.c upstream/runq.c Makefile
 	mkdir -p target

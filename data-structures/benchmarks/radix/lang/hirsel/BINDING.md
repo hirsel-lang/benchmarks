@@ -45,18 +45,18 @@ Build and run the driver from this directory with the solution in place.
 ```sh
 hirsel build . --frozen -o driver
 ./driver <case|all> <n> <reps> <warmup>
-./run-tests [path/to/solution.hirsel] [--release]
+./run-tests [path/to/solution.hirsel]
 ```
 
-The native launcher supplies `Args`. Use `./run-tests --release` for an optimized build.
+The native launcher supplies `Args`.
 
 ### Profiling
 
-Use `hirsel prof` on optimized builds; it names Hirsel functions and lines.
+Use `hirsel prof` to identify Hirsel functions and lines.
 Do not reverse-engineer `objdump` output with hashed symbols.
 
 ```sh
-hirsel prof run . --release \
+hirsel prof run . \
     --pmu cycles,branch-misses --out prof.hprof -- <case> <n> <reps> <warmup>
 hirsel prof top prof.hprof
 ```

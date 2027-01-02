@@ -52,7 +52,7 @@
     [
       "bash",
       "-c",
-      "cd \"$1\" && exec \"$2\" build . --frozen --release --dir in --grant Stdout --grant Clock --grant Args -o \"$3\"",
+      "cd \"$1\" && exec \"$2\" build . --frozen --dir in --grant Stdout --grant Clock --grant Args -o \"$3\"",
       "build",
       "{setup}/source/hirsel",
       "{toolchain}/hirsel",

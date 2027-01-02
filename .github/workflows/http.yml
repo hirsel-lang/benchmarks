@@ -35,5 +35,5 @@ jobs:
           tar -xzf target/hirsel.tar.gz -C target/hirsel
           echo "$PWD/target/hirsel" >> "$GITHUB_PATH"
       - run: hirsel test tool --all --locked --grant Tasks
-      - run: hirsel build --release --locked tool --grant Exec=host -o target/http-bench
+      - run: hirsel build --locked tool --grant Exec=host -o target/http-bench
       - run: target/http-bench check

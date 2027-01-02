@@ -11,7 +11,7 @@ build: $(OUT)/hirsel $(OUT)/peer
 
 $(OUT)/hirsel: frame.hirsel wal.hirsel main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p "$(OUT)"
-	"$(HIRSEL)" build . --frozen --release --local -o "$@"
+	"$(HIRSEL)" build . --frozen --local -o "$@"
 
 $(OUT)/peer: peer.c
 	mkdir -p "$(OUT)"

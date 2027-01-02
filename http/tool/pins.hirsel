@@ -181,7 +181,7 @@ fn same_hirsel(h: Host, pin: CompilerPin) -> Result[(), String] {
     let again = "target/http-bench.again"
     let args: List[
         String,
-    ] = ["build", "--release", "--locked", "tool", "--grant", "Exec=host", "-o", clone(again)]
+    ] = ["build", "--locked", "tool", "--grant", "Exec=host", "-o", clone(again)]
     step(h, "hirsel", args, "", 600)?
     if !succeeded(run(h, "cmp", ["--silent", again, own_path(h)?], "", 60)?) {
         return Error("this program is not what the pinned Hirsel builds from tool/: build it again")
@@ -342,7 +342,7 @@ pub fn prepare(h: Host, p: Pins, axum: bool) -> Result[(), String] {
         let _ = step(
             h,
             "hirsel",
-            ["build", "--release", "--locked", clone(name), "-o", "target/\(name)"],
+            ["build", "--locked", clone(name), "-o", "target/\(name)"],
             "",
             600,
         )?

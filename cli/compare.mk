@@ -25,7 +25,7 @@ $(HIRSEL) --version >"$$dir/compiler"; git -C "$(SOURCE)" rev-parse HEAD >"$$dir
 endef
 
 measure: prepare
-	cd .. && $(HIRSEL) build cli --release --grant 'Exec=$(POLICY)' --grant Args --grant Dir=$(SUITE) --grant Tasks --grant Clock --grant Stdout -o $(SUITE)/target/compare
+	cd .. && $(HIRSEL) build cli --grant 'Exec=$(POLICY)' --grant Args --grant Dir=$(SUITE) --grant Tasks --grant Clock --grant Stdout -o $(SUITE)/target/compare
 	@set -e; dir=$$(mktemp -d target/run.XXXXXXXX); echo "Results in $$dir"; \
 	  $(receipt); sha256sum cases.json $(if $(filter @suite,$(FILTER)),,$(wildcard fixtures.sha256)) ../cli-corpus/$(MODE).sha256 target/compare target/exec.policy >>"$$dir/inputs.sha256"; \
 	  case "$(CPU)" in ''|*[!0-9]*) echo "Select one logical CPU" >&2; exit 2;; esac; \
@@ -72,7 +72,7 @@ ifneq ($(NATIVE_BIN),)
 else
 	@set -e; rm -f $(addprefix target/bin/,$(CANDIDATES)); \
 	  if [ -n "$(HIRSEL_BIN)" ]; then install -m 555 "$(HIRSEL_BIN)" target/bin/h$(SUITE); \
-	  else (cd "$(SOURCE)" && $(HIRSEL) build "tools/h$(SUITE)" --release -o "$(abspath target/bin/h$(SUITE))"); chmod 555 target/bin/h$(SUITE); fi; \
+	  else (cd "$(SOURCE)" && $(HIRSEL) build "tools/h$(SUITE)" -o "$(abspath target/bin/h$(SUITE))"); chmod 555 target/bin/h$(SUITE); fi; \
 	  for engine in $(RIVALS); do \
 	    path=$$(command -v "$$engine" || true); \
 	    case "$$engine" in wc|sort|du|sha256sum) path=$$(command -v "gnu$$engine" || echo "$$path");; esac; \

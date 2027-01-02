@@ -109,7 +109,7 @@ fn build_wide(h: Host) -> Result[(), String] {
     step(
         h,
         "hirsel",
-        ["build", "--release", "--locked", stage, "-o", "target/server-\(WIDE_GIB)g"],
+        ["build", "--locked", stage, "-o", "target/server-\(WIDE_GIB)g"],
         "",
         600,
     )?

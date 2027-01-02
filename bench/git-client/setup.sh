@@ -6,7 +6,7 @@ printf '[pack]\n\tthreads = 1\n[gc]\n\tauto = 0\n[maintenance]\n\tauto = false\n
 cd "$setup"
 
 cp -R "$workload/corpus" corpus-source
-(cd corpus-source && "$HIRSEL" build . --release -o "$setup/corpus") >&2
+(cd corpus-source && "$HIRSEL" build . -o "$setup/corpus") >&2
 
 client() {
 	git init -q source
@@ -25,7 +25,7 @@ client() {
 	' source/cli/stopping.hirsel
 	(cd source && "$HIRSEL" lock .) >&2
 	make -s -C source install DEST=target/client >&2
-	(cd source && "$HIRSEL" build perf --frozen --release -o target/git-fixture) >&2
+	(cd source && "$HIRSEL" build perf --frozen -o target/git-fixture) >&2
 	mv source/target/client/hirsel-git source/target/git-fixture .
 }
 

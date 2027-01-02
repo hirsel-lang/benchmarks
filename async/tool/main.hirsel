@@ -315,6 +315,16 @@ fn fetch_hirsel_source(
     Ok(())
 }
 
+fn hirsel_build_flags() -> List[String] {
+    ["--grant", "Tasks", "--grant", "Clock", "--grant", "Stdout"]
+}
+
+fn hirsel_build_flags_text() -> String {
+    let mut out = string.new()
+    string.join(mut out, hirsel_build_flags(), " ")
+    out
+}
+
 fn build_hirsel_bench(
     h: Host,
     pins: Pins,
@@ -323,24 +333,13 @@ fn build_hirsel_bench(
 ) -> Result[BinMeta, String] {
     fetch_hirsel_source(h, pins, hirsel_repo)?
     let _ = step(h, "mkdir", ["-p", "target"], 30)?
-    let _ = step(
-        h,
-        clone(hirsel),
-        [
-            "build",
-            clone(HIRSEL_SRC_DIR),
-            "--release",
-            "--grant",
-            "Tasks",
-            "--grant",
-            "Clock",
-            "--grant",
-            "Stdout",
-            "-o",
-            clone(HIRSEL_BIN),
-        ],
-        600,
-    )?
+    let mut argv: List[String] = ["build", clone(HIRSEL_SRC_DIR)]
+    for flag in hirsel_build_flags() {
+        list.push(mut argv, clone(flag))
+    }
+    list.push(mut argv, "-o")
+    list.push(mut argv, clone(HIRSEL_BIN))
+    let _ = step(h, hirsel, argv, 600)?
     let (n, hex) = file_sha256_and_size(h.root, clone(HIRSEL_BIN))?
     let ver = match step(h, clone(hirsel), ["--version"], 15) {
         Ok(s) => clone(std.string.trim_ascii(s)),
@@ -350,7 +349,7 @@ fn build_hirsel_bench(
         name: "hirsel",
         path: clone(HIRSEL_BIN),
         version: ver,
-        flags: "--release --grant Tasks --grant Clock --grant Stdout",
+        flags: hirsel_build_flags_text(),
         bytes: n,
         sha256: hex,
     ))
@@ -1461,10 +1460,7 @@ fn run_cli(argv: Args, h: Host) -> Result[(), String] {
             name: "hirsel",
             path: clone(hirsel_bin),
             version: option.unwrap_or(get_opt(argv, "--hirsel-version"), "unknown"),
-            flags: option.unwrap_or(
-                get_opt(argv, "--hirsel-flags"),
-                "--release --grant Tasks --grant Clock --grant Stdout",
-            ),
+            flags: option.unwrap_or(get_opt(argv, "--hirsel-flags"), hirsel_build_flags_text()),
             bytes: h_bytes,
             sha256: h_sha,
         )

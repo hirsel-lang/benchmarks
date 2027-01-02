@@ -2,7 +2,7 @@
   "schema": "hirsel.perf.workload/1",
   "id": "compile-cross",
   "title": "The compiler writing whole programs for other systems",
-  "config_epoch": 5,
+  "config_epoch": 6,
   "requires": [
     {"name": "Git", "argv": ["git", "--version"], "expect": "git version"},
     {"name": "the aarch64-unknown-linux-gnu shell", "argv": ["ls", "{toolchain}/toolchain/targets/aarch64-unknown-linux-gnu"], "expect": "tasks-shell"},

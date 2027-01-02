@@ -191,7 +191,7 @@ pub fn check(
     step(
         h,
         hirsel,
-        ["build", "--release", "stand-in", "--grant", "Exec=host", "-o", clone(STAND_IN)],
+        ["build", "stand-in", "--grant", "Exec=host", "-o", clone(STAND_IN)],
         "",
         600,
     )?

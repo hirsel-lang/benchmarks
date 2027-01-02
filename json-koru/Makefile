@@ -9,7 +9,7 @@ check: build
 	$(MAKE) verify OUT="$(OUT)"
 build:
 	mkdir -p "$(OUT)"
-	"$(HIRSEL)" build . --locked --release --local -o "$(OUT)/hirsel"
+	"$(HIRSEL)" build . --locked --local -o "$(OUT)/hirsel"
 	"$(GO)" build -trimpath -o "$(OUT)/go" peer.go
 verify:
 	sha256sum -c inputs.sha256

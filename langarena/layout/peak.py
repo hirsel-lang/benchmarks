@@ -46,7 +46,7 @@ def observed(args, inputs, entry, label, backend, expected, directory=None):
                '--logical-charge-report', str(report), '--store', str(args.out / 'store'),
                '--json', '-o', str(stem)]
     if backend == 'llvm':
-        command.extend(['--release', '--set', f'build.root_limit={64 << 20}'])
+        command.extend(['--set', f'build.root_limit={64 << 20}'])
     if label.startswith('layout-'):
         command += ['--grant', 'Stdout']
     if directory:

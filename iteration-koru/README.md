@@ -2,7 +2,7 @@
 
 Hirsel and Rust run the [iteration models and channels](https://github.com/korulang/koru-benchmarks/tree/67a2c9cd196c0033ef9c668aa6db018753dabb94/suites) from Koru's MIT-licensed benchmark corpus. [LICENSE.koru](LICENSE.koru) records the source license. The pinned oracles in [workload.json](workload.json) apply independently to both implementations.
 
-Run the portable runner with `--workload /absolute/path/to/iteration-koru`. The two release executables use x86-64-v3. Each accepts `ROW COUNT`, for example `fms-hash-opaque 10000000`. Run `hirsel test . --frozen --exact local/iteration_koru@1/main/iteration_and_channel_oracles` for arithmetic, empty, odd-tail, queue saturation and per-producer ordering checks.
+Run the portable runner with `--workload /absolute/path/to/iteration-koru`. Both executables use x86-64-v3. Each accepts `ROW COUNT`, for example `fms-hash-opaque 10000000`. Run `hirsel test . --frozen --exact local/iteration_koru@1/main/iteration_and_channel_oracles` for arithmetic, empty, odd-tail, queue saturation and per-producer ordering checks.
 
 | Tier | Work |
 | --- | --- |

@@ -98,7 +98,7 @@ $(OUT)/toolchain.sha256: $(OUT)/hirsel.ok FORCE
 FORCE:
 
 $(SERVER): $(OUT)/toolchain.sha256 $(wildcard app/*)
-	$(HIRSEL) build app --release --local --locked -o $@.new
+	$(HIRSEL) build app --local --locked -o $@.new
 	mv $@.new $@
 
 # Each test starts in an empty directory of its own.

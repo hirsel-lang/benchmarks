@@ -366,7 +366,7 @@ fn allocations(h: Host, hirsel: String, tasks: u64) -> Result[List[Allocations],
         let path = "target/profiles/\(task).hprof"
         let mut words: List[
             String,
-        ] = ["prof", "run", "target/suite", "--release", "--mem=exact", "--out", clone(path), "--"]
+        ] = ["prof", "run", "target/suite", "--mem=exact", "--out", clone(path), "--"]
         for word in launch_words(task, read_inputs(h.root, task, "measured")?) {
             list.push(mut words, clone(word))
         }
@@ -501,7 +501,6 @@ pub fn measure(
             "/usr/bin/env", "XDG_CACHE_HOME=\(cache)",
             clone(hirsel),
             "build",
-            "--release",
             "--no-remote-cache",
             "target/suite",
             "-o",

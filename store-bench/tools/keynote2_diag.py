@@ -62,7 +62,7 @@ def flight_argv(prof_cmd, arm, hl, prof_runtime, data, out, store):
     """The M9 Flight launch of the staged arm's client under `hirsel prof run --tasks`."""
     lib = Path(arm) / "stage/lib"
     return [*shlex.split(prof_cmd), "run", str(lib / "programs/client"), "--tasks",
-            "--libraries", str(lib), "--source-core", "--source-std", "--release", "--backend", "llvm",
+            "--libraries", str(lib), "--source-core", "--source-std", "--backend", "llvm",
             "--runtime", str(prof_runtime),
             "--cc", str(Path(hl) / "tools/buck2/toolchains/llvm-files/bin/hirsel-clang"),
             "--entry", "local/store_bench_keynote2@1/main/main", "--dir", str(data),

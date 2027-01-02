@@ -5,7 +5,7 @@ SUITES := wc sort fd sd du awk csv loc bat hash grep sed fzf jq diff toml md ps
 .PHONY: measure
 measure:
 	mkdir -p target
-	$(HIRSEL) build . --release --dir target --grant Args --grant Stdout -o target/report
+	$(HIRSEL) build . --dir target --grant Args --grant Stdout -o target/report
 	@set -e; run=$$(mktemp -d target/run.XXXXXXXX); failed=0; \
 	  for suite in $(SUITES); do \
 	    $(MAKE) -C ../$$suite measure CPU="$(CPU)" FILTER=@suite SUMMARY="$$PWD/$$run/$$suite.tsv" || failed=1; \

@@ -1,7 +1,7 @@
 # Ordered persistent map benchmark
 
-The `omap` arm of `core/tools/store_bench` builds this program in development and
-release profiles; `core/twins/omap.rs` is its Rust twin.
+The `omap` arm of `core/tools/store_bench` builds this program. Its Rust twin is
+`core/twins/omap.rs`.
 Each workload runs in a separate process. `insert` measures 100,000 ascending
 u64 inserts from empty. `lookup`, `range` and `snapshots` populate 100,000 rows
 before the measured region. The operations are 100,000 permuted lookups, a
@@ -14,8 +14,8 @@ FromIterator uses repeated unique inserts; BTreeMap uses its sorted collector.
 `unwrap` is a separate wrapper-cost control with 32 child Arcs.
 
 `store_bench omap --host DIR` (see its README) first checks that
-`resource_refused.hirsel` is refused under LANG-12, then builds `hirsel-dev` and
-`hirsel-release` with the `DIR` grant and an optional `--runtime ARCHIVE`.
+`resource_refused.hirsel` is refused under LANG-12, then builds the Hirsel executable
+with the `DIR` grant and an optional `--runtime ARCHIVE`.
 `hirsel-perf`'s gated host takes the samples. Evidence belongs outside the repository.
 Each measurement tag directory must be new; the runner never overwrites a sample.
 Retain censored rows.

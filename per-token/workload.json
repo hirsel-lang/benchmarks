@@ -2,7 +2,7 @@
   "schema": "hirsel.perf.workload/1",
   "id": "per-token",
   "title": "Compile time per source token against rustc",
-  "config_epoch": 2,
+  "config_epoch": 3,
   "requires": [
     {
       "name": "Rust 1.99.0",
@@ -47,7 +47,7 @@
       "timeout_s": 900,
       "engines": [
         {
-          "engine": "hirsel-release",
+          "engine": "hirsel",
           "argv": [
             "python3",
             "-B",
@@ -55,19 +55,7 @@
             "run",
             "{toolchain}",
             "{setup}",
-            "hirsel-release"
-          ]
-        },
-        {
-          "engine": "hirsel-dev",
-          "argv": [
-            "python3",
-            "-B",
-            "{workload}/build.py",
-            "run",
-            "{toolchain}",
-            "{setup}",
-            "hirsel-dev"
+            "hirsel"
           ]
         },
         {

@@ -60,7 +60,7 @@ measure: target/bench
 
 target/bench: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
-	$(HIRSEL) build . --locked --release --grant Args --grant Dir=. -o $@
+	$(HIRSEL) build . --locked --grant Args --grant Dir=. -o $@
 
 test:
 	$(HIRSEL) test . --all --locked --grant Dir=.

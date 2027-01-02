@@ -40,15 +40,15 @@ hirsel build . --frozen -o driver
 ```
 
 The launcher supplies `Args` automatically. Run `./run-tests ./heap.hirsel`
-to check the full peer matrix. Pass `--release` to check an optimized build.
+to check the full peer matrix.
 
 ### Profiling
 
-Use `hirsel prof` on optimized builds; it names Hirsel functions and lines.
+Use `hirsel prof` to identify Hirsel functions and lines.
 Do not reverse-engineer `objdump` output with hashed symbols.
 
 ```sh
-hirsel prof run . --release \
+hirsel prof run . \
     --pmu cycles,branch-misses --out prof.hprof -- <case> <n> <reps> <warmup>
 hirsel prof top prof.hprof
 ```

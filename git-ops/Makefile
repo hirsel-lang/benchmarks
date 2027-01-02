@@ -57,7 +57,7 @@ measure: target/fixture $(CLIENT)
 
 target/fixture: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
-	$(HIRSEL) build . --locked --release --grant Stdout -o $@
+	$(HIRSEL) build . --locked --grant Stdout -o $@
 
 $(CLIENT):
 	mkdir -p target

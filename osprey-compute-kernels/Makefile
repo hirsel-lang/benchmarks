@@ -11,7 +11,7 @@ build: $(OUT)/hirsel $(OUT)/rust $(addprefix $(OUT)/c/,$(CASES))
 
 $(OUT)/hirsel: main.hirsel hirsel.hdata hirsel.lock Makefile
 	mkdir -p "$(OUT)"
-	$(HIRSEL) build . --locked --release -o "$@"
+	$(HIRSEL) build . --locked -o "$@"
 
 $(OUT)/c/%: reference/%.c reference/bench_seed.h Makefile
 	mkdir -p "$(OUT)/c"

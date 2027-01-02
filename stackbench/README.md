@@ -19,7 +19,7 @@ node loop.mjs --negative
 
 The first command compares the installed reference in `.upstream` with the working `reference-app/`. Edit that directory and rerun. Missing clients come from the installed reference. Both sides default to the complete kit directory in `HIRSEL_KIT` or `~/.cache/hirsel/self-host`. Use `--baseline-app` or `--baseline-kit` to change the starting point. For a kit-only comparison, keep the app sources identical.
 
-Each pair runs baseline then candidate with fresh app, browser and native Store containers and a new volume per sample. BuildKit reuses unchanged layers. The baseline kit resolves the installed Store lock offline in the run directory. Both kits build that same copy with `--release --offline --frozen`. Incompatible locks stop the run.
+Each pair runs baseline then candidate with fresh app, browser and native Store containers and a new volume per sample. BuildKit reuses unchanged layers. The baseline kit resolves the installed Store lock offline in the run directory. Both kits build that same copy with `--offline --frozen`. Incompatible locks stop the run.
 
 Read the catalog p50 and p95 deltas as candidate minus baseline. Negative values mean faster responses. Each sample warms eight requests, then times 100 sequential `GET /api/items` requests through JSON decoding and verifies names, prices and stock against the recipe fixture outside the timer. The upstream ecommerce L3 grader then runs `901a`. It changes Desk Lamp East stock from 55 to 5 and checks that the open storefront updates without a reload. Grade time includes a fixed four-second wait.
 

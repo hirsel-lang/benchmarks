@@ -69,7 +69,7 @@ def build(args, phase, backend, observed=False):
         linker.chmod(0o755)
         command += ['--cc', linker]
     if backend == 'llvm':
-        command += ['--release', '--set', f'build.root_limit={64 << 20}']
+        command += ['--set', f'build.root_limit={64 << 20}']
     if observed:
         command += ['--logical-charge-report', stem.with_suffix('.memory.json')]
     result = execute(command)
@@ -148,8 +148,6 @@ def laws(args):
                            [args.artifacts['compiler'], 'test', '--all', '--inputs', request, '--backend', backend,
                             '--runtime', args.artifacts['runtime'], '--store', args.out / 'store',
                             '--set', 'tests.root_limit=67108864', '--test-timeout', '30', '--json', '-o', stem.with_suffix('.programs')])
-                if backend == 'llvm':
-                    command += ['--release']
                 result = execute(command)
                 stem.with_suffix('.stdout').write_bytes(result.stdout)
                 stem.with_suffix('.stderr').write_bytes(result.stderr)

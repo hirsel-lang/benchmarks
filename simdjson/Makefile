@@ -6,7 +6,7 @@ RUN := taskset -c $(CPU)
 .PHONY: measure test check
 measure:
 	mkdir -p target
-	$(HIRSEL) build . --release --locked -o target/hirsel
+	$(HIRSEL) build . --locked -o target/hirsel
 	$(CXX) $(CPPFLAGS) -O3 -std=c++17 peer.cpp $(SIMDJSON_LIBS) -o target/simdjson
 ifeq ($(DATA),)
 	target/hirsel generate

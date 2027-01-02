@@ -86,7 +86,7 @@ def compile_corpus(compiler, package, out, cache):
     env = dict(os.environ, HIRSEL_CACHE_DIR=str(cache), HIRSEL_NO_RESIDENT="1", HIRSEL_MAX_JOBS="1")
     compiled = 0
     for name in MODULES:
-        report = sp.run(["taskset", "-c", "2", compiler, "build", ".", "--release", "--frozen", "--offline",
+        report = sp.run(["taskset", "-c", "2", compiler, "build", ".", "--frozen", "--offline",
                          "--json", "--entry", f"local/langarena@1/{name}/main", "--grant", "Stdout", "--grant",
                          "Args", "--dir", CORPUS / "rust", "-o", out / name],
                         cwd=package, env=env, check=True, stdout=sp.PIPE, text=True).stdout

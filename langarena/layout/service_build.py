@@ -171,7 +171,7 @@ def main():
                 if stage != 'check':
                     command += ['--backend', args.backend, '--runtime', artifacts['runtime'], '--grant', 'Stdout', '-o', binary]
                     if args.backend == 'llvm':
-                        command += ['--release', '--set', f'build.root_limit={64 << 20}']
+                        command += ['--set', f'build.root_limit={64 << 20}']
                     if args.group == 'json':
                         command += ['--dir', Path(__file__).with_name('inputs').resolve()]
             else:

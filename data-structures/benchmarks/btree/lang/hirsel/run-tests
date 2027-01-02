@@ -120,7 +120,7 @@ def load_oracle(sizes: list[int]) -> dict[tuple[str, int, int], tuple[int, str, 
     return oracle
 
 
-def build_driver(hirsel: str, solution: Path, release: bool, work: Path) -> Path:
+def build_driver(hirsel: str, solution: Path, work: Path) -> Path:
     if not solution.is_file():
         raise SystemExit(f"error: solution not found: {solution}")
     shutil.copy2(SCRIPT_DIR / "driver.hirsel", work / "driver.hirsel")
@@ -128,8 +128,6 @@ def build_driver(hirsel: str, solution: Path, release: bool, work: Path) -> Path
         shutil.copy2(SCRIPT_DIR / name, work / name)
     shutil.copy2(solution, work / f"{DS}.hirsel")
     cmd = [hirsel, "build", ".", "--frozen", "-o", "driver"]
-    if release:
-        cmd.append("--release")
     proc = subprocess.run(cmd, cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if proc.returncode != 0:
         sys.stderr.write(proc.stdout)
@@ -167,7 +165,6 @@ def run_matrix(
 def main() -> int:
     ap = argparse.ArgumentParser(description=f"test a Hirsel {DS} solution against the five-peer oracle")
     ap.add_argument("solution", nargs="?", help=f"solution file (default: ./{DS}.hirsel), or a directory containing it")
-    ap.add_argument("--release", action="store_true", help="build a release binary")
     ap.add_argument("--timeout", type=int, default=300, help="per-size driver timeout in seconds (default 300)")
     args = ap.parse_args()
 
@@ -180,7 +177,7 @@ def main() -> int:
 
     with tempfile.TemporaryDirectory(prefix=f"hirsel-{DS}-test-") as td:
         work = Path(td)
-        driver = build_driver(hirsel, solution, args.release, work)
+        driver = build_driver(hirsel, solution, work)
         got = run_matrix(driver, work, sizes, args.timeout)
 
     mismatches = []

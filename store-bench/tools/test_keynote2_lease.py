@@ -397,10 +397,10 @@ class OperatorQuicLeaseTests(unittest.TestCase):
 
 
 class FlightProfRunTests(unittest.TestCase):
-    # Hand-copied from runtime 9856 handoff-verification.md "Server command", with ARM=/arm,
+    # Adapted from runtime 9856 handoff-verification.md "Server command", with ARM=/arm,
     # HL=/hl, PROF_RT=/rt/prof.a, DATA=/cell/data, OUT=/cell/out, HOME store /s.
     HANDOFF = ["/k/hirsel", "prof", "run", "/arm/stage/lib/programs/client", "--tasks",
-               "--libraries", "/arm/stage/lib", "--source-core", "--source-std", "--release",
+               "--libraries", "/arm/stage/lib", "--source-core", "--source-std",
                "--backend", "llvm", "--runtime", "/rt/prof.a",
                "--cc", "/hl/tools/buck2/toolchains/llvm-files/bin/hirsel-clang",
                "--entry", "local/store_bench_keynote2@1/main/main", "--dir", "/cell/data",

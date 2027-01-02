@@ -4,7 +4,7 @@ HIRSEL ?= hirsel
 BUILD_CPUS ?= 0,1
 CARGO ?= cargo
 RING ?= $(firstword $(wildcard $(HOME)/.cargo/registry/src/*/ring-0.17.14))
-BUILD = cd ../.. && HIRSEL_MAX_JOBS=2 taskset -c $(BUILD_CPUS) $(if $(findstring /,$(HIRSEL)),$(abspath $(HIRSEL)),$(HIRSEL)) build --release
+BUILD = cd ../.. && HIRSEL_MAX_JOBS=2 taskset -c $(BUILD_CPUS) $(if $(findstring /,$(HIRSEL)),$(abspath $(HIRSEL)),$(HIRSEL)) build
 CCFLAGS = -O3 -std=gnu11 -Wall -Wextra -Werror
 .PHONY: all live check
 all: $(OUT)/direct $(OUT)/stream $(OUT)/pair $(OUT)/ring-rsa

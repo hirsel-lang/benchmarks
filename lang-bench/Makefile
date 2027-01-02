@@ -13,10 +13,10 @@ test:
 	"$(HIRSEL)" test . --all --locked --local
 
 build:
-	"$(HIRSEL)" build . --release --target-cpu "$(TARGET_CPU)" --locked --offline --local -o target/hirsel
+	"$(HIRSEL)" build . --target-cpu "$(TARGET_CPU)" --locked --offline --local -o target/hirsel
 
 build-baseline:
-	"$(HIRSEL)" build . --release --target-cpu baseline --locked --offline --local -o target/hirsel-baseline
+	"$(HIRSEL)" build . --target-cpu baseline --locked --offline --local -o target/hirsel-baseline
 
 verify:
 	python3 run.py --hirsel "$(HIRSEL)" --target-cpu "$(TARGET_CPU)" --rust-target-cpu "$(RUST_TARGET_CPU)" --verify-only

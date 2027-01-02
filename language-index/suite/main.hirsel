@@ -1,6 +1,6 @@
 // Integers are i64 with the default checks: overflow, division by zero, a lossy
 // conversion or an index outside its bounds stops the program. The program is built
-// with `hirsel build --release` and no other option. Bytes stay u8 until a kernel does
+// with `hirsel build` and no other option. Bytes stay u8 until a kernel does
 // arithmetic with them.
 
 fn integer(input: String) -> Result[i64, String] {

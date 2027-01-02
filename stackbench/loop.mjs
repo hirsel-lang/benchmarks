@@ -83,7 +83,7 @@ function prepare(label, kit, source) {
   if (!kits.has(kit)) {
     const cli = join(kit, 'hirsel');
     const kitSha256 = hashDirectory(kit).sha256;
-    const storeImage = build(label + '-store', tag => buildStoreImage(kit, tag, { release: true, storeDir }));
+    const storeImage = build(label + '-store', tag => buildStoreImage(kit, tag, { storeDir }));
     kits.set(kit, { kitSha256, version: execFileSync(cli, ['--version'], { encoding: 'utf8' }).split('\n')[0], storeImage });
   }
   const app = join(scratch, label);

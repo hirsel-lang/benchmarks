@@ -30,7 +30,7 @@ are part of the comparison.
 directory:
 
 ```sh
-hirsel build hirsel --release --set build.root_limit=67108864 -o awfy-harness
+hirsel build hirsel --set build.root_limit=67108864 -o awfy-harness
 ./awfy-harness Mandelbrot 1 500
 ```
 
@@ -179,7 +179,7 @@ largest section and sized-symbol deltas. Run from the Hirsel repository root;
 image paths are relative to the working directory:
 
 ```sh
-hirsel build core/programs/elf_census --release -o elf-census
+hirsel build core/programs/elf_census -o elf-census
 ./elf-census diff BASELINE CANDIDATE \
   --text-budget-pct 2 --file-budget-pct 0 --max-bytes 514720 [--json]
 ```

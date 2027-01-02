@@ -19,9 +19,9 @@ PIN = taskset -c "$(CPU)"
 prepare: ui
 	mkdir -p target/out
 	$(HIRSEL) --version >target/compiler
-	$(HIRSEL) build --release --locked target/ui/examples/bench -o target/bench
+	$(HIRSEL) build --locked target/ui/examples/bench -o target/bench
 	if [[ $(GPU) = 1 ]]; then
-		$(HIRSEL) build --release --locked target/ui/examples/bench_gpu -o target/bench_gpu \
+		$(HIRSEL) build --locked target/ui/examples/bench_gpu -o target/bench_gpu \
 			--approve "$$(jq -er .ui.gpu_approval pins.json)"
 	fi
 	$(HIRSEL) --version | cmp - target/compiler
@@ -66,7 +66,7 @@ chat: ui
 	mkdir -p target/out
 	args=()
 	if [[ "$(CHAT_FONTS)" != /usr/share/fonts/truetype ]]; then args+=(--rebind-dir "fonts_root=$(CHAT_FONTS)"); fi
-	$(HIRSEL) build --release --locked target/ui/examples/chat_bench -o target/chat_bench "$${args[@]}" --approve $(CHAT_APPROVE)
+	$(HIRSEL) build --locked target/ui/examples/chat_bench -o target/chat_bench "$${args[@]}" --approve $(CHAT_APPROVE)
 	for f in Sans-Regular Sans-Bold Sans-Italic Mono-Regular; do
 		test -s "$(CHAT_FONTS)/liberation/Liberation$$f.ttf"
 	done

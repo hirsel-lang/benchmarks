@@ -37,15 +37,13 @@ hirsel build . --frozen -o driver
 ./run-tests ./hashmap.hirsel
 ```
 
-Pass `--release` to `run-tests` to check an optimized build.
-
 ### Profiling
 
-Use `hirsel prof` on optimized builds; it names Hirsel functions and lines.
+Use `hirsel prof` to identify Hirsel functions and lines.
 Do not reverse-engineer `objdump` output with hashed symbols.
 
 ```sh
-hirsel prof run . --release \
+hirsel prof run . \
     --pmu cycles,branch-misses --out prof.hprof -- <case> <n> <reps> <warmup>
 hirsel prof top prof.hprof
 ```

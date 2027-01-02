@@ -26,7 +26,7 @@ build: $(BENCH) $(REG_FRONT) $(REG_WRITER)
 
 $(BENCH): main.hirsel fixture.hirsel tar_security.hirsel resolver_model.hirsel server_bench.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
-	$(HIRSEL) build . --locked --release \
+	$(HIRSEL) build . --locked \
 	  --grant Args --grant Dir=. --grant Stdout --grant Clock --grant Tasks \
 	  --grant 'Net=Connect 127.0.0.1/32 1-65535;Tls 127.0.0.1 1-65535 System' \
 	  -o $@
@@ -68,7 +68,7 @@ $(REG_FRONT) $(REG_WRITER): target/upstream/.git
 	(
 	  cd target/upstream
 	  rm -rf .bench-build-out
-	  $(HIRSEL) build app.hirsel --release --frozen \
+	  $(HIRSEL) build app.hirsel --frozen \
 	    --package-store core/vendor \
 	    --member local_front --member local_writer \
 	    -o .bench-build-out

@@ -7,7 +7,7 @@ build: target/hirsel target/cpp
 
 target/hirsel: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
-	$(HIRSEL) build . --release -o $@
+	$(HIRSEL) build . -o $@
 
 target/cpp: peer.cpp
 	mkdir -p target

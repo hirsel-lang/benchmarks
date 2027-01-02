@@ -116,7 +116,6 @@ def build_hirsel(hirsel: str, target_cpu: str, out_path: Path) -> None:
         hirsel,
         "build",
         ".",
-        "--release",
         "--target-cpu",
         target_cpu,
         "--locked",

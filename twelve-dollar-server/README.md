@@ -15,7 +15,7 @@ Hirsel fetches its one dependency:
 
 ```sh
 hirsel check app --locked
-hirsel build app --release --locked -o server
+hirsel build app --locked -o server
 ```
 
 Without an installed Hirsel, `make hirsel` downloads the pinned release to `target/hirsel/hirsel`.
@@ -27,7 +27,7 @@ The server needs the challenge's database. `make database` creates one and puts 
 
 ```sh
 make database
-JWT_SECRET=twelve-dollar-challenge hirsel run app --release --locked \
+JWT_SECRET=twelve-dollar-challenge hirsel run app --locked \
   --rebind-dir data="$PWD/target/data"
 ```
 

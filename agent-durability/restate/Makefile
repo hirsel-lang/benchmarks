@@ -57,7 +57,7 @@ target/peer/restate-server: | target
 	mv -T "$$src/runtime" "$(OUT)/peer"
 
 worker: | target
-	"$(HIRSEL)" build store --release --frozen $(PACKAGES) --compile-timeout 30m -o "$(OUT)/worker"
+	"$(HIRSEL)" build store --frozen $(PACKAGES) --compile-timeout 30m -o "$(OUT)/worker"
 
 lash-child: | target
 	: "$${LASH_SRC:?set LASH_SRC to a clone of hirsel-lang/lash}"
@@ -71,7 +71,7 @@ lash-child: | target
 	echo 'pkg_v1.Workspace(members: ["harness", "child"])' > hirsel.hdata
 	"$(HIRSEL)" lock . $(LOCK_FLAGS) $(PACKAGES)
 	echo '$(LASH_LOCK)  hirsel.lock' | sha256sum -c -
-	"$(HIRSEL)" build child --release --frozen $(PACKAGES) --compile-timeout 30m -o "$(OUT)/lash-child"
+	"$(HIRSEL)" build child --frozen $(PACKAGES) --compile-timeout 30m -o "$(OUT)/lash-child"
 
 check: all
 	cd driver

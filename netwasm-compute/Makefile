@@ -8,7 +8,7 @@ SHELL := /bin/bash
 
 build:
 	mkdir -p "$(OUT)"
-	"$(HIRSEL)" build . --release --frozen --target-cpu "$(TARGET_CPU)" -o "$(OUT)/hirsel"
+	"$(HIRSEL)" build . --frozen --target-cpu "$(TARGET_CPU)" -o "$(OUT)/hirsel"
 	gcc -O3 -march=$(TARGET_CPU) -ffp-contract=off -std=c17 -Wall -Wextra -Werror peer.c -lm -o "$(OUT)/peer"
 	"$(RUSTC)" --edition=2021 -O -C target-cpu=$(TARGET_CPU) -C codegen-units=1 -C panic=abort peer.rs -o "$(OUT)/rust"
 

@@ -11,7 +11,7 @@ osprey-compute-kernels/target/c/binarytrees
 osprey-compute-kernels/target/rust binarytrees
 ```
 
-The check compares each release binary's complete stdout with its oracle. The portable [workload](workload.json) also pins the SHA-256 of those exact bytes. It collects whole-process wall time, user-mode instructions and cycles, and peak RSS. For a single row in an unpacked Hirsel performance bundle, run `bash hirsel-perf/run --workload "$PWD/osprey-compute-kernels" --rows osprey-compute-kernels/wordfreq`.
+The check compares each binary's complete stdout with its oracle. The portable [workload](workload.json) also pins the SHA-256 of those exact bytes. It collects whole-process wall time, user-mode instructions and cycles, and peak RSS. For a single row in an unpacked Hirsel performance bundle, run `bash hirsel-perf/run --workload "$PWD/osprey-compute-kernels" --rows osprey-compute-kernels/wordfreq`.
 
 ## Comparison details
 

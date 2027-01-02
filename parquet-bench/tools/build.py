@@ -6,9 +6,9 @@
 
 Hirsel: the parquet package is exported from `--parquet-dir` at the committed
 `--parquet-rev` (never the working tree), packed, and staged as a dependent
-exactly as a consumer sees the archive. One `--release`
-executable per worker count, because `build.workers` is fixed at build time;
-the driver itself serves every dataset. Rust: `cargo build --release` of engines/rust with its committed lock.
+exactly as a consumer sees the archive. It builds one executable per
+worker count because `build.workers` is fixed at build time.
+The driver itself serves every dataset. Rust: `cargo build --release` of engines/rust with its committed lock.
 Writes DIR/BUILD.json: binary sha256s, toolchain and crate versions, the
 parquet commit and archive digest, and every flag.
 """
@@ -56,7 +56,7 @@ def build_hirsel(a, out, info):
     common = dict(parquet_rev=rev, driver_sha256=sha256(source / "driver.hirsel"),
                   template_sha256=sha256(source / "hirsel.hdata.in"), kit_sha256=sha256(hb),
                   compiler_digest=compiler, builder_sha256=sha256(__file__))
-    flags = ["--locked", "--release", "--set", f"build.root_limit={a.root_limit}", "--set", "build.workers=W",
+    flags = ["--locked", "--set", f"build.root_limit={a.root_limit}", "--set", "build.workers=W",
              "--dir", ".", "--grant", "Stdout", "--grant", "Tasks", "--grant", "Clock"]
     inputs = {f"w{w}": dict(common, flags=[f.replace("workers=W", f"workers={w}") for f in flags])
               for w in a.workers}

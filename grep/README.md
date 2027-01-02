@@ -16,7 +16,7 @@ make measure HGREP=/path/to/hgrep/checkout BGREP=/path/to/bgrep
 Set `HIRSEL` to an absolute compiler path to choose a kit. The [Makefile](Makefile)
 pins the hgrep source revision and SHA-256 of both Linux x64 distributions
 and the SQLite archive. By default [the build](../cli/compare.mk) checks the
-downloads, builds hgrep in release mode, and hashes every input. An explicit
+downloads, builds hgrep, and hashes every input. An explicit
 `BGREP` binary replaces the pinned download.
 
 ## Workloads

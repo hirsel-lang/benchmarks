@@ -16,7 +16,7 @@ mkdir -p target/hirsel
 curl -fsSL "$(jq -r .hirsel.url pins.json)" -o target/hirsel.tar.gz
 echo "$(jq -r .hirsel.sha256 pins.json)  target/hirsel.tar.gz" | sha256sum -c
 tar -xzf target/hirsel.tar.gz -C target/hirsel
-target/hirsel/hirsel build --release tool --grant Exec=host -o target/language-index
+target/hirsel/hirsel build tool --grant Exec=host -o target/language-index
 target/language-index check --hirsel target/hirsel/hirsel
 ```
 

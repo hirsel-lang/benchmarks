@@ -1,6 +1,6 @@
 # Async runtime benchmarks (Hirsel vs Rust/Tokio)
 
-Paired release-mode comparison of [Hirsel](https://github.com/hirsel-lang/hirsel)'s async runtime against [Rust/Tokio](https://github.com/tokio-rs/tokio) (`tokio 1.53.2`, direct `rustc`, no `cargo`) on identical CLI arguments, identical work counts, exact 64-bit checksum verification, and equal CPU pinning on the same host.
+Paired comparison of [Hirsel](https://github.com/hirsel-lang/hirsel)'s async runtime against [Rust/Tokio](https://github.com/tokio-rs/tokio) (`tokio 1.53.2`, direct `rustc`, no `cargo`) on identical CLI arguments, identical work counts, exact 64-bit checksum verification, and equal CPU pinning on the same host.
 
 - **No duplicate Hirsel kernels**: [`pins.json`](pins.json) pins Hirsel's existing `async_stress` source at commit [`3ee359bca18610de052950159d6cc17b50f50893`](https://github.com/hirsel-lang/hirsel/tree/3ee359bca18610de052950159d6cc17b50f50893/tools/perf/portable/workloads/runtime/async_stress) with exact byte lengths and SHA-256 digests.
 - **Rust/Tokio peer**: [`tokio/`](tokio/README.md) implements the exact same CLI and JSON contract using pinned `tokio 1.53.2` + `pin-project-lite 0.2.19` compiled directly via `rustc`.
@@ -88,7 +88,7 @@ From `async/` on x86-64 Linux with `hirsel`, `rustc`, `make`, `taskset`, `/usr/b
 
 ```sh
 # 1. Build the pure-Hirsel paired driver
-hirsel build --release tool --frozen --grant Exec=host -o target/async-bench-driver
+hirsel build tool --frozen --grant Exec=host -o target/async-bench-driver
 
 # 2. Fetch, SHA-256 verify, and build the pinned Hirsel async_stress binary (commit 3ee359bca18)
 ./target/async-bench-driver build --hirsel "$(command -v hirsel)"

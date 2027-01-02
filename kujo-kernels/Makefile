@@ -10,7 +10,7 @@ engines := hirsel go rust
 build: rust
 	mkdir -p "$(OUT)"
 	cp hirsel.hdata hirsel.lock main.hirsel laws.hirsel "$(OUT)/"
-	(cd "$(OUT)" && "$(HIRSEL)" build . --locked --release -o hirsel)
+	(cd "$(OUT)" && "$(HIRSEL)" build . --locked -o hirsel)
 	"$(GO)" build -trimpath -o "$(OUT)/go" peer.go
 	"$(OUT)/go" prepare > "$(OUT)/payload.json"
 	(cd "$(OUT)" && echo '3e902759134b5aea659e3c8204569a7fd767aaf81e6aa6afe8815b2c10f4c156  payload.json' | sha256sum -c -)

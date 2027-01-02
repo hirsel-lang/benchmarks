@@ -75,7 +75,7 @@ def main():
                            '--source-core', '--store', str((args.out / 'store').resolve()), '--json',
                            '--metrics', str((args.out / f'{stage}.metrics.json').resolve())]
                 if stage != 'check':
-                    command += ['--backend', 'llvm', '--release', '--set', f'build.root_limit={64 << 20}',
+                    command += ['--backend', 'llvm', '--set', f'build.root_limit={64 << 20}',
                                 '--runtime', str(args.runtime.resolve()), '--grant', 'Stdout', '-o', str(binary.resolve())]
             else:
                 command = [str(rustc), *flags, str(rust.resolve()), '-o', str(binary.resolve())]

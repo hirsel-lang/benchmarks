@@ -18,7 +18,7 @@ All peers run warm and in process. Hirsel and arrow-rs both include footer reads
 
 | peer | version | reads | `ramwrite` | `streamwrite` |
 |---|---|---|---|---|
-| `hirsel` | hirsel-parquet at the commit in BUILD.json, `--release`, `build.workers=W` | `fold_column_groups_parallel`; the plan's filter gives each group's row mask | `pool_write_columns_stream_parallel` from shared batches | `write_column_groups_parallel`; each worker decodes one source group and re-encodes it |
+| `hirsel` | hirsel-parquet at the commit in BUILD.json, `build.workers=W` | `fold_column_groups_parallel`; the plan's filter gives each group's row mask | `pool_write_columns_stream_parallel` from shared batches | `write_column_groups_parallel`; each worker decodes one source group and re-encodes it |
 | `rust` | arrow-rs `parquet` crate (Cargo.lock) | kept row groups split over W threads, one reader each | parallel group encoding from preloaded RecordBatches | serial input decode and parallel group encoding in bounded waves |
 | `polars` | 2.2.0 (`POLARS_MAX_THREADS=W`) | `scan_parquet` → filter → aggregate | `DataFrame.write_parquet` | `scan_parquet().sink_parquet()` |
 | `duckdb` | 2.0.1 (`threads=W`) | SQL over `read_parquet` | `COPY t TO` from a table | `COPY (SELECT * FROM read_parquet) TO` |

@@ -6,7 +6,7 @@ cd "$setup"
 
 hot() {
 	cp -R "$workload/hot" hot-source
-	(cd hot-source && "$hirsel" build . --release -o "$setup/hot") >&2
+	(cd hot-source && "$hirsel" build . -o "$setup/hot") >&2
 }
 
 grid() {
@@ -18,7 +18,7 @@ grid() {
 	(
 		cd ui
 		"$hirsel" lock . --package-store "$PWD/.packages"
-		"$hirsel" build examples/grid_edits --release --package-store "$PWD/.packages" -o "$setup/grid"
+		"$hirsel" build examples/grid_edits --package-store "$PWD/.packages" -o "$setup/grid"
 	) >&2
 }
 

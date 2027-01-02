@@ -625,7 +625,7 @@ def validate_prof_argv(prof_argv):
 _ABS = object()
 PROF_RUN_FLIGHT = (
     "run", _ABS, "--tasks",
-    "--libraries", _ABS, "--source-core", "--source-std", "--release", "--backend", "llvm",
+    "--libraries", _ABS, "--source-core", "--source-std", "--backend", "llvm",
     "--runtime", _ABS, "--cc", _ABS,
     "--entry", "local/store_bench_keynote2@1/main/main", "--dir", _ABS,
     "--set", "build.root_limit=8589934592", "--set", "place.n_place=1048576",

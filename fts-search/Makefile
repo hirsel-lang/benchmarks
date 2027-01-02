@@ -4,7 +4,7 @@ SQLITE_LIBS ?= -lsqlite3
 .PHONY: measure test check
 measure:
 	mkdir -p target
-	$(HIRSEL) build . --release --locked -o target/hirsel
+	$(HIRSEL) build . --locked -o target/hirsel
 	$(CXX) $(CPPFLAGS) -O3 -std=c++17 peer.cpp $(SQLITE_LIBS) -o target/fts5
 	target/hirsel generate
 	@set -e; for i in 1 2 3; do \

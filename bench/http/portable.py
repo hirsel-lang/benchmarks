@@ -42,7 +42,7 @@ def prepare(out, hirsel):
     else:
         go_build(out)
     subprocess.run(
-        [hirsel, "build", ".", "--release", "--set", "build.workers=1", "-o", str(out / "hirsel")],
+        [hirsel, "build", ".", "--set", "build.workers=1", "-o", str(out / "hirsel")],
         cwd=HERE, check=True, stdout=sys.stderr,
     )
 

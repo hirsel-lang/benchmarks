@@ -71,7 +71,7 @@ define driver
 	rm -rf -- "$(2)/hirsel-$(1)"
 	cp -R engines/hirsel/$(1) "$(2)/hirsel-$(1)"
 	compiler=$$(command -v "$(3)" | xargs -r realpath) && cd "$(2)" && \
-	    $(if $(RELOCK),"$$compiler" lock "hirsel-$(1)" --offline &&) "$$compiler" build "hirsel-$(1)" --locked --release -o "bin/hirsel-$(subst _,-,$(1))" $(4)
+	    $(if $(RELOCK),"$$compiler" lock "hirsel-$(1)" --offline &&) "$$compiler" build "hirsel-$(1)" --locked -o "bin/hirsel-$(subst _,-,$(1))" $(4)
 endef
 
 CLI = --grant Clock --grant Random --grant Tasks --grant Stdout
@@ -219,7 +219,7 @@ keynote2-arm:
 	cp engines/hirsel/keynote2/hirsel.hdata "$$OUT/stage/hirsel.hdata"
 	cp engines/hirsel/keynote2/hirsel.lock "$$OUT/stage/"
 	"$(JUDGE)" keynote-arm "$$ARM" < engines/hirsel/keynote2/main.hirsel > "$$OUT/stage/main.hirsel"
-	store=$$(realpath "$$STORE") && cd "$$OUT" && "$(CLI_PATH)" build stage --frozen --release -o build/bin/hirsel-keynote2 \
+	store=$$(realpath "$$STORE") && cd "$$OUT" && "$(CLI_PATH)" build stage --frozen -o build/bin/hirsel-keynote2 \
 	    --dir "$$store" --set build.root_limit=8589934592 --set place.n_place=1048576 \
 	    $(PLACE) --grant Telemetry --grant 'Net=Listen 127.0.0.1/32 4110-4110'
 	cd "$$OUT" && "$(CLI_PATH)" sdk ts build/bin/hirsel-keynote2 -o build/keynote2-sdk/main

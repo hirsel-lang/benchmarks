@@ -16,7 +16,7 @@ SMT siblings, available cores and topology on your host.
 
 ```console
 mkdir -p target/multicore
-HIRSEL_MAX_JOBS=2 hirsel build bench/multicore/hirsel --release \
+HIRSEL_MAX_JOBS=2 hirsel build bench/multicore/hirsel \
   --entry local/multicore@1/regimes/main --set build.root_limit=1073741824 \
   --grant Args --grant Tasks --grant Clock --grant Stdout --grant Stderr \
   --grant ReadOnlyDir=. --grant 'Net=Listen 127.0.0.1/32 1024-65535' \
@@ -84,7 +84,7 @@ Exclude both diagnostic runs from timings.
 ```console
 HIRSEL_MAX_JOBS=2 hirsel test bench/multicore/hirsel --all -j 2 --grant Tasks --test-timeout 300
 GOMAXPROCS=2 go test -p 2 -count=1 bench/multicore/go/*.go
-HIRSEL_MAX_JOBS=2 hirsel build bench/multicore/hirsel --release \
+HIRSEL_MAX_JOBS=2 hirsel build bench/multicore/hirsel \
   --entry local/multicore@1/regimes/dedicated --grant Args --grant Tasks \
   --grant Cores=1 --grant Clock --grant Stdout --set build.workers=1 \
   -o target/multicore/dedicated

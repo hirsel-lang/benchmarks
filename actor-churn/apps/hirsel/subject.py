@@ -152,7 +152,7 @@ def composition(actor, children, placement):
 
 def build(hirsel, env, work, name):
     """Build a recipe from the package's own program grants, inside the workspace `work`."""
-    recipe = run(hirsel, env, "build", f"src/{name}", "--frozen", "--emit", "recipe", "--release",
+    recipe = run(hirsel, env, "build", f"src/{name}", "--frozen", "--emit", "recipe",
                  "--code-store", "code", cwd=work).strip()
     if not re.fullmatch(r"[0-9a-f]{64}", recipe):
         raise RuntimeError(f"invalid {name} recipe: {recipe}")

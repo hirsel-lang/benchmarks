@@ -4,7 +4,7 @@
 loopback address:
 
 ```sh
-hirsel build . --release --grant Args --grant Tasks --grant Cores=1 \
+hirsel build . --grant Args --grant Tasks --grant Cores=1 \
   --grant 'Net=Listen 127.0.0.1/32 1024-65535' -o echo
 ./echo 127.0.0.1:38177
 ```

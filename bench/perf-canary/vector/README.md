@@ -6,7 +6,7 @@ Run these commands from the repository root.
 ```sh
 bench_dir=$(mktemp -d)
 trap 'rm -rf "$bench_dir"' EXIT
-hirsel build bench/perf-canary/vector --release --grant Clock --grant Stdout \
+hirsel build bench/perf-canary/vector --grant Clock --grant Stdout \
   --set build.root_limit=268435456 -o "$bench_dir/vector-bench"
 "$bench_dir/vector-bench" dot 768 1024 64 1 verify
 "$bench_dir/vector-bench" dot 768 1024 64 1 scalar

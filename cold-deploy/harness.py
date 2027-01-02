@@ -692,7 +692,6 @@ def build_portable_recipes(
         code_dir = recipe_work_dir / f"code-{member}"
         args = [
             str(hirsel), "build", os.path.relpath(inputs_copy / member, recipe_work_dir),
-            "--release",
             "--emit", "recipe",
             "--code-store", code_dir.name,
         ]

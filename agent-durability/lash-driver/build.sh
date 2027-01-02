@@ -17,5 +17,5 @@ cp "$here/"*.hirsel "$here/hirsel.hdata" "$workspace/driver/"
 echo 'pkg_v1.Workspace(members: ["harness", "driver"])' > "$workspace/hirsel.hdata"
 "$HIRSEL" lock . --package-store packages
 "$HIRSEL" check driver --frozen --package-store packages --compile-timeout 30m
-"$HIRSEL" build driver --release --frozen --package-store packages --compile-timeout 30m -o lash-driver
+"$HIRSEL" build driver --frozen --package-store packages --compile-timeout 30m -o lash-driver
 install -Dm755 lash-driver "$here/bin/lash-driver"
