@@ -780,6 +780,7 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                             parquet.Bool
                                 | parquet.Int(..)
                                 | parquet.Uint(..)
+                                | parquet.Float16
                                 | parquet.Float
                                 | parquet.Double
                                 | parquet.Text
@@ -805,6 +806,7 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                             parquet.Bool
                                 | parquet.Int(..)
                                 | parquet.Uint(..)
+                                | parquet.Float16
                                 | parquet.Float
                                 | parquet.Double
                                 | parquet.Text
@@ -861,6 +863,7 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                             parquet.Bool
                                 | parquet.Int(..)
                                 | parquet.Uint(..)
+                                | parquet.Float16
                                 | parquet.Float
                                 | parquet.Double
                                 | parquet.Text
@@ -1208,7 +1211,7 @@ fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parqu
             let valid = valid_of(fd.nullable, parquet.col_valid(g, k), rows)
             return Ok(BoolCol(clone(raw), take valid))
         },
-        Int(8) | Int(16) | Int(32) | Uint(8) | Uint(16) | Uint(32) | Float => {
+        Int(8) | Int(16) | Int(32) | Uint(8) | Uint(16) | Uint(32) | Float16 | Float => {
             let mut ws: List[u32] = list.with_capacity(rows)
             let mut gvalid: Bytes = list.with_capacity(rows)
             parquet.col_gather_u32(g, k, mut ws, mut gvalid)
@@ -1254,6 +1257,13 @@ fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parqu
                     Ok(Uint16Col(take v, take valid))
                 },
                 Uint(32) => Ok(Uint32Col(take ws, take valid)),
+                Float16 => {
+                    let mut v: List[f16] = list.with_capacity(rows)
+                    for w in ws {
+                        list.push(mut v, float.narrow16(float.from_bits32(w)))
+                    }
+                    Ok(Float16Col(take v, take valid))
+                },
                 Float => {
                     let mut v: List[f32] = list.with_capacity(rows)
                     for w in ws {
@@ -1264,6 +1274,7 @@ fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parqu
                 parquet.Bool
                     | parquet.Int(..)
                     | parquet.Uint(..)
+                    | parquet.Float16
                     | parquet.Double
                     | parquet.Text
                     | parquet.Blob
@@ -1298,6 +1309,7 @@ fn input_of(g: parquet.ColumnGroup, k: u64) -> Result[parquet.ColumnInput, parqu
                 parquet.Bool
                     | parquet.Int(..)
                     | parquet.Uint(..)
+                    | parquet.Float16
                     | parquet.Float
                     | parquet.Text
                     | parquet.Blob => Error(Unsupported("\(fd.name): kind")),
@@ -1392,6 +1404,13 @@ fn cat(
             list.append(mut x, y)
             list.append(mut v, u)
             return Ok(Uint64Col(take x, take v))
+        },
+        Float16Col(take x, take v) => if let Float16Col(y, u) = b {
+            let mut x = take x
+            let mut v = take v
+            list.append(mut x, y)
+            list.append(mut v, u)
+            return Ok(Float16Col(take x, take v))
         },
         Float32Col(take x, take v) => if let Float32Col(y, u) = b {
             let mut x = take x
