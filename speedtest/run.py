@@ -35,7 +35,7 @@ TRIO = (DIRECT, "rust", CLANG)
 ARCHIVE = HERE / "results.json"
 CLANG_BENCH = ["-std=c23", "-O3", "-march=native", "-flto", "-funroll-loops",
                "-ffp-contract=off", "-s"]
-DIRECT_FLAGS = ["--release", "--frozen", "--offline", "--no-debug-bundle"]
+DIRECT_FLAGS = ["--frozen", "--offline", "--no-debug-bundle"]
 SUBJECTS = (DIRECT, *CONTROLS, RUST_PARITY, *ADDED)
 LOAD_GATE = 0.25
 TIMING_BOUNDARY = "process_launch"
@@ -501,7 +501,7 @@ def build_identity(exe):
         raise ValueError(f"{exe.name} is not the executable its build reported")
     plan = native["plan"]
     return dict(source_root=built["root"], build_plan={k: plan[k] for k in (
-        "profile", "codegen", "target", "abi", "key")}, compiler=plan["tools"]["driver"])
+        "codegen", "target", "abi", "workers", "key")}, compiler=plan["tools"]["driver"])
 
 
 def hirsel_package(task, work):
@@ -767,8 +767,11 @@ def prepare_native(work, hirsels, package_store):
     native.mkdir()
     for name in ("hirsel.hdata", "hirsel.lock"):
         shutil.copyfile(HERE / name, native / name)
-    for folder in ("vendor", "tasks", "benchlang"):
+    for folder in ("tasks", "benchlang"):
         shutil.copytree(HERE / folder, native / folder)
+    if not (HERE / "vendor").is_dir():
+        return
+    shutil.copytree(HERE / "vendor", native / "vendor")
     # --offline builds refuse an Archive dependency the store has not admitted.
     # A locked fetch admits vendor/*.hpkg, the only pinned packages here; a
     # failure reappears as the failing package's build error.
@@ -1210,7 +1213,7 @@ def qualify(doc):
         refusals.append("targeted partial selection: it never replaces a complete run")
     ids = {s["id"] for s in doc["subjects"]}
     if not live_direct(doc["subjects"]):
-        refusals.append("missing or relabelled Direct release build")
+        refusals.append("missing or relabelled Direct build")
     if doc.get("peer_baseline") is not None:
         refusals.append("cached peers cannot qualify a live comparison")
     trio = ids == set(TRIO)

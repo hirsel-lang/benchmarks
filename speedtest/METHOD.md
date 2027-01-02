@@ -102,7 +102,7 @@ of those implementations.
 
 All builds and input generation precede the rounds. The temporary Hirsel
 workspace includes the local libraries so relative package bindings resolve.
-The live subject is `hirsel-direct`, built with `--release`.
+The live subject is `hirsel-direct`, built with `--frozen --offline --no-debug-bundle`.
 Historical LLVM and Cranelift records retain their original identities.
 Cached peer timings cannot qualify a live comparison. `--reuse-prepared`
 can reuse trusted Game inputs and external executables. It always rebuilds

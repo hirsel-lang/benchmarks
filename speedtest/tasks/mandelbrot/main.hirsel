@@ -1,9 +1,6 @@
-type Strip: cross {
-    cr: Shared[List[f64]],
-    scale: f64,
-    start: u64,
-    end: u64,
-}
+const BATCH_BYTES: u64 = 8388608
+
+const STRIPS_PER_BATCH: u64 = 16
 
 // Test membership in the main cardioid or the period-two bulb in every lane.
 fn interior(x: Simd[f64, 4], y2: Simd[f64, 4]) -> Simd[u64, 4] {
@@ -44,13 +41,14 @@ fn mand8(lo: Simd[f64, 4], hi: Simd[f64, 4], ci: Simd[f64, 4]) -> u8 {
     int.narrow(bits)
 }
 
-fn render(take strip: Strip) -> Bytes {
-    let stride = list.len(strip.cr) / 8
-    let columns = list.slice(strip.cr, 0, list.len(strip.cr))
-    let mut pixels: Bytes = list.with_capacity((strip.end - strip.start) * stride)
-    for row in strip.start .. strip.end {
+fn render(take cr: Shared[List[f64]], scale: f64, start: u64, end: u64) -> Bytes {
+    let stride = list.len(cr) / 8
+    let columns = list.slice(cr, 0, list.len(cr))
+    let mut pixels: Bytes = list.with_capacity((end - start) * stride)
+    for row in start .. end {
+        task.check_cancel()
         let fy: f64 = float.from_int(row)
-        let ci: Simd[f64, 4] = simd.splat(strip.scale * fy - 1.0)
+        let ci: Simd[f64, 4] = simd.splat(scale * fy - 1.0)
         let y2 = simd.mul(ci, ci)
         let mut bits = 0u8
         for group in 0 .. stride {
@@ -89,31 +87,34 @@ pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
         list.push(mut columns, scale * fx - 1.5)
     }
     let cr = shared.new(take columns)
-    let parts = if width < 64 {
-        width
-    } else {
-        64u64
-    }
     let header = "P4\n\(width) \(width)\n"
     result.unwrap(stdout.write(out, header))
-    let mut part = 0u64
-    let written = task.each_ordered(
-        tasks,
-        parts,
-        fn() -> Option[task.Work[Strip]] {
-            if part == parts {
-                return None
-            }
-            let (start, end) = task.part_range(width, parts, part)
-            part += 1
-            let strip = Strip(cr: shared.share(cr), scale, start, end)
-            Some(task.Work(budget: 65536 + (end - start) * (width / 8), input: take strip))
-        },
-        render,
-        fn(take pixels: Bytes) -> Result[(), WriteError] {
-            stdout.write_bytes(out, pixels)
-        },
-    )
-    result.unwrap(take written)
+    let stride = width / 8
+    let batch_rows = std.order.max(1u64, BATCH_BYTES / stride)
+    let workers: u64 = int.widen(task.parallelism(tasks))
+    let mut first = 0u64
+    while first < width {
+        let count = std.order.min(batch_rows, width - first)
+        let strips = std.task.map_ranges(
+            workers,
+            count,
+            STRIPS_PER_BATCH,
+            fn(lo, hi) {
+                task.spawn_unit(
+                    tasks,
+                    bytes 65536 + (hi - lo) * stride,
+                    shared.share(cr),
+                    scale,
+                    first + lo,
+                    first + hi,
+                    render,
+                )
+            },
+        )
+        for pixels in strips {
+            result.unwrap(stdout.write_bytes(out, pixels))
+        }
+        first += count
+    }
     Ok(())
 }

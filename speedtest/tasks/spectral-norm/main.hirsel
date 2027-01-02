@@ -44,14 +44,6 @@ fn dot_row(t: List[f64], v: List[f64], row: u64, transpose: bool) -> f64 noalloc
 // Four units share each product, as the reference programs do.
 const PARTS: u64 = 4
 
-type Rows: cross {
-    t: Shared[List[f64]],
-    v: Shared[List[f64]],
-    start: u64,
-    end: u64,
-    transpose: bool
-}
-
 // Pad the final pair of four-lane loads with zeroes. Only n results
 // are ever written, so the extra columns always contribute zero.
 fn vector(n: u64) -> List[f64] {
@@ -61,10 +53,17 @@ fn vector(n: u64) -> List[f64] {
     take v
 }
 
-fn rows(take job: Rows) -> List[f64] {
-    let mut out: List[f64] = list.with_capacity(job.end - job.start)
-    for row in job.start .. job.end {
-        list.push(mut out, dot_row(job.t, job.v, row, job.transpose))
+fn rows(
+    take t: Shared[List[f64]],
+    take v: Shared[List[f64]],
+    start: u64,
+    end: u64,
+    transpose: bool,
+) -> List[f64] {
+    let mut out: List[f64] = list.with_capacity(end - start)
+    for row in start .. end {
+        task.check_cancel()
+        list.push(mut out, dot_row(t, v, row, transpose))
     }
     take out
 }
@@ -77,13 +76,23 @@ fn multiply(
     v: Shared[List[f64]],
     transpose: bool,
 ) -> Shared[List[f64]] {
-    let mut work: List[task.Work[Rows]] = list.with_capacity(PARTS)
-    for part in 0 .. PARTS {
-        let (start, end) = task.part_range(n, PARTS, part)
-        let job = Rows(t: shared.share(t), v: shared.share(v), start, end, transpose)
-        list.push(mut work, task.Work(budget: 65536 + 8 * (end - start), input: take job))
-    }
-    let parts = result.unwrap(task.map_ordered(tasks, PARTS, take work, rows))
+    let parts = std.task.map_ranges(
+        PARTS,
+        n,
+        PARTS,
+        fn(start, end) {
+            task.spawn_unit(
+                tasks,
+                bytes 65536 + 8 * (end - start),
+                shared.share(t),
+                shared.share(v),
+                start,
+                end,
+                transpose,
+                rows,
+            )
+        },
+    )
     let mut out = vector(n)
     let mut at = 0u64
     for part in parts {
@@ -127,7 +136,7 @@ pub fn main(argv: Args, out: Stdout, tasks: Tasks) -> Result[(), Exit] {
     }
     let value = spectral_norm(tasks, n)
     let mut line = string.new()
-    core_decimal.push_fixed64(mut line, value, 9)
+    std.float.push_fixed64(mut line, value, 9)
     string.push(mut line, "\n")
     result.unwrap(stdout.write(out, line))
     Ok(())
