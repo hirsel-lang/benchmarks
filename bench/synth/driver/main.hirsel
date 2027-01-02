@@ -205,14 +205,11 @@ fn run(
         io: Streams(stdin: Discard, stdout: Piped, stderr: Piped),
     )
     let res = result.unwrap(std.exec.output(tasks, e, l, bytes 12582912, bytes 65536, Never))
-    if !(
-        match res.termination {
-            Exited(0) => true,
-            _ => false
-        }
-    )
-        || res.stdout.truncated
-        || res.stderr.truncated {
+    let ok = match res.termination {
+        Exited(status) => status == 0,
+        Signalled(_) => false,
+    }
+    if !ok || res.stdout.truncated || res.stderr.truncated {
         fail("\(arm) \(row) \(mode) failed: \(text(res.stderr.data))")
     }
     let mut reply = decode(res.stdout.data, arm, row, mode)
@@ -265,7 +262,7 @@ pub fn main(argv: Args, out: Stdout, dir: Dir, tasks: Tasks, e: Exec) -> Result[
     let events = match args.get(argv, 2) {
         None => "instructions:u,cycles:u",
         Some("core") => "cpu_core/instructions/u,cpu_core/cycles/u",
-        _ => fail("unknown counter set"),
+        Some(_) => fail("unknown counter set"),
     }
     result.unwrap(stdout.write_line(out, images(dir)))
     let mut place = string.new()
