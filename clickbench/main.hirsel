@@ -168,7 +168,7 @@ fn visit[C: cross, A: cross](
         open_source,
         load_file_range,
         fold_source,
-        scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] {
+        scoped fn(_place: parquet.ScanPlace, take part: A) -> Result[(), parquet.Fault] {
             emit(take part)
         },
     )
@@ -211,7 +211,10 @@ fn visit_top[C: cross, A: cross](
         open_source,
         load_file_range,
         fold_source,
-        scoped fn(_i: u64, _j: u64, take part: A) -> Result[Option[parquet.Cell], parquet.Fault] {
+        scoped fn(
+            _place: parquet.ScanPlace,
+            take part: A,
+        ) -> Result[Option[parquet.Cell], parquet.Fault] {
             emit(take part)
         },
     )

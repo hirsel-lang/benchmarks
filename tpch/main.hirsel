@@ -148,7 +148,7 @@ fn scan[B, A: cross](
     indexes: Indexes,
     batch: Batch[B],
     fold: Fold[B, A],
-    emit: scoped fn(take A) -> Result[(), parquet.Fault],
+    emit: scoped fn(parquet.ScanPlace, take A) -> Result[(), parquet.Fault],
 ) -> Result[(), String] {
     let mut l = parquet.limits()
     l.file_bytes = 1u64 << 38
@@ -174,12 +174,27 @@ fn scan[B, A: cross](
         open_table,
         load_range,
         fold_table,
-        scoped fn(_i: u64, _j: u64, take part: A) -> Result[(), parquet.Fault] {
-            emit(take part)
-        },
+        emit,
     )
         ?=> |e| explained(name, e)
     Ok(())
+}
+
+/// The parts in the order of their rows in the file, so that sums of floats come out the same
+/// every time.
+fn in_order[A](take parts: List[(parquet.ScanPlace, A)]) -> List[A] {
+    list.sort(
+        mut parts,
+        scoped fn(a: (parquet.ScanPlace, A), b: (parquet.ScanPlace, A)) -> Order {
+            order.compare(a.0, b.0)
+        },
+    )
+    let mut out: List[A] = list.with_capacity(list.len(parts))
+    for take part in parts {
+        let (_, take a) = part
+        list.push(mut out, take a)
+    }
+    take out
 }
 
 /// The rows that `batch` makes of a table, in file order.
@@ -191,7 +206,7 @@ fn read_rows(
     indexes: Indexes,
     batch: Batch[dataframe.Frame],
 ) -> Result[dataframe.Frame, String] {
-    let mut all: List[dataframe.Frame] = []
+    let mut all: List[(parquet.ScanPlace, dataframe.Frame)] = []
     scan(
         db,
         name,
@@ -200,14 +215,17 @@ fn read_rows(
         indexes,
         batch,
         kept_rows,
-        scoped fn(take part: Option[dataframe.Frame]) -> Result[(), parquet.Fault] {
+        scoped fn(
+            place: parquet.ScanPlace,
+            take part: Option[dataframe.Frame],
+        ) -> Result[(), parquet.Fault] {
             if let Some(take rows) = part {
-                list.push(mut all, take rows)
+                list.push(mut all, (place, take rows))
             }
             Ok(())
         },
     )?
-    Ok(dataframe.frame_concat(all) ?=> |e| failed(name, e))
+    Ok(dataframe.frame_concat(in_order(take all)) ?=> |e| failed(name, e))
 }
 
 /// The groups that `batch` makes of a table, merged. `finish` may drop groups that the query does
@@ -221,7 +239,7 @@ fn read_groups(
     batch: Batch[dataframe.GroupPartial],
     finish: dataframe.FrameStep,
 ) -> Result[dataframe.Frame, String] {
-    let mut all: List[dataframe.GroupPartial] = []
+    let mut all: List[(parquet.ScanPlace, dataframe.GroupPartial)] = []
     scan(
         db,
         name,
@@ -230,15 +248,18 @@ fn read_groups(
         indexes,
         batch,
         grouped_rows,
-        scoped fn(take part: Option[dataframe.GroupPartial]) -> Result[(), parquet.Fault] {
+        scoped fn(
+            place: parquet.ScanPlace,
+            take part: Option[dataframe.GroupPartial],
+        ) -> Result[(), parquet.Fault] {
             if let Some(take groups) = part {
-                list.push(mut all, take groups)
+                list.push(mut all, (place, take groups))
             }
             Ok(())
         },
     )?
     Ok(
-        dataframe.finish_partials(db.tasks, all, finish, db.workers, WORKER_BYTES)
+        dataframe.finish_partials(db.tasks, in_order(take all), finish, db.workers, WORKER_BYTES)
             ?=> |e| unmerged(name, e),
     )
 }
