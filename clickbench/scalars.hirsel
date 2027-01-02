@@ -16,8 +16,7 @@ fn scalar_empty() -> Scalar {
 
 fn scalar_query(q: u64) -> parquet.Query {
     let columns: List[String] = match q {
-        1 => [],
-        2 => ["AdvEngineID"],
+        1 | 2 => [],
         3 => ["AdvEngineID", "ResolutionWidth"],
         4 | 20 => ["UserID"],
         7 => ["EventDate"],
@@ -25,10 +24,10 @@ fn scalar_query(q: u64) -> parquet.Query {
         30 => ["ResolutionWidth"],
         _ => fail("unknown scalar query"),
     }
-    let filter: Option[parquet.Pred] = if q == 20 {
-        Some(Eq("UserID", Signed(USER)))
-    } else {
-        None
+    let filter: Option[parquet.Pred] = match q {
+        2 => Some(Or([Lt("AdvEngineID", Signed(0)), Gt("AdvEngineID", Signed(0))])),
+        20 => Some(Eq("UserID", Signed(USER))),
+        _ => None,
     }
     parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
 }
@@ -40,22 +39,8 @@ fn scalar_user_sum(s: Scalar) -> ix.i128.I128 {
 fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
     let mut part = scalar_empty()
     match q {
-        1 => {
+        1 | 2 | 20 => {
             part.count = parquet.group_surviving_rows(g)
-        },
-        2 => {
-            part.count = parquet.col_fold_u32(
-                g,
-                0,
-                0u64,
-                scoped fn(n: u64, x: u32) -> u64 {
-                    if x == 0 {
-                        n
-                    } else {
-                        n + 1
-                    }
-                },
-            )
         },
         3 => {
             let a = parquet.col_agg_i64(g, 0)
@@ -85,9 +70,6 @@ fn scalar_group(g: parquet.ColumnGroup, q: u64) -> Scalar {
             part.count = dates.count
             part.earliest = dates.min
             part.latest = dates.max
-        },
-        20 => {
-            part.count = parquet.group_surviving_rows(g)
         },
         21 => {
             part.count = parquet.col_fold_var(
