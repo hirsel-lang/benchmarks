@@ -63,7 +63,7 @@ type Source[C: cross, A: cross]: cross {
     names: String,
     ends: List[u64],
     context: C,
-    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
+    fold: fn(mut parquet.GroupReader[HostFile], mut C) -> Result[A, parquet.Fault],
 }
 
 fn open_source[C: cross, A: cross](
@@ -83,9 +83,10 @@ fn open_source[C: cross, A: cross](
 
 fn fold_source[C: cross, A: cross](
     mut rows: parquet.GroupReader[HostFile],
-    source: Source[C, A],
+    mut source: Source[C, A],
 ) -> Result[A, parquet.Fault] {
-    (source.fold)(mut rows, source.context)
+    let fold = source.fold
+    fold(mut rows, mut source.context)
 }
 
 fn scan_limits() -> parquet.Limits {
@@ -145,7 +146,7 @@ fn visit[C: cross, A: cross](
     q: u64,
     take query: parquet.Query,
     context: scoped fn() -> C,
-    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
+    fold: fn(mut parquet.GroupReader[HostFile], mut C) -> Result[A, parquet.Fault],
     emit: scoped fn(take A) -> Result[(), parquet.Fault],
 ) -> Result[(), String] {
     let (names, ends) = join_names(paths)
@@ -187,7 +188,7 @@ fn visit_top[C: cross, A: cross](
     take query: parquet.Query,
     by: parquet.ScanOrder,
     context: scoped fn() -> C,
-    fold: fn(mut parquet.GroupReader[HostFile], C) -> Result[A, parquet.Fault],
+    fold: fn(mut parquet.GroupReader[HostFile], mut C) -> Result[A, parquet.Fault],
     emit: scoped fn(take A) -> Result[Option[parquet.Cell], parquet.Fault],
 ) -> Result[(), String] {
     let (names, ends) = join_names(paths)

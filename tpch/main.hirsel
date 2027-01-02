@@ -53,7 +53,7 @@ fn load_range(
 
 fn fold_table[B, A: cross](
     mut rows: parquet.GroupReader[HostFile],
-    table: Table[B, A],
+    mut table: Table[B, A],
 ) -> Result[A, parquet.Fault] {
     (table.fold)(mut rows, table.batch, table.indexes)
 }

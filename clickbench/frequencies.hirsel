@@ -87,12 +87,12 @@ type FrequencyInput: cross {
 
 fn frequency_rows(
     mut rows: parquet.GroupReader[HostFile],
-    input: FrequencyInput,
+    mut input: FrequencyInput,
 ) -> Result[(), parquet.Fault] {
     parquet.each_rows(
         mut rows,
         scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
-            frequency_group(g, input)
+            frequency_group(g, mut input)
         },
     )
 }
@@ -124,11 +124,11 @@ fn page_columns(
     }
 }
 
-fn frequency_group(g: parquet.ColumnGroup, input: FrequencyInput) -> Result[(), parquet.Fault] {
+fn frequency_group(g: parquet.ColumnGroup, mut input: FrequencyInput) -> Result[(), parquet.Fault] {
     let q = input.q
     let computed = page_columns(g, q) ?=> |_| Shape("cannot compute frequency columns")
     dataframe.feed_parquet_frequencies(
-        input.feed,
+        mut input.feed,
         g,
         frequency_keys(q),
         distinct_key(q),
@@ -269,7 +269,7 @@ fn frequencies(
 
 fn ordered_count_rows(
     mut rows: parquet.GroupReader[HostFile],
-    order: (u64, u64),
+    mut order: (u64, u64),
 ) -> Result[dataframe.FirstCounts, parquet.Fault] {
     let keys = frequency_keys(order.0)
     let mut total = dataframe.first_counts(order.1)

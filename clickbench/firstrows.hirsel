@@ -216,7 +216,7 @@ fn first_merge(mut total: First, take part: First) {
     total = pack_first(rows)
 }
 
-fn first_rows(mut rows: parquet.GroupReader[HostFile], q: u64) -> Result[First, parquet.Fault] {
+fn first_rows(mut rows: parquet.GroupReader[HostFile], mut q: u64) -> Result[First, parquet.Fault] {
     let mut total = first_empty()
     parquet.each_rows(
         mut rows,
