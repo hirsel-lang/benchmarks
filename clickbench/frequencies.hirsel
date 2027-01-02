@@ -80,6 +80,14 @@ fn frequency_query(q: u64) -> parquet.Query {
     parquet.Query(columns: Some(take columns), groups: None, filter: take filter)
 }
 
+/// Whether a query only counts the rows with each value of one stored column.
+fn counts_values(q: u64) -> bool {
+    match q {
+        5 | 6 | 8 | 13 | 16 | 34 | 35 | 36 | 37 | 38 | 39 => true,
+        _ => false,
+    }
+}
+
 type FrequencyInput: cross {
     q: u64,
     feed: dataframe.FrequencyFeed,
@@ -89,6 +97,16 @@ fn frequency_rows(
     mut rows: parquet.GroupReader[HostFile],
     mut input: FrequencyInput,
 ) -> Result[(), parquet.Fault] {
+    if counts_values(input.q) {
+        return parquet.each_value(
+            mut rows,
+            scoped fn(g: parquet.ColumnGroup, counts: List[u64]) -> Result[(), parquet.Fault] {
+                dataframe.feed_parquet_values(mut input.feed, g, counts)
+                    ?=> |_| Shape("cannot add to frequency table")
+                Ok(())
+            },
+        )
+    }
     parquet.each_rows(
         mut rows,
         scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
