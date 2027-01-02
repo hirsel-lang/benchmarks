@@ -35,14 +35,11 @@ the results. Check each row's `status` and `refusal_reason`.
   A subset is useful for debugging. An omitted or failed peer has no ratio.
 - `--hirsel PATH` selects the native compiler. The default is `hirsel` on PATH.
   Use a kit with its matching `hirsel-build.json` for provenance.
-- `--package-store DIR` selects a verified Hirsel store. The regex-redux
-  package reads `vendor/regex-2.0.4.hpkg` (hirsel-lang/regex `ff4f829`)
-  through its own archive locator. The runner admits `vendor/fasta-1.1.0.hpkg`
-  (hirsel-lang/formats `7def23a`), `vendor/bitpack-1.1.0.hpkg`
-  (hirsel-lang/bitpack `8143e15`) and `vendor/bigint-1.1.0.hpkg`
-  (hirsel-lang/bigint `67f2578`) into it before its offline builds. The
-  compiler creates a new store only under the working directory or the user
-  cache, so pass an existing store or leave the option out.
+- `--package-store DIR` selects a verified Hirsel store. Before the timed
+  offline builds, the runner uses `hirsel fetch --locked` to resolve the
+  Git revisions and content hashes in [hirsel.lock](hirsel.lock). The first
+  run needs network access if the store lacks FASTA, bitpack, bigint, regex
+  or its Unicode dependency. Pass an existing store or leave the option out.
 - `--upstream DIR` selects another checkout at the exact pin. The default is
   `/tmp/ref-vx-speedtest`. The runner builds in a temporary directory.
 - `--rounds N`, `--warmup N` and `--timeout SECONDS` set measured rounds,

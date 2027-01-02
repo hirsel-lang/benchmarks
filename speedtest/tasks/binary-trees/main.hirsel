@@ -84,18 +84,24 @@ fn iterations_at(maximum: u64, depth: u64) -> u64 {
 
 fn run_depths(tasks: Tasks, out: Stdout, maximum: u64) {
     let depths = maximum / 2 - 1
-    let mut jobs: List[task.Work[Job]] = list.with_capacity(depths * BLOCKS)
+    let mut jobs: List[Job] = list.with_capacity(depths * BLOCKS)
     // Queue deepest first so the longest units start first.
     for i in 0 .. depths {
         let depth = (depths - i + 1) * 2
         let iterations = iterations_at(maximum, depth) / BLOCKS
-        let budget = tree_capacity(depth) * 8 // Two u32 links per node.
         for _ in 0 .. BLOCKS {
-            list.push(mut jobs, task.Work(budget, input: Job(depth, iterations)))
+            list.push(mut jobs, Job(depth, iterations))
         }
     }
     let width = list.len(jobs)
-    let mut sums = result.unwrap(task.map_ordered(tasks, width, take jobs, batch))
+    let mut sums = std.task.map(
+        width,
+        take jobs,
+        fn(take job: Job) -> Task[u64] {
+            let budget = tree_capacity(job.depth) * 8 // Two u32 links per node.
+            task.spawn_unit(tasks, bytes budget, take job, batch)
+        },
+    )
     // Popping the results yields ascending depths.
     for i in 0 .. depths {
         let depth = (i + 2) * 2

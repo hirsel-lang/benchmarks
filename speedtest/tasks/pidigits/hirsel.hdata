@@ -11,7 +11,10 @@ pkg_v1.Package(
             package: "hirsel.ai/bigint",
             major: 1,
             root: "sha256:1d0f919d387c55cde03c552ce12538d1312d9253eb4af506b9a6204fb566171a",
-            locator: Archive("../../vendor/bigint-1.1.0.hpkg"),
+            locator: Git(
+                url: "https://github.com/hirsel-lang/bigint",
+                rev: "83c475d518be6ff7a2abe7386b7fb471bcb1aab7",
+            ),
             authority: [],
         )),
     ],

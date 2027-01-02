@@ -8,6 +8,8 @@ const MODULUS: u64 = int.widen(RANGE)
 
 const BLOCK: u64 = 60 * 65536
 
+const WINDOW: u64 = 4
+
 const ALU: String =
     "GGCCGGGCGCGGTGGCTCACGCCTGTAATCCCAGCACTTTGGGAGGCCGAGGCGGGCGGATCACCTGAGGTCAGGAGTTCGAGACCAGCCTGGCCAACATGGTGAAACCCCGTCTCTACTAAAAATACAAAAATTAGCCGGGCGTGGTGGCGCGCGCCTGTAATCCCAGCTACTCGGGAGGCTGAGGCAGGAGAATCGCTTGAACCCGGGAGGCGGAGGTTGCAGTGAGCCGAGATCGCGCCACTGCACTCCAGCCTGGGCGACAGAGCGAGACTCCGTCTCAAAAA"
 
@@ -150,30 +152,24 @@ fn random_record(
     let lookup = shared.new(take table)
     let mut state = seed
     let mut left = length
-    // Keep at most four line-aligned blocks live and write in seed order.
-    let written = task.each_ordered(
-        tasks,
-        4,
-        fn() -> Option[task.Work[Block]] {
-            if left == 0 {
-                return None
-            }
-            let n = if left < BLOCK {
-                left
-            } else {
-                BLOCK
-            }
+    // Keep a bounded window of line-aligned blocks and write in seed order.
+    let mut running: Deque[Task[Bytes]] = deque.with_capacity(WINDOW)
+    loop {
+        while left > 0 && deque.len(running) < WINDOW {
+            let n = std.order.min(left, BLOCK)
             let block = Block(table: shared.share(lookup), seed: state, length: n)
             state = advance(state, n)
             left -= n
-            Some(task.Work(budget: n + n / 60 + 65536, input: take block))
-        },
-        generate,
-        fn(take data: Bytes) -> Result[(), WriteError] {
-            stdout.write_bytes(out, data)
-        },
-    )
-    result.unwrap(take written)
+            let budget = n + n / 60 + 65536
+            let h = task.spawn_unit(tasks, bytes budget, take block, generate)
+            deque.push_back(mut running, take h)
+        }
+        let Some(take h) = deque.pop_front(mut running) else {
+            break
+        }
+        let data = std.task.value(take h)
+        result.unwrap(stdout.write_bytes(out, data))
+    }
     state
 }
 

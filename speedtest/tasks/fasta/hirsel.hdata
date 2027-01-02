@@ -10,7 +10,11 @@ pkg_v1.Package(
             package: "hirsel.ai/fasta",
             major: 1,
             root: "sha256:9779fb180ac11f4501e414e93e1a8a339314dab886e16c21a50687ddcf632336",
-            locator: Archive("../../vendor/fasta-1.1.0.hpkg"),
+            locator: Git(
+                url: "https://github.com/hirsel-lang/formats",
+                rev: "2a7ef1bde09cfebf1ee60c201b5ec80af5e007a8",
+                dir: Some("packages/fasta"),
+            ),
             authority: [],
         )),
     ],

@@ -769,12 +769,8 @@ def prepare_native(work, hirsels, package_store):
         shutil.copyfile(HERE / name, native / name)
     for folder in ("tasks", "benchlang"):
         shutil.copytree(HERE / folder, native / folder)
-    if not (HERE / "vendor").is_dir():
-        return
-    shutil.copytree(HERE / "vendor", native / "vendor")
-    # --offline builds refuse an Archive dependency the store has not admitted.
-    # A locked fetch admits vendor/*.hpkg, the only pinned packages here; a
-    # failure reappears as the failing package's build error.
+    # Resolve the locked sources outside the timed, offline builds. A missing
+    # dependency still fails its own task without hiding independent results.
     store = ["--package-store", str(package_store.resolve())] if package_store else []
     for hirsel in hirsels:
         done = sp.run([hirsel, "fetch", native.name, "--locked", *store], cwd=work, timeout=600,
