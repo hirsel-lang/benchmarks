@@ -4,12 +4,17 @@ Build from this directory on Linux. Use one allowed CPU on the measurement
 host. Keep the report and the host's CPU description together under the
 hirsel-perf data grant. The manifest declares both pinned modules and
 read-only access to `/proc/self`. Set `HIRSEL_SOURCE` to a Hirsel checkout
-containing the pinned guest and install WABT for `wat2wasm`.
+containing the pinned guest and install WABT for `wat2wasm`. Stage the
+package with both guests before building it. Keep the executable and
+evidence in the current directory.
 
 ```sh
-wat2wasm reply.wat -o reply.wasm
-git -C "$HIRSEL_SOURCE" show 3da3a31e764ae29cfb97475a0304459afdc7bf71:core/programs/wasm_laws/box.wasm > box.wasm
-hirsel build . -o wasm
+stage=$(mktemp -d)
+cp *.hirsel hirsel.lock "$stage/"
+wat2wasm reply.wat -o "$stage/reply.wasm"
+git -C "$HIRSEL_SOURCE" show 3da3a31e764ae29cfb97475a0304459afdc7bf71:core/programs/wasm_laws/box.wasm > "$stage/box.wasm"
+cp hirsel.hdata.in "$stage/hirsel.hdata"
+hirsel build "$stage" -o wasm
 mkdir -p evidence
 taskset -c "$CPU" ./wasm > evidence/wasm.txt
 cp /proc/cpuinfo evidence/cpuinfo
