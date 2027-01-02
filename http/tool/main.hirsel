@@ -249,7 +249,7 @@ fn execute(h: Host, net: Net, err: Stderr, argv: Args) -> Result[(), String] {
                 units: count(argv, 11)?,
             )
             let report = load_controlled(h, net, spec, opts.server, opts.perf_control)?
-            let text = std.json.text(report) ?=> |_| "cannot write the report"
+            let text = std.json.to_string(report) ?=> |_| "cannot write the report"
             if opts.late_policy == Skip50 {
                 return say(h, "skip-50 diagnostic: \(verdict(report))\n\(text)")
             }
