@@ -108,6 +108,16 @@ fn scalar_merge(mut total: Scalar, take part: Scalar) {
 
 fn scalar_rows(mut rows: parquet.GroupReader[HostFile], q: u64) -> Result[Scalar, parquet.Fault] {
     let mut total = scalar_empty()
+    if q == 7 {
+        // The footer knows the first and last date of a row group.
+        let dates = parquet.rows_stats(rows, 0)
+        if let (Some(Unsigned(earliest)), Some(Unsigned(latest))) = (view dates.min, view dates.max) {
+            total.count = 1
+            total.earliest = earliest
+            total.latest = latest
+            return Ok(take total)
+        }
+    }
     parquet.each_rows(
         mut rows,
         scoped fn(g: parquet.ColumnGroup) -> Result[(), parquet.Fault] {
