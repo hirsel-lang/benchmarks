@@ -1,26 +1,26 @@
 // The one place versions come from is pins.json.
 
-pub type CompilerPin: codec {
+pub type CompilerPin: codec + buildable {
     release: String,
     commit: String,
     url: String,
     sha256: String
 }
 
-pub type IndexPin: codec {
+pub type IndexPin: codec + buildable {
     repository: String,
     commit: String,
     edition: u64,
     archive: String
 }
 
-pub type VocabularyPin: codec {
+pub type VocabularyPin: codec + buildable {
     name: String,
     url: String,
     sha256: String
 }
 
-pub type Pins: codec {
+pub type Pins: codec + buildable {
     hirsel: CompilerPin,
     index: IndexPin,
     vocabularies: List[VocabularyPin]

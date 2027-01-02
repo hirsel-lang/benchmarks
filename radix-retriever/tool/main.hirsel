@@ -12,7 +12,7 @@ const MEASURED_COUNT: u64 = 108
 
 const LOAD1_LIMIT_CENTI: u64 = 25
 
-type CompilerPin: codec {
+type CompilerPin: codec + buildable {
     release: String,
     commit: String,
     compiler: String,
@@ -20,7 +20,7 @@ type CompilerPin: codec {
     sha256: String
 }
 
-type FixturePin: codec {
+type FixturePin: codec + buildable {
     name: String,
     repository: String,
     commit: String,
@@ -30,7 +30,7 @@ type FixturePin: codec {
     sha256: String
 }
 
-type Pins: codec {
+type Pins: codec + buildable {
     hirsel: CompilerPin,
     fixture: FixturePin
 }

@@ -1,14 +1,14 @@
-type Invocation: codec {
+type Invocation: codec + buildable {
     engine: String,
     args: List[String]
 }
 
-type Process: codec {
+type Process: codec + buildable {
     pid: u64,
     ppid: u64
 }
 
-type Case: codec {
+type Case: codec + buildable {
     name: String,
     args: List[String],
     stdin: String = "",
