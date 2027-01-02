@@ -20,8 +20,8 @@ pkg_v1.Lock(
         ("hirsel.ai/dataframe@1", LockRow(
             kind: Published(
                 version: "1.0.0",
-                root: "sha256:420d16ec9034758c7f559873874fc2aca99c70314f821ee2af4fd627f4b95b64",
-                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "031a53d730d6b254a3fec1b09155c6c234728bc5"),
+                root: "sha256:3168f20986a001ba2bf0617b80e7ac952fc5293ed9e478c21ea48a44e6684726",
+                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "a81c6cf732b888c5ef473f25abc264b7317cface"),
             ),
             edges: ["hirsel.ai/collections@1", "hirsel.ai/parquet@3", "hirsel.ai/spill@1", "std@1"],
         )),
