@@ -17,7 +17,7 @@ run() {
 }
 endef
 
-REV := 39eb6dbbfba228e92f7f8bb08a814bd6c7aba38f
+REV := 05620779bb6c27b3aa89823728ebc0ae04538d7a
 CLIENT := target/upstream/target/hirsel-git/hirsel-git
 export GIT_CONFIG_NOSYSTEM := 1
 export GIT_CONFIG_GLOBAL := /dev/null
@@ -59,12 +59,16 @@ target/fixture: main.hirsel hirsel.hdata hirsel.lock
 	mkdir -p target
 	$(HIRSEL) build . --locked --grant Stdout -o $@
 
-$(CLIENT):
+$(CLIENT): Makefile
 	mkdir -p target
 	test -d target/upstream || git clone -q https://github.com/hirsel-lang/git.git target/upstream
+	git -C target/upstream cat-file -e $(REV)^{commit} || git -C target/upstream fetch -q origin $(REV)
 	git -C target/upstream checkout -q $(REV)
-	$(MAKE) -C target/upstream install HIRSEL=$(HIRSEL)
-	chmod 555 $@
+	cd target/upstream
+	mkdir -p target/hirsel-git
+	$(HIRSEL) build cli --locked --grant 'Exec=host' -o target/hirsel-git/hirsel-git
+	cp README.md LICENSE NOTICE target/hirsel-git/
+	chmod 555 target/hirsel-git/hirsel-git
 
 target/test.policy: $(CLIENT)
 	git_bin=$$(command -v git)

@@ -4,8 +4,9 @@ Run `make -C git-ops measure CPU=38 ROUNDS=3` with Linux, Bash 5, taskset,
 Git, Hirsel and network access to fetch the client and its dependencies.
 Choose an allowed logical CPU. Set `HIRSEL` to select the compiler.
 The timed Hirsel implementation is the upstream pure-Hirsel
-[client and library at 39eb6db](https://github.com/hirsel-lang/git/tree/39eb6dbbfba228e92f7f8bb08a814bd6c7aba38f).
-The Makefile builds its release executable using the upstream install target.
+[client and library at 05620779](https://github.com/hirsel-lang/git/tree/05620779bb6c27b3aa89823728ebc0ae04538d7a).
+The Makefile builds the pinned CLI from its lockfile. Run `make -C git-ops test`
+to build both the client and the local Exec policy for the four parity tests.
 That client has the normal Git client's broad host and filesystem access.
 
 The Hirsel generator writes a deterministic Git fast-import stream. C Git
@@ -24,6 +25,7 @@ blob IDs without inflating every blob. It measures packed traversal throughput.
 ## Measured run
 
 Nine interleaved pairs on an Intel Core i9-13900, CPU 2, ext4, Linux x86-64,
+[client 39eb6db](https://github.com/hirsel-lang/git/tree/39eb6dbbfba228e92f7f8bb08a814bd6c7aba38f),
 the Hirsel compiler of release `bootstrap-3da3a31e` and Git 2.53.0. Median wall
 milliseconds include startup and output to regular files. Setup and
 verification are outside the timer.
