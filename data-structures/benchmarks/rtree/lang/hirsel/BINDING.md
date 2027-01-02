@@ -40,6 +40,7 @@ Hirsel uses `u64` for lengths and indices. Allocation in `list.push` or
 Build and run the driver from this directory with the solution in place.
 
 ```sh
+cp hirsel.hdata.in hirsel.hdata
 hirsel build . --frozen -o driver
 ./driver <case|all> <n> <reps> <warmup>
 ./run-tests [path/to/solution.hirsel]

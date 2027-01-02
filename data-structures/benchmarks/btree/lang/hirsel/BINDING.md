@@ -33,6 +33,7 @@ The prebuilt toolchain path is in `STEP1-SUMMARY.md`. Build and invoke the
 driver with these commands.
 
 ```sh
+cp hirsel.hdata.in hirsel.hdata
 hirsel build . --frozen -o driver
 ./driver <case|all> <n> <reps> <warmup>
 ```

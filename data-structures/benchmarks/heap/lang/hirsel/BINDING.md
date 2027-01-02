@@ -35,6 +35,7 @@ pub fn slot(h: Heap, i: u64) -> (i64, i64)
 Build and run commands used by the local harness:
 
 ```
+cp hirsel.hdata.in hirsel.hdata
 hirsel build . --frozen -o driver
 ./driver <case|all> <n> <reps> <warmup>
 ```

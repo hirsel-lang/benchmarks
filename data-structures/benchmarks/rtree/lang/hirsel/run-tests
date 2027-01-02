@@ -92,8 +92,8 @@ def load_oracle() -> tuple[list[int], dict]:
 
 
 def build_driver(solution: Path, work: Path) -> Path:
-    for name in ("hirsel.hdata", "hirsel.lock"):
-        shutil.copy2(HERE / name, work)
+    shutil.copy2(HERE / "hirsel.hdata.in", work / "hirsel.hdata")
+    shutil.copy2(HERE / "hirsel.lock", work)
     shutil.copy2(HERE / "driver.hirsel", work)
     shutil.copy2(solution, work / f"{DS}.hirsel")
     exe = work / "driver"

@@ -13,7 +13,8 @@ cd "$workspace"
 # Lash's lock names its libraries by root, so they come from its vendored archive.
 "$HIRSEL" vendor import . --archive vendor/lash.hpkg-set --package-store packages
 mkdir "$workspace/driver"
-cp "$here/"*.hirsel "$here/hirsel.hdata" "$workspace/driver/"
+cp "$here/"*.hirsel "$workspace/driver/"
+cp "$here/hirsel.hdata.in" "$workspace/driver/hirsel.hdata"
 echo 'pkg_v1.Workspace(members: ["harness", "driver"])' > "$workspace/hirsel.hdata"
 "$HIRSEL" lock . --package-store packages
 "$HIRSEL" check driver --frozen --package-store packages --compile-timeout 30m

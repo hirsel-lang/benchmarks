@@ -32,6 +32,7 @@ pub fn capacity(m: HashMap) -> u64
 Build and run commands used by the benchmark.
 
 ```sh
+cp hirsel.hdata.in hirsel.hdata
 hirsel build . --frozen -o driver
 ./driver <case|all> <n> <reps> <warmup>
 ./run-tests ./hashmap.hirsel

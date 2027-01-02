@@ -56,11 +56,12 @@ pub fn read_kernels(root: Dir, tasks: List[String]) -> Result[List[Kernel], Stri
     Ok(take found)
 }
 
-/// Writes the kernels as Hirsel, formats them and builds the release suite.
+/// Writes the kernels as Hirsel, formats them and builds the suite.
 pub fn build_suite(h: Host, hirsel: String, tasks: List[String]) -> Result[(), String] {
     let kernels = read_kernels(h.root, tasks)?
     step(h, "rm", ["-rf", "target/suite"], "", 60)?
     step(h, "cp", ["-R", "suite", "target/suite"], "", 60)?
+    step(h, "mv", ["target/suite/hirsel.hdata.in", "target/suite/hirsel.hdata"], "", 60)?
     write_file(h.root, "target/suite/kernels.hirsel", module(kernels))?
     step(h, hirsel, ["fmt", "target/suite"], "", 60)?
     step(h, hirsel, ["build", "target/suite", "-o", "target/hirsel-suite"], "", 600)?

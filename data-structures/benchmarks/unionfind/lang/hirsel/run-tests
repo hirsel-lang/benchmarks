@@ -131,8 +131,8 @@ def main():
     with tempfile.TemporaryDirectory(prefix=f"hirsel-test-{DS}-") as directory:
         tmp = Path(directory)
         shutil.copyfile(HERE / "driver.hirsel", tmp / "driver.hirsel")
-        for name in ("hirsel.hdata", "hirsel.lock"):
-            shutil.copyfile(HERE / name, tmp / name)
+        shutil.copyfile(HERE / "hirsel.hdata.in", tmp / "hirsel.hdata")
+        shutil.copyfile(HERE / "hirsel.lock", tmp / "hirsel.lock")
         shutil.copyfile(solution, tmp / f"{DS}.hirsel")
         exe = tmp / "driver"
         build = [HIRSEL, "build", ".", "--frozen", "-o", "driver"]

@@ -124,8 +124,8 @@ def build_driver(hirsel: str, solution: Path, work: Path) -> Path:
     if not solution.is_file():
         raise SystemExit(f"error: solution not found: {solution}")
     shutil.copy2(SCRIPT_DIR / "driver.hirsel", work / "driver.hirsel")
-    for name in ("hirsel.hdata", "hirsel.lock"):
-        shutil.copy2(SCRIPT_DIR / name, work / name)
+    shutil.copy2(SCRIPT_DIR / "hirsel.hdata.in", work / "hirsel.hdata")
+    shutil.copy2(SCRIPT_DIR / "hirsel.lock", work)
     shutil.copy2(solution, work / f"{DS}.hirsel")
     cmd = [hirsel, "build", ".", "--frozen", "-o", "driver"]
     proc = subprocess.run(cmd, cwd=work, text=True, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
