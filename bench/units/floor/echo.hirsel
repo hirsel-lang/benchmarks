@@ -1,5 +1,5 @@
 // One persistent stream. The dedicated Unit owns the listener and both halves.
-type Echo: send {
+type Echo: cross {
     nw: Net,
     address: Addr,
 }
@@ -32,7 +32,7 @@ pub fn main(tasks: Tasks, c: Cores, nw: Net, argv: Args) -> Result[(), Exit] {
         return Ok(())
     }
     let job = Echo(nw: nw, address: result.unwrap(std.net.parse_addr(text)))
-    let h = result.unwrap(task.spawn_unit_on(tasks, c, bytes 1048576, take job, echo))
+    let h = task.spawn_unit_on(tasks, c, bytes 1048576, take job, echo)
     assert(result.unwrap(task.join(take h)) > 0)
     Ok(())
 }
