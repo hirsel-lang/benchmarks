@@ -8,9 +8,10 @@ fn check_carrier(worker: Worker, which: LinkLaw) -> Result[(), String] {
             if !runner.client.over_link(client) {
                 return Error("the floor control opened a public session")
             }
-            match runner.client.call(mut client, reading, 0u64, DEADLINE_MS) {
-                Ok(runner.client.Replied(answer: Returned(Ok(_)), ..)) => (),
-                _ => return Error("the floor control did not return its first call"),
+            let Ok(
+                runner.client.Replied(answer: Returned(Ok(_)), ..),
+            ) = runner.client.call(mut client, reading, 0u64, DEADLINE_MS) else {
+                return Error("the floor control did not return its first call")
             }
             // The first call admits the connection for one floor. The refill precedes its reply.
             let w = runner.client.client_window(client)
@@ -38,7 +39,7 @@ fn check_carrier(worker: Worker, which: LinkLaw) -> Result[(), String] {
                 }
                 list.push(mut seated, take client)
             }
-            let reach = match result.unwrap(places.ensure(worker.near, b"callee", list.new())) {
+            let reach = match result.unwrap(ensure_callee(worker.near, worker.random)) {
                 Created(take reach) => take reach,
                 Exists(take reach) => take reach,
             }
@@ -54,9 +55,8 @@ fn check_carrier(worker: Worker, which: LinkLaw) -> Result[(), String] {
                 return Error("the excess link did not mint")
             }
             let (receiving, _sending) = places.split(take surplus)
-            match places.recv_in(receiving) {
-                Error(Gone) => (),
-                _ => return Error("the full holder did not close the excess link without a frame"),
+            let Error(Gone) = places.recv_in(receiving) else {
+                return Error("the full holder did not close the excess link without a frame")
             }
             for take client in take seated {
                 runner.client.close(take client)
@@ -94,13 +94,14 @@ fn check_in_flight(worker: Worker, port: u16, which: LinkLaw) -> Result[(), Stri
         Bytes,
     ] = [runner.client.entry_key(read_entry), runner.client.entry_key(write_entry)]
     let mut c = open_as(worker, Apart, keys, runner.credential.fixed(clone(b"real-link-law")))
-    if !runner.client.over_link(c) || runner.client.bound_caller(c).issuer != 2u8 {
+    if !runner.client.over_link(c) || runner.client.bound_caller(c) != named_caller() {
         return Error("the recovered-call fixture needs its named Caller over a Tier 1 link")
     }
     // Warm one floor so start sends the recovered item even while the holder is paused.
-    let value = match runner.client.call(mut c, read_entry, 0u64, DEADLINE_MS) {
-        Ok(runner.client.Replied(answer: Returned(Ok(value)), ..)) => value,
-        _ => return Error("the holder did not return its starting value"),
+    let Ok(
+        runner.client.Replied(answer: Returned(Ok(value)), ..),
+    ) = runner.client.call(mut c, read_entry, 0u64, DEADLINE_MS) else {
+        return Error("the holder did not return its starting value")
     }
     let until = At(worker.clock, std.clock.deadline_after_ms(host.mono_ns(worker.clock), 30000u64))
     let sock = host.connect(worker.net, std.net.localhost(port), until)
@@ -116,10 +117,7 @@ fn check_in_flight(worker: Worker, port: u16, which: LinkLaw) -> Result[(), Stri
         return Error("the recovered call had not spent its send credit")
     }
     rendezvous(mut input, mut output, b"K", until)?
-    let closing = match which {
-        MidCallClose(_) => true,
-        _ => false
-    }
+    let closing = if let MidCallClose(_) = which { true } else { false }
     if !closing {
         // K is acknowledged only after the journal write is waiting at the gate.
         let observe_until = std.clock.deadline_after_ms(host.mono_ns(worker.clock), 150u64)
@@ -166,24 +164,28 @@ fn check_in_flight(worker: Worker, port: u16, which: LinkLaw) -> Result[(), Stri
                 return Error("closing the holder did not return Unsettled for the sent call")
             }
             // Wake the same birth before re-resolving its original route.
-            let Ok(Exists(_)) = places.ensure(worker.apart, b"callee", list.new()) else {
+            let Ok(Exists(_)) = ensure_callee(worker.apart, worker.random) else {
                 return Error("the lost holder's birth could not be reactivated")
             }
             runner.client.reopen(mut c, 5000u64) ?=> |_| "the lost session did not reopen"
             if !runner.client.over_link(c) {
                 return Error("the reopened session fell to Public")
             }
-            match runner.client.settle(mut c, write_entry, take pending, DEADLINE_MS) {
-                Ok(
-                    runner.client.Replied(answer: Returned(Ok(got)), ..),
-                ) if got == value + 1u64 => (),
-                _ => return Error("the pending write did not settle to one"),
+            let Ok(
+                runner.client.Replied(answer: Returned(Ok(settled)), ..),
+            ) = runner.client.settle(mut c, write_entry, take pending, DEADLINE_MS) else {
+                return Error("the pending write did not settle to one")
             }
-            match runner.client.call(mut c, read_entry, 0u64, DEADLINE_MS) {
-                Ok(
-                    runner.client.Replied(answer: Returned(Ok(got)), ..),
-                ) if got == value + 1u64 => (),
-                _ => return Error("the reopened holder did not contain exactly one write"),
+            if settled != value + 1u64 {
+                return Error("the pending write settled to the wrong value")
+            }
+            let Ok(
+                runner.client.Replied(answer: Returned(Ok(got)), ..),
+            ) = runner.client.call(mut c, read_entry, 0u64, DEADLINE_MS) else {
+                return Error("the reopened holder did not contain exactly one write")
+            }
+            if got != value + 1u64 {
+                return Error("the reopened holder contained the wrong value")
             }
             runner.client.close(take c)
             return Ok(())
@@ -211,7 +213,7 @@ fn check_covered_reads(worker: Worker) -> Result[(), String] {
         } else {
             worker.apart
         }
-        let reach = match result.unwrap(places.ensure(class, b"callee", list.new())) {
+        let reach = match result.unwrap(ensure_callee(class, worker.random)) {
             Created(take reach) => take reach,
             Exists(take reach) => take reach,
         }
@@ -246,20 +248,17 @@ fn check_covered_reads(worker: Worker) -> Result[(), String] {
                 list.push(mut arg, 7u8)
             }
             let linked = near && n == 60u64
-            let (
-                value,
-                version,
-            ) = match runner.client.read_covered(mut reader, take arg, DEADLINE_MS) {
-                Ok(
-                    runner.client.Replied(answer: Returned(Ok(value)), version),
-                ) if linked => (value, version),
-                Error(ConnectDenied) if !linked => continue,
-                Ok(
-                    _,
-                ) if !linked => return Error(
-                    "covered read reached a private class child off its link",
-                ),
-                _ => return Error("covered read lost its reply"),
+            let reply = runner.client.read_covered(mut reader, take arg, DEADLINE_MS)
+            if !linked {
+                if let Error(ConnectDenied) = reply {
+                    continue
+                }
+                if let Ok(_) = reply {
+                    return Error("covered read reached a private class child off its link")
+                }
+            }
+            let Ok(runner.client.Replied(answer: Returned(Ok(value)), version)) = take reply else {
+                return Error("covered read lost its reply")
             }
             if !runner.client.reader_over_link(reader) {
                 return Error("covered read used the wrong carrier")

@@ -86,7 +86,7 @@ pub fn main(
             Some("held-release") => workload.HeldRelease(number(a, 2u64)),
             Some("drain") => workload.Draining(number(a, 2u64)),
             Some("mid-call-close") => workload.MidCallClose(number(a, 2u64)),
-            _ => fail("unknown real-link law"),
+            None | Some(_) => fail("unknown real-link law"),
         }
         let entry = runner.client.granted_entry(code.describe(workload.check_link))
         let keys: List[Bytes] = [runner.client.entry_key(entry)]
@@ -100,7 +100,9 @@ pub fn main(
             Ok(
                 runner.client.Replied(answer: Refused(reason), ..),
             ) => unexpected("law", "refused", reason),
-            _ => fail("real-link law did not deliver its outcome"),
+            Ok(runner.client.Replied(answer: Abandoned, ..)) | Error(_) => {
+                fail("real-link law did not deliver its outcome")
+            },
         }
         runner.client.close(take caller)
         return Ok(())
@@ -110,7 +112,7 @@ pub fn main(
         Some("tier0") => workload.Near,
         Some("tier1") => workload.Apart,
         Some("public") => workload.Public(number(a, 4u64)),
-        _ => fail("cross-Place probe: the carrier is tier0, tier1 or public"),
+        None | Some(_) => fail("cross-Place probe: the carrier is tier0, tier1 or public"),
     }
     let warmup: u64 = number(a, 2u64)
     let samples: u64 = number(a, 3u64)

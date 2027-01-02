@@ -128,8 +128,20 @@ fn probe_wire(
     reach: places.Reach,
     _policy: places.WirePolicy,
     room: u64,
-) -> Result[places.WireOpen, places.HubError] {
+) -> Result[places.WireOpen, places.CallError] {
     places.wire(p, n, reach, AnyHostLink, room)
+}
+
+pub fn named_caller() -> runner.Caller {
+    store.Caller(issuer: 3u8, subject: b"cross-place-benchmark")
+}
+
+fn ensure_callee(class: places.Places, random: Random) -> Result[places.Ensured, places.Refused] {
+    let mut nonce = list.filled(16u64, 0u8)
+    host.random(random, mut nonce)
+    let operation: Inline[u8, 16] = option.unwrap(inline.from_bytes(nonce))
+    let intent = places.Intent(generation: places.generation(class), operation)
+    places.ensure(class, b"callee", b"", None, intent)
 }
 
 fn open_as(
@@ -152,12 +164,13 @@ fn open_as(
                 until,
             ))
         },
-        _ => {
-            let class = match carrier {
-                Apart => worker.apart,
-                _ => worker.near,
+        Near | Apart => {
+            let class = if let Apart = carrier {
+                worker.apart
+            } else {
+                worker.near
             }
-            let reach = match result.unwrap(places.ensure(class, b"callee", list.new())) {
+            let reach = match result.unwrap(ensure_callee(class, worker.random)) {
                 Created(take reach) => take reach,
                 Exists(take reach) => take reach,
             }
@@ -189,12 +202,10 @@ fn wire_call(
     let started = host.mono_ns(clock)
     let reply = runner.client.call(mut client, entry, next, DEADLINE_MS)
     let ended = host.mono_ns(clock)
-    match take reply {
-        Ok(runner.client.Replied(answer: Returned(Ok(value)), version: version)) => {
-            Some(WireSample(value: value, started, ended, version))
-        },
-        _ => None,
+    let Ok(runner.client.Replied(answer: Returned(Ok(value)), version)) = take reply else {
+        return None
     }
+    Some(WireSample(value, started, ended, version))
 }
 
 pub type Worker: send {
@@ -238,6 +249,8 @@ fn next_call(worker: Worker) -> Option[CallRequest] {
 
 pub fn check_link(
     seed: Seed,
+    _reader: store.Reader,
+    _snapshot: store.Snapshot,
     _caller: runner.Caller,
     take which: LinkLaw,
 ) -> Result[Result[(), String], Capacity] {
@@ -260,11 +273,11 @@ fn answer(
     } else {
         clone(reading)
     }
-    let sample = wire_call(mut client, take entry, clock, req.turn.next)
+    let sample = wire_call(mut client, entry, clock, req.turn.next)
     // A link row that fell to the public route, or reopened onto it, is not that row.
     let linked = match carrier {
         Public(_) => false,
-        _ => true,
+        Near | Apart => true,
     }
     let sample = if runner.client.over_link(client) == linked {
         take sample
@@ -286,6 +299,8 @@ fn request(seed: Seed, take turn: Turn, mutate: bool) -> Option[WireSample] {
 
 pub fn read_turn(
     seed: Seed,
+    _reader: store.Reader,
+    _snapshot: store.Snapshot,
     _caller: runner.Caller,
     take turn: Turn,
 ) -> Result[WireSample, Capacity] {
@@ -306,6 +321,8 @@ fn caller_version(ctx: runner.TriggerContext) -> u64 {
 
 pub fn write_turn(
     seed: Seed,
+    _reader: store.Reader,
+    _snapshot: store.Snapshot,
     ctx: runner.TriggerContext,
     _caller: runner.Caller,
     take turn: Turn,
@@ -370,7 +387,10 @@ pub fn poll(
                 Error(error) => Error(error),
             }
         },
-        Some(_) => Error(Attempt),
+        Some(
+            BusinessError(..) | Raised(..) | OutOfTime(..) | OutOfBytes(..) | Gone | Cancelled
+                | Cap | ReplyMax(..) | ArgumentLimit(..),
+        ) => Error(Attempt),
     }
 }
 
