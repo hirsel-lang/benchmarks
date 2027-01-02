@@ -750,7 +750,7 @@ type Sums: cross {
 fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
     let rows = parquet.group_rows(g)
     let all = parquet.group_all_pass(g)
-    let mask = parquet.group_row_mask(g)
+    let bits = parquet.group_row_bits(g)
     let nc = parquet.group_column_count(g)
     let col_idx = parquet.group_col_indices(g)
     let fields = parquet.group_fields(g)
@@ -833,32 +833,18 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                             }
                         }
                     } else {
-                        let mut r = 0u64
-                        while r + 8 <= rows {
-                            let mw: u64 = list.word_le(mask, r)
-                            if mw == 0u64 {
-                                r += 8
-                                continue
-                            }
-                            for j in 0u64 .. 8 {
-                                let rr = r + j
-                                if mask[rr] != 0u8 && (!hv || valid[rr] != 0u8) {
+                        for i in 0u64 .. list.len(bits) {
+                            let mut left = bits[i]
+                            while left != 0 {
+                                let r = i * 64 + int.widen(int.trailing_zeros(left))
+                                left &= left - 1
+                                if !hv || valid[r] != 0u8 {
                                     n += 1
-                                    let w: u64 = list.word_le(raw, rr * 8)
+                                    let w: u64 = list.word_le(raw, r * 8)
                                     a += w >> 32
                                     b += w & 0xffffffff
                                 }
                             }
-                            r += 8
-                        }
-                        while r < rows {
-                            if mask[r] != 0u8 && (!hv || valid[r] != 0u8) {
-                                n += 1
-                                let w: u64 = list.word_le(raw, r * 8)
-                                a += w >> 32
-                                b += w & 0xffffffff
-                            }
-                            r += 1
                         }
                     }
                 } else {
@@ -910,29 +896,11 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                                 }
                             }
                         } else {
-                            let mut r = 0u64
-                            while r + 8 <= rows {
-                                let mw: u64 = list.word_le(mask, r)
-                                if mw == 0u64 {
-                                    r += 8
-                                    continue
-                                }
-                                for j in 0u64 .. 8 {
-                                    let rr = r + j
-                                    if mask[rr] != 0u8 {
-                                        let id = ids[rr]
-                                        if id != 0xffffffffu32 {
-                                            n += 1
-                                            let w = dict[int.widen(id)]
-                                            a += w >> 32
-                                            b += w & 0xffffffff
-                                        }
-                                    }
-                                }
-                                r += 8
-                            }
-                            while r < rows {
-                                if mask[r] != 0u8 {
+                            for i in 0u64 .. list.len(bits) {
+                                let mut left = bits[i]
+                                while left != 0 {
+                                    let r = i * 64 + int.widen(int.trailing_zeros(left))
+                                    left &= left - 1
                                     let id = ids[r]
                                     if id != 0xffffffffu32 {
                                         n += 1
@@ -941,7 +909,6 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                                         b += w & 0xffffffff
                                     }
                                 }
-                                r += 1
                             }
                         }
                     }
@@ -977,18 +944,14 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                         }
                     }
                 } else {
-                    let mut r = 0u64
-                    while r + 8 <= rows {
-                        let mw: u64 = list.word_le(mask, r)
-                        if mw == 0u64 {
-                            r += 8
-                            continue
-                        }
-                        for j in 0u64 .. 8 {
-                            let rr = r + j
-                            if mask[rr] != 0u8 && (!hv || valid[rr] != 0u8) {
+                    for i in 0u64 .. list.len(bits) {
+                        let mut left = bits[i]
+                        while left != 0 {
+                            let r = i * 64 + int.widen(int.trailing_zeros(left))
+                            left &= left - 1
+                            if !hv || valid[r] != 0u8 {
                                 n += 1
-                                let bs = parquet.col_var_bytes(g, k, rr)
+                                let bs = parquet.col_var_bytes(g, k, r)
                                 let blen = list.len(bs)
                                 a += blen
                                 if blen > 0 {
@@ -996,19 +959,6 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                                 }
                             }
                         }
-                        r += 8
-                    }
-                    while r < rows {
-                        if mask[r] != 0u8 && (!hv || valid[r] != 0u8) {
-                            n += 1
-                            let bs = parquet.col_var_bytes(g, k, r)
-                            let blen = list.len(bs)
-                            a += blen
-                            if blen > 0 {
-                                b += int.widen(bs[0])
-                            }
-                        }
-                        r += 1
                     }
                 }
             },
@@ -1045,32 +995,11 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                             }
                         }
                     } else {
-                        let mut r = 0u64
-                        while r + 8 <= rows {
-                            let mw: u64 = list.word_le(mask, r)
-                            if mw == 0u64 {
-                                r += 8
-                                continue
-                            }
-                            for j in 0u64 .. 8 {
-                                let rr = r + j
-                                if mask[rr] != 0u8 {
-                                    let id = ids[rr]
-                                    if id != 0xffffffffu32 {
-                                        n += 1
-                                        let bs = parquet.col_var_bytes(g, k, int.widen(id))
-                                        let blen = list.len(bs)
-                                        a += blen
-                                        if blen > 0 {
-                                            b += int.widen(bs[0])
-                                        }
-                                    }
-                                }
-                            }
-                            r += 8
-                        }
-                        while r < rows {
-                            if mask[r] != 0u8 {
+                        for i in 0u64 .. list.len(bits) {
+                            let mut left = bits[i]
+                            while left != 0 {
+                                let r = i * 64 + int.widen(int.trailing_zeros(left))
+                                left &= left - 1
                                 let id = ids[r]
                                 if id != 0xffffffffu32 {
                                     n += 1
@@ -1082,7 +1011,6 @@ fn fold_group(g: parquet.ColumnGroup, _s: Source) -> Sums {
                                     }
                                 }
                             }
-                            r += 1
                         }
                     }
                 }
@@ -1668,9 +1596,7 @@ fn stream_write(
             m.comp,
             list.new(),
             lim(),
-            scoped fn(
-                batches: List[parquet.Spans],
-            ) -> Result[List[Shared[Bytes]], parquet.Fault] {
+            scoped fn(batches: List[parquet.Spans]) -> Result[List[Shared[Bytes]], parquet.Fault] {
                 io_pool_read_batch(mut iop, mut fh_in, batches)
             },
             scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {
@@ -1698,9 +1624,7 @@ fn stream_write(
         m.comp,
         list.new(),
         lim(),
-        scoped fn(
-            batches: List[parquet.Spans],
-        ) -> Result[List[Shared[Bytes]], parquet.Fault] {
+        scoped fn(batches: List[parquet.Spans]) -> Result[List[Shared[Bytes]], parquet.Fault] {
             io_pool_read_batch(mut iop, mut fh_in, batches)
         },
         scoped fn(take chunk: Shared[Bytes]) -> Result[(), parquet.Fault] {

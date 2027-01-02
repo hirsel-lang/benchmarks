@@ -151,8 +151,6 @@ fn first_fields(g: parquet.ColumnGroup, row: u64, q: u64, text_col: u64) -> List
 }
 
 fn first_group(g: parquet.ColumnGroup, q: u64) -> First {
-    let all = parquet.group_all_pass(g)
-    let mask = parquet.group_row_mask(g)
     let text_col = if q == 24 || q == FIRST_PAYLOAD {
         0u64
     } else {
@@ -169,7 +167,7 @@ fn first_group(g: parquet.ColumnGroup, q: u64) -> First {
         FIRST_COUNT,
         0,
         scoped fn(i: u64) -> bool {
-            all || mask[i] != 0
+            parquet.group_row_kept(g, i)
         },
         scoped fn(a: u64, b: u64) -> Order {
             if q != 26 {
