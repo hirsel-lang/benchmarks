@@ -53,9 +53,9 @@ capture: peer
 	@set -eu; export LC_ALL=C; \
 	root="$(OUT)/profiles"; \
 	mkdir -p "$(OUT)"; mkdir "$$root" || { echo "Use a new NAME or move $$root before profiling" >&2; exit 1; }; \
-	$(HIRSEL) build . --locked --release --report-frames --json -o "$$root/hirsel" > "$$root/frames.json"; \
+	$(HIRSEL) build . --locked --report-frames --json -o "$$root/hirsel" > "$$root/frames.json"; \
 	cmp "$(NATIVE)" "$$root/hirsel"; \
-	$(HIRSEL) build . --locked --release --runtime @prof-tasks --json -o "$$root/hirsel-tasks" > "$$root/task-build.json"; \
+	$(HIRSEL) build . --locked --runtime @prof-tasks --json -o "$$root/hirsel-tasks" > "$$root/task-build.json"; \
 	sha256sum "$$root/hirsel" "$$root/hirsel-tasks" target/duckdb target/libduckdb.so target/queries.sql hirsel.lock > "$$root/build.sha256"; \
 	sink="$$root"; $(identity); \
 	if test "$(PROFILE_SOURCE)" = "$$root/sources.hdb"; then \

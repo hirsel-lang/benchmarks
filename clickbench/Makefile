@@ -32,7 +32,7 @@ target:
 	mkdir -p $@
 
 native: | target
-	$(HIRSEL) build . --locked --release --report-phases -o $(NATIVE) >target/build.log 2>&1 || { cat target/build.log >&2; exit 1; }
+	$(HIRSEL) build . --locked --report-phases -o $(NATIVE) >target/build.log 2>&1 || { cat target/build.log >&2; exit 1; }
 
 target/queries.sql: | target
 	curl -fsSL --retry 3 "$(SQL)" -o $@
@@ -212,7 +212,7 @@ measure: peer clickhouse
 study: measure build-profile profile report
 
 report-tool: | target
-	cd .. && $(HIRSEL) build tools/profile/clickbench --frozen --release -o "$(CURDIR)/target/report"
+	cd .. && $(HIRSEL) build tools/profile/clickbench --frozen -o "$(CURDIR)/target/report"
 
 report-test:
 	cd .. && $(HIRSEL) test tools/profile/lib --locked
@@ -234,7 +234,7 @@ report: report-tool
 report-profile: report
 	@set -eu; export LC_ALL=C; dir="$(OUT)-report"; mkdir "$$dir"; \
 	  (cd .. && $(HIRSEL) debug bundle tools/profile/clickbench --frozen --out "$(CURDIR)/$$dir/source.hdb"); \
-	  (cd .. && $(HIRSEL) build tools/profile/clickbench --frozen --release --report-frames --json \
+	  (cd .. && $(HIRSEL) build tools/profile/clickbench --frozen --report-frames --json \
 	    -o "$(CURDIR)/$$dir/report") > "$$dir/frames.json"; \
 	  cmp target/report "$$dir/report"; \
 	  for event in cpu memory; do \

@@ -23,8 +23,8 @@ check profile:
 
 build:
 	mkdir -p target
-	$(HIRSEL) build . --locked --release -o target/sales
+	$(HIRSEL) build . --locked -o target/sales
 
 instrument:
 	mkdir -p target
-	$(HIRSEL) build . --locked --release --runtime @prof-tasks --report-frames --json -o target/sales-tasks > target/frames.json
+	$(HIRSEL) build . --locked --runtime @prof-tasks --report-frames --json -o target/sales-tasks > target/frames.json

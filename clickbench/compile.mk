@@ -21,7 +21,7 @@ build-profile:
 	printf 'cpu=%s\njobs=%s\n' "$(CPU)" "$${HIRSEL_MAX_JOBS:-default}" > "$$dir/settings.txt"; \
 	build() { \
 		/usr/bin/time -v -o "$$dir/$$1.time" taskset -c "$(CPU)" "$$h" build "$$src" \
-		  --release --frozen --self-profile --generate-trace "$$dir/$$1.trace.json" \
+		  --frozen --self-profile --generate-trace "$$dir/$$1.trace.json" \
 		  --json -o "$$src/program" > "$$dir/$$1.json" || { cat "$$dir/$$1.json" >&2; exit 1; }; \
 		test -s "$$dir/$$1.trace.json"; test -s "$$src/program"; \
 		digest=$$(sha256sum "$$src/program"); printf '%s\n' "$${digest%% *}" > "$$dir/$$1.sha256"; \

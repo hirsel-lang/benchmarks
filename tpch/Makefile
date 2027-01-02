@@ -26,7 +26,7 @@ target:
 	mkdir -p $@
 
 native: | target
-	$(HIRSEL) build . --locked --release -o target/hirsel >target/build.log 2>&1 || { cat target/build.log >&2; exit 1; }
+	$(HIRSEL) build . --locked -o target/hirsel >target/build.log 2>&1 || { cat target/build.log >&2; exit 1; }
 
 target/$(DUCKDB): | target
 	curl -fsSL --retry 3 "https://github.com/duckdb/duckdb/releases/download/v2.0.1/$(@F)" -o $@
