@@ -32,24 +32,24 @@ pkg_v1.Lock(
         ("hirsel.ai/dataframe@1", LockRow(
             kind: Published(
                 version: "1.0.0",
-                root: "sha256:edeafae8cab4f8f7bbc28a98d74601aedc2e88c6e0f9bf2e60e012bee46e9831",
-                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "64e087fa1772138b8e4e9e50078602240bba67ab"),
+                root: "sha256:420d16ec9034758c7f559873874fc2aca99c70314f821ee2af4fd627f4b95b64",
+                source: Git(url: "https://github.com/hirsel-lang/dataframe", rev: "031a53d730d6b254a3fec1b09155c6c234728bc5"),
             ),
             edges: ["hirsel.ai/collections@1", "hirsel.ai/parquet@3", "hirsel.ai/spill@1", "std@1"],
         )),
         ("hirsel.ai/log_parquet@1", LockRow(
             kind: Published(
                 version: "1.0.0",
-                root: "sha256:d177aa743474a341b224ba3023fc55c3d4c6c1da5e3e6cddc7b1ca9eace5af42",
-                source: Git(url: "https://github.com/hirsel-lang/durable", rev: "ebba6e7d02f276013291df56315693ffe936b7f7", dir: Some("log_parquet")),
+                root: "sha256:0d555b9bac88176e3ed01ff36062d59614d530ce3316327debcdb75c38eece38",
+                source: Git(url: "https://github.com/hirsel-lang/durable", rev: "76ce0b87b50051504a12369880fd840342c2f792", dir: Some("log_parquet")),
             ),
             edges: ["hirsel.ai/parquet@3", "std@1", "store@1"],
         )),
         ("hirsel.ai/parquet@3", LockRow(
             kind: Published(
                 version: "3.0.0",
-                root: "sha256:a2933bdd04d6ac8765b608184e38cb2683eaeb183175ca4a571400e6888b48c0",
-                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "59218d2d3b5728039be7937afce078e491aa1df0"),
+                root: "sha256:9dd620ae3019c9330eb7b6b238a531f171893e1917c87b11157375470cd4b2b7",
+                source: Git(url: "https://github.com/hirsel-lang/parquet", rev: "b39338294d79641e2cc553dcddd9afcfaf174125"),
             ),
             edges: ["hirsel.ai/bitpack@1", "hirsel.ai/snappy@1", "std@1"],
         )),
